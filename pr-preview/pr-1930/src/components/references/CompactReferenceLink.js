@@ -1,0 +1,1 @@
+export{XN as CompactReferenceLink}from"../../../chunks/app-C3BLxMDD.js";

@@ -1,0 +1,1 @@
+export{Mm as quotedInFooterContribution}from"../../../chunks/app-C3BLxMDD.js";

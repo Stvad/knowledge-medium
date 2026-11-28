@@ -1,0 +1,1 @@
+export{lW as ExtensionRenderBoundary}from"../../chunks/app-C3BLxMDD.js";

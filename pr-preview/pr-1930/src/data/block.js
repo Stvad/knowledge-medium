@@ -1,0 +1,1 @@
+export{Ztt as Block,Qtt as requireLoadedBlock}from"../../chunks/app-C3BLxMDD.js";

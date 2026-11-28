@@ -1,0 +1,1 @@
+export{kI as BlockEmbed}from"../../../chunks/app-C3BLxMDD.js";

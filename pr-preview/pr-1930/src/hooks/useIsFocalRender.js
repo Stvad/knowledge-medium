@@ -1,0 +1,1 @@
+export{gG as isFocalRender,_G as useIsFocalRender}from"../../chunks/app-C3BLxMDD.js";

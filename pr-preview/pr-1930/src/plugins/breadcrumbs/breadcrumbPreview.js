@@ -1,0 +1,1 @@
+export{tk as getBreadcrumbContentPreview}from"../../../chunks/app-C3BLxMDD.js";

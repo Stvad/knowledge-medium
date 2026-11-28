@@ -1,0 +1,1 @@
+export{AD as SpatialNavigationShellDecorator}from"../../../chunks/app-C3BLxMDD.js";

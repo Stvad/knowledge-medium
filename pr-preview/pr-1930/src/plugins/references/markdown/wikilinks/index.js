@@ -1,0 +1,1 @@
+export{zS as wikilinkMarkdownExtension}from"../../../../../chunks/app-C3BLxMDD.js";

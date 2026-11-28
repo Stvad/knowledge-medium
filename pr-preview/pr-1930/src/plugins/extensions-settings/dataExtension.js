@@ -1,0 +1,1 @@
+export{Vr as extensionsDataExtension}from"../../../chunks/app-C3BLxMDD.js";

@@ -1,0 +1,1 @@
+export{bX as usePropertySchemas}from"../../chunks/app-C3BLxMDD.js";

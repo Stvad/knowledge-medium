@@ -1,0 +1,1 @@
+export{RI as TypeChip}from"../../../chunks/app-C3BLxMDD.js";

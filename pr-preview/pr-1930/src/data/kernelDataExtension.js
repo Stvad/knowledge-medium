@@ -1,0 +1,1 @@
+export{ent as kernelDataExtension}from"../../chunks/app-C3BLxMDD.js";

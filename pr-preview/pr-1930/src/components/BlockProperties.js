@@ -1,0 +1,1 @@
+export{kG as BlockProperties}from"../../chunks/app-C3BLxMDD.js";

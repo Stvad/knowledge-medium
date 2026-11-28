@@ -1,0 +1,1 @@
+export{EC as useIsReadOnly}from"../../chunks/app-C3BLxMDD.js";

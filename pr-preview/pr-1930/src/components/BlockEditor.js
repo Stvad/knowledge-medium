@@ -1,0 +1,1 @@
+export{cU as BlockEditor}from"../../chunks/app-C3BLxMDD.js";

@@ -1,0 +1,1 @@
+export{emt as deriveWorkspaceIdNamespace}from"../../../chunks/app-C3BLxMDD.js";

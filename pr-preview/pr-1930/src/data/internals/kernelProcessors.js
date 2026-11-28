@@ -1,0 +1,1 @@
+export{Znt as KERNEL_PROCESSORS}from"../../../chunks/app-C3BLxMDD.js";

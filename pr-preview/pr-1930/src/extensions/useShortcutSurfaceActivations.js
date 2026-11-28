@@ -1,0 +1,1 @@
+export{hU as useShortcutSurfaceActivations}from"../../chunks/app-C3BLxMDD.js";

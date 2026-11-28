@@ -1,0 +1,1 @@
+export{aQ as staticDataExtensions}from"../../chunks/app-C3BLxMDD.js";

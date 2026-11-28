@@ -1,0 +1,1 @@
+export{fR as dynamicExtensionsExtension,pR as isExtensionContribution}from"../../chunks/app-C3BLxMDD.js";
