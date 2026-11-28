@@ -1,1 +1,0 @@
-export{iy as authorIdOf}from"../../../chunks/app-C3BLxMDD.js";

@@ -1,1 +1,0 @@
-export{ld as appVersion}from"../chunks/app-C3BLxMDD.js";

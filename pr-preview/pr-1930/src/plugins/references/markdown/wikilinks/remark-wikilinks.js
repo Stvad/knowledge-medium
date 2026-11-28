@@ -1,1 +1,0 @@
-export{VS as remarkWikilinks}from"../../../../../chunks/app-C3BLxMDD.js";

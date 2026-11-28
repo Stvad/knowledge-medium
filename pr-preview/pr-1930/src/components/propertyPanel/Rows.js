@@ -1,1 +1,0 @@
-export{AG as MetadataRow,jG as PropertySectionLabel}from"../../../chunks/app-C3BLxMDD.js";

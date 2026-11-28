@@ -1,1 +1,0 @@
-export{sL as editorAutocompleteExtension}from"../../chunks/app-C3BLxMDD.js";
