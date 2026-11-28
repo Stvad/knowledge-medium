@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import type {EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
+import {TAB_CONNECTED_EVENT_TYPE, type EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
 import {parseConfig} from '../src/config'
 import {
   buildRegistrationWatchers,
@@ -146,6 +146,17 @@ describe('startPushLoop', () => {
     ])
     expect(requestTick).toHaveBeenCalledTimes(1)
     expect(runCommands).toHaveLength(2) // initial + post-reset
+  })
+
+  it('re-registers and sweeps at once when a tab connects, since a new tab starts with no watchers', async () => {
+    const {runCommands, requestTick, log} = await runLoop([
+      {events: [], nextSeq: 0},
+      {events: [{seq: 1, receivedAt: 0, clientId: 'reloaded-tab', event: {type: TAB_CONNECTED_EVENT_TYPE}}], nextSeq: 1},
+      {events: [], nextSeq: 1},
+    ])
+    expect(runCommands.filter(command => command.type === 'watch-events')).toHaveLength(2) // initial + after the tab connected
+    expect(requestTick).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('a tab connected'))
   })
 
   it('refreshes the registration once the refresh interval elapses', async () => {

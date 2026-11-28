@@ -1014,6 +1014,11 @@ export interface BridgeEventRecord {
   event: Record<string, unknown>
 }
 
+/** The event the bridge appends to each token's stream when a tab it has not
+ *  seen registers: a page load starts with no watch-events registrations, so
+ *  a consumer that registered with an earlier tab must register again. */
+export const TAB_CONNECTED_EVENT_TYPE = 'tab-connected'
+
 /** GET /runtime/events/next response. `reset` marks a stale consumer
  *  cursor (bridge restarted): adopt `nextSeq` and assume missed events. */
 export interface EventsNextResponse {
