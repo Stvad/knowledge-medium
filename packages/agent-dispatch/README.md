@@ -41,6 +41,10 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 - **Tools:** the km MCP server is injected into the codex run via `-c mcp_servers.*` config overrides (not a config file), alongside codex's own built-in tools. Claude's `runner.allowedTools` and the top-level `defaultAllowedTools` are **claude-only** and are ignored for a codex watcher — there's no equivalent allowlist gate at the codex CLI layer today.
 - **Sessions don't cross executors:** `agent:session` ids are executor-scoped — codex thread ids are stored as `codex:<id>`, claude session ids bare (matching every pre-executor session). A follow-up whose nearest thread session belongs to the *other* executor starts a **fresh** thread instead of forwarding the foreign id to `--resume`/`resume` (which would fail the run outright). Switching a watcher's `runner.executor` therefore drops thread continuity, never mixes histories, and never burns retries on doomed resumes.
 
+## Upgrade to 0.9.13
+
+Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. Each mention run's `done` / `FAILED` log line now ends with how long after the claim the run started, produced its first reply text, and ended, for example `latency: started 1.2s, first text 52.0s, ended 63.0s after claim`. The memory snapshot a run takes before it starts and after it ends no longer reads every block of the workspace, which took about a second each on a large graph.
+
 ## Upgrade to 0.9.12
 
 Restart the daemon on 0.9.12 to use **Retry** from a failed mention's status chip. The request stays pending until the named watcher finds the mention and has a run slot. The new attempt keeps previous replies and resumes the existing session when that watcher supports resume. For tasks from older releases, the original reply identifies the failed mention. Scheduled SQL row tasks use their existing automatic retry policy.
