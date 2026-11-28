@@ -76,14 +76,23 @@ const usageNote = (result: AgentRunResult): string =>
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 
-/** Where a run's wait went, from its claim: building the prompt, the executor
- *  until its first text output (narration before a tool call counts), and the
- *  rest of the run. */
-const latencyNote = ({claimedAt, startedAt, firstTextAt, endedAt}: {
-  claimedAt: number, startedAt: number, firstTextAt: number | null, endedAt: number,
+/** When each step before a run's start ended, and how long its memory read took. */
+interface PreStartMarks {claimedAt: number, verifiedAt: number, preparedAt: number, memoryMs: number, startedAt: number}
+
+/** Where a run's wait went, from its claim: each step before the executor
+ *  starts, the executor until its first text output (narration before a tool
+ *  call counts), and the rest of the run. */
+const latencyNote = ({claimedAt, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt}: PreStartMarks & {
+  firstTextAt: number | null, endedAt: number,
 }): string => {
+  const steps = [
+    `claim ${seconds(verifiedAt - claimedAt)}`,
+    `context ${seconds(preparedAt - verifiedAt - memoryMs)}`,
+    `memory ${seconds(memoryMs)}`,
+    `placeholder ${seconds(startedAt - preparedAt)}`,
+  ].join(', ')
   const firstText = firstTextAt === null ? '' : `, first text ${seconds(firstTextAt - claimedAt)}`
-  return ` · latency: started ${seconds(startedAt - claimedAt)}${firstText}, ended ${seconds(endedAt - claimedAt)} after claim`
+  return ` · latency: started ${seconds(startedAt - claimedAt)} (${steps})${firstText}, ended ${seconds(endedAt - claimedAt)} after claim`
 }
 
 const truncate = (value: string, max = 500): string =>
@@ -360,7 +369,7 @@ export const createEngine = (deps: EngineDeps) => {
       const prompt = renderRowTaskPrompt(task.watcher.prompt, {
         row: task.row, subtree, blockId: sourceId, watcherName: task.watcher.name,
       })
-      return {prompt, memory: null}
+      return {prompt, memory: null, memoryMs: 0}
     }
     const {watcher} = task
     // Context only: a thread that can't be read (an app without the
@@ -369,12 +378,14 @@ export const createEngine = (deps: EngineDeps) => {
       log(`[${watcher.name}] no thread context for ${sourceId}: ${errorMessage(error)}`)
       return null
     })
+    const memoryStartedAt = now()
     const memory = watcher.memory
       ? await loadMemory(watcher, sourceId).catch(error => {
         log(`[${watcher.name}] no memory for ${sourceId}: ${errorMessage(error)}`)
         return null
       })
       : null
+    const memoryMs = now() - memoryStartedAt
     const defaultTemplate = watcher.delivery === 'channel' ? DEFAULT_MENTION_CHANNEL_PROMPT : undefined
     const prompt = renderMentionPrompt(watcher.prompt ?? defaultTemplate, {
       content: block.content ?? '',
@@ -391,7 +402,7 @@ export const createEngine = (deps: EngineDeps) => {
       // channel session writes its own, so don't nudge it.
       splitReply: watcher.delivery !== 'channel' && watcher.splitReply,
     })
-    return {prompt, memory}
+    return {prompt, memory, memoryMs}
   }
 
   /** The pre-claim re-check; null when the mention is no longer pending. */
@@ -532,7 +543,9 @@ export const createEngine = (deps: EngineDeps) => {
       // the try so the finally always clears it.
       abortControllers.set(sourceId, abortController)
 
-      const {prompt, memory} = await preparePrompt(task, block, ancestorBlocks)
+      const verifiedAt = now()
+      const {prompt, memory, memoryMs} = await preparePrompt(task, block, ancestorBlocks)
+      const preparedAt = now()
 
       if (watcher.delivery === 'channel') {
         // A Stop during the reads above: once delivered, the channel session
@@ -658,7 +671,7 @@ export const createEngine = (deps: EngineDeps) => {
         clearTimeout(streamReplyTimer)
       }
       await writes // ordering guarantee: no progress write races the final one below
-      const latency = () => latencyNote({claimedAt: claimStamp, startedAt, firstTextAt, endedAt: now()})
+      const latency = () => latencyNote({claimedAt: claimStamp, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
       // written its memory before it ended.
       const memoryNote = memory ? await memoryChanges(watcher, memory) : null

@@ -519,14 +519,34 @@ describe('mention lifecycle', () => {
       .toContain('tokens: in 4 · cache read 14.2k · cache write 14.6k · out 34')
   })
 
-  it('logs how long after the claim the run started, wrote its first text and ended', async () => {
-    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[browser emacs]] hi'}}})
+  it('logs how long after the claim the run started, split by step, wrote its first text and ended', async () => {
+    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] hi'}}})
     let now = NOW
-    const getSubtree = graph.getSubtree
-    graph.getSubtree = vi.fn(async (id: string) => {
-      now += 2_000
-      return getSubtree(id)
-    })
+    // Each step the run waits on before it starts takes its own time.
+    const advanceIn = <K extends keyof typeof graph>(key: K, ms: number, when: () => boolean = () => true) => {
+      const original = graph[key] as (...args: never[]) => Promise<unknown>
+      graph[key] = (async (...args: never[]) => {
+        if (when()) now += ms
+        return original(...args)
+      }) as never
+    }
+    let claimed = false
+    const setTaskProps = graph.setTaskProps
+    graph.setTaskProps = async (...args) => {
+      claimed = true
+      return setTaskProps(...args)
+    }
+    let placeholderWritten = false
+    advanceIn('getBlock', 500, () => claimed)
+    advanceIn('getSubtree', 2_000)
+    advanceIn('memoryEntries', 1_500, () => !placeholderWritten)
+    advanceIn('reconcileReplyTree', 300, () => !placeholderWritten)
+    const reconcile = graph.reconcileReplyTree
+    graph.reconcileReplyTree = async (...args) => {
+      const result = await reconcile(...args)
+      placeholderWritten = true
+      return result
+    }
     const runTask = vi.fn(async (options: AgentRunOptions) => {
       now += 3_000
       options.onEvent?.({kind: 'text', text: 'partial'})
@@ -536,13 +556,17 @@ describe('mention lifecycle', () => {
       return okRun()
     })
     const logs: string[] = []
-    const engine = engineWith({graph, runTask, now: () => now, log: line => logs.push(line)})
+    const engine = engineWith({
+      graph, runTask, now: () => now, log: line => logs.push(line),
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}]}),
+    })
 
     await engine.tick()
     await engine.drain()
 
-    expect(logs.find(line => line.includes('done b-1')))
-      .toContain('latency: started 2.0s, first text 5.0s, ended 10.5s after claim')
+    expect(logs.find(line => line.includes('done b-1'))).toContain(
+      'latency: started 4.3s (claim 0.5s, context 2.0s, memory 1.5s, placeholder 0.3s), first text 7.3s, ended 12.8s after claim',
+    )
   })
 
   it('strips control bytes from the claim-log preview so synced block text cannot spoof the terminal', async () => {
