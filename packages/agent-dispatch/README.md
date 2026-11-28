@@ -43,7 +43,7 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 
 ## Upgrade to 0.9.13
 
-Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. Each mention run's `done` / `FAILED` log line now ends with how long after the claim the run started, produced its first text output (narration before a tool call counts), and ended, for example `latency: started 1.2s, first text 52.0s, ended 63.0s after claim`. The memory snapshot a run takes before it starts and after it ends no longer reads every block of the workspace, which took about a second each on a large graph.
+Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. Each mention run's `done` / `FAILED` log line now ends with how long after the claim the run started, produced its first text output (narration before a tool call counts), and ended, for example `latency: started 1.2s, first text 52.0s, ended 63.0s after claim`. The memory snapshot a run takes before it starts and after it ends no longer reads every block of the workspace, which took about a second each on a large graph. The default mention prompt now lets a run decide from the request how much to look up, so a general question is answered without first searching the notes and the web; a watcher with its own `prompt` is unchanged.
 
 ## Upgrade to 0.9.12
 
