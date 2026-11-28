@@ -1,1 +1,1 @@
-export{ipt as hasSupabaseAuthConfig,apt as isAuthCallbackUrl,opt as readPersistedSession,spt as sessionUserToAppUser,cpt as supabase}from"../../chunks/app-eRnsqFqY.js";
+export{ipt as hasSupabaseAuthConfig,apt as isAuthCallbackUrl,opt as readPersistedSession,spt as sessionUserToAppUser,cpt as supabase}from"../../chunks/app-CJukevrm.js";

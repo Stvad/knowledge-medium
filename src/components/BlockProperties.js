@@ -1,1 +1,1 @@
-export{kG as BlockProperties}from"../../chunks/app-eRnsqFqY.js";
+export{kG as BlockProperties}from"../../chunks/app-CJukevrm.js";

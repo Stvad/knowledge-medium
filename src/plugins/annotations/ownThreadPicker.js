@@ -1,1 +1,1 @@
-export{sh as moveCommentToOwnThread}from"../../../chunks/app-eRnsqFqY.js";
+export{sh as moveCommentToOwnThread}from"../../../chunks/app-CJukevrm.js";

@@ -1,1 +1,1 @@
-export{Xk as createEncryptedWorkspace}from"../../../../chunks/app-eRnsqFqY.js";
+export{Xk as createEncryptedWorkspace}from"../../../../chunks/app-CJukevrm.js";
