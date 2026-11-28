@@ -1,1 +1,1 @@
-export{Q_t as SYSTEM_AUTHOR_PREFIX,$_t as isSystemAuthor,evt as systemAuthor}from"../../../chunks/app-39iH_Nz3.js";
+export{Q_t as SYSTEM_AUTHOR_PREFIX,$_t as isSystemAuthor,evt as systemAuthor}from"../../../chunks/app-Dlg2BLpL.js";

@@ -1,1 +1,1 @@
-export{Cnt as loadTypeIdsByBlock}from"../../chunks/app-39iH_Nz3.js";
+export{Cnt as loadTypeIdsByBlock}from"../../chunks/app-Dlg2BLpL.js";

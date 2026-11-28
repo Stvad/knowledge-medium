@@ -1,1 +1,1 @@
-export{nft as MIGRATIONS_PAGE_ALIAS,rft as getOrCreateMigrationsPage,ift as migrationsPageBlockId,aft as migrationsPageSpec}from"../../chunks/app-39iH_Nz3.js";
+export{nft as MIGRATIONS_PAGE_ALIAS,rft as getOrCreateMigrationsPage,ift as migrationsPageBlockId,aft as migrationsPageSpec}from"../../chunks/app-Dlg2BLpL.js";
