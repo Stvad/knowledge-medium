@@ -1,1 +1,0 @@
-export{Am as annotationsPlugin}from"../../../chunks/app-DtxUxkV4.js";

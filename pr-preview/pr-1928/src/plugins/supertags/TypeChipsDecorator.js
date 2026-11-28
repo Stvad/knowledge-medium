@@ -1,1 +1,0 @@
-export{an as typeChipsDecoratorContribution}from"../../../chunks/app-DtxUxkV4.js";

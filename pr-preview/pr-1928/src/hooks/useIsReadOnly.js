@@ -1,1 +1,0 @@
-export{EC as useIsReadOnly}from"../../chunks/app-DtxUxkV4.js";

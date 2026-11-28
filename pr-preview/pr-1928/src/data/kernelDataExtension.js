@@ -1,1 +1,0 @@
-export{ent as kernelDataExtension}from"../../chunks/app-DtxUxkV4.js";

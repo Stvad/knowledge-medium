@@ -1,1 +1,0 @@
-export{aQ as staticDataExtensions}from"../../chunks/app-DtxUxkV4.js";

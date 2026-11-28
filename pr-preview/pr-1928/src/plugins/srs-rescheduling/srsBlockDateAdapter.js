@@ -1,1 +1,0 @@
-export{kf as srsBlockDateAdapter}from"../../../chunks/app-DtxUxkV4.js";

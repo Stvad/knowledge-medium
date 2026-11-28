@@ -1,1 +1,0 @@
-export{u_ as contributorsPlugin}from"../../../chunks/app-DtxUxkV4.js";

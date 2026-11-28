@@ -1,1 +1,0 @@
-export{QO as usePromotableBreadcrumb}from"../../../chunks/app-DtxUxkV4.js";
