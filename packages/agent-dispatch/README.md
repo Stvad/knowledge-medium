@@ -41,6 +41,10 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 - **Tools:** the km MCP server is injected into the codex run via `-c mcp_servers.*` config overrides (not a config file), alongside codex's own built-in tools. Claude's `runner.allowedTools` and the top-level `defaultAllowedTools` are **claude-only** and are ignored for a codex watcher — there's no equivalent allowlist gate at the codex CLI layer today.
 - **Sessions don't cross executors:** `agent:session` ids are executor-scoped — codex thread ids are stored as `codex:<id>`, claude session ids bare (matching every pre-executor session). A follow-up whose nearest thread session belongs to the *other* executor starts a **fresh** thread instead of forwarding the foreign id to `--resume`/`resume` (which would fail the run outright). Switching a watcher's `runner.executor` therefore drops thread continuity, never mixes histories, and never burns retries on doomed resumes.
 
+## Upgrade to 0.9.15
+
+0.9.15 requires `@knowledge-medium/agent-cli` 0.15.1. Restart the bridge as described in the agent-cli README's [Upgrading](https://github.com/Stvad/knowledge-medium/tree/master/packages/agent-cli#upgrading) section, then restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. After an app tab reloads, the daemon now registers its watchers with the new tab as soon as it connects, instead of at its next 5-minute refresh. Before this, a mention written in that window waited for the 30-second sweep.
+
 ## Upgrade to 0.9.14
 
 Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. The `started` figure on a run's `latency:` log line is now split into the steps before the executor starts, for example `started 1.1s (claim 0.1s, context 0.1s, memory 0.9s, placeholder 0.0s)`: the claim write and its check, the mention's subtree and thread, the memory read, and the placeholder reply.

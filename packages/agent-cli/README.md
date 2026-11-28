@@ -292,6 +292,10 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
 
+### Upgrade to 0.15.1
+
+Restart the bridge (above). When a tab it has not seen registers, for example after a page reload, the bridge now puts a `tab-connected` event on the events stream of each token the tab lists, so a consumer such as the `agent-dispatch` daemon can register its watchers with the new tab at once.
+
 ### Upgrade to 0.14.3
 
 Upgrade the CLI or MCP server and restart the bridge to receive command results
