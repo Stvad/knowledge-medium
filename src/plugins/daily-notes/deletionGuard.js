@@ -1,1 +1,1 @@
-export{BN as dailyNotesDeletionGuard}from"../../../chunks/app-DV68zRfN.js";
+export{BN as dailyNotesDeletionGuard}from"../../../chunks/app-eRnsqFqY.js";

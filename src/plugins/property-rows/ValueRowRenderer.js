@@ -1,1 +1,1 @@
-export{hc as propertyReadContentContribution}from"../../../chunks/app-DV68zRfN.js";
+export{hc as propertyReadContentContribution}from"../../../chunks/app-eRnsqFqY.js";
