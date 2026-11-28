@@ -1,0 +1,1 @@
+export{ent as kernelDataExtension}from"../../chunks/app-qNe0FKFo.js";

@@ -1,0 +1,1 @@
+export{Pp as computePromotedFromChildren,Fp as detectInlineAttribute}from"../../../chunks/app-qNe0FKFo.js";
