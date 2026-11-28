@@ -81,7 +81,7 @@ describe('memory entries', () => {
     add('foreign', 'elsewhere', {ws: 'other'})
     add('unrelated', 'page')
 
-    const entries = await graph.memoryEntries({memoryId: 'mem', sharedRoots: ['shared', 'foreign'], mentionId: 'mention'})
+    const entries = await graph.memoryEntries({memoryId: 'mem', sharedRoots: ['shared', 'shared', 'note', 'foreign'], mentionId: 'mention'})
     expect(entries?.map(entry => entry.id).sort()).toEqual(['note', 'note-child', 'shared', 'shared-child'])
     expect(entries?.find(entry => entry.id === 'note')?.content).toBe('text note')
   })

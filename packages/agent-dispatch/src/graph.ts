@@ -167,16 +167,15 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     // One seed arm per index, and `+` keeps the workspace check a filter: an
     // OR across parent_id and id, or the workspace index as an access path,
     // walks every block of the workspace.
-    const kept = (alias: string) =>
-      `${alias}.deleted = 0 AND ${alias}.is_field_form IS NOT 1 AND +${alias}.workspace_id = (SELECT workspace_id FROM ws) AND ${alias}.id != ?`
+    const kept = 'b.deleted = 0 AND b.is_field_form IS NOT 1 AND +b.workspace_id = (SELECT workspace_id FROM ws) AND b.id != ?'
     const rows = await bridgeGraph.sqlAll(
       `WITH RECURSIVE ws(workspace_id) AS (SELECT workspace_id FROM blocks WHERE id = ?),
        tree(id) AS (
-         SELECT b.id FROM blocks b WHERE b.parent_id = ? AND ${kept('b')}
+         SELECT b.id FROM blocks b WHERE b.parent_id = ? AND ${kept}
          UNION
-         SELECT b.id FROM json_each(?) shared JOIN blocks b ON b.id = shared.value WHERE ${kept('b')}
+         SELECT b.id FROM json_each(?) shared JOIN blocks b ON b.id = shared.value WHERE ${kept}
          UNION
-         SELECT b.id FROM tree JOIN blocks b ON b.parent_id = tree.id WHERE ${kept('b')}
+         SELECT b.id FROM tree JOIN blocks b ON b.parent_id = tree.id WHERE ${kept}
        )
        SELECT blocks.id, blocks.content FROM tree JOIN blocks ON blocks.id = tree.id LIMIT ?`,
       [memoryId, memoryId, mentionId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],

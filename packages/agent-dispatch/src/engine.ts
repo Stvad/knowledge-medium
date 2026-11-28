@@ -76,8 +76,9 @@ const usageNote = (result: AgentRunResult): string =>
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 
-/** Where a mention run's wait went, from its claim: building the prompt, the
- *  executor until its first reply text, and the rest of the run. */
+/** Where a run's wait went, from its claim: building the prompt, the executor
+ *  until its first text output (narration before a tool call counts), and the
+ *  rest of the run. */
 const latencyNote = ({claimedAt, startedAt, firstTextAt, endedAt}: {
   claimedAt: number, startedAt: number, firstTextAt: number | null, endedAt: number,
 }): string => {
