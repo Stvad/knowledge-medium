@@ -126,7 +126,9 @@ const logPreview = (content: string | null | undefined): string => {
  *  fast; retrying is safe because the reconcile is keyed (reconcileReply). */
 const DELIVER_RETRY_DELAYS_MS = [200, 500, 1000] as const
 const THINKING_DEBOUNCE_MS = 3_000
-const STREAM_REPLY_INTERVAL_MS = 1_500
+/** The shortest gap between two streamed reply writes: each is an app
+ *  transaction and a synced row, so text arriving faster is coalesced. */
+export const STREAM_REPLY_INTERVAL_MS = 400
 
 /** agent:session values are executor-scoped: codex thread ids are stored
  *  as `codex:<id>`, claude session ids bare (anything stored before
@@ -597,6 +599,20 @@ export const createEngine = (deps: EngineDeps) => {
       let thinkingTimer: ReturnType<typeof setTimeout> | undefined
       const cancelThinking = () => clearTimeout(thinkingTimer)
       let streamReplyTimer: ReturnType<typeof setTimeout> | undefined
+      let lastStreamFlushAt = Number.NEGATIVE_INFINITY
+      let writtenStreamText: string | null = null
+      // Reads the text when the write RUNS, not when it was queued, so a
+      // slow write is followed by the latest text rather than a backlog.
+      const flushStreamedText = () => {
+        streamReplyTimer = undefined
+        lastStreamFlushAt = now()
+        queueWrite(async () => {
+          const text = lastStreamedText
+          if (text === writtenStreamText) return
+          writtenStreamText = text
+          await reconcileReply(text)
+        })
+      }
       let firstTextAt: number | null = null
       let sessionRecorded = false
       const resumeOptionsForSession = (sessionId: string | null) =>
@@ -627,12 +643,12 @@ export const createEngine = (deps: EngineDeps) => {
           if (!streamReply) return
           lastStreamedText = event.text
           if (streamReplyTimer !== undefined) return
-          // Flush even if the runner goes quiet while a tool is running.
-          streamReplyTimer = setTimeout(() => {
-            streamReplyTimer = undefined
-            const text = lastStreamedText
-            queueWrite(() => reconcileReply(text))
-          }, STREAM_REPLY_INTERVAL_MS)
+          // The first text is written at once; later text at most every
+          // interval, and the timer flushes even if the runner goes quiet
+          // while a tool runs.
+          const wait = lastStreamFlushAt + STREAM_REPLY_INTERVAL_MS - now()
+          if (wait <= 0) flushStreamedText()
+          else streamReplyTimer = setTimeout(flushStreamedText, wait)
         } else if (event.kind === 'session') {
           // Persist the session id the moment it arrives (the runner emits
           // it on the first init line), NOT only at the terminal write —

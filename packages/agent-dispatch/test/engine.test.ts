@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {createEngine, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
+import {createEngine, STREAM_REPLY_INTERVAL_MS, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
 import {parseConfig, PROPS} from '../src/config'
 import type {CommentThreadView} from '@knowledge-medium/agent-cli/protocol'
 import type {BlockData, Graph, MemoryScope, ReplyWriter} from '../src/graph'
@@ -1936,7 +1936,7 @@ describe('live progress streaming', () => {
     }
   })
 
-  it('streamReply publishes a complete short message during tool work and cancels pending text at run end', async () => {
+  it('streamReply writes the first text at once, then the latest text at most every interval, flushing during tool work and dropping what is pending at run end', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)
     try {
@@ -1955,17 +1955,17 @@ describe('live progress streaming', () => {
           const feed = (line: object) => parser.feed(`${JSON.stringify(line)}\n`)
           const delta = (text: string) => feed({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text}}})
           delta('H')
-          await vi.advanceTimersByTimeAsync(500)
+          await vi.advanceTimersByTimeAsync(100)
           delta('ang on while I look this up.')
           feed({type: 'assistant', message: {content: [{type: 'tool_use', id: 'search', name: 'WebSearch'}]}})
-          await vi.advanceTimersByTimeAsync(999)
+          await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS - 101)
           beforeFlush = reconciles.map(reply => reply.markdown)
           await vi.advanceTimersByTimeAsync(1)
           duringTool = reconciles.map(reply => reply.markdown)
           await vi.advanceTimersByTimeAsync(39_000)
           feed({type: 'stream_event', event: {type: 'message_start'}})
           delta('I found the reference.')
-          await vi.advanceTimersByTimeAsync(1_500)
+          await vi.advanceTimersByTimeAsync(100)
           delta(' Here is the')
           return okRun({resultText: 'I found the reference. Here is the answer.'})
         },
@@ -1973,12 +1973,13 @@ describe('live progress streaming', () => {
 
       await engine.tick()
       await engine.drain()
-      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS)
 
-      expect(duringTool).toEqual(['💭 Claude is working…', 'Hang on while I look this up.'])
-      expect(beforeFlush).toEqual(['💭 Claude is working…'])
+      expect(beforeFlush).toEqual(['💭 Claude is working…', 'H'])
+      expect(duringTool).toEqual(['💭 Claude is working…', 'H', 'Hang on while I look this up.'])
       expect(reconciles.map(({markdown, final}) => ({markdown, final}))).toEqual([
         {markdown: '💭 Claude is working…', final: false},
+        {markdown: 'H', final: false},
         {markdown: 'Hang on while I look this up.', final: false},
         {markdown: 'I found the reference.', final: false},
         {markdown: 'I found the reference. Here is the answer.', final: true},
@@ -1987,6 +1988,46 @@ describe('live progress streaming', () => {
       expect(new Set(reconciles.map(r => r.replyKey)).size).toBe(1)
       expect(reconciles.every(r => r.shape === 'block')).toBe(true)
       expect(propWrites.at(-1)?.status).toBe('done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streamReply writes only the latest text once a slow write finishes, never a backlog of older text', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    try {
+      // The test alone moves the clock; the run and the writes only sleep on it.
+      const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+      const {graph, reconciles} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] hi'}}})
+      const reconcile = graph.reconcileReplyTree
+      graph.reconcileReplyTree = async (...args) => {
+        const result = await reconcile(...args)
+        if (!args[2].final) await sleep(2.5 * STREAM_REPLY_INTERVAL_MS)
+        return result
+      }
+      const engine = engineWith({
+        config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true, splitReply: false}]}),
+        graph,
+        now: Date.now,
+        runTask: async ({onEvent}) => {
+          for (const text of ['a', 'ab', 'abc', 'abcd']) {
+            onEvent?.({kind: 'text', text})
+            await sleep(STREAM_REPLY_INTERVAL_MS)
+          }
+          await sleep(10 * STREAM_REPLY_INTERVAL_MS)
+          return okRun({resultText: 'abcd!'})
+        },
+      })
+
+      await engine.tick()
+      const drained = engine.drain()
+      await vi.advanceTimersByTimeAsync(20 * STREAM_REPLY_INTERVAL_MS)
+      await drained
+
+      // 'ab' arrived while 'a' was still being written, and 'abc' replaced it
+      // before its turn; the last queued flush finds 'abcd' already written.
+      expect(reconciles.map(reply => reply.markdown)).toEqual(['💭 Claude is working…', 'a', 'abc', 'abcd', 'abcd!'])
     } finally {
       vi.useRealTimers()
     }
