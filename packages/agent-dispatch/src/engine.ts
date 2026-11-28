@@ -74,6 +74,18 @@ export interface EngineDeps {
 const usageNote = (result: AgentRunResult): string =>
   result.usage ? ` · ${formatRunUsage(result.usage)}` : ''
 
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
+
+/** Where a run's wait went, from its claim: building the prompt, the executor
+ *  until its first text output (narration before a tool call counts), and the
+ *  rest of the run. */
+const latencyNote = ({claimedAt, startedAt, firstTextAt, endedAt}: {
+  claimedAt: number, startedAt: number, firstTextAt: number | null, endedAt: number,
+}): string => {
+  const firstText = firstTextAt === null ? '' : `, first text ${seconds(firstTextAt - claimedAt)}`
+  return ` · latency: started ${seconds(startedAt - claimedAt)}${firstText}, ended ${seconds(endedAt - claimedAt)} after claim`
+}
+
 const truncate = (value: string, max = 500): string =>
   value.length > max ? `${value.slice(0, max)}…` : value
 
@@ -572,6 +584,7 @@ export const createEngine = (deps: EngineDeps) => {
       let thinkingTimer: ReturnType<typeof setTimeout> | undefined
       const cancelThinking = () => clearTimeout(thinkingTimer)
       let streamReplyTimer: ReturnType<typeof setTimeout> | undefined
+      let firstTextAt: number | null = null
       let sessionRecorded = false
       const resumeOptionsForSession = (sessionId: string | null) =>
         sessionId
@@ -597,6 +610,7 @@ export const createEngine = (deps: EngineDeps) => {
             thinkingTimer = setTimeout(() => writeActivity({label: THINKING_ACTIVITY, startedAt: endedAt}), THINKING_DEBOUNCE_MS)
           }
         } else if (event.kind === 'text') {
+          firstTextAt ??= now()
           if (!streamReply) return
           lastStreamedText = event.text
           if (streamReplyTimer !== undefined) return
@@ -635,6 +649,7 @@ export const createEngine = (deps: EngineDeps) => {
 
       const runOptions = runOptionsFor(watcher, prompt, session ?? undefined, onEvent, abortController.signal)
       let result: AgentRunResult
+      const startedAt = now()
       try {
         result = await runTask(runOptions)
         runSucceeded = result.ok
@@ -643,6 +658,7 @@ export const createEngine = (deps: EngineDeps) => {
         clearTimeout(streamReplyTimer)
       }
       await writes // ordering guarantee: no progress write races the final one below
+      const latency = () => latencyNote({claimedAt: claimStamp, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
       // written its memory before it ended.
       const memoryNote = memory ? await memoryChanges(watcher, memory) : null
@@ -668,7 +684,7 @@ export const createEngine = (deps: EngineDeps) => {
           cancel: null,
           nowMs: now(),
         }))
-        log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}`)
+        log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       } else {
         // A user Stop aborts the run — signal.aborted distinguishes it from
         // a timeout/crash so the task parks `error: cancelled` (deliberate,
@@ -700,7 +716,7 @@ export const createEngine = (deps: EngineDeps) => {
           activity: null,
           nowMs: now(),
         }))
-        log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}`)
+        log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
     } catch (error) {
       if (!claimed) {

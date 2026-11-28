@@ -1,4 +1,5 @@
 // @vitest-environment node
+import {DatabaseSync} from 'node:sqlite'
 import {describe, expect, it, vi} from 'vitest'
 import type {BridgeClient} from '@knowledge-medium/agent-cli/client'
 import {createGraph} from '../src/graph'
@@ -38,6 +39,60 @@ describe('dispatch activity writes', () => {
     expect(runCommand).toHaveBeenLastCalledWith(expect.objectContaining({
       properties: {'agent:status': 'done', 'agent:updated-at': 4_000},
     }), undefined)
+  })
+})
+
+describe('memory entries', () => {
+  // The app's own blocks shape, cut to the columns the query reads, with the
+  // two indexes it can use.
+  const sqliteGraph = () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(`
+      CREATE TABLE blocks (id TEXT PRIMARY KEY, workspace_id TEXT, parent_id TEXT, order_key TEXT,
+        content TEXT, deleted INTEGER DEFAULT 0, is_field_form INTEGER);
+      CREATE INDEX idx_blocks_parent_order ON blocks (parent_id, order_key, id) WHERE deleted = 0;
+      CREATE INDEX idx_blocks_workspace_active ON blocks (workspace_id) WHERE deleted = 0;
+    `)
+    const insert = db.prepare('INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, deleted, is_field_form) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const add = (id: string, parentId: string | null, {ws = 'ws', deleted = 0, field = null as number | null} = {}) =>
+      insert.run(id, ws, parentId, id, `text ${id}`, deleted, field)
+    const statements: string[] = []
+    const runCommand = vi.fn(async (command: {sql: string, params: unknown[]}) => {
+      statements.push(command.sql)
+      return db.prepare(command.sql).all(...(command.params as never[]))
+    })
+    const graph = createGraph({bridgeUrl: 'http://localhost', runCommand} as unknown as BridgeClient)
+    const plan = (sql: string, params: unknown[]) =>
+      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])).map(row => String(row.detail))
+    return {db, add, graph, runCommand, statements, plan}
+  }
+
+  it('reads the memory and its shared notes, without the mention, field rows, tombstones or other workspaces', async () => {
+    const {add, graph} = sqliteGraph()
+    add('mem', 'page')
+    add('note', 'mem')
+    add('note-child', 'note')
+    add('field', 'mem', {field: 1})
+    add('gone', 'mem', {deleted: 1})
+    add('mention', 'note')
+    add('reply', 'mention')
+    add('shared', 'elsewhere')
+    add('shared-child', 'shared')
+    add('foreign', 'elsewhere', {ws: 'other'})
+    add('unrelated', 'page')
+
+    const entries = await graph.memoryEntries({memoryId: 'mem', sharedRoots: ['shared', 'shared', 'note', 'foreign'], mentionId: 'mention'})
+    expect(entries?.map(entry => entry.id).sort()).toEqual(['note', 'note-child', 'shared', 'shared-child'])
+    expect(entries?.find(entry => entry.id === 'note')?.content).toBe('text note')
+  })
+
+  it('seeds from indexes instead of walking the workspace', async () => {
+    const {add, graph, runCommand, plan} = sqliteGraph()
+    add('mem', 'page')
+    await graph.memoryEntries({memoryId: 'mem', sharedRoots: ['shared'], mentionId: 'mention'})
+    const [[command]] = runCommand.mock.calls
+    const detail = plan(command.sql, command.params)
+    expect(detail.filter(line => /SCAN blocks|idx_blocks_workspace_active/.test(line))).toEqual([])
   })
 })
 
