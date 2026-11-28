@@ -1,0 +1,1 @@
+export{gG as isFocalRender,_G as useIsFocalRender}from"../../chunks/app-39iH_Nz3.js";

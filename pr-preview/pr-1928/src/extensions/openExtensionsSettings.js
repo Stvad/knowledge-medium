@@ -1,0 +1,1 @@
+export{Hz as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,Uz as openExtensionsSettings}from"../../chunks/app-39iH_Nz3.js";

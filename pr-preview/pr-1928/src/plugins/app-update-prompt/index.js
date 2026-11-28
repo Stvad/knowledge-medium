@@ -1,0 +1,1 @@
+export{EL as appUpdatePromptExtension}from"../../../chunks/app-39iH_Nz3.js";

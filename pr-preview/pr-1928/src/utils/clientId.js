@@ -1,0 +1,1 @@
+export{Fdt as deviceSurface,Idt as getClientId,Ldt as getDeviceLabel,Rdt as isClientIdPersistent,zdt as resetClientIdCache}from"../../chunks/app-39iH_Nz3.js";

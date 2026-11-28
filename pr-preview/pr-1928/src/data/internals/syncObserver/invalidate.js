@@ -1,0 +1,1 @@
+export{M9 as applySyncInvalidation}from"../../../../chunks/app-39iH_Nz3.js";

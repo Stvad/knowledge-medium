@@ -1,0 +1,1 @@
+export{mv as extensionApiCatalog,hv as extensionApiRuntimeExports}from"../../chunks/app-39iH_Nz3.js";

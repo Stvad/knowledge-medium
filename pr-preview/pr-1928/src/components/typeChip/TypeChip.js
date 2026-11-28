@@ -1,0 +1,1 @@
+export{RI as TypeChip}from"../../../chunks/app-39iH_Nz3.js";

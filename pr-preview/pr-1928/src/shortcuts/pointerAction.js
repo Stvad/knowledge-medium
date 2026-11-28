@@ -1,0 +1,1 @@
+export{XL as dispatchPointerAction,ZL as setPointerActionDispatcher}from"../../chunks/app-39iH_Nz3.js";

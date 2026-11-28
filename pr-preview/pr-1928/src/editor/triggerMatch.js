@@ -1,0 +1,1 @@
+export{$1 as matchCharTrigger}from"../../chunks/app-39iH_Nz3.js";

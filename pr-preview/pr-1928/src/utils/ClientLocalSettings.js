@@ -1,0 +1,1 @@
+export{aR as ClientLocalSettings,oR as clientLocalSettings}from"../../chunks/app-39iH_Nz3.js";

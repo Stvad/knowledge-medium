@@ -1,0 +1,1 @@
+export{XI as BlockPasteShellDecorator,ZI as blockPasteShellDecorator}from"../../chunks/app-39iH_Nz3.js";
