@@ -7,7 +7,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import net from 'node:net'
-import { UNKNOWN_TOKEN_MARKER } from '../src/protocol.js'
+import { TAB_CONNECTED_EVENT_TYPE, UNKNOWN_TOKEN_MARKER } from '../src/protocol.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const serverScript = path.resolve(here, '../dist/server.js')
@@ -876,6 +876,11 @@ describe('events channel', () => {
       headers: {authorization: `Bearer ${token}`},
     })
 
+  // A tab's first registration also announces it (TAB_CONNECTED_EVENT_TYPE);
+  // the tests about what tabs post read past that.
+  type EventEntry = {clientId: string, event: {type: string, watcher?: string}}
+  const posted = (events: EventEntry[]) => events.filter(entry => entry.event.type !== TAB_CONNECTED_EVENT_TYPE)
+
   const registerAlice = () => registerClient('alice-tab', {
     audience: {userId: 'alice', workspaceId: 'ws-1'},
     tokens: [{token: 'TOKEN-A', label: 'cli', userId: 'alice', workspaceId: 'ws-1'}],
@@ -897,7 +902,7 @@ describe('events channel', () => {
     await registerAlice()
 
     const bootstrap = await nextEvents('TOKEN-A').then(response => response.json())
-    expect(bootstrap).toEqual({events: [], nextSeq: 0})
+    expect(bootstrap.events).toEqual([])
 
     // Park a long-poll, then push — the waiter must wake with the event.
     const parked = nextEvents('TOKEN-A', `?afterSeq=${bootstrap.nextSeq}&timeoutMs=5000`)
@@ -905,13 +910,13 @@ describe('events channel', () => {
     expect(posted.status).toBe(202)
 
     const body = await (await parked).json()
-    expect(body.nextSeq).toBe(1)
+    expect(body.nextSeq).toBe(bootstrap.nextSeq + 1)
     expect(body.events).toHaveLength(1)
     expect(body.events[0].event).toMatchObject({type: 'watcher-settled', watcher: 'claude-mentions'})
     expect(body.events[0].clientId).toBe('alice-tab')
 
     // Cursor advanced: nothing new to read.
-    const drained = await nextEvents('TOKEN-A', '?afterSeq=1&timeoutMs=100').then(response => response.json())
+    const drained = await nextEvents('TOKEN-A', `?afterSeq=${body.nextSeq}&timeoutMs=100`).then(response => response.json())
     expect(drained.events).toEqual([])
   })
 
@@ -921,8 +926,8 @@ describe('events channel', () => {
     await postEvent('alice-tab', {type: 'watcher-settled', watcher: 'w2'})
 
     const body = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events.map((entry: {event: {watcher: string}}) => entry.event.watcher)).toEqual(['w1', 'w2'])
-    expect(body.nextSeq).toBe(2)
+    expect(posted(body.events).map(entry => entry.event.watcher)).toEqual(['w1', 'w2'])
+    expect(body.nextSeq).toBe(3)
   })
 
   it('isolates event streams by user', async () => {
@@ -935,9 +940,9 @@ describe('events channel', () => {
     await postEvent('alice-tab', {type: 'watcher-settled', watcher: 'alice-only'})
 
     const bob = await nextEvents('TOKEN-B', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(bob.events).toEqual([])
+    expect(posted(bob.events)).toEqual([])
     const alice = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(alice.events).toHaveLength(1)
+    expect(posted(alice.events)).toHaveLength(1)
   })
 
   // The tab that holds the token is not necessarily the one whose watchers
@@ -952,7 +957,7 @@ describe('events channel', () => {
     await postEvent('alice-ws-2-tab', {type: 'watcher-settled', watcher: 'from-ws-2'})
 
     const body = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events.map((entry: {event: {watcher: string}}) => entry.event.watcher)).toEqual(['from-ws-2'])
+    expect(posted(body.events).map(entry => entry.event.watcher)).toEqual(['from-ws-2'])
   })
 
   // Local-only user ids are the typed name, so two browser profiles can share
@@ -968,7 +973,20 @@ describe('events channel', () => {
     await postEvent('profile-2-tab', {type: 'watcher-settled', watcher: 'profile-2-only'})
 
     const body = await nextEvents('TOKEN-P1', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events).toEqual([])
+    expect(posted(body.events)).toEqual([])
+  })
+
+  it('tells each listed token\'s stream when a new tab connects, and not when a known tab re-registers', async () => {
+    await registerAlice()
+    await registerAlice() // a known tab re-registering (focus, token change) is not a new tab
+    await registerClient('bob-tab', {
+      audience: {userId: 'bob', workspaceId: 'ws-2'},
+      tokens: [{token: 'TOKEN-B', label: 'cli', userId: 'bob', workspaceId: 'ws-2'}],
+    })
+
+    const alice = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
+    expect(alice.events.map((entry: EventEntry) => [entry.clientId, entry.event.type]))
+      .toEqual([['alice-tab', TAB_CONNECTED_EVENT_TYPE]])
   })
 
   it('flags a stale cursor after a bridge restart instead of parking forever', async () => {
@@ -976,7 +994,7 @@ describe('events channel', () => {
     // Fresh server state (per-test reset): a cursor from a previous
     // bridge lifetime points past the tail.
     const body = await nextEvents('TOKEN-A', '?afterSeq=41&timeoutMs=100').then(response => response.json())
-    expect(body).toEqual({events: [], nextSeq: 0, reset: true})
+    expect(body).toEqual({events: [], nextSeq: 1, reset: true})
   })
 
   it('rejects event reads without a token', async () => {

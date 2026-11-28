@@ -22,6 +22,7 @@ import {
   type TokenScope,
   type RegisterClientMetadata,
   BRIDGE_DEFAULT_MAX_BODY_BYTES,
+  TAB_CONNECTED_EVENT_TYPE,
 } from './protocol.js'
 
 const port = bridgePort()
@@ -455,6 +456,7 @@ const registerClient = (clientId: ClientId, metadata: RegisterClientMetadata = {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { tokens: _omit, ...publicMetadata } = metadata
 
+  const isNewTab = !clients.has(clientId)
   clients.set(clientId, {
     id: clientId,
     metadata: publicMetadata,
@@ -466,6 +468,9 @@ const registerClient = (clientId: ClientId, metadata: RegisterClientMetadata = {
       : null,
     tokens: grants,
   })
+  if (isNewTab) {
+    for (const token of grants.keys()) appendEvent(hashToken(token), clientId, {type: TAB_CONNECTED_EVENT_TYPE})
+  }
 }
 
 /** The tab a call with `token` goes to, or null when no connected tab lists
