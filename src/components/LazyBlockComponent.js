@@ -1,1 +1,1 @@
-export{hz as LazyBlockComponent}from"../../chunks/app-CJukevrm.js";
+export{hz as LazyBlockComponent}from"../../chunks/app-CBj9yVpR.js";
