@@ -1,1 +1,1 @@
-export{XN as CompactReferenceLink}from"../../../chunks/app-Dlg2BLpL.js";
+export{XN as CompactReferenceLink}from"../../../chunks/app-DtxUxkV4.js";

@@ -1,1 +1,1 @@
-export{Kn as characterCountItemContribution}from"../../../chunks/app-Dlg2BLpL.js";
+export{Kn as characterCountItemContribution}from"../../../chunks/app-DtxUxkV4.js";

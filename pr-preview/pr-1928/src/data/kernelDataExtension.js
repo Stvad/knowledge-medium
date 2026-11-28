@@ -1,1 +1,1 @@
-export{ent as kernelDataExtension}from"../../chunks/app-Dlg2BLpL.js";
+export{ent as kernelDataExtension}from"../../chunks/app-DtxUxkV4.js";

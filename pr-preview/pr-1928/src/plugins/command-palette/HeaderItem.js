@@ -1,1 +1,1 @@
-export{MF as CommandPaletteHeaderItem}from"../../../chunks/app-Dlg2BLpL.js";
+export{MF as CommandPaletteHeaderItem}from"../../../chunks/app-DtxUxkV4.js";

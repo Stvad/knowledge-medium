@@ -1,1 +1,1 @@
-export{_H as __resetDialogsForTests,vH as getDialogQueue,yH as isDialogOpenForWorkspace,bH as openDialog,xH as subscribeDialogs}from"../../chunks/app-Dlg2BLpL.js";
+export{_H as __resetDialogsForTests,vH as getDialogQueue,yH as isDialogOpenForWorkspace,bH as openDialog,xH as subscribeDialogs}from"../../chunks/app-DtxUxkV4.js";

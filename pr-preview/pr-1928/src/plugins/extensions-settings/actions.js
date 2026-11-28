@@ -1,1 +1,1 @@
-export{Qr as openExtensionsSettingsAction}from"../../../chunks/app-Dlg2BLpL.js";
+export{Qr as openExtensionsSettingsAction}from"../../../chunks/app-DtxUxkV4.js";

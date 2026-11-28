@@ -1,1 +1,1 @@
-export{tF as openKeybindingsSettingsAction}from"../../../chunks/app-Dlg2BLpL.js";
+export{tF as openKeybindingsSettingsAction}from"../../../chunks/app-DtxUxkV4.js";
