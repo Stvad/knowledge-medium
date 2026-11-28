@@ -41,6 +41,10 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 - **Tools:** the km MCP server is injected into the codex run via `-c mcp_servers.*` config overrides (not a config file), alongside codex's own built-in tools. Claude's `runner.allowedTools` and the top-level `defaultAllowedTools` are **claude-only** and are ignored for a codex watcher — there's no equivalent allowlist gate at the codex CLI layer today.
 - **Sessions don't cross executors:** `agent:session` ids are executor-scoped — codex thread ids are stored as `codex:<id>`, claude session ids bare (matching every pre-executor session). A follow-up whose nearest thread session belongs to the *other* executor starts a **fresh** thread instead of forwarding the foreign id to `--resume`/`resume` (which would fail the run outright). Switching a watcher's `runner.executor` therefore drops thread continuity, never mixes histories, and never burns retries on doomed resumes.
 
+## Upgrade to 0.9.16
+
+Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. A `streamReply` watcher now writes a reply's first text as soon as it arrives, then the latest text at most every 400ms. Before this, the first write waited 1.5 seconds, so a reply written in less time appeared whole when the run ended.
+
 ## Upgrade to 0.9.15
 
 0.9.15 requires `@knowledge-medium/agent-cli` 0.15.1. Restart the bridge as described in the agent-cli README's [Upgrading](https://github.com/Stvad/knowledge-medium/tree/master/packages/agent-cli#upgrading) section, then restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. After an app tab reloads, the daemon now registers its watchers with the new tab as soon as it connects, instead of at its next 5-minute refresh. Before this, a mention written in that window waited for the 30-second sweep.
@@ -463,7 +467,7 @@ A `[[claude]]` you write inside the memory starts a run like anywhere else; chil
 
 Spawned executors stream progress where their CLI supports it, so the daemon sees progress as the run goes, not just the final result. While a run is in flight, the source block carries `agent:activity` — a short label for whatever the run is doing right now (a tool name, humanized: `km: search`, `Searching the web`, `Fetching a page`, …) — and `agent:activity-at`, its start time in epoch milliseconds. The companion UI's fixed-width status chip pairs a compact activity label (`Thinking`, `Reading`, `Writing`, …) with the current step age. Its title and menu show the runner, exact activity, time on this step, and total run time separately. A `km:` step outstanding for more than 20 seconds gets a warning; this is an early indication of a long wait, not proof of a bridge failure. Other steps show age without warnings. It uses a client-side clock, with no heartbeat writes. The label and timestamp clear together at a terminal state (`''` and `0` respectively). Without a step timestamp, the chip omits the step timer; total run time remains in the details when the claim timestamp is available.
 
-Set `"streamReply": true` on a backlinks watcher to also show the reply being **built live** as the run streams, instead of posting it once at the end. The first pending text update starts a 1.5-second window. When it closes, the daemon reconciles the latest text, even if the agent has paused to run a tool. Each reconcile writes only the diff. The default (`false`) posts the whole reply in one shot when the run finishes.
+Set `"streamReply": true` on a backlinks watcher to also show the reply being **built live** as the run streams, instead of posting it once at the end. The daemon writes the first text at once, then the latest text at most every 400ms, including while the agent has paused to run a tool. Each reconcile writes only the diff. The default (`false`) posts the whole reply in one shot when the run finishes.
 
 ## Reply as a block hierarchy
 
