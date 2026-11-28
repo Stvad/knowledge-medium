@@ -3,7 +3,7 @@ import {createEngine, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine
 import {parseConfig, PROPS} from '../src/config'
 import type {CommentThreadView} from '@knowledge-medium/agent-cli/protocol'
 import type {BlockData, Graph, MemoryScope, ReplyWriter} from '../src/graph'
-import {createStreamJsonParser, type AgentRunResult} from '../src/runner'
+import {createStreamJsonParser, type AgentRunOptions, type AgentRunResult} from '../src/runner'
 import {createCodexJsonlParser} from '../src/codexRunner'
 import {activityStateFor, chipStateFor} from '../../../src/plugins/agent-dispatch-companion/chipState'
 import type {RowTaskState, StateStore} from '../src/state'
@@ -517,6 +517,32 @@ describe('mention lifecycle', () => {
 
     expect(logs.find(line => line.includes('done b-1')))
       .toContain('tokens: in 4 · cache read 14.2k · cache write 14.6k · out 34')
+  })
+
+  it('logs how long after the claim the run started, wrote its first text and ended', async () => {
+    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[browser emacs]] hi'}}})
+    let now = NOW
+    const getSubtree = graph.getSubtree
+    graph.getSubtree = vi.fn(async (id: string) => {
+      now += 2_000
+      return getSubtree(id)
+    })
+    const runTask = vi.fn(async (options: AgentRunOptions) => {
+      now += 3_000
+      options.onEvent?.({kind: 'text', text: 'partial'})
+      now += 1_000
+      options.onEvent?.({kind: 'text', text: 'partial and more'})
+      now += 4_500
+      return okRun()
+    })
+    const logs: string[] = []
+    const engine = engineWith({graph, runTask, now: () => now, log: line => logs.push(line)})
+
+    await engine.tick()
+    await engine.drain()
+
+    expect(logs.find(line => line.includes('done b-1')))
+      .toContain('latency: started 2.0s, first text 5.0s, ended 10.5s after claim')
   })
 
   it('strips control bytes from the claim-log preview so synced block text cannot spoof the terminal', async () => {

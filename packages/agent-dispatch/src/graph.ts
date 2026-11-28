@@ -164,18 +164,22 @@ export const createGraph = (bridgeClient: BridgeClient) => {
    *  mention's subtree, for the reply's account of what a run changed; null
    *  past {@link MEMORY_DIFF_LIMIT}. */
   const memoryEntries = async ({memoryId, sharedRoots, mentionId}: MemoryScope): Promise<MemoryEntry[] | null> => {
+    // One seed arm per index, and `+` keeps the workspace check a filter: an
+    // OR across parent_id and id, or the workspace index as an access path,
+    // walks every block of the workspace.
+    const kept = (alias: string) =>
+      `${alias}.deleted = 0 AND ${alias}.is_field_form IS NOT 1 AND +${alias}.workspace_id = (SELECT workspace_id FROM ws) AND ${alias}.id != ?`
     const rows = await bridgeGraph.sqlAll(
       `WITH RECURSIVE ws(workspace_id) AS (SELECT workspace_id FROM blocks WHERE id = ?),
        tree(id) AS (
-         SELECT id FROM blocks
-          WHERE (parent_id = ? OR id IN (SELECT value FROM json_each(?)))
-            AND deleted = 0 AND is_field_form IS NOT 1 AND workspace_id = (SELECT workspace_id FROM ws) AND id != ?
+         SELECT b.id FROM blocks b WHERE b.parent_id = ? AND ${kept('b')}
          UNION
-         SELECT b.id FROM blocks b JOIN tree ON b.parent_id = tree.id
-          WHERE b.deleted = 0 AND b.is_field_form IS NOT 1 AND b.workspace_id = (SELECT workspace_id FROM ws) AND b.id != ?
+         SELECT b.id FROM json_each(?) shared JOIN blocks b ON b.id = shared.value WHERE ${kept('b')}
+         UNION
+         SELECT b.id FROM tree JOIN blocks b ON b.parent_id = tree.id WHERE ${kept('b')}
        )
        SELECT blocks.id, blocks.content FROM tree JOIN blocks ON blocks.id = tree.id LIMIT ?`,
-      [memoryId, memoryId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],
+      [memoryId, memoryId, mentionId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],
     )
     if (rows.length > MEMORY_DIFF_LIMIT) return null
     return rows.flatMap(row => {
