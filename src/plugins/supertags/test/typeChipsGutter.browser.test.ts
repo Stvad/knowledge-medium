@@ -1,45 +1,38 @@
-import {mkdtemp, rm} from 'node:fs/promises'
-import {resolve} from 'node:path'
-import {chromium, type Browser} from 'playwright'
-import {createServer, type ViteDevServer} from 'vite'
-import {afterAll, expect, it} from 'vitest'
-import type {seedTypeChipsGutterFixture} from './typeChipsGutterFixture'
+import type {Browser} from 'playwright'
+import {afterAll, beforeAll, expect, it} from 'vitest'
+import {
+  APP_COLD_BOOT_WAIT_MS,
+  APP_WARM_UP_TIMEOUT_MS,
+  fixtureModule,
+  launchChromium,
+  openApp,
+} from '@/test/browserApp'
 
-let server: ViteDevServer | undefined
+const fixtureCall = fixtureModule<typeof import('./typeChipsGutterFixture')>('/src/plugins/supertags/test/typeChipsGutterFixture.ts')
+
 let browser: Browser | undefined
-let cacheDir: string | undefined
 
-afterAll(async () => {
-  await browser?.close()
-  await server?.close()
-  if (cacheDir) await rm(cacheDir, {recursive: true, force: true})
-})
+const openFixture = async (bootWaitMs?: number) => {
+  if (!browser) throw new Error('Chromium did not start')
+  const page = await openApp(browser, {
+    user: {id: 'gutter-fixture', name: 'Layout Tester'},
+    context: {viewport: {width: 394, height: 840}, isMobile: true, hasTouch: true},
+    bootWaitMs,
+  })
+  return {page, id: await fixtureCall(page, 'seedTypeChipsGutterFixture')}
+}
 
+beforeAll(async () => {
+  browser = await launchChromium()
+  const {page} = await openFixture(APP_COLD_BOOT_WAIT_MS)
+  await page.close()
+}, APP_WARM_UP_TIMEOUT_MS)
+
+afterAll(() => browser?.close())
+
+// Budget: a warm boot (APP_BOOT_WAIT_MS) plus the waits below.
 it('wraps tagged mobile prose beneath a crowded top-right gutter', async () => {
-  cacheDir = await mkdtemp(resolve('node_modules/.vite-type-chips-browser-'))
-  server = await createServer({
-    cacheDir,
-    envFile: false,
-    logLevel: 'error',
-    server: {host: '127.0.0.1', port: 0, watch: null, forwardConsole: false},
-  })
-  await server.listen()
-  const origin = server.resolvedUrls?.local[0]
-  if (!origin) throw new Error('The browser fixture server has no local URL')
-
-  browser = await chromium.launch({headless: true, channel: 'chromium'})
-  const page = await browser.newPage({viewport: {width: 394, height: 840}, isMobile: true, hasTouch: true})
-  await page.addInitScript(() => {
-    localStorage.setItem('ftm.localOnly', 'true')
-    localStorage.setItem('ftm.user', JSON.stringify({id: 'gutter-fixture', name: 'Layout Tester'}))
-  })
-  await page.goto(origin, {waitUntil: 'commit', timeout: 15_000})
-  await page.waitForFunction(() => !!window.__omniliner?.repo?.activeWorkspaceId &&
-    !!document.querySelector('[data-panel-active="true"]'), null, {timeout: 75_000})
-  const fixtureUrl = new URL('/src/plugins/supertags/test/typeChipsGutterFixture.ts', origin).href
-  const id = await page.evaluate<Awaited<ReturnType<typeof seedTypeChipsGutterFixture>>>(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.seedTypeChipsGutterFixture())`,
-  )
+  const {page, id} = await openFixture()
 
   const host = page.locator(`[data-block-id="${id}"] .km-gutter-host`).first()
   await host.getByRole('group', {name: 'Block types'}).waitFor({timeout: 10_000})
@@ -68,4 +61,4 @@ it('wraps tagged mobile prose beneath a crowded top-right gutter', async () => {
   expect(lines[0].right).toBeLessThanOrEqual(gutterBounds.left + 1)
   const linesBelowGutter = lines.filter(line => line.top >= gutterBounds.bottom)
   expect(Math.max(...linesBelowGutter.map(line => line.right))).toBeGreaterThan(gutterBounds.left + 80)
-}, 180_000)
+}, 120_000)
