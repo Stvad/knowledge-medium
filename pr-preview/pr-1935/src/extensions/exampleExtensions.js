@@ -1,1 +1,1 @@
-export{EB as exampleExtensions,DB as insertExampleExtensionsUnder}from"../../chunks/app-DQ0cp_j1.js";
+export{EB as exampleExtensions,DB as insertExampleExtensionsUnder}from"../../chunks/app-DKoKG1uG.js";

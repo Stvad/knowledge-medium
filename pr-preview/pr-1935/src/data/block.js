@@ -1,1 +1,1 @@
-export{Ztt as Block,Qtt as requireLoadedBlock}from"../../chunks/app-DQ0cp_j1.js";
+export{Ztt as Block,Qtt as requireLoadedBlock}from"../../chunks/app-DKoKG1uG.js";

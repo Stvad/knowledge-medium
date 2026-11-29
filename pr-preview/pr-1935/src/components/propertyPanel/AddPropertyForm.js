@@ -1,1 +1,1 @@
-export{oK as AddPropertyForm}from"../../../chunks/app-DQ0cp_j1.js";
+export{oK as AddPropertyForm}from"../../../chunks/app-DKoKG1uG.js";

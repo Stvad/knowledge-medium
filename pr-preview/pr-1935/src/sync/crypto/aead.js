@@ -1,1 +1,1 @@
-export{Wot as open,Got as seal}from"../../../chunks/app-DQ0cp_j1.js";
+export{Wot as open,Got as seal}from"../../../chunks/app-DKoKG1uG.js";
