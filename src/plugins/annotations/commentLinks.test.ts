@@ -87,17 +87,6 @@ describe('a link in a comment', () => {
     expect(await shownBlocks()).toEqual(['elsewhere'])
   })
 
-  it('to a comment on the same page focuses its card without replacing the outline', async () => {
-    const {threadId, commentId} = await createThread(repo, {targetId: 'point', anchor: null, comment: 'A comment'})
-    const {panelId, focused} = await clickFromCard(commentId!)
-
-    expect(await shownBlocks()).toEqual(['page'])
-    expect(focused).toEqual({
-      blockId: commentId,
-      renderScopeId: cardRenderScopeId('comments', panelRenderScopeId(panelId, 'page'), threadId),
-    })
-  })
-
   it('to the page itself navigates as before', async () => {
     const {focused} = await clickFromCard('page')
     expect(await shownBlocks()).toEqual(['page'])

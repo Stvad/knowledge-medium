@@ -4,22 +4,22 @@
  * navigated to focused in it. A thread is read
  * beside the text it is about. This covers a click on a range reference
  * (`((T))` links to the root), a search result that hits a root or a comment,
- * and a comment's bullet. A link in the current panel reveals the card in
- * its existing outline when that outline contains the target.
+ * and a comment's bullet. A link in the current panel can reveal the card
+ * beside a target row the outline already draws.
  *
  * ACCEPTED: a URL (a new tab, a shared link) restores panels without
  * navigating, so it opens the root itself.
  */
 
 import {ChangeScope, type BlockData} from '@/data/api'
-import type {Block} from '@/data/block'
 import {revealChildren} from '@/data/mutators'
-import {hasBlockType, focusBlock, isCollapsedProp, topLevelBlockIdProp, uiStateRenderScopeId} from '@/data/properties'
+import {hasBlockType, focusBlock, isCollapsedProp, uiStateRenderScopeId} from '@/data/properties'
 import type {Repo} from '@/data/repo'
 import {lazyBlockCacheKey, requestLazyMount} from '@/components/util/lazyMountRegistry.js'
 import {decodeRowProperty} from '@/data/rowProperty'
+import {scopeRowSelector} from '@/extensions/blockInteraction.js'
 import {navigationVerb} from '@/utils/navigation'
-import {peekSurfaceZoom, setSurfaceZoom, zoomPath} from '@/utils/surfaceZoom'
+import {peekSurfaceZoom, setSurfaceZoom} from '@/utils/surfaceZoom'
 import {panelRenderScopeId} from '@/utils/renderScope'
 import {THREAD_TYPE, threadIsOpen, threadTargetIdOf} from './schema.ts'
 import {cardRenderScopeId, outerCardSurface, revealThread, viewKey} from './uiStore.ts'
@@ -111,7 +111,7 @@ export const revealLanding = async (
 ): Promise<void> => {
   const outer = landing.threads[0]
   revealThread(panelId, viewKey(rowScope, landing.targetId), outer.id, outer.open)
-  wantRowsMounted(landing.rows)
+  wantRowsMounted([landing.targetId, ...landing.rows])
   if (landing.collapsed.length > 0) {
     await repo.tx(async tx => {
       for (const id of landing.collapsed) await revealChildren(tx, id)
@@ -127,40 +127,21 @@ export const revealLanding = async (
   await focusBlock(repo.block(panelId), blockId, {renderScopeId: cardScopes.at(-1)!})
 }
 
-/** Reveal a block in the outline already shown in this panel. */
-export const revealInPage = async (repo: Repo, panel: Block, blockId: string): Promise<boolean> => {
-  await panel.load()
-  const topLevelBlockId = panel.peekProperty(topLevelBlockIdProp)
-  if (!topLevelBlockId) return false
-  if (topLevelBlockId === blockId) return true
-  const path = zoomPath((await repo.query.ancestors({id: blockId}).load()).ancestors, topLevelBlockId)
-  if (!path) return false
-  const collapsed = path.filter(ancestor => decodeRowProperty(ancestor, isCollapsedProp))
-  if (collapsed.length === 0) return true
-  if (repo.isReadOnly) return false
-  await repo.tx(async tx => {
-    for (const ancestor of collapsed) await revealChildren(tx, ancestor.id)
-  }, {scope: ChangeScope.BlockDefault, description: 'reveal linked block'})
-  return true
-}
-
-export const revealLandingInPanel = async (panel: Block, landing: ThreadLanding, blockId: string): Promise<boolean> => {
-  const repo = panel.repo
-  if (repo.isReadOnly && landing.collapsed.length > 0) return false
-  if (!await revealInPage(repo, panel, landing.targetId)) return false
-  await revealLanding(repo, panel.id, uiStateRenderScopeId(panel, landing.targetId), landing, blockId)
-  return true
-}
-
 export const threadNavigationContribution = navigationVerb.decorator(next => async request => {
   const {repo, input} = request
   const landing = await threadLanding(repo, input.blockId)
   // A viewer can't expand the comments that hide the block, so it opens the
   // block itself.
   if (!landing || (landing.collapsed.length > 0 && repo.isReadOnly)) return next(request)
-  if (input.target === 'panel' && input.origin === 'follow-link' &&
-    await revealLandingInPanel(repo.block(input.panelId), landing, input.blockId)) {
-    return {panelId: input.panelId, workspaceId: input.workspaceId, blockId: input.blockId}
+  if (input.target === 'panel' && input.origin === 'follow-link' && typeof document !== 'undefined') {
+    const panel = repo.block(input.panelId)
+    await panel.load()
+    const rowScope = uiStateRenderScopeId(panel, landing.targetId)
+    // The card needs a drawn target row or a placeholder it can mount.
+    if (document.querySelector(scopeRowSelector(rowScope, landing.targetId))) {
+      await revealLanding(repo, panel.id, rowScope, landing, input.blockId)
+      return {panelId: panel.id, workspaceId: input.workspaceId, blockId: input.blockId}
+    }
   }
   const result = await next({...request, input: {...input, blockId: landing.targetId}})
   if (result) {

@@ -1,6 +1,6 @@
 import {ChangeScope} from '@/data/api'
 import {orderKeysForInsert} from '@/data/mutators'
-import {topLevelBlockIdProp} from '@/data/properties'
+import {isCollapsedProp, topLevelBlockIdProp} from '@/data/properties'
 import {userPageBlockId} from '@/data/stateBlocks'
 import {captureMediaFromFiles} from '@/plugins/attachments/assetUpload'
 import {createContributor, ensureHumanContributor} from '@/plugins/contributors/profiles'
@@ -9,7 +9,7 @@ import {applyTheme} from '@/plugins/theme-toggle/theme'
 import {DEFAULT_THEME_ID_DARK, DEFAULT_THEME_ID_LIGHT} from '@/themeBootDefaults'
 import {captureAnchor} from '../anchor'
 import {annotationMarginOpenProp} from '../marginSchema'
-import {createThread, setThreadStatus} from '../threads'
+import {createThread, moveToOwnThread, setThreadStatus} from '../threads'
 
 const ROW_COUNT = 72
 const COMMENT_GROUP_ROW = 3
@@ -109,6 +109,15 @@ export async function seedAuthorStamps(parentId: string) {
     parentId: peerReply, content: 'A follow-up from automation.',
   })
   return {peerId, agentId: agent.id, selfId: userPageBlockId(workspaceId, repo.user.id)}
+}
+
+export async function moveFixtureCommentUnderCollapsedBlock(commentId: string, parentId: string) {
+  const repo = window.__omniliner?.repo
+  if (!repo) throw new Error('The local workspace has no repository')
+  const targetId = await repo.mutate.createChild({parentId, content: 'Hidden comment target'})
+  await repo.block(parentId).set(isCollapsedProp, true)
+  const threadId = await moveToOwnThread(repo, {commentId, targetId})
+  return {targetId, threadId}
 }
 
 export async function setFixtureAuthorPicture(profileId: string, present: boolean) {

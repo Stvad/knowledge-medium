@@ -266,8 +266,11 @@ describe('moveToOwnThread', () => {
   /** A page-level thread with a review point about C, which has a reply. */
   const reviewThread = async () => {
     const {threadId, commentId} = await createThread(repo, {targetId: 'page', anchor: null, comment: 'Overall'})
-    const point = await replyTo(repo, commentId!)
-    await repo.mutate.setContent({id: point, content: `About [this](((${C}))) and [[Other page]]`})
+    const point = await repo.mutate.createChild({
+      id: crypto.randomUUID(),
+      parentId: commentId!,
+      content: `About [this](((${C}))) and [[Other page]]`,
+    })
     const reply = await replyTo(repo, point)
     await repo.mutate.setContent({id: reply, content: 'Agreed'})
     return {threadId, overall: commentId!, point, reply}
@@ -285,6 +288,7 @@ describe('moveToOwnThread', () => {
     expect(threadAnchorOf(root)).toEqual({kind: 'block'})
     expect((await childrenOf(repo, moved)).map(child => child.id)).toEqual([point])
     expect((await repo.load(reply))!.parentId).toBe(point)
+    await repo.awaitProcessors()
     const oldSiblings = await childrenOf(repo, overall)
     expect(oldSiblings.map(child => child.content)).toEqual(['Before', `((${point}))`, 'After'])
     expect(oldSiblings[1].references).toEqual([{id: point, alias: point}])
