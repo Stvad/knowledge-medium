@@ -1,1 +1,1 @@
-export{ba as startupMetricsPlugin}from"../../../chunks/app-Da6REcFp.js";
+export{Ia as startupMetricsPlugin}from"../../../chunks/app-DIjdqrP9.js";

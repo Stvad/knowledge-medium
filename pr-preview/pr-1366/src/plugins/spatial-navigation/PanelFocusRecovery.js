@@ -1,1 +1,1 @@
-export{VC as PanelFocusRecovery}from"../../../chunks/app-Da6REcFp.js";
+export{PD as PanelFocusRecovery}from"../../../chunks/app-DIjdqrP9.js";
