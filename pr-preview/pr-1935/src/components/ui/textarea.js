@@ -1,0 +1,1 @@
+export{t as Textarea}from"../../../chunks/textarea-BM49RHcS.js";

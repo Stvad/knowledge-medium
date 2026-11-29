@@ -1,0 +1,1 @@
+export{bx as blockInfoPlugin}from"../../../chunks/app-D7J5BkKq.js";
