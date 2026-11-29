@@ -15,6 +15,7 @@ import {
   blockContextMenuItemsFacet,
   blockGutterItemsFacet,
   blockLayoutFacet,
+  shortcutSurfaceActivationsFacet,
 } from '@/extensions/blockInteraction.js'
 import {codeMirrorExtensionsFacet} from '@/editor/codeMirrorExtensions.js'
 import {markdownExtensionsFacet} from '@/markdown/extensions.js'
@@ -37,6 +38,7 @@ import {threadMarksMarkdownExtension} from './readHighlights.ts'
 import {quotedRangeLayoutContribution} from './quotedRange.tsx'
 import {quotedInFooterContribution} from './quotedIn.tsx'
 import {commentLinkNavigationContribution} from './commentLinks.ts'
+import {commentMoveActions, commentMoveActivation, commentMoveContext} from './commentMoveActions.ts'
 import {linkedCommentsPillContribution} from './linkedCommentsPill.tsx'
 import {threadNavigationContribution} from './threadNavigation.ts'
 import {nestedReadSelectionMenuContribution, readSelectionShortcutsMount} from './readSelectionUi.tsx'
@@ -62,7 +64,10 @@ export const annotationsPlugin: AppExtension = systemToggle({
   // question), whether or not the Backlinks plugin is on.
   backlinksDataExtension,
   actionContextsFacet.of(readSelectionContext, {source: SOURCE}),
+  actionContextsFacet.of(commentMoveContext, {source: SOURCE}),
   annotationActions.map(action => actionsFacet.of(action, {source: SOURCE})),
+  commentMoveActions.map(action => actionsFacet.of(action, {source: SOURCE})),
+  shortcutSurfaceActivationsFacet.of(commentMoveActivation, {source: SOURCE}),
   threadNavigationContribution,
   commentLinkNavigationContribution,
   appMountsFacet.of(readSelectionShortcutsMount, {source: SOURCE}),

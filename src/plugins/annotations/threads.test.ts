@@ -276,7 +276,7 @@ describe('moveToOwnThread', () => {
     return {threadId, overall: commentId!, point, reply}
   }
 
-  it('promotes a reply to a whole-block thread and leaves a reference at its old position, in one undo step', async () => {
+  it('promotes a reply to a whole-block thread and leaves an embed at its old position, in one undo step', async () => {
     const {overall, point, reply} = await reviewThread()
     await repo.mutate.createChild({parentId: overall, content: 'Before', position: {kind: 'first'}})
     await repo.mutate.createChild({parentId: overall, content: 'After'})
@@ -290,7 +290,7 @@ describe('moveToOwnThread', () => {
     expect((await repo.load(reply))!.parentId).toBe(point)
     await repo.awaitProcessors()
     const oldSiblings = await childrenOf(repo, overall)
-    expect(oldSiblings.map(child => child.content)).toEqual(['Before', `((${point}))`, 'After'])
+    expect(oldSiblings.map(child => child.content)).toEqual(['Before', `!((${point}))`, 'After'])
     expect(oldSiblings[1].references).toEqual([{id: point, alias: point}])
 
     expect(await repo.undo()).toBe(true)
@@ -309,7 +309,7 @@ describe('moveToOwnThread', () => {
     expect(threadStatusOf(root)).toBe('open')
     expect(await childContents(moved)).toEqual([`About [this](((${C}))) and [[Other page]]`])
     expect((await repo.load(reply))!.parentId).toBe(point)
-    expect(await childContents(overall)).toEqual([`((${point}))`])
+    expect(await childContents(overall)).toEqual([`!((${point}))`])
     expect(await threadsOf(C)).toEqual([moved])
 
     expect(await repo.undo()).toBe(true)
@@ -330,11 +330,11 @@ describe('moveToOwnThread', () => {
     await expect(moveToOwnThread(repo, {commentId: commentId!})).rejects.toThrow(ThreadRefusal)
   })
 
-  it('can retarget a standalone comment and keep its old reference', async () => {
+  it('can retarget a standalone comment and keep an embed in its old thread', async () => {
     const {threadId, commentId} = await createThread(repo, {targetId: 'page', anchor: null, comment: 'Alone'})
     const moved = await moveToOwnThread(repo, {commentId: commentId!, targetId: C})
     expect(threadTargetIdOf((await repo.load(moved))!)).toBe(C)
-    expect(await childContents(threadId)).toEqual([`((${commentId}))`])
+    expect(await childContents(threadId)).toEqual([`!((${commentId}))`])
   })
 
   it('can promote the only comment of a quoted thread to the whole block', async () => {
@@ -343,7 +343,7 @@ describe('moveToOwnThread', () => {
     const moved = await moveToOwnThread(repo, {commentId: commentId!})
     expect(threadAnchorOf((await repo.load(moved))!)).toEqual({kind: 'block'})
     expect(threadAnchorOf((await repo.load(threadId))!)).toEqual({kind: 'range', ...anchor})
-    expect(await childContents(threadId)).toEqual([`((${commentId}))`])
+    expect(await childContents(threadId)).toEqual([`!((${commentId}))`])
   })
 
   it('refuses its thread’s only comment where the root’s properties are child rows too', async () => {

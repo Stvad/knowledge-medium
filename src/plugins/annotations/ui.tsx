@@ -51,13 +51,16 @@ import {MarkdownContentRenderer} from '@/components/renderer/MarkdownContentRend
 import {isPanelRenderScopeId, surfaceOfRenderScopeId} from '@/utils/renderScope.js'
 import {firstLine, truncate} from '@/utils/string.js'
 import {showError} from '@/utils/toast.js'
+import {shortcutTitle, useActionKeyHints} from '@/shortcuts/actionKeyHints.js'
+import {dispatchActionWithDeps} from '@/shortcuts/runAction.js'
 import {recaptureAnchor, resolveAnchor, type RangeAnchor} from './anchor.ts'
 import {ANCHOR_BADGES, useAnchorState} from './anchorState.ts'
 import {composerReady, readSelectionGesturesIn, reportFailure, submitComposer} from './actions.ts'
 import {highlightRanges} from './highlights.ts'
 import {AnnotationSurfaceContext, type AnnotationSurface} from './surface.ts'
-import {goToComment, outlineLinkedBlocks} from './commentLinks.ts'
-import {pickCommentTarget} from './commentTargetPicker.tsx'
+import {COMMENT_CARD_KEY, inCard, isCommentCardRow} from './commentCard.ts'
+import {outlineLinkedBlocks} from './commentLinks.ts'
+import {COMMENT_MOVE_CONTEXT, OWN_THREAD_ACTION_ID, RETARGET_COMMENT_ACTION_ID, type CommentMoveDependencies} from './commentMoveActions.ts'
 import {deleteCommentFromCard} from './deleteComment.ts'
 import {annotationMarginOpenProp} from './marginSchema.ts'
 import {startComment} from './newComment.ts'
@@ -74,7 +77,7 @@ import {
   type ThreadAnchor,
 } from './schema.ts'
 import {drawsHighlight, pillCount, THREADS_FOR_BLOCK_QUERY, type HighlightThread, type ThreadSummary} from './summaries.ts'
-import {isThreadRefusal, moveToOwnThread, replyTo, setThreadStatus} from './threads.ts'
+import {isThreadRefusal, replyTo, setThreadStatus} from './threads.ts'
 import {
   activateThread,
   cardRenderScopeId,
@@ -95,19 +98,6 @@ import {
   type CardSurface,
   type ComposerState,
 } from './uiStore.ts'
-
-/** Set to the card's render scope on a card's nested surface; read by the
- *  root's header renderer, the per-comment actions and "Quoted in". */
-export const COMMENT_CARD_KEY = 'annotations.commentCard'
-
-/** A block of a thread's card, not of a surface nested in it. Block context is
- *  inherited, but every nested surface (an embed, a reference, a backlink
- *  entry under "Quoted in") sets a render scope of its own, so the card's
- *  blocks are those still in the card's. Breadcrumbs keep their surface's
- *  scope, so they are excluded by name. */
-export const inCard = (blockContext: Record<string, unknown> | undefined): boolean =>
-  typeof blockContext?.[COMMENT_CARD_KEY] === 'string' && blockContext[COMMENT_CARD_KEY] === blockContext.renderScopeId &&
-  blockContext.isBreadcrumb !== true
 
 const useReadOnly = (repo: Repo): boolean =>
   useSyncExternalStore(useCallback(onChange => repo.onReadOnlyChange(onChange), [repo]), () => repo.isReadOnly)
@@ -475,10 +465,16 @@ const useFocusNewComment = () => {
   return (id: string) => enterEditModeForBlock(uiStateBlock.repo.block(id), uiStateBlock, renderScopeId, {start: 0})
 }
 
-const ActionButton = ({onClick, children, bordered = false}: {onClick: () => void; children: ReactNode; bordered?: boolean}) => (
+const ActionButton = ({onClick, children, title, bordered = false}: {
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
+  children: ReactNode
+  title?: string
+  bordered?: boolean
+}) => (
   <button
     type="button"
-    onClick={event => { event.stopPropagation(); onClick() }}
+    title={title}
+    onClick={event => { event.stopPropagation(); onClick(event) }}
     className={bordered
       ? 'rounded border border-border px-2 py-1 text-xs text-foreground hover:bg-muted'
       : 'text-xs text-muted-foreground hover:text-foreground hover:underline'}
@@ -668,11 +664,9 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const highlights = useHighlightFeed(block, chain)
   const outlineLinked = useOutlineLinked(block)
   const author = useCommentAuthor(block)
-  const moveComment = async (targetId?: string | null) => {
-    if (targetId === null) return
-    await moveToOwnThread(block.repo, {commentId: block.id, targetId})
-    if (blockContext.panelId) await goToComment(block.repo, blockContext.panelId, block.id)
-  }
+  const uiStateBlock = useUIStateBlock()
+  const moveHints = useActionKeyHints(COMMENT_MOVE_CONTEXT)
+  const moveDeps: CommentMoveDependencies = {block, uiStateBlock, panelId: blockContext.panelId}
   return (
     <div className="w-full" {...outlineLinked}>
       <div data-comment-turn="" className={author?.isSelf ? 'border-s-[3px] border-primary ps-1.5' : undefined}>
@@ -683,8 +677,10 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
           <div className="flex flex-wrap gap-x-2 pb-0.5">
             <ActionButton onClick={() => replyTo(block.repo, block.id).then(focusNewComment).catch(reportFailure)}>Reply</ActionButton>
             <ActionButton onClick={() => deleteCommentFromCard(block).catch(reportFailure)}>Delete</ActionButton>
-            <ActionButton onClick={() => moveComment().catch(reportFailure)}>Own thread</ActionButton>
-            <ActionButton onClick={() => pickCommentTarget(block).then(moveComment).catch(reportFailure)}>Retarget comment</ActionButton>
+            <ActionButton title={shortcutTitle('Own thread', moveHints.get(OWN_THREAD_ACTION_ID))}
+              onClick={event => dispatchActionWithDeps(OWN_THREAD_ACTION_ID, moveDeps, event)}>Own thread</ActionButton>
+            <ActionButton title={shortcutTitle('Retarget comment', moveHints.get(RETARGET_COMMENT_ACTION_ID))}
+              onClick={event => dispatchActionWithDeps(RETARGET_COMMENT_ACTION_ID, moveDeps, event)}>Retarget comment</ActionButton>
           </div>
         )}
       </div>
@@ -719,15 +715,8 @@ const useOutlineLinked = (block: Block) => {
 
 const decorateComment = cachedContentDecorator(CommentActions, 'WithCommentActions')
 
-/** A property row, or a value row under one, belongs to its owner, not the
- *  thread: it is not a comment to reply to, delete or move. */
-const isPropertyRow = (ctx: BlockResolveContext): boolean => {
-  const data = ctx.block.peek()
-  return data?.isFieldForm === true || (!!data?.parentId && ctx.repo.block(data.parentId).peek()?.isFieldForm === true)
-}
-
 export const commentActionsContribution: BlockContentDecoratorContribution = ctx =>
-  inCard(ctx.blockContext) && !ctx.types.includes(THREAD_TYPE) && !isPropertyRow(ctx) ? decorateComment : null
+  isCommentCardRow(ctx) ? decorateComment : null
 
 // ──── Bullet menu ────
 

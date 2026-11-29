@@ -15,7 +15,7 @@ interface CommentTargetPickerProps {
 const CommentTargetPicker = ({workspaceId, suggested, exclude, resolve, cancel}: DialogContextProps<string> & CommentTargetPickerProps) =>
   <BlockSearchPicker
     title="Retarget comment"
-    description="Move this comment and its replies to a new thread on the block you pick. A link stays here."
+    description="Move this comment and its replies to a new thread on the block you pick. An embed stays here."
     placeholder="Find the block it is about…"
     workspaceId={workspaceId}
     excludeBlockIds={exclude}
