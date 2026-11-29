@@ -1,1 +1,1 @@
-export{Jr as extensionsSyncEffect,Yr as overridesEqual,Xr as readOverridesFromBlock,Zr as reconcileOverrides}from"../../../chunks/app-2Kn3c2w0.js";
+export{Jr as extensionsSyncEffect,Yr as overridesEqual,Xr as readOverridesFromBlock,Zr as reconcileOverrides}from"../../../chunks/app-2xvdAiwW.js";

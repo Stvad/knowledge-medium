@@ -1,1 +1,1 @@
-export{WM as Label}from"../../../chunks/app-2Kn3c2w0.js";
+export{WM as Label}from"../../../chunks/app-2xvdAiwW.js";

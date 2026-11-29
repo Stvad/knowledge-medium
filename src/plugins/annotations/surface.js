@@ -1,1 +1,1 @@
-export{r_ as AnnotationSurfaceContext,i_ as providedHere,a_ as useAnnotationSurface}from"../../../chunks/app-2Kn3c2w0.js";
+export{r_ as AnnotationSurfaceContext,i_ as providedHere,a_ as useAnnotationSurface}from"../../../chunks/app-2xvdAiwW.js";

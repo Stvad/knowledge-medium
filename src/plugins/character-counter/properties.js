@@ -1,1 +1,1 @@
-export{W3 as RAW_CHARACTER_COUNT_PROFILE_ID,G3 as WORDS_COUNT_PROFILE_ID,K3 as charExcludeProp,q3 as charLimitProp,J3 as charProfileProp,Y3 as charScopeProp}from"../../../chunks/app-2Kn3c2w0.js";
+export{W3 as RAW_CHARACTER_COUNT_PROFILE_ID,G3 as WORDS_COUNT_PROFILE_ID,K3 as charExcludeProp,q3 as charLimitProp,J3 as charProfileProp,Y3 as charScopeProp}from"../../../chunks/app-2xvdAiwW.js";
