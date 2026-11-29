@@ -6,9 +6,9 @@
  */
 import type { Block } from '@/data/block'
 import { ChangeScope } from '@/data/api'
-import { getAliases, getBlockTypes } from '@/data/properties.js'
+import { getBlockTypes } from '@/data/properties.js'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
-import { getOrCreateDailyNote, isValidDateAlias } from '@/plugins/daily-notes/dailyNotes'
+import { dailyNoteIsoFromRow, getOrCreateDailyNote, isValidDateAlias } from '@/plugins/daily-notes/dailyNotes'
 import type { BlockDateAdapter } from '@/plugins/daily-notes/blockDateAdapter.js'
 import { SRS_SM25_TYPE, srsNextReviewDateProp } from './schema.ts'
 
@@ -21,12 +21,10 @@ const dailyNoteIsoFromBlockId = async (
 ): Promise<string | null> => {
   const data = await block.repo.load(dailyNoteId)
   if (!data) return null
-  // Calendar-validity check (not shape-only): a daily-note row whose
-  // only date-shaped alias is e.g. `2026-13-01` would, under shape-only
-  // matching, feed bogus input to `addDaysIso` and roll over silently.
-  // Treat such rows as "no date" so scheduling refuses to act on them.
-  const aliasIso = getAliases(data).find(isValidDateAlias)
-  if (aliasIso) return aliasIso
+  // The shared read: a day that yielded its ISO name to another page is titled by its long
+  // form, so an alias or title scan finds no date and the card reads as unscheduled.
+  const iso = dailyNoteIsoFromRow(data)
+  if (iso) return iso
   const content = data.content.trim()
   return isValidDateAlias(content) ? content : null
 }
