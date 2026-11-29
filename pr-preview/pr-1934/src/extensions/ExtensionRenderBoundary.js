@@ -1,1 +1,0 @@
-export{gW as ExtensionRenderBoundary}from"../../chunks/app-DOPVze0Y.js";

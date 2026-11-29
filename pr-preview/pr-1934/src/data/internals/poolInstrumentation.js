@@ -1,1 +1,0 @@
-export{Y5 as instrumentAdapter}from"../../../chunks/app-DOPVze0Y.js";

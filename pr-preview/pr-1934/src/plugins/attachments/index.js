@@ -1,1 +1,0 @@
-export{fw as attachmentsPlugin}from"../../../chunks/app-DOPVze0Y.js";

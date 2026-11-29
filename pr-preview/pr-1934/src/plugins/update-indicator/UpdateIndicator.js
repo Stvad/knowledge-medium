@@ -1,1 +1,0 @@
-export{Ax as UpdateIndicator}from"../../../chunks/app-DOPVze0Y.js";

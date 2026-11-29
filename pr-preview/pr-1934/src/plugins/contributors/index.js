@@ -1,1 +1,0 @@
-export{__ as contributorsPlugin}from"../../../chunks/app-DOPVze0Y.js";

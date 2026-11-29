@@ -1,1 +1,0 @@
-export{JS as remarkWikilinks}from"../../../../../chunks/app-DOPVze0Y.js";

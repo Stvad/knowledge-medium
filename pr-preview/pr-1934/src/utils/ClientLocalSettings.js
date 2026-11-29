@@ -1,1 +1,0 @@
-export{fR as ClientLocalSettings,pR as clientLocalSettings}from"../../chunks/app-DOPVze0Y.js";

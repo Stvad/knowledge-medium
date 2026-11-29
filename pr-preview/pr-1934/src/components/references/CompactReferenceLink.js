@@ -1,1 +1,0 @@
-export{rP as CompactReferenceLink}from"../../../chunks/app-DOPVze0Y.js";

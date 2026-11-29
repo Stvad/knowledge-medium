@@ -1,1 +1,0 @@
-export{Az as BlockLoadingPlaceholder}from"../../chunks/app-DOPVze0Y.js";

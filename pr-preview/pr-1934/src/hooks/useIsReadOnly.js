@@ -1,1 +1,0 @@
-export{NC as useIsReadOnly}from"../../chunks/app-DOPVze0Y.js";

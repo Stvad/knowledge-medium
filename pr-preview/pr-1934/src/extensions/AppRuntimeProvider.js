@@ -1,1 +1,0 @@
-export{en as AppRuntimeProvider}from"../../chunks/app-DOPVze0Y.js";
