@@ -3,6 +3,7 @@ import {
   hashExtensionSource,
   loadApprovedExtension,
   readApproval,
+  type BeforeExtensionEvaluation,
   type CompileCache,
   type ExtensionModule,
 } from '@/extensions/compileExtensionModule.js'
@@ -51,8 +52,11 @@ export interface ExtensionLoadErrorReporter {
  *  carried on the status so a surface that only has the blockId (the global
  *  toast) can name the extension without re-walking the toggle tree. */
 export type ExtensionApprovalStatus =
-  | {kind: 'needs-approval'; name: string; liveHash: string}
-  | {kind: 'update-available'; name: string; liveHash: string; approvedHash: string}
+  {name: string; liveSource: string; liveHash: string} & (
+    | {kind: 'needs-approval'}
+    | {kind: 'imports-unpinned'; hasStaticUnpinnedImports: boolean}
+    | {kind: 'update-available'; approvedHash: string; importsUnpinned?: boolean}
+  )
 
 export interface ExtensionApprovalStatusReporter {
   (blockId: string, status: ExtensionApprovalStatus): void
@@ -67,10 +71,14 @@ export interface DynamicExtensionsOptions {
    *  module code never runs) and to tag enabled extensions with the
    *  right togglable boundary so the resolver can flip them at runtime
    *  without rebuilding the dynamic subtree. Defaults to an empty
-   *  map — every block resolves to "enabled" (since
-   *  `userExtensionToggle` forces `defaultEnabled: true`). */
+   *  map — every block resolves to disabled (`userExtensionToggle`
+   *  forces `defaultEnabled: false`), so nothing compiles without an
+   *  explicit `true`. */
   overrides?: Overrides
   errorReporter?: ExtensionLoadErrorReporter
+  logLoadError?: ExtensionLoadErrorReporter
+  beforeEvaluate?: BeforeExtensionEvaluation
+  onBlockLoaded?: (blockId: string) => void
   /** Reports the device-local trust status of enabled blocks that aren't
    *  running as-authored (needs-approval / update-available) so the
    *  settings UI can offer the right action. */
@@ -144,12 +152,20 @@ export const dynamicExtensionsExtension = (
     safeMode,
     overrides,
     errorReporter,
+    logLoadError = logBlockLoadError,
+    beforeEvaluate,
+    onBlockLoaded,
     approvalStatusReporter,
     cache,
     persistent,
     verifyLiveSource,
   } = options
   const effectiveOverrides: Overrides = overrides ?? new Map()
+  const reportError = (blockId: string, thrown: unknown) => {
+    const error = asError(thrown)
+    errorReporter?.(blockId, error)
+    logLoadError(blockId, error)
+  }
 
   // Gate 2 — device-local trust. Returns the runnable module, or null when
   // the block is enabled-by-intent but not currently runnable on this
@@ -167,23 +183,31 @@ export const dynamicExtensionsExtension = (
       approvalStatusReporter?.(block.id, {
         kind: 'needs-approval',
         name: extensionDisplayName(block),
+        liveSource: block.content,
         liveHash: await hashExtensionSource(block.content),
       })
       return null
     }
-    const liveHash = await hashExtensionSource(block.content)
-    if (liveHash !== approval.sourceHash) {
-      approvalStatusReporter?.(block.id, {
-        kind: 'update-available',
-        name: extensionDisplayName(block),
-        liveHash,
-        approvedHash: approval.sourceHash,
-      })
+    let hasStaticUnpinnedImports: boolean | undefined
+    try {
+      const loaded = await loadApprovedExtension(block.id, approval, cache, persistent, record => {
+        hasStaticUnpinnedImports = record.hasStaticUnpinnedImports ?? false
+      }, beforeEvaluate)
+      return loaded.module
+    } finally {
+      if (approvalStatusReporter) {
+        const liveHash = await hashExtensionSource(block.content)
+        const revision = {name: extensionDisplayName(block), liveSource: block.content, liveHash}
+        if (liveHash !== approval.sourceHash) {
+          approvalStatusReporter(block.id, {
+            ...revision, kind: 'update-available', approvedHash: approval.sourceHash,
+            importsUnpinned: hasStaticUnpinnedImports !== undefined,
+          })
+        } else if (hasStaticUnpinnedImports !== undefined) {
+          approvalStatusReporter(block.id, {...revision, kind: 'imports-unpinned', hasStaticUnpinnedImports})
+        }
+      }
     }
-    // Run the PINNED approved output — never the (possibly drifted) live
-    // content. This is the #67 guarantee: a synced source change can't
-    // execute here until it's explicitly re-approved on this device.
-    return (await loadApprovedExtension(block.id, approval, cache, persistent)).module
   }
 
   let extensionBlocks: BlockData[]
@@ -234,10 +258,11 @@ export const dynamicExtensionsExtension = (
       }
       const exported = module.default as AppExtension
       const handle = userExtensionToggle(block)
-      const validated = validateAndPrefix(handle.of(exported), block.id, errorReporter)
+      const validated = validateAndPrefix(handle.of(exported), block.id, reportError, beforeEvaluate)
+      onBlockLoaded?.(block.id)
       collected.push(validated ?? shell.of([]))
     } catch (error) {
-      reportBlockLoadError(errorReporter, block.id, error)
+      reportError(block.id, error)
       collected.push(shell.of([]))
     }
   }
@@ -267,14 +292,15 @@ export const dynamicExtensionsExtension = (
 const validateAndPrefix = (
   extension: AppExtension,
   blockId: string,
-  errorReporter?: ExtensionLoadErrorReporter,
+  errorReporter: (blockId: string, error: unknown) => void,
+  beforeEvaluate?: BeforeExtensionEvaluation,
 ): AppExtension => {
   if (extension === null || extension === undefined || extension === false) {
     return null
   }
 
   if (Array.isArray(extension)) {
-    const mapped = extension.map((child) => validateAndPrefix(child, blockId, errorReporter))
+    const mapped = extension.map((child) => validateAndPrefix(child, blockId, errorReporter, beforeEvaluate))
     const boundary = getBoundary(extension)
     if (boundary) attachBoundary(mapped, boundary)
     return mapped
@@ -292,19 +318,20 @@ const validateAndPrefix = (
     // synchronous one, recovering to `null` (pruned, per the nullish grammar).
     return async (context) => {
       try {
+        if (beforeEvaluate) await beforeEvaluate()
         const inner = await (extension as (
           ctx: typeof context,
         ) => AppExtension | Promise<AppExtension>)(context)
-        return validateAndPrefix(inner, blockId, errorReporter)
+        return validateAndPrefix(inner, blockId, errorReporter, beforeEvaluate)
       } catch (error) {
-        reportBlockLoadError(errorReporter, blockId, error)
+        errorReporter(blockId, error)
         return null
       }
     }
   }
 
   if (isFacetContribution(extension)) {
-    return prefixContributionSource(extension, blockId, errorReporter)
+    return prefixContributionSource(extension, blockId, errorReporter, beforeEvaluate)
   }
 
   throw new Error(
@@ -312,6 +339,15 @@ const validateAndPrefix = (
     `Expected a FacetContribution, an array of AppExtension, a function returning AppExtension, ` +
     `or null/undefined/false.`,
   )
+}
+
+const extensionContributionSource = (blockId: string): string => `block:${blockId}`
+
+/** Matches only the complete block ID in `block:<id>` or `block:<id>/…`. */
+export const isExtensionContribution = (source: unknown, blockId: string): boolean => {
+  if (typeof source !== 'string') return false
+  const prefix = extensionContributionSource(blockId)
+  return source === prefix || source.startsWith(`${prefix}/`)
 }
 
 /** Prefix the contribution's `source` with `block:<id>` (composing
@@ -325,9 +361,10 @@ const validateAndPrefix = (
 const prefixContributionSource = (
   contribution: FacetContribution<unknown>,
   blockId: string,
-  errorReporter?: ExtensionLoadErrorReporter,
+  errorReporter: (blockId: string, error: unknown) => void,
+  beforeEvaluate?: BeforeExtensionEvaluation,
 ): FacetContribution<unknown> => {
-  const blockSource = `block:${blockId}`
+  const blockSource = extensionContributionSource(blockId)
   const composed = contribution.source
     ? `${blockSource}/${contribution.source}`
     : blockSource
@@ -344,24 +381,21 @@ const prefixContributionSource = (
     source: composed,
   }
   if (contribution.enables !== undefined) {
-    result.enables = validateAndPrefix(contribution.enables, blockId, errorReporter)
+    result.enables = validateAndPrefix(contribution.enables, blockId, errorReporter, beforeEvaluate)
   }
   return result
 }
 
-/** Wrap a thrown block-load failure to an Error, attribute it to the block via
- *  `errorReporter`, and log it. Shared by the loader's synchronous per-block
- *  catch and the deferred function-export wrapper so the error-coercion idiom
- *  and the log-message wording live in one place (they'd otherwise silently
- *  drift). The caller owns recovery (push a shell vs. return null). */
-const reportBlockLoadError = (
-  errorReporter: ExtensionLoadErrorReporter | undefined,
-  blockId: string,
-  error: unknown,
-): void => {
-  const wrapped = error instanceof Error ? error : new Error(String(error))
-  errorReporter?.(blockId, wrapped)
-  console.error(`Failed to load extension block ${blockId}`, wrapped)
+function asError(error: unknown): Error {
+  try {
+    return error instanceof Error ? error : new Error(String(error))
+  } catch {
+    return new Error('Extension threw a value without an error message')
+  }
+}
+
+const logBlockLoadError: ExtensionLoadErrorReporter = (blockId, error) => {
+  console.error(`Failed to load extension block ${blockId}`, error)
 }
 
 const describeShape = (value: unknown): string => {

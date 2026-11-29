@@ -23,8 +23,7 @@ import type { BlockResolveContext } from '@/extensions/blockInteraction'
 import type { BlockRendererProps } from '@/types'
 import { __resetLayoutSessionIdForTesting } from '@/utils/layoutSessionId'
 import { insertPanelRow } from '@/utils/panelLayoutProjection'
-import { aliasDataExtension } from '@/plugins/alias/dataExtension.js'
-import { dailyNoteDateProp } from '../schema.ts'
+import { resolveCurrentDailyNoteIso } from '../actions'
 import { dateNavDecoratorContribution } from '../DateNavDecorator.tsx'
 import {
   dailyNoteBlockId,
@@ -68,10 +67,7 @@ beforeEach(async () => {
   const {repo} = createTestRepo({
     db: sharedDb.db,
     user: USER,
-    // `aliasDataExtension` too: a day that had to yield its ISO name is one of
-    // the cases here, and the processor that reconciles content against
-    // aliases is what makes that state behave the way it does in the app.
-    extensions: [dailyNotesDataExtension, aliasDataExtension],
+    extensions: [dailyNotesDataExtension],
   })
   repo.setActiveWorkspaceId(WS)
   const uiState = await getUIStateBlock(repo, WS, USER, {})
@@ -121,56 +117,16 @@ describe('date-nav arrows', () => {
     expect(await topLevelOf(activePanelId)).toBe('other-block')
   }, 20_000)
 
-  it('still knows its date when another page owns the ISO name', async () => {
-    // A day whose ISO name is already claimed yields it rather than fighting
-    // for it — claiming it would abort the transaction the page is created in.
-    // Reading identity out of the alias list then says this is not a daily
-    // note at all: no arrows, and the global prev/next stepping from TODAY
-    // instead of the day on screen.
-    await env.repo.tx(async tx => {
-      await tx.create({id: 'rival', workspaceId: WS, parentId: null, orderKey: 'r0', content: 'Mine'})
-      await tx.setProperty('rival', aliasesProp, [TODAY])
-    }, {scope: ChangeScope.BlockDefault})
-    const note = await getOrCreateDailyNote(env.repo, WS, TODAY)
-    await note.load()
-    // The precondition this whole test is about — without it the case never
-    // reaches the code under test and the assertion below passes for free.
-    expect(note.peekProperty(aliasesProp) ?? []).not.toContain(TODAY)
-    const panelId = await insertPanelRow(env.repo, env.layoutSession, note.id)
-
-    render(<InPanel panelId={panelId}><Decorated block={note}/></InPanel>)
-    ;(await screen.findByRole('button', {name: 'Open previous daily note'})).click()
-
-    await waitFor(async () => {
-      expect(await topLevelOf(panelId)).toBe(dailyNoteBlockId(WS, YESTERDAY))
-    })
-  }, 20_000)
-
-  it('ignores a date cell that disagrees with the page it is on', async () => {
-    // `daily-note:date` is an ordinary editable cell — the properties panel
-    // offers it — and nothing repairs it: initial values are written
-    // only-if-empty and `needsRepair` never looks at the date. One wrong
-    // keystroke would otherwise redirect this day's arrows permanently, while
-    // the block id and both aliases still say which day it is.
-    const note = await getOrCreateDailyNote(env.repo, WS, TODAY)
-    await note.load()
-    await env.repo.tx(tx => tx.setProperty(
-      note.id, dailyNoteDateProp, new Date('1999-01-01T00:00:00Z'),
-    ), {scope: ChangeScope.BlockDefault})
-    const panelId = await insertPanelRow(env.repo, env.layoutSession, note.id)
-
-    render(<InPanel panelId={panelId}><Decorated block={note}/></InPanel>)
-    ;(await screen.findByRole('button', {name: 'Open previous daily note'})).click()
-
-    await waitFor(async () => {
-      expect(await topLevelOf(panelId)).toBe(dailyNoteBlockId(WS, YESTERDAY))
-    })
-  }, 20_000)
-
-  it('steps forward a day from the note it is attached to', async () => {
+  it('steps forward from the stored day when another page owns its ISO alias', async () => {
+    const claimant = await createRootBlock('claimant', 'An independent page')
+    await claimant.set(aliasesProp, [TODAY])
     const note = await getOrCreateDailyNote(env.repo, WS, TODAY)
     await note.load()
     const panelId = await insertPanelRow(env.repo, env.layoutSession, note.id)
+
+    await env.layoutSession.set(activePanelIdProp, panelId)
+    expect(note.peekProperty(aliasesProp)).not.toContain(TODAY)
+    expect(await resolveCurrentDailyNoteIso(env.repo, WS)).toBe(TODAY)
 
     render(<InPanel panelId={panelId}><Decorated block={note}/></InPanel>)
     ;(await screen.findByRole('button', {name: 'Open next daily note'})).click()

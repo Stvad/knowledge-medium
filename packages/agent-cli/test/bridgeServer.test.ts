@@ -7,7 +7,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import net from 'node:net'
-import { UNKNOWN_TOKEN_MARKER } from '../src/protocol.js'
+import { TAB_CONNECTED_EVENT_TYPE, UNKNOWN_TOKEN_MARKER } from '../src/protocol.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const serverScript = path.resolve(here, '../dist/server.js')
@@ -92,10 +92,11 @@ const bridgeSpawnSpec = (port: number, env: Record<string, string>) => ({
  *  shared server's fixed-at-startup env can't apply without a restart. */
 const spawnBridgeServer = async (
   env: Record<string, string>,
+  nodeArgs: string[] = [],
 ): Promise<{baseUrl: string, stop: () => Promise<void>}> => {
   const port = await pickPort()
   const spec = bridgeSpawnSpec(port, env)
-  const proc = spawn(process.execPath, spec.args, {env: {...process.env, ...spec.env}, stdio: [...spec.stdio]})
+  const proc = spawn(process.execPath, [...nodeArgs, ...spec.args], {env: {...process.env, ...spec.env}, stdio: [...spec.stdio]})
   await waitForReady(port)
   return {
     baseUrl: `http://127.0.0.1:${port}`,
@@ -348,6 +349,68 @@ describe('agent runtime bridge', () => {
     await (await fetch(`${url}/runtime/commands/${id}`, {headers: {authorization: 'Bearer TOKEN-A'}})).json() as {
       status: string, result?: {ok: boolean, value?: unknown, error?: {message: string}},
     }
+
+  const expiryMs = 1000
+  it.each([
+    {phase: 'pending', waitMs: 60_000, expected: 'ClientGone'},
+    {phase: 'delivered', waitMs: 60_000, expected: '404'},
+    {phase: 'pending', waitMs: expiryMs, expected: 'pending'},
+  ] as const)('answers $expected after an early expiry wake for a $phase command (wait $waitMs ms)', async ({phase, waitMs, expected}) => {
+    const server = await spawnBridgeServer({
+      AGENT_RUNTIME_BRIDGE_SECRET: bridgeSecret,
+      AGENT_RUNTIME_CLIENT_TTL_MS: String(expiryMs),
+      AGENT_RUNTIME_INFLIGHT_COMMAND_TTL_MS: String(expiryMs),
+    }, ['--import', fileURLToPath(new URL('./bridgeEarlyWake.mjs', import.meta.url))])
+    try {
+      await registerClient('alice-tab', {tokens: [{token: 'TOKEN-A'}]}, server.baseUrl)
+      const headers = {authorization: 'Bearer TOKEN-A'}
+      const submitted = await fetch(`${server.baseUrl}/runtime/commands`, {
+        method: 'POST', headers: {...headers, 'content-type': 'application/json'}, body: JSON.stringify({type: 'ping'}),
+      })
+      expect(submitted.status).toBe(202)
+      const {id} = await submitted.json()
+      if (phase === 'delivered') {
+        const next = await fetch(`${server.baseUrl}/runtime/commands/next?clientId=alice-tab`, {headers: bridgeHeaders})
+        expect((await next.json()).commandId).toBe(id)
+      }
+      const response = await fetch(`${server.baseUrl}/runtime/commands/${id}?timeoutMs=${waitMs}`, {
+        headers, signal: AbortSignal.timeout(5000),
+      })
+      if (expected === 'ClientGone') {
+        expect(await response.json()).toMatchObject({status: 'failed', result: {error: {name: 'ClientGone'}}})
+      } else if (expected === '404') {
+        expect(response.status).toBe(404)
+      } else {
+        expect(await response.json()).toMatchObject({status: 'pending', result: null})
+      }
+    } finally {
+      await server.stop()
+    }
+  }, 20_000)
+
+  it('returns the finished result to a waiting reader while ordinary status reads stay immediate', async () => {
+    await registerClient('alice-tab', {tokens: [{token: 'TOKEN-A'}]})
+    const id = await deliverPing()
+    const waitForResult = () => fetch(`${baseUrl}/runtime/commands/${id}?timeoutMs=60000`, {
+      headers: {authorization: 'Bearer TOKEN-A'},
+      signal: AbortSignal.timeout(3000),
+    }).then(response => response.json())
+    const waiting = waitForResult()
+    const unauthorized = await fetch(`${baseUrl}/runtime/commands/${id}?timeoutMs=60000`, {
+      headers: {authorization: 'Bearer TOKEN-B'},
+      signal: AbortSignal.timeout(3000),
+    })
+    expect(unauthorized.status).toBe(401)
+    expect((await statusOf(id)).status).toBe('delivered')
+    await fetch(`${baseUrl}/runtime/commands/${id}/result`, {
+      method: 'POST',
+      headers: {'content-type': 'application/json', ...bridgeHeaders, 'x-agent-runtime-client-id': 'alice-tab'},
+      body: JSON.stringify({ok: true, value: 'pong'}),
+    })
+    const done = await waiting
+    expect(done).toMatchObject({status: 'completed', result: {ok: true, value: 'pong'}})
+    expect(await waitForResult()).toEqual(done)
+  })
 
   it('reports a command completed only once its whole result has arrived', async () => {
     await registerClient('alice-tab', {tokens: [{token: 'TOKEN-A', label: 'cli', userId: 'alice'}]})
@@ -705,12 +768,20 @@ describe('a token belongs to its user, not to a workspace', () => {
     })
     const {id} = await response.json()
 
+    const waiting = fetch(`${baseUrl}/runtime/commands/${id}?timeoutMs=60000`, {
+      headers: {authorization: 'Bearer TOKEN-A'},
+      signal: AbortSignal.timeout(3000),
+    }).then(response => response.json())
+    // A shorter wait expires with the pending snapshot; the command stays queued.
+    const pending = await fetch(`${baseUrl}/runtime/commands/${id}?timeoutMs=10`, {
+      headers: {authorization: 'Bearer TOKEN-A'},
+    })
+    expect((await pending.json()).status).toBe('pending')
+
     // Revoked in the app: the tab's next registration no longer lists it.
     await registerClient('alice-ws-1', {audience: {userId: 'alice', workspaceId: 'ws-1'}, tokens: []})
 
-    const status = await (await fetch(`${baseUrl}/runtime/commands/${id}`, {
-      headers: {authorization: 'Bearer TOKEN-A'},
-    })).json()
+    const status = await waiting
     expect(status.status).toBe('failed')
     expect(await nextFor('alice-ws-1')).toBeNull()
   })
@@ -805,6 +876,11 @@ describe('events channel', () => {
       headers: {authorization: `Bearer ${token}`},
     })
 
+  // A tab's first registration also announces it (TAB_CONNECTED_EVENT_TYPE);
+  // the tests about what tabs post read past that.
+  type EventEntry = {clientId: string, event: {type: string, watcher?: string}}
+  const posted = (events: EventEntry[]) => events.filter(entry => entry.event.type !== TAB_CONNECTED_EVENT_TYPE)
+
   const registerAlice = () => registerClient('alice-tab', {
     audience: {userId: 'alice', workspaceId: 'ws-1'},
     tokens: [{token: 'TOKEN-A', label: 'cli', userId: 'alice', workspaceId: 'ws-1'}],
@@ -826,7 +902,7 @@ describe('events channel', () => {
     await registerAlice()
 
     const bootstrap = await nextEvents('TOKEN-A').then(response => response.json())
-    expect(bootstrap).toEqual({events: [], nextSeq: 0})
+    expect(bootstrap.events).toEqual([])
 
     // Park a long-poll, then push — the waiter must wake with the event.
     const parked = nextEvents('TOKEN-A', `?afterSeq=${bootstrap.nextSeq}&timeoutMs=5000`)
@@ -834,13 +910,13 @@ describe('events channel', () => {
     expect(posted.status).toBe(202)
 
     const body = await (await parked).json()
-    expect(body.nextSeq).toBe(1)
+    expect(body.nextSeq).toBe(bootstrap.nextSeq + 1)
     expect(body.events).toHaveLength(1)
     expect(body.events[0].event).toMatchObject({type: 'watcher-settled', watcher: 'claude-mentions'})
     expect(body.events[0].clientId).toBe('alice-tab')
 
     // Cursor advanced: nothing new to read.
-    const drained = await nextEvents('TOKEN-A', '?afterSeq=1&timeoutMs=100').then(response => response.json())
+    const drained = await nextEvents('TOKEN-A', `?afterSeq=${body.nextSeq}&timeoutMs=100`).then(response => response.json())
     expect(drained.events).toEqual([])
   })
 
@@ -850,8 +926,8 @@ describe('events channel', () => {
     await postEvent('alice-tab', {type: 'watcher-settled', watcher: 'w2'})
 
     const body = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events.map((entry: {event: {watcher: string}}) => entry.event.watcher)).toEqual(['w1', 'w2'])
-    expect(body.nextSeq).toBe(2)
+    expect(posted(body.events).map(entry => entry.event.watcher)).toEqual(['w1', 'w2'])
+    expect(body.nextSeq).toBe(3)
   })
 
   it('isolates event streams by user', async () => {
@@ -864,9 +940,9 @@ describe('events channel', () => {
     await postEvent('alice-tab', {type: 'watcher-settled', watcher: 'alice-only'})
 
     const bob = await nextEvents('TOKEN-B', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(bob.events).toEqual([])
+    expect(posted(bob.events)).toEqual([])
     const alice = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(alice.events).toHaveLength(1)
+    expect(posted(alice.events)).toHaveLength(1)
   })
 
   // The tab that holds the token is not necessarily the one whose watchers
@@ -881,7 +957,7 @@ describe('events channel', () => {
     await postEvent('alice-ws-2-tab', {type: 'watcher-settled', watcher: 'from-ws-2'})
 
     const body = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events.map((entry: {event: {watcher: string}}) => entry.event.watcher)).toEqual(['from-ws-2'])
+    expect(posted(body.events).map(entry => entry.event.watcher)).toEqual(['from-ws-2'])
   })
 
   // Local-only user ids are the typed name, so two browser profiles can share
@@ -897,7 +973,20 @@ describe('events channel', () => {
     await postEvent('profile-2-tab', {type: 'watcher-settled', watcher: 'profile-2-only'})
 
     const body = await nextEvents('TOKEN-P1', '?afterSeq=0&timeoutMs=100').then(response => response.json())
-    expect(body.events).toEqual([])
+    expect(posted(body.events)).toEqual([])
+  })
+
+  it('tells each listed token\'s stream when a new tab connects, and not when a known tab re-registers', async () => {
+    await registerAlice()
+    await registerAlice() // a known tab re-registering (focus, token change) is not a new tab
+    await registerClient('bob-tab', {
+      audience: {userId: 'bob', workspaceId: 'ws-2'},
+      tokens: [{token: 'TOKEN-B', label: 'cli', userId: 'bob', workspaceId: 'ws-2'}],
+    })
+
+    const alice = await nextEvents('TOKEN-A', '?afterSeq=0&timeoutMs=100').then(response => response.json())
+    expect(alice.events.map((entry: EventEntry) => [entry.clientId, entry.event.type]))
+      .toEqual([['alice-tab', TAB_CONNECTED_EVENT_TYPE]])
   })
 
   it('flags a stale cursor after a bridge restart instead of parking forever', async () => {
@@ -905,7 +994,7 @@ describe('events channel', () => {
     // Fresh server state (per-test reset): a cursor from a previous
     // bridge lifetime points past the tail.
     const body = await nextEvents('TOKEN-A', '?afterSeq=41&timeoutMs=100').then(response => response.json())
-    expect(body).toEqual({events: [], nextSeq: 0, reset: true})
+    expect(body).toEqual({events: [], nextSeq: 1, reset: true})
   })
 
   it('rejects event reads without a token', async () => {

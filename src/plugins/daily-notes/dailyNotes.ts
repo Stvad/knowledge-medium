@@ -1,19 +1,17 @@
-import { ChangeScope, type BlockData, type Tx, type TypeRegistrySnapshot } from '@/data/api'
+import { ChangeScope, propertyValue, type AnyPropertyAssignment, type BlockData, type Tx, type TypeRegistrySnapshot } from '@/data/api'
 import { DeterministicIdCrossWorkspaceError } from '@/data/api/errors'
 import { Block } from '@/data/block'
+import { prepareTypeTags } from '@/data/typeTagger'
 import { classifyOccupant, derivedBlockId } from '@/data/derivedIds'
 import { getOrCreateKernelPage, kernelPageBlockId, type KernelPageSpec } from '@/data/kernelPage'
 import type { Repo } from '@/data/repo'
-import { aliasesProp, hasBlockType } from '@/data/properties'
+import { aliasesProp, getAliases, hasBlockType } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
 import { keyAtEnd } from '@/data/orderKey'
 import { appendDerivedAliasClaims } from '@/data/aliasClaim'
-import {
-  createOrRestoreTargetBlock,
-  partitionClaimableAliases,
-  restorePropertiesStrippingAliases,
-} from '@/data/targets'
-import { dailyPageAliases, formatIsoDate } from '@/utils/dailyPage'
+import { createOrRestoreTargetBlock, partitionClaimableAliases, restorePropertiesStrippingAliases } from '@/data/targets'
+import { decodeRowProperty, safeDecodeRowProperty } from '@/data/rowProperty'
+import { formatRoamDate, formatIsoDate, isIsoDayShape, isValidIsoDay } from '@/utils/dailyPage'
 import { DAILY_NOTE_TYPE, dailyNoteDateProp } from './schema.ts'
 
 /** Build the indexable `Date` stored on `dailyNoteDateProp`. The
@@ -39,6 +37,9 @@ export const dailyNoteDateValue = (iso: string): Date => {
   }
   return d
 }
+
+export const dailyNoteTitle = (iso: string): string =>
+  formatRoamDate(dailyNoteDateValue(iso), 'UTC')
 
 // Namespace UUIDs — fixed constants so two clients computing the same
 // (workspaceId, isoDate) pair derive the same block id even before any
@@ -81,17 +82,9 @@ const dailyNoteCreatedAt = (iso: string): number => {
 }
 
 export const addDaysIso = (iso: string, days: number): string => {
-  const {year, month, day} = parseIsoParts(iso)
-  return formatIsoDate(new Date(year, month - 1, day + days))
-}
-
-// Build the Date used to render display aliases. Uses local-midnight
-// of the same calendar day so dailyPageAliases — which reads
-// .getDate() / .getMonth() in local TZ — produces "April 28th, 2026"
-// for iso="2026-04-28" regardless of the user's timezone.
-const dailyNoteLocalDate = (iso: string): Date => {
-  const {year, month, day} = parseIsoParts(iso)
-  return new Date(year, month - 1, day)
+  const date = dailyNoteDateValue(iso)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().split('T')[0]!
 }
 
 const stringListProperty = (value: unknown): string[] =>
@@ -102,7 +95,11 @@ const stringListProperty = (value: unknown): string[] =>
 const includesAll = (existing: readonly string[], expected: readonly string[]): boolean =>
   expected.every(value => existing.includes(value))
 
-const mergeStrings = (values: readonly string[]): string[] => Array.from(new Set(values))
+const appendMissing = (held: readonly string[], required: readonly string[]): string[] =>
+  [...held, ...required.filter(item => !held.includes(item))]
+
+const canExtendLiveAliases = (held: readonly string[], claimable: readonly string[]): boolean =>
+  claimable.length > held.length && includesAll(claimable, held)
 
 /** Get-or-create the workspace's Journal page.
  *
@@ -138,190 +135,97 @@ const dailyNoteOrderKey = (iso: string): string => {
   return `${reverseYear}-${reverseMonth}-${reverseDay}`
 }
 
-/** Get-or-create today's daily note. Two clients calling concurrently
- *  with the same (workspaceId, iso) write to the same row, so the
- *  daily note never duplicates even when both are offline at boot.
- *
- *  On a soft-deleted row we resurrect rather than recreate from
- *  scratch — the row's content + descendant subtree may carry edits
- *  the user wants back. We also re-link to the journal because the
- *  resurrected row's parent_id may have drifted; `tx.move` sets it
- *  cleanly.
- *
- *  Runs under `repo.undoGroup`: journal bootstrap + note create/repair
- *  can be two txs — one undo entry for the pair, for every caller
- *  (callers handing us their own group facade fold us into theirs).
- *
- *  NOT a kernel page, though it looks like one and the Journal above IS
- *  one. The difference is that this row has a SECOND writer at the same
- *  derived id: `ensureDailyNoteTarget` materialises it seat-shaped at
- *  workspace root (content = iso, aliases = [iso]) when a `[[2026-07-24]]`
- *  reference resolves before anyone opened the day. So the "repair" branch
- *  below is not maintenance — it is the promotion of a seat-shaped row into
- *  a note-shaped one, which is why it checks `parentId`/`orderKey` and
- *  MERGES aliases rather than replacing them. A kernel page has one writer
- *  and one shape and can never grow those checks, so folding this into
- *  `getOrCreateKernelPage` would park seat-reconciliation behind a flag its
- *  other callers can't reach. */
+const dailyNoteShape = (workspaceId: string, iso: string) => {
+  const date = dailyNoteDateValue(iso)
+  const title = dailyNoteTitle(iso)
+  return {id: dailyNoteBlockId(workspaceId, iso), date, title, aliases: [title, iso], orderKey: dailyNoteOrderKey(iso)}
+}
+
+type DailyNoteShape = ReturnType<typeof dailyNoteShape>
+
+const checkNoteWorkspace = (row: BlockData, workspaceId: string) => {
+  if (classifyOccupant(row, {workspaceId}).verdict === 'foreign') {
+    throw new DeterministicIdCrossWorkspaceError(row.id, row.workspaceId, workspaceId)
+  }
+}
+
+const noteIsReady = (row: BlockData, shape: DailyNoteShape, parentId: string | null) =>
+  row.parentId === parentId && row.orderKey === shape.orderKey &&
+  hasBlockType(row, PAGE_TYPE) && hasBlockType(row, DAILY_NOTE_TYPE) &&
+  includesAll(stringListProperty(row.properties[aliasesProp.name]), shape.aliases) &&
+  row.properties[dailyNoteDateProp.name] === shape.date.toISOString()
+
+/** A property write may precede eager Journal bootstrap. A note can live at
+ *  the root until navigation files it. Minting the shared Journal inside the
+ *  property edit would let undo remove a container used by other devices.
+ *  Undo can tombstone a newly created note with later synced children; reopening the day reveals them.
+ *  The canonical note can exist even when another page owns its date alias. */
+export const getOrCreateDailyNoteInTx = async (
+  tx: Tx, snapshot: TypeRegistrySnapshot, workspaceId: string, iso: string,
+): Promise<string> => {
+  const shape = dailyNoteShape(workspaceId, iso)
+  const {id, date, title, aliases, orderKey} = shape
+  const journal = await tx.get(journalBlockId(workspaceId))
+  if (journal) checkNoteWorkspace(journal, workspaceId)
+  const parentId = journal && !journal.deleted ? journal.id : null
+  const existing = await tx.get(id)
+  if (existing) {
+    checkNoteWorkspace(existing, workspaceId)
+    if (noteIsReady(existing, shape, parentId) && !existing.deleted) return id
+    const storedDate = existing.properties[dailyNoteDateProp.name]
+    if (storedDate !== undefined && storedDate !== date.toISOString()) {
+      throw new Error(`Cannot use the daily note for ${iso}: its stored date differs`)
+    }
+  }
+  if (existing) {
+    if (existing.deleted) {
+      const properties = await restorePropertiesStrippingAliases(tx, id)
+      await tx.restore(id, {properties})
+    }
+    if (existing.parentId !== parentId || existing.orderKey !== orderKey) {
+      await tx.move(id, {parentId, orderKey}, {skipMetadata: true})
+    }
+  } else {
+    await tx.create({id, workspaceId, parentId, orderKey, content: title}, {systemMint: true})
+  }
+  const tags = (await prepareTypeTags(tx, snapshot, id, [PAGE_TYPE, DAILY_NOTE_TYPE]))!
+  const heldAliases = existing ? decodeRowProperty(existing, aliasesProp) : []
+  const live = existing && !existing.deleted
+  const set: AnyPropertyAssignment[] = []
+  if (!live || tags.changed) set.push(tags.assignment)
+  if (!live || !includesAll(heldAliases, aliases)) {
+    const wanted = appendMissing(heldAliases, aliases)
+    const claimable = await partitionClaimableAliases(tx, id, wanted, workspaceId)
+    if (!live || canExtendLiveAliases(heldAliases, claimable)) {
+      set.push(propertyValue(aliasesProp, claimable))
+    }
+  }
+  if (!live || existing.properties[dailyNoteDateProp.name] === undefined) {
+    set.push(propertyValue(dailyNoteDateProp, date))
+  }
+  // Conversion runs after the materializer, so create the new note's value children here.
+  if (set.length) await tx.setProperties(id, {set})
+  return id
+}
+
+/** Daily notes reconcile speculative date seats. Keep that policy outside getOrCreateKernelPage.
+ *  The Journal bootstraps outside the undoable note edit. A fully shaped
+ *  live note is a read-only fast path, including when reopened offline. */
 export const getOrCreateDailyNote = async (
-  repo: Repo,
-  workspaceId: string,
-  iso: string,
-  /** Describes the note's own create / repair txs (the agent bridge marks its
-   *  writes this way); the Journal bootstrap keeps its own. */
-  {description}: {description?: string} = {},
+  repo: Repo, workspaceId: string, iso: string, {description}: {description?: string} = {},
 ): Promise<Block> => repo.undoGroup(async repo => {
-  const id = dailyNoteBlockId(workspaceId, iso)
-  const orderKey = dailyNoteOrderKey(iso)
-  const [longLabel, isoLabel] = dailyPageAliases(dailyNoteLocalDate(iso))
-  const dailyAliases = [longLabel, isoLabel]
-  const dateValue = dailyNoteDateValue(iso)
-
-  /** Same guard, and the same reasoning, as `getOrCreateKernelPage`'s: neither
-   *  read below is workspace-scoped (`repo.load` and `tx.get` both select on id
-   *  alone), and what they feed rewrites aliases and types, resurrects
-   *  tombstones, and — uniquely here — `tx.move`s the row under THIS
-   *  workspace's Journal, which would tear a page out of someone else's tree.
-   *
-   *  Worth being honest about reachability, because it differs from the kernel
-   *  page's by which half: `DAILY_NOTE_NS` is app-owned and the key already
-   *  carries the workspace, so a foreign occupant at rest needs a uuid
-   *  collision or a hand-written id. The window between `repo.load` and the
-   *  transaction is not hypothetical though — sync materialization rewrites
-   *  `workspace_id` along with every other column, so the row can change hands
-   *  mid-call whatever the namespace. */
-  const refuseForeign = (occupant: BlockData): void => {
-    if (classifyOccupant(occupant, {workspaceId}).verdict === 'foreign') {
-      throw new DeterministicIdCrossWorkspaceError(id, occupant.workspaceId, workspaceId)
-    }
-  }
-
-  const live = await repo.load(id)
-
-  // Read-only: GET an EXISTING day, never create or repair. A day that yielded
-  // one of its canonical aliases leaves `needsRepair` true on every later call,
-  // so without this a viewer opening such a day gets `ReadOnlyError` out of the
-  // repair tx instead of the page.
-  //
-  // Only when the row is actually there. Handing back a deterministic id for a
-  // row that does not exist is worse than the error: `todayDailyNoteLanding`
-  // answers with it and workspace bootstrap opens a panel on a missing block,
-  // which `WorkspaceLandingResolver` calls out by name as a bug. A viewer with
-  // no such day gets the write refusal, as before.
-  //
-  // Placed after the occupant read and behind `refuseForeign`: being unable to
-  // write is not entitlement to read another workspace's block under this
-  // workspace's identity.
-  if (repo.isReadOnly && live) {
-    refuseForeign(live)
-    return repo.block(id)
-  }
-
+  const shape = dailyNoteShape(workspaceId, iso)
+  const live = await repo.load(shape.id)
   if (live) {
-    refuseForeign(live)
-    const aliases = stringListProperty(live.properties[aliasesProp.name])
-    const needsRepair =
-      live.parentId !== journalBlockId(workspaceId) ||
-      live.orderKey !== orderKey ||
-      !hasBlockType(live, PAGE_TYPE) ||
-      !hasBlockType(live, DAILY_NOTE_TYPE) ||
-      !includesAll(aliases, dailyAliases)
-    if (!needsRepair) {
-      return repo.block(id)
-    }
-    const journal = await getOrCreateJournalBlock(repo, workspaceId)
-    const typeSnapshot = repo.snapshotTypeRegistries()
-    await repo.tx(async tx => {
-      const current = await tx.get(id)
-      if (!current || current.deleted) return
-      refuseForeign(current)
-      const currentAliases = stringListProperty(current.properties[aliasesProp.name])
-      const claimable = await partitionClaimableAliases(tx, id, dailyAliases, workspaceId)
-      const merged = mergeStrings([...claimable, ...currentAliases])
-      // Compare against the MERGED set, not the canonical one: while an alias
-      // stays contested `needsRepair` is true on every call, so comparing
-      // against `dailyAliases` would rewrite the same value on every
-      // navigation to the day.
-      if (!includesAll(currentAliases, merged)) {
-        await tx.setProperty(id, aliasesProp, merged)
-      }
-      await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: claimable}, typeSnapshot)
-      await repo.addTypeInTx(
-        tx, id, DAILY_NOTE_TYPE,
-        {[dailyNoteDateProp.name]: dateValue},
-        typeSnapshot,
-      )
-      if (current.parentId !== journal.id || current.orderKey !== orderKey) {
-        await tx.move(id, {parentId: journal.id, orderKey}, {skipMetadata: true})
-      }
-    }, {scope: ChangeScope.BlockDefault, description})
-    return repo.block(id)
+    checkNoteWorkspace(live, workspaceId)
+    // A viewer gets a live day as it is: one that yielded a name stays un-ready, and readying it writes.
+    if (noteIsReady(live, shape, journalBlockId(workspaceId)) || repo.isReadOnly) return repo.block(shape.id)
   }
-
-  const journal = await getOrCreateJournalBlock(repo, workspaceId)
-
-  const typeSnapshot = repo.snapshotTypeRegistries()
-  await repo.tx(async tx => {
-    const existing = await tx.get(id)
-    if (existing) refuseForeign(existing)
-    if (existing && !existing.deleted) return
-    if (existing && existing.deleted) {
-      // The tombstone's stored alias bag can hold an entry a different
-      // live block claimed while the daily note was dead (issue #378) —
-      // restoring it as-is would re-insert that stale claim and abort
-      // the whole tx. Strip it here; the setProperty below re-claims what is
-      // free, out of the canonical names AND the row's own.
-      const restoredProperties = await restorePropertiesStrippingAliases(tx, id)
-      // Restore writes NO content, not even into an empty title: every content
-      // write here reaches `alias.sync` as a rename (rule 1) or a drift-heal
-      // (rule 2), and either one claims a name around the partition below. The
-      // live-repair branch above never touches content either.
-      await tx.restore(id, {properties: restoredProperties})
-      // MERGE the row's own names with the canonical ones rather than
-      // replacing: replacing makes the diff a 1-for-1 swap whenever the row
-      // had a single custom name, which rule 3 reads as a rename and follows
-      // by rewriting content and re-keying that name's backlinks.
-      //
-      // ACCEPTED, not missed: when the row's ONLY name is the contested one and
-      // matches its title, the yield is itself a 1-for-1 swap and rule 3 does
-      // retitle it to the ISO. That is the honest end state — the page no
-      // longer owns the long name — and backlinks are left alone, because the
-      // released name still has a live claimant and the rename processor takes
-      // its handoff path.
-      const claimable = await partitionClaimableAliases(
-        tx, id, mergeStrings([...dailyAliases, ...stringListProperty(existing.properties[aliasesProp.name])]),
-        workspaceId,
-      )
-      await tx.setProperty(id, aliasesProp, claimable)
-      await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: claimable}, typeSnapshot)
-      await repo.addTypeInTx(
-        tx, id, DAILY_NOTE_TYPE,
-        {[dailyNoteDateProp.name]: dateValue},
-        typeSnapshot,
-      )
-      // Re-parent under the journal in case the prior tombstoned row
-      // had drifted. tx.move sets parent_id + order_key in one
-      // primitive (with engine cycle check on parent_id mutation).
-      await tx.move(id, {parentId: journal.id, orderKey}, {skipMetadata: true})
-      return
-    }
-    await tx.create({
-      id,
-      workspaceId,
-      parentId: journal.id,
-      orderKey,
-      content: longLabel,
-    }, {systemMint: true})
-    const claimable = await partitionClaimableAliases(tx, id, dailyAliases, workspaceId)
-    await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: claimable}, typeSnapshot)
-    await repo.addTypeInTx(
-      tx, id, DAILY_NOTE_TYPE,
-      {[dailyNoteDateProp.name]: dateValue},
-      typeSnapshot,
-    )
-  }, {scope: ChangeScope.BlockDefault, description})
-
-  return repo.block(id)
+  await getOrCreateJournalBlock(repo, workspaceId)
+  const snapshot = repo.snapshotTypeRegistries()
+  await repo.tx(tx => getOrCreateDailyNoteInTx(tx, snapshot, workspaceId, iso),
+    {scope: ChangeScope.BlockDefault, description})
+  return repo.block(shape.id)
 })
 
 // `dailyNoteCreatedAt` retained for callers that need a stable wall-
@@ -335,8 +239,7 @@ export {dailyNoteCreatedAt}
  *  (e.g. extracting the iso from a daily-note's alias list) and the
  *  caller will tolerate a malformed-but-shaped result. Routing
  *  decisions (references processor) use `isValidDateAlias` instead. */
-export const isDateAlias = (alias: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(alias)
+export const isDateAlias = isIsoDayShape
 
 /** Shape + calendar-validity check. Returns `true` only for strings
  *  that parse to a real calendar day (rejects `2026-13-01`,
@@ -347,73 +250,22 @@ export const isDateAlias = (alias: string): boolean =>
  *  shape check fall through to `ensureAliasTarget` (regular alias
  *  target page) so the user's typo doesn't pollute the daily-note
  *  namespace with a wrong-but-deterministic seat. */
-export const isValidDateAlias = (alias: string): boolean => {
-  if (!isDateAlias(alias)) return false
-  const ms = Date.parse(`${alias}T00:00:00Z`)
-  if (Number.isNaN(ms)) return false
-  return new Date(ms).toISOString().slice(0, 10) === alias
-}
+export const isValidDateAlias = isValidIsoDay
 
-/** "Which daily note is this?", or `null` for a block that isn't one. The one
- *  definition of that read — the prev/next actions peek the values off a Block,
- *  the date-nav arrows take them from reactive hooks, and `srsBlockDateAdapter`
- *  loads them off a row.
- *
- *  The typed `daily-note:date` property first, the ISO alias as the fallback
- *  for rows older than it. An alias is withholdable: a day whose ISO name
- *  another live page claims yields it rather than fighting for it, and an
- *  alias-only read then reports that page as not a daily note at all.
- *
- *  `isValidDateAlias`, NOT `isDateAlias`, on both: a date-SHAPED value that
- *  isn't a calendar day (`2026-02-30`) belongs to an ordinary alias-target page,
- *  and `addDaysIso` reads it as March 2nd — so "previous day" lands a month
- *  forward instead of failing. Callers fall back to today, as on any non-daily
- *  page.
- *
- *  Deliberately NOT a `DAILY_NOTE_TYPE` check: that would couple these read
- *  paths to type-tagging having reached every historical row. */
-export const dailyNoteIso = (
-  {id, workspaceId, date, aliases}: {
-    /** With `workspaceId`, lets a candidate be CONFIRMED against the derived
-     *  id. Omit both only where the block's identity isn't to hand. */
-    id?: string
-    workspaceId?: string
-    date?: Date | undefined
-    aliases?: readonly string[]
-  },
+/** Legacy notes can have only an ISO alias. Validate the calendar day so February 30 cannot roll over to March 2. */
+export const dailyNoteIsoFromAliases = (
+  aliases: readonly string[],
+): string | null => aliases.find(isValidDateAlias) ?? null
+
+/** A canonical note can yield its ISO alias to another page. Its UTC anchor still identifies the day,
+ *  but only on the row that day's id names: `daily-note:date` is an ordinary field any block can adopt. */
+export const dailyNoteIsoFromRow = (
+  row: Pick<BlockData, 'id' | 'workspaceId' | 'properties'> | null | undefined,
 ): string | null => {
-  const fromDate = dailyNoteIsoFromDate(date)
-  const fromAlias = aliases?.find(isValidDateAlias) ?? null
-  // The id is a hash of (workspace, day) and nothing can edit it, so a
-  // candidate that reproduces it IS the day, whatever the other says. Needed
-  // because `daily-note:date` is an ordinary editable cell — the properties
-  // panel offers it — and nothing repairs it: `addTypeInTx` writes initial
-  // values only-if-empty and `needsRepair` never looks at the date. Without
-  // this, one wrong keystroke in that cell redirects the day's navigation
-  // permanently, while the id and both aliases still say otherwise.
-  if (id !== undefined && workspaceId) {
-    for (const candidate of [fromDate, fromAlias]) {
-      if (candidate !== null && dailyNoteBlockId(workspaceId, candidate) === id) return candidate
-    }
-    // Identity was checkable and neither candidate passed, so the date cell is
-    // not this block's identity — it is an ordinary field value. Any block can
-    // adopt `daily-note:date` through the "+ Field" picker, and trusting it
-    // here hands a normal page the date arrows and makes global prev/next step
-    // relative to whatever it holds. The alias still stands on its own: it is
-    // what identified daily notes before the property existed, and rows that
-    // old predate the derived id too.
-    return fromAlias
-  }
-  return fromDate ?? fromAlias
-}
-
-/** Inverse of `dailyNoteDateValue`. UTC, because that is what it wrote —
- *  reading it in local time shifts the day by one west of Greenwich. Tolerant:
- *  the cell is user-editable, so an invalid instant is "no date", not a throw. */
-const dailyNoteIsoFromDate = (date: Date | undefined): string | null => {
-  if (date === undefined || Number.isNaN(date.getTime())) return null
-  const iso = date.toISOString().slice(0, 10)
-  return isValidDateAlias(iso) ? iso : null
+  if (!row) return null
+  const anchored = safeDecodeRowProperty(row, dailyNoteDateProp)?.toISOString().slice(0, 10)
+  if (anchored !== undefined && dailyNoteBlockId(row.workspaceId, anchored) === row.id) return anchored
+  return dailyNoteIsoFromAliases(getAliases(row))
 }
 
 /** Ensure a daily-note **target seat** block exists for ISO date `date`
@@ -433,12 +285,8 @@ const dailyNoteIsoFromDate = (date: Date | undefined): string | null => {
  *  is the lighter-weight materialiser invoked from `parseReferences`
  *  during reference resolution; it leaves the row at workspace-root
  *  with the iso date as content (matches the alias — mirrors
- *  `ensureAliasTarget`'s creation-time-default rule).
- *
- *  Nothing promotes that title to the long-form label afterwards: a day first
- *  reached through `[[2026-04-28]]` stays titled `2026-04-28`. Restoring one
- *  used to rewrite it, which is precisely the rename that made the day
- *  unopenable — see `getOrCreateDailyNote`'s restore branch. */
+ *  `ensureAliasTarget`'s creation-time-default rule) until
+ *  `getOrCreateDailyNote` later promotes it with the long-form label. */
 export const ensureDailyNoteTarget = async (
   tx: Tx,
   repo: Repo,
@@ -486,7 +334,7 @@ export const ensureDailyNoteTarget = async (
     // (found by referencesRecompute.fuzz.test.ts). The in-tx `aliasLookup`
     // above proved the ISO is unclaimed here, so re-assert it if missing —
     // append (not replace), since the seat may hold long-form literals
-    // claimed via claimLiteralDateAliases.
+    // claimed by the reference parser.
     await appendDerivedAliasClaims(tx, result.id, [date])
   }
   return result

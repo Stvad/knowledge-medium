@@ -86,7 +86,8 @@ The CLI exposes both *local* commands (pairing, profile management) and *bridge*
 | `kmagent recent-changes [--since <t>] [--all]` | Recent agent-bridge transactions and the blocks each changed (`--all` adds your own edits). |
 | `kmagent block-history <id>` | One block's recorded changes with prior content (cut past 2,000 chars) — local and synced. |
 | `kmagent new-extension <name> [dir]` | Scaffold a standalone extension project (deps, gate, `@/` declarations included) in the shape the `record-grain` guide describes. |
-| `kmagent install-extension <file> [label]` | Install a JS extension; reports its run state — `running` is approved AND enabled on this device, not proof the source loaded. An install that makes the source live also runs it and reports load errors; one onto a block that is not live runs nothing, and `--verify` checks it anyway, reporting what it contributed plus data-model lint warnings. |
+| `kmagent pin-imports <file>` | Pin HTTPS imports in a local extension file in place. Each pin records the SHA-256 of a self-contained module. Review the URLs and hashes before installing. |
+| `kmagent install-extension <file> [label]` | Install a JS extension and warn about unpinned HTTPS imports. `running` means it is approved and enabled on this device. An install that makes the source live also runs it and reports load errors. Use `--verify` to check an extension even when the install leaves it disabled, and to report its contributions and data-model lint warnings. |
 | `kmagent enable-extension <handle>` | Enable / `disable-extension`, `uninstall-extension`. |
 | `kmagent audit-extension <handle>` | Audit the data an extension wrote: block ids in non-ref properties, records buried in JSON cells, properties with no registered schema, declared types nothing carries. |
 | `kmagent audit-properties [--workspace <id>]` | Every property key in the workspace's data the registry does not resolve — the keys property migration skips silently. Per key: exact cell count, why it doesn't resolve, the fix — plus sampled blocks and the types they carry. Past the flip, also `coverage`: registered cells with no property blocks, and what re-running the migration would write. Active workspace only; refuses rather than mis-reporting. |
@@ -108,15 +109,16 @@ Run `kmagent <command> --help` for per-command details or `kmagent --help` for t
 
 Writes are markdown-native and conflict-safe, so an agent can treat the graph like files:
 
-- **Targets.** Write verbs take a block id, a `[[Page name]]` — created when missing, exactly as typing that wikilink would (a date-literal name is that daily note) — or a date expression (`today`, `2026-10-15`, `next monday`) for that day's daily note, created when missing. Bare text is tried as an id, an existing page, then a date expression, so a page name belongs in `[[…]]` — and a typo never mints a page. Id fields (`update-block`, `move-block`, …) take an id only, never a name. A block link in content is `((id))` or `[label](((id)))`; content that links an id no live block of the workspace has is refused (property values are not checked).
+- **Targets.** Write verbs take a block id, a `[[Page name]]` — created when missing, exactly as typing that wikilink would (a date-literal name is that daily note) — or a date expression (`today`, `2026-10-15`, `next monday`) for that day's daily note, created when missing. Bare text is tried as an id, an existing page, then a date expression, so a page name belongs in `[[…]]` — and a typo never mints a page. Id fields (`update-block`, `move-block`, …) take an id only, never a name. A block link in content is `((id))` or `[label](((id)))`; content links must point to live blocks in the workspace.
 - **Append.** `append-markdown` parses with the app's paste parser and inserts the whole outline in one transaction, printing the created blocks with their ids.
 - **Edit.** `edit-block` replaces one exact occurrence inside the writing transaction; `update-block` takes `expectedContent` — the block's exact content, read whole with `get-block` — and refuses the overwrite when the content is no longer that.
 - **Todos.** A todo is a block with properties `{"types": ["todo"], "status": "open"}`; set `status` to `"done"` to complete it.
+- **Day properties.** In `create-block`, `update-block`, and `reconcile-markdown-subtree`, a single-reference property targeting only daily notes accepts a daily-note block ID or a calendar expression. Use an ISO day (`2026-10-15`), an ISO instant with `Z` or a numeric offset (read as its UTC day), a Roam date (`October 15th, 2026`), or a local calendar expression (`today`, `tomorrow`, `yesterday`, a weekday, or `next` plus a weekday). A bare weekday includes today. `next` means the following Monday–Sunday week. A calendar expression stores the note’s block ID and creates the note if needed.
 - **Review.** Direct graph verbs record transactions described `agent runtime <verb>`; `recent-changes` and `block-history` read them back from the local change log. Transactions opened by `eval` and explicit raw SQL writes may not carry that description.
 
 ## MCP Server
 
-`km-mcp` exposes the graph-safe subset of bridge operations as MCP tools. Read tools: `get_block`, `subtree`, `backlinks`, `grouped_backlinks`, `search`, `page`, `daily_note`, `guide` (the data-model guide's index, or one `topic`), `comments` (comment threads of a scope, a block or one thread, as JSON) and `sql_query` (read-only, rows capped by `maxRows`). They are generated from the same table as the CLI verbs above, so their arguments match the flags and accept the same block refs. `read_media` returns a media block's hash-verified bytes: an image inline, any other file as a binary resource (`kmagent read-media <ref> --out <path>` writes them to a file). `add_media` and `kmagent add-media <path>` store a local file as a media block and return the `((id))` to write in a note. Both directions refuse past 7 MiB. Listing and removing media use the ordinary tools: `subtree` on the `Assets` page, `backlinks` for where one is used, `delete_block` (which turns each `((id))` in notes into its filename, and leaves the stored bytes in place). Embedders of `createGraphMcpServer` get `add_media` only with `localMediaFiles: true`, because it uploads any file the model names, and it syncs to everyone in that workspace. km-mcp cannot force a client to ask first, so keep it off auto-approve lists, including a wildcard `mcp__km`. `KM_MCP_ALLOWED_TOOLS` omits it, which matters to Claude print-mode runs; `km-mcp` sets it and `agent-dispatch` does not. The views return bounded text (`format: "json"` for the structured view); `page` and `daily_note` are lookups that return the matched block whole. The server also sends usage instructions to the client. Write tools: `create_block`, `update_block`, `move_block`, `delete_block`, `restore_block`, `append_markdown`, `edit_block`, `add_comment` (starts a comment thread; a reply is `append_markdown` under the comment it answers, and resolving is `update_block` on the thread root) and `create_page`, plus `recent_changes` (defaults to what changed since that MCP session started) and `block_history` to review them; their id fields take a block id, and a write target also a `[[Page name]]` or a date (see [Writing](#writing)). It deliberately excludes eval, SQL execute, and extension lifecycle commands.
+`km-mcp` exposes the graph-safe subset of bridge operations as MCP tools. Read tools: `get_block`, `subtree`, `backlinks`, `grouped_backlinks`, `search`, `page`, `daily_note`, `guide` (the data-model guide's index, or one `topic`), `comments` (comment threads of a scope, a block or one thread, as JSON) and `sql_query` (read-only, rows capped by `maxRows`). They are generated from the same table as the CLI verbs above, so their arguments match the flags and accept the same block refs. `read_media` returns a media block's hash-verified bytes: an image inline, any other file as a binary resource (`kmagent read-media <ref> --out <path>` writes them to a file). `add_media` stores a file as a media block and returns the `((id))` to write in a note: the model passes the bytes as `content` (text such as SVG as is, binary as base64), or, on `km-mcp`, a local file's `path`; `kmagent add-media <path>` does the same from a file. Both directions refuse past 7 MiB. Listing and removing media use the ordinary tools: `subtree` on the `Assets` page, `backlinks` for where one is used, `delete_block` (which turns each `((id))` in notes into its filename, and leaves the stored bytes in place). Embedders of `createGraphMcpServer` get the `path` argument only with `localMediaFiles: true`, because it uploads any file the model names, and it syncs to everyone in that workspace. `km-mcp` sets it and cannot force a client to ask first, so keep `add_media` off auto-approve lists there, including a wildcard `mcp__km`. `KM_MCP_ALLOWED_TOOLS` omits it, which matters to Claude print-mode runs; `agent-dispatch` leaves `localMediaFiles` off and approves `add_media` for its runs. The views return bounded text (`format: "json"` for the structured view); `page` and `daily_note` are lookups that return the matched block whole. The server also sends usage instructions to the client. Write tools: `create_block`, `update_block`, `move_block`, `delete_block`, `restore_block`, `append_markdown`, `edit_block`, `add_comment` (starts a comment thread; a reply is `append_markdown` under the comment it answers, and resolving is `update_block` on the thread root) and `create_page`, plus `recent_changes` (defaults to what changed since that MCP session started) and `block_history` to review them; their id fields take a block id, and a write target also a `[[Page name]]` or a date (see [Writing](#writing)). It deliberately excludes eval, SQL execute, and extension lifecycle commands.
 
 ```json
 {
@@ -145,6 +147,12 @@ the built entrypoint directly:
 ```
 
 `km-mcp` is generic graph access. Dispatch-specific loop-prevention policy, including blocked watcher-target wikilinks, lives in the `agent-dispatch` MCP wrapper.
+
+For repeated reads, keep one MCP connection open. A Node script can also reuse a
+`createBridgeClient()` from `@knowledge-medium/agent-cli/client`. To read a
+known page, pass its name straight to `subtree` (or `today` for the daily note).
+The default text includes ids for follow-up reads and edits. Request JSON when
+the caller needs to process individual fields.
 
 ## Eval execution scope
 
@@ -283,6 +291,19 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 ```
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
+
+### Upgrade to 0.15.1
+
+Restart the bridge (above). When a tab it has not seen registers, for example after a page reload, the bridge now puts a `tab-connected` event on the events stream of each token the tab lists, so a consumer such as the `agent-dispatch` daemon can register its watchers with the new tab at once.
+
+### Upgrade to 0.14.3
+
+Upgrade the CLI or MCP server and restart the bridge to receive command results
+as soon as the app finishes. An older bridge still answers by polling.
+
+### Upgrade to 0.14.1
+
+0.14.1 exports the MCP bridge command timeout for companion UI warnings. The default remains 60 seconds per bridge command; one MCP tool can perform several commands.
 
 ### Upgrade to 0.12.0
 

@@ -17,7 +17,8 @@
 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
-import { visit } from 'unist-util-visit'
+import remarkGfm from 'remark-gfm'
+import { SKIP, visit } from 'unist-util-visit'
 import type { Text } from 'mdast'
 import {
   MAX_ALIAS_LENGTH,
@@ -252,6 +253,10 @@ const parseWikilinkReferences = (content: string): ParsedReference[] => {
   return references.sort((a, b) => a.startIndex - b.startIndex)
 }
 
+/** Whether a parsed `[[alias]]` is the `![[alias]]` page-embed form. */
+export const isPageEmbed = (content: string, ref: Pick<ParsedReference, 'startIndex'>): boolean =>
+  ref.startIndex > 0 && content[ref.startIndex - 1] === '!'
+
 /**
  * Parse every balanced `[[alias]]` pattern from text content. Nested
  * wikilinks emit both the outer and inner references, matching Roam's
@@ -392,6 +397,41 @@ export function parseBlockRefs(content: string): ParsedBlockRef[] {
 
 export function extractBlockRefIds(content: string): string[] {
   return Array.from(new Set(parseBlockRefs(content).map(r => r.blockId)))
+}
+
+interface MarkdownBlockRef extends Pick<ParsedBlockRef, 'blockId' | 'startIndex' | 'endIndex'> {
+  labelSpan?: {startIndex: number, endIndex: number}
+}
+
+/** Source spans for rewriting Markdown. A label can itself contain refs;
+ *  its own span lets callers edit the outer link's delimiters independently. */
+export const parseMarkdownBlockRefs = (content: string): MarkdownBlockRef[] => {
+  if (!content.includes('((')) return []
+  const marks: MarkdownBlockRef[] = []
+  visit(unified().use(remarkParse).use(remarkGfm).parse(content), ['text', 'link'], node => {
+    const startIndex = node.position?.start.offset
+    const endIndex = node.position?.end.offset
+    if (startIndex === undefined || endIndex === undefined) return SKIP
+    if (node.type === 'link') {
+      // Autolink display text is the URL itself, so leave it opaque.
+      if (content[startIndex] !== '[') return SKIP
+      const blockId = parseBlockRefTarget(node.url)
+      if (blockId) {
+        const labelStart = node.children[0]?.position?.start.offset
+        const labelEnd = node.children.at(-1)?.position?.end.offset
+        const labelSpan = labelStart === undefined || labelEnd === undefined
+          ? undefined : {startIndex: labelStart, endIndex: labelEnd}
+        marks.push({blockId, startIndex, endIndex, labelSpan})
+      }
+      return
+    }
+    for (const mark of parseBlockRefs(content.slice(startIndex, endIndex))) {
+      const start = startIndex + mark.startIndex
+      const labelSpan = mark.label ? {startIndex: start + 1, endIndex: content.indexOf(']', start + 1)} : undefined
+      marks.push({blockId: mark.blockId, startIndex: start, endIndex: startIndex + mark.endIndex, labelSpan})
+    }
+  })
+  return marks
 }
 
 // ──── Rendering helpers (centralized so callers don't build wikilink
@@ -787,8 +827,7 @@ const spliceFor = (
   // working late-binding embed they already are. (A wikilink→wikilink swap
   // is safe under `!` — still a page embed — so this is opt-in, not
   // automatic.)
-  if (rewrite.skipEmbeds
-    && mark.startIndex > 0 && content[mark.startIndex - 1] === '!') return null
+  if (rewrite.skipEmbeds && isPageEmbed(content, mark)) return null
   return {start: mark.startIndex, end: mark.endIndex, text: rewrite.text}
 }
 

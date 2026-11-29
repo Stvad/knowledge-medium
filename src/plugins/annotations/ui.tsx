@@ -16,7 +16,7 @@
  *   comment in the root's place (`ZoomableSurface`).
  */
 
-import {useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode} from 'react'
 import type {ReactCodeMirrorRef} from '@uiw/react-codemirror'
 import {MessageSquare, PanelRight} from 'lucide-react'
 import type {Block} from '@/data/block'
@@ -41,24 +41,27 @@ import {
   type BlockResolveContext,
 } from '@/extensions/blockInteraction.js'
 import {defineVariant, type VariantContribution} from '@/facets/variantFacet.js'
+import {useCommentAuthor} from '@/plugins/contributors/useCommentAuthor'
 import {CONTRIBUTOR_CARD_HEADER_KEY, CONTRIBUTOR_CARD_MODE_KEY} from '@/plugins/contributors/ContributorBadges.js'
 import type {BlockRenderer} from '@/types.js'
 import {GutterPill} from '@/components/GutterPill.js'
 import {SurfaceZoomCrumbs, ZoomableSurface, type SurfaceZoom} from '@/components/ZoomableSurface.js'
 import {ReferenceLink} from '@/components/references/ReferenceLink.js'
 import {MarkdownContentRenderer} from '@/components/renderer/MarkdownContentRenderer.js'
-import {isPanelRenderScopeId} from '@/utils/renderScope.js'
+import {isPanelRenderScopeId, surfaceOfRenderScopeId} from '@/utils/renderScope.js'
 import {firstLine, truncate} from '@/utils/string.js'
 import {showError} from '@/utils/toast.js'
-import type {RangeAnchor} from './anchor.ts'
+import {recaptureAnchor, resolveAnchor, type RangeAnchor} from './anchor.ts'
 import {ANCHOR_BADGES, useAnchorState} from './anchorState.ts'
 import {composerReady, readSelectionGesturesIn, reportFailure, submitComposer} from './actions.ts'
 import {highlightRanges} from './highlights.ts'
 import {AnnotationSurfaceContext, type AnnotationSurface} from './surface.ts'
+import {outlineLinkedBlocks} from './commentLinks.ts'
 import {deleteCommentFromCard} from './deleteComment.ts'
+import {moveCommentToOwnThread} from './ownThreadPicker.tsx'
 import {annotationMarginOpenProp} from './marginSchema.ts'
 import {startComment} from './newComment.ts'
-import {confirmedAnchor, reanchorThread} from './reanchor.ts'
+import {reanchorThread} from './reanchor.ts'
 import {isAccepted, showsAnchorState, SuggestionActions, SuggestionText} from './suggestionCard.tsx'
 import {THREAD_HIGHLIGHTS_INPUT, type ThreadHighlightsFeed} from './readHighlights.ts'
 import {ReadSelectionMenu} from './readSelectionUi.tsx'
@@ -111,7 +114,7 @@ const useReadOnly = (repo: Repo): boolean =>
 
 const NO_THREADS: readonly ThreadSummary[] = Object.freeze([])
 
-const appliesToOutlineBlock = (ctx: BlockResolveContext): boolean => !ctx.blockContext?.isNestedSurface
+export const appliesToOutlineBlock = (ctx: BlockResolveContext): boolean => !ctx.blockContext?.isNestedSurface
 
 const NO_HIGHLIGHTS: readonly HighlightThread[] = Object.freeze([])
 
@@ -151,9 +154,9 @@ export type PillClick =
   | {kind: 'expand-inline'}
   | {kind: 'activate'; threadId: string; revealClosed: boolean}
 
-/** What a click on the pill does. With the margin drawn it pins the block's
+/** What a click on the pill does. With the margin drawn it reveals the block's
  *  first open thread's card, or, for a block whose threads are all resolved,
- *  the first one's, revealing closed threads so the card is there to pin. */
+ *  the first one's, revealing closed threads so the card is visible. */
 export const pillClick = (threads: readonly ThreadSummary[], inMargin: boolean): PillClick => {
   const first = threads.find(thread => thread.open) ?? threads[0]
   return inMargin && first
@@ -191,19 +194,20 @@ const CommentPill: BlockRenderer = ({block}) => {
   const key = viewKey(blockContext.renderScopeId, block.id)
   const panelId = blockContext.panelId
   // With the margin drawn, the threads are already beside the block: the pill
-  // pins its first card instead of expanding them a second time inline.
+  // reveals its first card instead of expanding them a second time inline.
   const inMargin = useInMargin(blockContext)
   const activeThread = useActiveThread(panelId ?? '')
   const inlineExpanded = useThreadsExpanded(key)
   const expanded = inMargin ? threads.some(thread => thread.id === activeThread) : inlineExpanded
-  const onPill = () => {
+  const onPill = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
     const click = pillClick(threads, inMargin)
     if (click.kind === 'expand-inline') {
       toggleThreadsExpanded(key)
       return
     }
     if (click.revealClosed) showClosedThreads(panelId!)
-    activateThread(panelId!, click.threadId)
+    activateThread(panelId!, click.threadId, event.detail === 0 ? 'reveal-and-focus' : 'reveal')
   }
   const count = pillCount(threads)
   if (count === null && !expanded) return null
@@ -212,7 +216,7 @@ const CommentPill: BlockRenderer = ({block}) => {
     <GutterPill
       count={count}
       expanded={expanded}
-      onClick={event => { event.stopPropagation(); onPill() }}
+      onClick={onPill}
       label={label}
       icon={MessageSquare}
       tone="amber"
@@ -387,6 +391,7 @@ const ThreadCardBody = ({thread, renderScopeId, zoom}: {thread: ThreadSummary; r
         layoutBoundary: false,
         renderScopeId,
         scopeRootId: shownId,
+        eagerChildrenScope: surfaceOfRenderScopeId(renderScopeId) === 'margin' ? renderScopeId : undefined,
         [COMMENT_CARD_KEY]: renderScopeId,
         [CONTRIBUTOR_CARD_MODE_KEY]: shownId,
         [CONTRIBUTOR_CARD_HEADER_KEY]: thread.id,
@@ -470,11 +475,13 @@ const useFocusNewComment = () => {
   return (id: string) => enterEditModeForBlock(uiStateBlock.repo.block(id), uiStateBlock, renderScopeId, {start: 0})
 }
 
-const ActionButton = ({onClick, children}: {onClick: () => void; children: ReactNode}) => (
+const ActionButton = ({onClick, children, bordered = false}: {onClick: () => void; children: ReactNode; bordered?: boolean}) => (
   <button
     type="button"
     onClick={event => { event.stopPropagation(); onClick() }}
-    className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+    className={bordered
+      ? 'rounded border border-border px-2 py-1 text-xs text-foreground hover:bg-muted'
+      : 'text-xs text-muted-foreground hover:text-foreground hover:underline'}
   >
     {children}
   </button>
@@ -518,26 +525,33 @@ const reportRefusal = (error: unknown): void => {
  *  new text for it (the next comment-on-selection in its block re-anchors
  *  it), or anchor it to the whole block, which a suggestion can't be: it
  *  would have nothing to replace. */
-const ReanchorControls = ({root, state, targetContent}: {
+export const ReanchorControls = ({root, targetContent}: {
   root: RootFields
-  state: 'moved' | 'stale'
   targetContent: string
 }) => {
   const repo = useRepo()
   const pending = usePendingReanchor()
   const anchor = threadAnchorOf(root) as {kind: 'range'} & RangeAnchor
   const targetId = threadTargetIdOf(root)
+  const resolved = resolveAnchor(targetContent, anchor)
+  const preview = resolved?.state === 'moved' ? {
+    before: targetContent.slice(Math.max(0, resolved.from - 32), resolved.from),
+    quote: targetContent.slice(resolved.from, resolved.to),
+    after: targetContent.slice(resolved.to, Math.min(targetContent.length, resolved.to + 32)),
+    hasBefore: resolved.from > 32,
+    hasAfter: resolved.to + 32 < targetContent.length,
+  } : null
   useEffect(() => () => releasePendingReanchor(root.id), [root.id])
   if (pending?.threadId === root.id) {
     return (
       <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground" role="status">
-        <span>Select the new text in the block, then choose Comment on selection.</span>
-        <ActionButton onClick={() => startReanchor(null)}>Cancel</ActionButton>
+        <span>Select the new text in the block, then choose Comment in its context menu.</span>
+        <ActionButton bordered onClick={() => startReanchor(null)}>Cancel</ActionButton>
       </div>
     )
   }
   const confirm = () => {
-    const next = confirmedAnchor(targetContent, anchor)
+    const next = resolved.state === 'moved' ? recaptureAnchor(targetContent, resolved.from, anchor.quote) : null
     if (!next) {
       showError('This quote can\u2019t be confirmed where it is now. Select it again.')
       return
@@ -545,38 +559,58 @@ const ReanchorControls = ({root, state, targetContent}: {
     reanchorThread(repo, root.id, next).catch(reportRefusal)
   }
   return (
-    <div className="flex flex-wrap gap-x-2">
-      {state === 'moved' && <ActionButton onClick={confirm}>Confirm position</ActionButton>}
-      {targetId && <ActionButton onClick={() => startReanchor({threadId: root.id, targetId})}>Reselect</ActionButton>}
+    <div className="space-y-1.5">
+      {preview && <div className="text-xs text-muted-foreground">
+        <p>Suggested position (review before confirming):</p>
+        <p className="whitespace-pre-wrap break-words rounded bg-muted/50 px-1.5 py-1" aria-label={`Candidate quote: ${preview.before}${preview.quote}${preview.after}`}>
+          {preview.hasBefore && '…'}{preview.before}<mark className="rounded bg-amber-300/50 text-foreground">{preview.quote}</mark>{preview.after}{preview.hasAfter && '…'}
+        </p>
+      </div>}
+      <div className="flex flex-wrap gap-x-2">
+      {resolved.state === 'moved' && <ActionButton bordered onClick={confirm}>Confirm position</ActionButton>}
+      {targetId && <ActionButton bordered onClick={() => startReanchor({threadId: root.id, targetId})}>Reselect</ActionButton>}
       {!threadSuggestionOf(root) && (
-        <ActionButton onClick={() => reanchorThread(repo, root.id, null).catch(reportRefusal)}>Whole block</ActionButton>
+        <ActionButton bordered onClick={() => reanchorThread(repo, root.id, null).catch(reportRefusal)}>Whole block</ActionButton>
       )}
+      </div>
     </div>
   )
 }
 
-/** What a thread's line shows: a suggestion's change, or the quote. */
-const ThreadQuote = ({block, root}: {block: Block; root: RootFields}) => {
+const ThreadQuote = ({block, root, sourceContent}: {block: Block; root: RootFields; sourceContent?: string | null}) => {
   const suggestion = threadSuggestionOf(root)
-  return suggestion ? <SuggestionText root={root} suggestion={suggestion}/> : <QuoteText anchor={threadAnchorOf(root)} source={block}/>
+  if (suggestion) return <SuggestionText root={root} suggestion={suggestion}/>
+  const anchor = threadAnchorOf(root)
+  const excerpt = anchor.kind === 'block' && sourceContent ? truncate(firstLine(sourceContent.trimStart()), 80) : ''
+  return excerpt
+    ? <span data-margin-source-excerpt><span className="italic">Whole block</span> · {excerpt}</span>
+    : <QuoteText anchor={anchor} source={block}/>
 }
 
 const ThreadHeader = ({block, root, onReply}: {block: Block; root: RootFields; onReply: () => Promise<void>}) => {
   const repo = useRepo()
+  const {renderScopeId} = useBlockContext()
   const readOnly = useReadOnly(repo)
   const {state, targetContent} = useAnchorState(root)
   const open = threadIsOpen(root)
   const awaitingDecision = open && threadSuggestionOf(root) !== null
   const anchorShown = showsAnchorState(root)
+  const sourceContent = renderScopeId && surfaceOfRenderScopeId(renderScopeId) === 'margin' ? targetContent : undefined
   return (
     <div className="space-y-0.5">
     <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-      <span className="line-clamp-3 min-w-0 flex-1 basis-32 text-muted-foreground"><ThreadQuote block={block} root={root}/></span>
+      <span className={`${awaitingDecision ? 'basis-full' : 'line-clamp-3 flex-1 basis-32'} min-w-0 text-muted-foreground`}><ThreadQuote block={block} root={root} sourceContent={sourceContent}/></span>
       {anchorShown && state !== 'exact' && (
         <span className="rounded bg-muted px-1 text-xs text-muted-foreground">{ANCHOR_BADGES[state]}</span>
       )}
       {!readOnly && <>
-        {awaitingDecision && <SuggestionActions threadId={root.id}/>}
+        {awaitingDecision && <SuggestionActions
+          threadId={root.id}
+          recovery={targetContent === null ? undefined : <ReanchorControls
+            root={root}
+            targetContent={targetContent}
+          />}
+        />}
         <ActionButton onClick={() => onReply().catch(reportFailure)}>Reply</ActionButton>
         {!awaitingDecision && !isAccepted(root) && (
           <ActionButton onClick={() => setThreadStatus(repo, root.id, open ? 'resolved' : 'open').catch(reportFailure)}>
@@ -585,8 +619,8 @@ const ThreadHeader = ({block, root, onReply}: {block: Block; root: RootFields; o
         )}
       </>}
     </div>
-    {anchorShown && !readOnly && targetContent !== null && (state === 'moved' || state === 'stale') && (
-      <ReanchorControls root={root} state={state} targetContent={targetContent}/>
+    {anchorShown && !awaitingDecision && !readOnly && targetContent !== null && (state === 'moved' || state === 'stale') && (
+      <ReanchorControls root={root} targetContent={targetContent}/>
     )}
     </div>
   )
@@ -632,17 +666,24 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const all = useThreadSummaries(block)
   const threads = useMemo(() => threadsUnderComment(all, chain), [all, chain])
   const highlights = useHighlightFeed(block, chain)
+  const outlineLinked = useOutlineLinked(block)
+  const author = useCommentAuthor(block)
   return (
-    <div className="w-full">
-      <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
-        <Inner block={block}/>
-      </MarkdownInputProvider>
-      {!readOnly && (
-        <div className="flex gap-2 pb-0.5">
-          <ActionButton onClick={() => replyTo(block.repo, block.id).then(focusNewComment).catch(reportFailure)}>Reply</ActionButton>
-          <ActionButton onClick={() => deleteCommentFromCard(block).catch(reportFailure)}>Delete</ActionButton>
-        </div>
-      )}
+    <div className="w-full" {...outlineLinked}>
+      <div data-comment-turn="" className={author?.isSelf ? 'border-s-[3px] border-primary ps-1.5' : undefined}>
+        <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
+          <Inner block={block}/>
+        </MarkdownInputProvider>
+        {!readOnly && (
+          <div className="flex gap-2 pb-0.5">
+            <ActionButton onClick={() => replyTo(block.repo, block.id).then(focusNewComment).catch(reportFailure)}>Reply</ActionButton>
+            <ActionButton onClick={() => deleteCommentFromCard(block).catch(reportFailure)}>Delete</ActionButton>
+            <ActionButton onClick={() => moveCommentToOwnThread(block, blockContext.panelId).catch(reportFailure)}>
+              Own thread
+            </ActionButton>
+          </div>
+        )}
+      </div>
       {threads.length > 0 && (
         <div className="mb-1 space-y-1 border-l-2 border-yellow-500/50 pl-1.5" aria-label="Comments on this comment">
           {threads.map(thread => <ThreadCard key={thread.id} thread={thread}/>)}
@@ -652,10 +693,37 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   )
 }
 
+/** Pointer handlers outlining the page's blocks the comment links while the
+ *  pointer is over it. */
+const useOutlineLinked = (block: Block) => {
+  const undo = useRef<(() => void) | null>(null)
+  const clear = useCallback(() => {
+    undo.current?.()
+    undo.current = null
+  }, [])
+  useEffect(() => clear, [clear])
+  return {
+    onMouseEnter: (event: MouseEvent<HTMLElement>) => {
+      clear()
+      const panelEl = event.currentTarget.closest<HTMLElement>('[data-panel-id]')
+      const comment = block.peek()
+      if (panelEl && comment) undo.current = outlineLinkedBlocks(block.repo, panelEl, comment)
+    },
+    onMouseLeave: clear,
+  }
+}
+
 const decorateComment = cachedContentDecorator(CommentActions, 'WithCommentActions')
 
+/** A property row, or a value row under one, belongs to its owner, not the
+ *  thread: it is not a comment to reply to, delete or move. */
+const isPropertyRow = (ctx: BlockResolveContext): boolean => {
+  const data = ctx.block.peek()
+  return data?.isFieldForm === true || (!!data?.parentId && ctx.repo.block(data.parentId).peek()?.isFieldForm === true)
+}
+
 export const commentActionsContribution: BlockContentDecoratorContribution = ctx =>
-  inCard(ctx.blockContext) && !ctx.types.includes(THREAD_TYPE) ? decorateComment : null
+  inCard(ctx.blockContext) && !ctx.types.includes(THREAD_TYPE) && !isPropertyRow(ctx) ? decorateComment : null
 
 // ──── Bullet menu ────
 

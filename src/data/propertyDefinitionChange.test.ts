@@ -33,6 +33,7 @@ import { waitFor } from '@/test/waitFor'
 import { valuePresetCoresFacet } from '@/data/facets'
 import { isGrammarShapedLabel, isRoundTrippableReferenceLabel } from '@/data/referenceBlock'
 import {
+  aliasesProp,
   presetConfigProp,
   blockTypeLabelProp,
   presetIdProp,
@@ -2519,6 +2520,26 @@ describe('sizing the fan-out before it starts', () => {
     expect(await consumingParentIds(sharedDb.db, WS, [FIELD_ID])).toHaveLength(2)
   })
 
+  it('counts live field parents and stored scalar cells together', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'both', 'status', 'done')
+    await seedProperty(repo, 'field-only', 'status', 'done')
+    await createHost(repo, 'bag-only')
+    await createHost(repo, 'deleted-bag')
+    await sharedDb.db.writeTransaction(async tx => {
+      await tx.execute("UPDATE blocks SET properties_json = '{}' WHERE id = 'field-only'")
+      await tx.execute(
+        `UPDATE blocks SET properties_json = '{"status": null}' WHERE id IN ('bag-only', 'deleted-bag')`,
+      )
+      await tx.execute("UPDATE blocks SET deleted = 1 WHERE id = 'deleted-bag'")
+    })
+    expect((await consumingParentIds(sharedDb.db, WS, [FIELD_ID])).sort()).toEqual(['both', 'field-only'])
+
+    expect(await repo.countPropertyDefinitionConsumers(FIELD_ID, WS)).toBe(2)
+    expect(await repo.countPropertyDefinitionConsumers(FIELD_ID, WS, 'status')).toBe(3)
+  })
+
   it('does not count a plain reference to the definition', async () => {
     // An unmarked `((fieldId))` row is a link somebody wrote, not a field row,
     // and the fan-out passes it by. Counting it would put a number in the
@@ -2664,5 +2685,25 @@ describe('reporting fan-out progress', () => {
     await rename(repo, FIELD_ID, 'state')
 
     expect(propertyDefinitionFanout()).toBeNull()
+  })
+})
+
+
+describe('named reference values across definition changes', () => {
+  it('retains names on rename and carries resolved identity into text', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition('ref')
+    await createHost(repo, 'named-target')
+    await repo.tx(tx => tx.setProperty('named-target', aliasesProp, ['Named target']), {scope: ChangeScope.BlockDefault})
+    const {valueRowId} = await seedProperty(repo, 'named-owner', 'status', 'named-target')
+    await repo.tx(tx => tx.update(valueRowId, {content: '[[Named target]]'}), {scope: ChangeScope.BlockDefault})
+    expect((await cell('named-owner')).status).toBe('named-target')
+    await repo.tx(tx => tx.setProperty(FIELD_ID, propertyNameProp, 'renamed'), {scope: ChangeScope.BlockDefault})
+    expect((await cell('named-owner')).renamed).toBe('named-target')
+    expect(await rowContent(valueRowId)).toBe('[[Named target]]')
+    await awaitDefinition(repo, 'renamed', 'ref')
+    await retype(repo, FIELD_ID, 'string')
+    expect((await cell('named-owner')).renamed).toBe('named-target')
+    expect(await rowContent(valueRowId)).toBe('named-target')
   })
 })

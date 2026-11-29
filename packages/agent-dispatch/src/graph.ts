@@ -6,22 +6,44 @@
  */
 import { withContributorId, type BridgeClient } from '@knowledge-medium/agent-cli/client'
 import { createBridgeGraph, type BacklinkSource, type BlockData, type BlockView, type HydratedRef } from '@knowledge-medium/agent-cli/graph'
-import { PROPS, type Executor, type TaskStatus } from './config.js'
+import { PROPS, type Executor, type TaskStatus, type Watcher } from './config.js'
 import type { AgentResumeOptions } from './resumeCommand.js'
 import { MEMORY_BLOCK_TITLE, type MemoryEntry } from './memory.js'
 
 export type { BacklinkSource, BlockData, BlockView, HydratedRef }
 
+export interface MemoryOutline {
+  /** The outline the run's prompt shows. */
+  text: string
+  /** The blocks its embeds show, by id: the shared notes. */
+  sharedRoots: string[]
+}
+
+/** The blocks a run's account of memory changes compares, fixed when it starts. */
+export interface MemoryScope {
+  memoryId: string
+  /** The shared notes the run's outline shows: {@link MemoryOutline.sharedRoots}. */
+  sharedRoots: readonly string[]
+  /** The mention: under it go the daemon's reply and its progress note,
+   *  which can sit inside a shared note or the memory and are not memory. */
+  mentionId: string
+}
+
 interface TaskPropsWrite {
   status: TaskStatus, watcher?: string, executor?: Executor, session?: string | null, error?: string | null,
+  watcherKind?: Watcher['kind'],
   resumeOptions?: AgentResumeOptions | null,
-  attempts?: number, activity?: string | null, cancel?: string | null, nowMs: number,
+  attempts?: number, activity?: string | null, cancel?: string | null, retryAt?: number, nowMs: number,
 }
 
 /** Blocks of memory a run's prompt shows (about 50 short lines). */
 const MEMORY_OUTLINE_LIMIT = 50
-/** Blocks of memory the reply's account of changes compares; past it the
- *  comparison is skipped, since a cut window would report false changes. */
+/** Levels of it: a note, the block it embeds, and that block's children. */
+const MEMORY_OUTLINE_DEPTH = 3
+/** Blocks of memory, shared notes included, the reply's account of changes
+ *  compares; past it the comparison is skipped, since a cut window would
+ *  report false changes. One limit for both: a large embedded page skips the
+ *  account of own notes too, which the reply then says. */
 export const MEMORY_DIFF_LIMIT = 1000
 /** The reconcile key the daemon creates the memory block under, which also
  *  finds it again after the person retitles it. */
@@ -40,7 +62,7 @@ export const createGraph = (bridgeClient: BridgeClient) => {
    *  user's undo stack — a cmd-Z in the app must undo the person's own edit,
    *  not flip a task back to `running`. */
   const writeTaskProps = (id: string, properties: Record<string, unknown>) =>
-    bridgeGraph.updateBlock(id, {properties, undoable: false})
+    bridgeGraph.updateBlock(id, {properties, undoable: false, exactIds: true})
 
   // KNOWN LIMITATION: this write goes through the bridge `update-block`
   // command, which stamps user_updated_at/updatedBy like a user edit —
@@ -54,21 +76,26 @@ export const createGraph = (bridgeClient: BridgeClient) => {
       [PROPS.updatedAt]: args.nowMs,
     }
     if (args.watcher !== undefined) properties[PROPS.watcher] = args.watcher
+    if (args.watcherKind !== undefined) properties[PROPS.watcherKind] = args.watcherKind
     if (args.executor !== undefined) properties[PROPS.executor] = args.executor
     if (args.session !== undefined && args.session !== null) properties[PROPS.session] = args.session
     if (args.resumeOptions !== undefined && args.resumeOptions !== null) properties[PROPS.resumeOptions] = args.resumeOptions
     if (args.error !== undefined) properties[PROPS.error] = args.error ?? ''
     if (args.attempts !== undefined) properties[PROPS.attempts] = args.attempts
-    if (args.activity !== undefined) properties[PROPS.activity] = args.activity ?? ''
+    if (args.activity !== undefined) {
+      properties[PROPS.activity] = args.activity ?? ''
+      properties[PROPS.activityAt] = args.activity ? args.nowMs : 0
+    }
     // Clear the cancel REQUEST on terminal writes so a satisfied/stale
     // cancel never re-cancels a later rerun.
     if (args.cancel !== undefined) properties[PROPS.cancel] = args.cancel ?? ''
+    if (args.retryAt !== undefined) properties[PROPS.retryAt] = args.retryAt
     await writeTaskProps(id, properties)
   }
 
   /** Transient "what the run is doing now" label. */
-  const setActivity = async (id: string, label: string): Promise<void> => {
-    await writeTaskProps(id, {[PROPS.activity]: label})
+  const setActivity = async (id: string, label: string, nowMs: number): Promise<void> => {
+    await writeTaskProps(id, {[PROPS.activity]: label, [PROPS.activityAt]: nowMs})
   }
 
   /** Persist the run's session id the instant it's known (mid-run). */
@@ -115,25 +142,43 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     return created
   }
 
-  /** The bounded outline the run's own `subtree` tool prints: shallow levels
-   *  first, long entries cut with a marker. */
-  const memoryOutline = async (memoryId: string): Promise<string> => {
-    const view = await client.runCommand({type: 'view-outline', ref: memoryId, depth: 2, limit: MEMORY_OUTLINE_LIMIT})
-    if (typeof view !== 'string') throw new Error('view-outline returned no text')
-    return view
+  /** The bounded outline the run's own `subtree` tool prints (shallow levels
+   *  first, long entries cut with a marker, embeds expanded), and the shared
+   *  notes in it: the rows an embed brings in, which live outside the memory
+   *  block. Both from one view's bounds, so the shared notes are the ones the
+   *  run is shown. */
+  const memoryOutline = async (memoryId: string): Promise<MemoryOutline> => {
+    const params = {type: 'view-outline', ref: memoryId, depth: MEMORY_OUTLINE_DEPTH, limit: MEMORY_OUTLINE_LIMIT} as const
+    const [text, view] = await Promise.all([
+      client.runCommand(params),
+      client.runCommand({...params, format: 'json'}) as Promise<{rows?: Array<{id?: unknown, embedded?: unknown}>}>,
+    ])
+    if (typeof text !== 'string') throw new Error('view-outline returned no text')
+    if (!Array.isArray(view?.rows)) throw new Error('view-outline returned no rows')
+    const sharedRoots = view.rows.flatMap(row => row.embedded && typeof row.id === 'string' ? [row.id] : [])
+    return {text, sharedRoots}
   }
 
-  /** Every block below the memory block, field rows aside, for the reply's
-   *  account of what a run changed; null past {@link MEMORY_DIFF_LIMIT}. */
-  const memoryEntries = async (memoryId: string): Promise<MemoryEntry[] | null> => {
+  /** Every block below the memory block and every block of the shared notes,
+   *  field rows aside, in the memory block's workspace only and without the
+   *  mention's subtree, for the reply's account of what a run changed; null
+   *  past {@link MEMORY_DIFF_LIMIT}. */
+  const memoryEntries = async ({memoryId, sharedRoots, mentionId}: MemoryScope): Promise<MemoryEntry[] | null> => {
+    // One seed arm per index, and `+` keeps the workspace check a filter: an
+    // OR across parent_id and id, or the workspace index as an access path,
+    // walks every block of the workspace.
+    const kept = 'b.deleted = 0 AND b.is_field_form IS NOT 1 AND +b.workspace_id = (SELECT workspace_id FROM ws) AND b.id != ?'
     const rows = await bridgeGraph.sqlAll(
-      `WITH RECURSIVE tree(id) AS (
-         SELECT id FROM blocks WHERE parent_id = ? AND deleted = 0 AND is_field_form IS NOT 1
-         UNION ALL
-         SELECT b.id FROM blocks b JOIN tree ON b.parent_id = tree.id WHERE b.deleted = 0 AND b.is_field_form IS NOT 1
+      `WITH RECURSIVE ws(workspace_id) AS (SELECT workspace_id FROM blocks WHERE id = ?),
+       tree(id) AS (
+         SELECT b.id FROM blocks b WHERE b.parent_id = ? AND ${kept}
+         UNION
+         SELECT b.id FROM json_each(?) shared JOIN blocks b ON b.id = shared.value WHERE ${kept}
+         UNION
+         SELECT b.id FROM tree JOIN blocks b ON b.parent_id = tree.id WHERE ${kept}
        )
        SELECT blocks.id, blocks.content FROM tree JOIN blocks ON blocks.id = tree.id LIMIT ?`,
-      [memoryId, MEMORY_DIFF_LIMIT + 1],
+      [memoryId, memoryId, mentionId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],
     )
     if (rows.length > MEMORY_DIFF_LIMIT) return null
     return rows.flatMap(row => {
@@ -142,15 +187,39 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     })
   }
 
+  /** Which of `ids` are property VALUE blocks: an unmarked child of a field
+   *  row (a marked row with a parent). Deliberately does not ask whether the
+   *  row's target is a definition: seed definitions resolve by id without a
+   *  row, so that check would miss attribution and reopen the self-mention
+   *  loop. ACCEPTED: a note under a hand-made `::((page))` row is skipped. */
+  const propertyValueBlocks = async (ids: readonly string[]): Promise<Set<string>> => {
+    const found = new Set<string>()
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      const chunk = ids.slice(offset, offset + 500)
+      const rows = await bridgeGraph.sqlAll(
+        `SELECT s.id FROM blocks s JOIN blocks f ON f.id = s.parent_id
+          WHERE s.id IN (${chunk.map(() => '?').join(', ')})
+            AND s.is_field_form IS NOT 1 AND f.is_field_form = 1 AND f.parent_id IS NOT NULL`,
+        chunk,
+      )
+      for (const row of rows) {
+        const {id} = row as {id?: unknown}
+        if (typeof id === 'string') found.add(id)
+      }
+    }
+    return found
+  }
+
   return {
     ensureMemoryBlock,
+    propertyValueBlocks,
     memoryOutline,
     memoryEntries,
     resolvePageId: bridgeGraph.resolvePageId,
     backlinkSources: bridgeGraph.backlinkSources,
-    getBlock: bridgeGraph.getBlock,
+    getBlock: (id: string) => bridgeGraph.getBlock(id, {exactIds: true}),
     ancestors: bridgeGraph.ancestors,
-    getSubtree: bridgeGraph.getSubtree,
+    getSubtree: (id: string) => bridgeGraph.getSubtree(id, {exactIds: true}),
     sqlAll: bridgeGraph.sqlAll,
     blockViews: bridgeGraph.blockViews,
     beingEditedBlocks: bridgeGraph.beingEditedBlocks,

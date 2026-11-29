@@ -20,13 +20,13 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
 import { aliasDataExtension } from '@/plugins/alias/dataExtension.js'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.js'
+import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
 import {
   dailyNoteBlockId,
-  dailyNoteIso,
-  dailyNotesDataExtension,
+  dailyNoteIsoFromRow,
   getOrCreateDailyNote,
   journalBlockId,
-} from '@/plugins/daily-notes'
+} from '@/plugins/daily-notes/dailyNotes'
 import { DAILY_NOTE_TYPE, dailyNoteDateProp } from '@/plugins/daily-notes/schema.js'
 
 const WS = 'ws-1'
@@ -100,11 +100,7 @@ describe('reading a day\'s identity', () => {
     }, {scope: ChangeScope.BlockDefault})
     const block = await repo.load('ordinary')
 
-    expect(dailyNoteIso({
-      id: 'ordinary', workspaceId: WS,
-      date: dailyNoteDateProp.codec.decode(block!.properties[dailyNoteDateProp.name]),
-      aliases: [],
-    })).toBeNull()
+    expect(dailyNoteIsoFromRow(block)).toBeNull()
   })
 
   it('reports rather than handing a viewer a day that does not exist', async () => {
@@ -143,7 +139,7 @@ describe('opening a day whose name another page owns', () => {
 
     expect(note.peek()?.parentId).toBe(journalBlockId(WS))
     expect(hasBlockType(note.peek()!, DAILY_NOTE_TYPE)).toBe(true)
-    expect(await aliasesOf(id)).toEqual([LONG, ISO, 'Dup'])
+    expect(await aliasesOf(id)).toEqual([ISO, 'Dup', LONG])
   })
 
   it('creates the day rather than dying on the contested name', async () => {

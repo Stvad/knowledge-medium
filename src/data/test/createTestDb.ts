@@ -28,16 +28,23 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PowerSyncDatabase, Schema } from '@powersync/node'
+import { PowerSyncDatabase } from '@powersync/node'
 import Database from 'better-sqlite3'
+import { pidAlive } from '../../../scripts/pid-alive.mjs'
 import {
-  BLOCKS_SYNCED_RAW_TABLE,
+  createClientPowerSyncSchema,
+  initializeClientDatabase,
+  initializeClientSchema,
+} from '@/data/internals/initializeClientDatabase.js'
+import {
   CREATE_BLOCKS_PARENT_DELETED_INDEX_SQL,
   CREATE_BLOCKS_PARENT_ORDER_INDEX_SQL,
   CREATE_BLOCKS_SYNCED_NEEDS_APPLY_INDEX_SQL,
@@ -52,29 +59,22 @@ import {
   CREATE_BLOCKS_WORKSPACE_ACTIVE_INDEX_SQL,
   CREATE_BLOCKS_WORKSPACE_NONEMPTY_PROPERTIES_INDEX_SQL,
   CREATE_BLOCKS_WORKSPACE_RECENT_INDEX_SQL,
-  ensureBlockLocalColumns,
 } from '@/data/blockSchema'
 import {
   CLIENT_SCHEMA_STATEMENTS,
+  RECONCILE_FLAGS_TRUSTED_MARKER_PREFIX,
   RECONCILE_RESCAN_MARKER_PREFIX,
   REPROJECT_REF_MARKER_PREFIX,
   WORKSPACE_BACKFILL_MARKER_PREFIX,
-  backfillBlockAliasesIfEmpty,
-  ensureClientSchemaStateValueColumn,
-  ensureStagingNeedsApplyColumn,
-  backfillBlocksFtsIfEmpty,
-  backfillBlockTypesIfEmpty,
+  WORKSPACE_FIRST_SYNC_MARKER_PREFIX,
 } from '@/data/internals/clientSchema'
 import {
-  applyLocalSchemaContributions,
   resolveLocalSchemaContributions,
 } from '@/data/localSchema.js'
 import {
   CREATE_WORKSPACES_TABLE_SQL,
   CREATE_WORKSPACE_MEMBERS_INDEX_SQL,
   CREATE_WORKSPACE_MEMBERS_TABLE_SQL,
-  WORKSPACES_RAW_TABLE,
-  WORKSPACE_MEMBERS_RAW_TABLE,
 } from '@/data/workspaceSchema'
 import { staticDataExtensions } from '@/extensions/staticDataExtensions.js'
 
@@ -92,24 +92,9 @@ export interface TestDb {
 
 const localSchemaContributions = resolveLocalSchemaContributions(staticDataExtensions)
 
-const createTestSchema = (): Schema => {
-  const schema = new Schema({})
-  // Layout B (design doc §9.2): production maps only `blocks_synced` as a raw
-  // table — `blocks` is a plain local table the observer materializes into —
-  // so the harness mirrors that. Tests drive sync by writing `blocks_synced`
-  // and running the observer / `materializeStagingRows`.
-  schema.withRawTables({
-    blocks_synced: BLOCKS_SYNCED_RAW_TABLE,
-    workspaces: WORKSPACES_RAW_TABLE,
-    workspace_members: WORKSPACE_MEMBERS_RAW_TABLE,
-  })
-  return schema
-}
-
 const openTestDb = async (dbDir: string): Promise<PowerSyncDatabase> => {
-  const schema = createTestSchema()
   const db = new PowerSyncDatabase({
-    schema,
+    schema: createClientPowerSyncSchema(),
     // One reader preserves WAL isolation; Vitest parallelizes test files.
     database: {dbFilename: 'test.db', dbLocation: dbDir, readWorkerCount: 1},
   })
@@ -119,67 +104,17 @@ const openTestDb = async (dbDir: string): Promise<PowerSyncDatabase> => {
 
 const initializeTestDb = async (dbDir: string): Promise<PowerSyncDatabase> => {
   const db = await openTestDb(dbDir)
-  // PowerSync's RawTable mapping does not auto-create the local SQLite
-  // table — production runs the DDL itself in `repoProvider.ts`. We
-  // mirror that ordering: blocks table + indexes first, then the
-  // client-schema add-ons (auxiliary tables + triggers).
-  await db.execute(CREATE_BLOCKS_TABLE_SQL)
-  await db.execute(CREATE_BLOCKS_SYNCED_TABLE_SQL)
-  await db.execute(CREATE_BLOCKS_PARENT_ORDER_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_PARENT_DELETED_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_WORKSPACE_ACTIVE_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_WORKSPACE_NONEMPTY_PROPERTIES_INDEX_SQL)
-  // No-op on a fresh table (CREATE carries the local columns) — mirrors the
-  // production upgrade ordering so the harness exercises the same path.
-  await ensureBlockLocalColumns(db)
-  await db.execute(CREATE_BLOCKS_BEING_EDITED_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_REFERENCE_TARGET_PARENT_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_REFERENCE_CANDIDATES_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_FIELD_FORM_INDEX_SQL)
-  await dropStaleAnyFieldFormIndex(db)
-  await db.execute(CREATE_BLOCKS_ANY_FIELD_FORM_INDEX_SQL)
-  await db.execute(CREATE_BLOCKS_WORKSPACE_RECENT_INDEX_SQL)
-  await db.execute(CREATE_WORKSPACES_TABLE_SQL)
-  await db.execute(CREATE_WORKSPACE_MEMBERS_TABLE_SQL)
-  await db.execute(CREATE_WORKSPACE_MEMBERS_INDEX_SQL)
-  for (const stmt of CLIENT_SCHEMA_STATEMENTS) {
-    await db.execute(stmt)
-  }
-  // No-op against a fresh test DB (no blocks yet), but mirrors the
-  // production startup ordering so any test that pre-seeds rows
-  // before the harness opens still gets backfilled.
-  const backfillDb = {
-    execute: (sql: string, params?: unknown[]) => db.execute(sql, params as never[] | undefined),
-    // Forwards params, matching repoProvider's adapter. A shim that drops them
-    // silently binds NULL for any `?`, so a bootstrap probe never sees its own
-    // completion marker and re-runs its scan forever — and TypeScript can't
-    // catch it, since a narrower arity is always assignable.
-    getOptional: async <T,>(sql: string, params?: unknown[]) => {
-      const row = await db.getOptional<T>(sql, params as never[] | undefined)
-      return row ?? null
-    },
-  }
-  // Same position as production, and for the same reason — it reads a
-  // `client_schema_state` marker, which the loop above creates.
-  await ensureStagingNeedsApplyColumn({
-    ...backfillDb,
-    getAll: <T,>(sql: string) => db.getAll<T>(sql),
-  })
-  await ensureClientSchemaStateValueColumn(db)
-  await db.execute(CREATE_BLOCKS_SYNCED_NEEDS_APPLY_INDEX_SQL)
-  await backfillBlockAliasesIfEmpty(backfillDb)
-  await backfillBlockTypesIfEmpty(backfillDb)
-  await backfillBlocksFtsIfEmpty(backfillDb)
-  await applyLocalSchemaContributions(
-    backfillDb,
-    localSchemaContributions,
-  )
-
+  await initializeClientDatabase(db, 'node', {scheduleAnalyzeCheck: () => {}})
   return db
 }
 
 let templateDbDirPromise: Promise<string> | null = null
 const TEMPLATE_READY_FILE = '.ready'
+/** Inside the build lock: the pid of the process building the template. */
+const LOCK_OWNER_FILE = 'pid'
+/** Far above any real build (a waiter gives up after 15 s), so a lock this old
+ *  is abandoned whatever its pid says: the pid may have been reused. */
+const LOCK_STALE_MS = 5 * 60_000
 
 const sleep = (ms: number): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, ms))
@@ -187,6 +122,8 @@ const sleep = (ms: number): Promise<void> =>
 const getTemplateFingerprint = (): string => {
   const hash = createHash('sha256')
   hash.update(process.cwd())
+  hash.update(String(initializeClientSchema))
+  hash.update(String(initializeClientDatabase))
   hash.update('\0')
   hash.update(CREATE_BLOCKS_TABLE_SQL)
   hash.update('\0')
@@ -235,7 +172,41 @@ const getTemplateFingerprint = (): string => {
   return hash.digest('hex').slice(0, 20)
 }
 
-const waitForTemplateReadyOrLockRelease = async (
+/** Whether the builder holding `lockDir` is gone: killed before its `finally`
+ *  released the lock. */
+const lockAbandoned = (lockDir: string): boolean => {
+  try {
+    if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) return true
+    const pid = Number(readFileSync(join(lockDir, LOCK_OWNER_FILE), 'utf8'))
+    return Number.isInteger(pid) && pid > 0 && !pidAlive(pid)
+  } catch {
+    return false
+  }
+}
+
+/** Take `lockDir` with its owner already inside: staged aside, then renamed
+ *  into place, which fails while another lock holds the name. So a lock never
+ *  exists without its pid, and one stolen from under a new owner costs a
+ *  duplicate build rather than a failed pid write. */
+export const tryTakeTemplateLock = (lockDir: string): boolean => {
+  const staged = mkdtempSync(`${lockDir}-`)
+  writeFileSync(join(staged, LOCK_OWNER_FILE), String(process.pid))
+  try {
+    renameSync(staged, lockDir)
+    return true
+  } catch (error) {
+    rmSync(staged, {recursive: true, force: true})
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOTEMPTY' || code === 'EEXIST') return false
+    throw error
+  }
+}
+
+/** True once the template is ready; false when the lock is free to take,
+ *  including one this call stole from a builder that is gone. Two waiters can
+ *  both steal it and both build; the one that renames second keeps the first's
+ *  template (see `buildTemplateDbDir`). */
+export const waitForTemplateReadyOrLockRelease = async (
   templateDir: string,
   lockDir: string,
 ): Promise<boolean> => {
@@ -243,6 +214,10 @@ const waitForTemplateReadyOrLockRelease = async (
   const startedAt = Date.now()
   while (!existsSync(readyFile)) {
     if (!existsSync(lockDir)) return false
+    if (lockAbandoned(lockDir)) {
+      rmSync(lockDir, {recursive: true, force: true})
+      return false
+    }
     if (Date.now() - startedAt > 15_000) {
       throw new Error(`[createTestDb] timed out waiting for template DB at ${templateDir}`)
     }
@@ -251,42 +226,54 @@ const waitForTemplateReadyOrLockRelease = async (
   return true
 }
 
-const ensureTemplateDbDir = async (): Promise<string> => {
-  templateDbDirPromise ??= (async () => {
-    const cacheDir = join(tmpdir(), 'ps-test-template-cache')
-    mkdirSync(cacheDir, {recursive: true})
-    const templateDir = join(cacheDir, getTemplateFingerprint())
-    const readyFile = join(templateDir, TEMPLATE_READY_FILE)
+const buildTemplateDbDir = async (): Promise<string> => {
+  const cacheDir = join(tmpdir(), 'ps-test-template-cache')
+  mkdirSync(cacheDir, {recursive: true})
+  const templateDir = join(cacheDir, getTemplateFingerprint())
+  const readyFile = join(templateDir, TEMPLATE_READY_FILE)
+  if (existsSync(readyFile)) return templateDir
+
+  const lockDir = `${templateDir}.lock`
+  while (!tryTakeTemplateLock(lockDir)) {
+    if (await waitForTemplateReadyOrLockRelease(templateDir, lockDir)) return templateDir
+  }
+
+  let dbDir: string | null = null
+  let db: PowerSyncDatabase | null = null
+  try {
+    // Another builder finished between the check above and this lock, or as
+    // this one stole its lock: deleting that template would pull it out from
+    // under every process copying it.
     if (existsSync(readyFile)) return templateDir
-
-    const lockDir = `${templateDir}.lock`
-    for (;;) {
-      try {
-        mkdirSync(lockDir)
-        break
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-        if (await waitForTemplateReadyOrLockRelease(templateDir, lockDir)) return templateDir
-      }
-    }
-
-    const dbDir = mkdtempSync(join(cacheDir, 'building-'))
-    let db: PowerSyncDatabase | null = null
+    dbDir = mkdtempSync(join(cacheDir, 'building-'))
+    rmSync(templateDir, {recursive: true, force: true})
+    db = await initializeTestDb(dbDir)
+    await db.close()
+    writeFileSync(join(dbDir, TEMPLATE_READY_FILE), '')
     try {
-      rmSync(templateDir, {recursive: true, force: true})
-      db = await initializeTestDb(dbDir)
-      await db.close()
-      writeFileSync(join(dbDir, TEMPLATE_READY_FILE), '')
       renameSync(dbDir, templateDir)
-      return templateDir
     } catch (error) {
-      if (db) await db.close().catch(() => {})
+      if (!existsSync(readyFile)) throw error
       rmSync(dbDir, {recursive: true, force: true})
-      throw error
-    } finally {
-      rmSync(lockDir, {recursive: true, force: true})
     }
-  })()
+    return templateDir
+  } catch (error) {
+    if (db) await db.close().catch(() => {})
+    if (dbDir) rmSync(dbDir, {recursive: true, force: true})
+    throw error
+  } finally {
+    rmSync(lockDir, {recursive: true, force: true})
+  }
+}
+
+/** A failed build is not cached: the shared vitest project keeps this module
+ *  across files in one worker, and a cached rejection would fail every later
+ *  file there. */
+const ensureTemplateDbDir = (): Promise<string> => {
+  templateDbDirPromise ??= buildTemplateDbDir().catch((error: unknown) => {
+    templateDbDirPromise = null
+    throw error
+  })
   return templateDbDirPromise
 }
 
@@ -339,6 +326,7 @@ const RESET_CONTENT_TABLES = [
   'block_types',
   'blocks_fts', // virtual FTS table — DELETE clears its shadow tables safely
   'blocks_fts_rowids',
+  'blocks_fts_owed',
 ] as const
 const RESET_AUDIT_TABLES = ['row_events', 'command_events', 'ps_crud', 'ps_crud_rejected'] as const
 
@@ -376,15 +364,15 @@ export const resetTestDb = async (db: PowerSyncDatabase): Promise<void> => {
     // harness has none of these; we keep only the alias/type/FTS/ANALYZE
     // markers from template init.
     if (present.has('client_schema_state')) {
-      await tx.execute(
-        `DELETE FROM client_schema_state WHERE key LIKE '${REPROJECT_REF_MARKER_PREFIX}%'`,
-      )
-      await tx.execute(
-        `DELETE FROM client_schema_state WHERE key LIKE '${WORKSPACE_BACKFILL_MARKER_PREFIX}%'`,
-      )
-      await tx.execute(
-        `DELETE FROM client_schema_state WHERE key LIKE '${RECONCILE_RESCAN_MARKER_PREFIX}%'`,
-      )
+      for (const prefix of [
+        REPROJECT_REF_MARKER_PREFIX,
+        WORKSPACE_BACKFILL_MARKER_PREFIX,
+        RECONCILE_RESCAN_MARKER_PREFIX,
+        RECONCILE_FLAGS_TRUSTED_MARKER_PREFIX,
+        WORKSPACE_FIRST_SYNC_MARKER_PREFIX,
+      ]) {
+        await tx.execute(`DELETE FROM client_schema_state WHERE key LIKE '${prefix}%'`)
+      }
     }
     // Restart AUTOINCREMENT counters (e.g. ps_crud.id) so per-test row-id
     // expectations stay stable.

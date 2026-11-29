@@ -6,10 +6,9 @@
  */
 import type { Block } from '@/data/block'
 import { ChangeScope } from '@/data/api'
-import { getAliases, getBlockTypes } from '@/data/properties.js'
+import { getBlockTypes } from '@/data/properties.js'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
-import { dailyNoteIso, getOrCreateDailyNote, isValidDateAlias } from '@/plugins/daily-notes/dailyNotes'
-import { dailyNoteDateProp } from '@/plugins/daily-notes/schema.js'
+import { dailyNoteIsoFromRow, getOrCreateDailyNote, isValidDateAlias } from '@/plugins/daily-notes/dailyNotes'
 import type { BlockDateAdapter } from '@/plugins/daily-notes/blockDateAdapter.js'
 import { SRS_SM25_TYPE, srsNextReviewDateProp } from './schema.ts'
 
@@ -22,25 +21,9 @@ const dailyNoteIsoFromBlockId = async (
 ): Promise<string | null> => {
   const data = await block.repo.load(dailyNoteId)
   if (!data) return null
-  let date: Date | undefined
-  try {
-    date = dailyNoteDateProp.codec.decode(data.properties[dailyNoteDateProp.name])
-  } catch { /* unreadable cell — `dailyNoteIso` falls back to the alias */ }
-  // The shared read, not a local alias scan. A day whose ISO name another live
-  // page already claims YIELDS it, and its title is the long-form label — so
-  // neither the alias nor the content fallback finds anything, and a card
-  // scheduled for that day reads as unscheduled: the reschedule sheet opens on
-  // today, and the scrub gesture silently commits nothing.
-  //
-  // `dailyNoteIso` keeps the calendar-validity check this had: an alias like
-  // `2026-13-01` is "no date" rather than bogus input to `addDaysIso`, which
-  // rolls it over to a day a month away without complaining.
-  const iso = dailyNoteIso({
-    id: data.id,
-    workspaceId: data.workspaceId,
-    date,
-    aliases: getAliases(data),
-  })
+  // The shared read: a day that yielded its ISO name to another page is titled by its long
+  // form, so an alias or title scan finds no date and the card reads as unscheduled.
+  const iso = dailyNoteIsoFromRow(data)
   if (iso) return iso
   const content = data.content.trim()
   return isValidDateAlias(content) ? content : null

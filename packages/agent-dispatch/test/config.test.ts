@@ -4,6 +4,51 @@ import path from 'node:path'
 import {configSchema, MAX_RUN_TIMEOUT_MS, parseConfig} from '../src/config'
 
 describe('parseConfig', () => {
+  const configWithToolRule = (rule: string) => ({
+    workspaceId: 'ws-test',
+    defaultAllowedTools: [rule],
+    watchers: [{
+      kind: 'backlinks', name: 'mentions', target: 'claude',
+      runner: {executor: 'claude', allowedTools: [rule]},
+    }],
+  })
+
+  it.each(['Bash Read', 'Bash,Read', 'Bash\tRead', 'Bash(git *) Read', 'Bash(git *),Read',
+    '', '  ', '(git *)', 'Bash(git *', 'Bash(git *))', 'Bash(git *)(npm *)', 'Bash(git *)Read',
+  ])('rejects %j as a single Claude tool rule in either allowlist', rule => {
+    const result = configSchema.safeParse(configWithToolRule(rule))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['defaultAllowedTools', 0], message: expect.stringMatching(/one Claude tool rule/)}),
+      expect.objectContaining({path: ['watchers', 0, 'runner', 'allowedTools', 0], message: expect.stringMatching(/one Claude tool rule/)}),
+    ])
+  })
+
+  it.each(['WebSearch', 'Bash(echo (a, b))', 'Read(src/a,b.ts)', 'mcp__km__graph_search'])(
+    'preserves the Claude tool rule %j in both allowlists', rule => {
+      const config = parseConfig(configWithToolRule(`  ${rule}  `))
+      expect(config.defaultAllowedTools).toEqual([rule])
+      expect(config.watchers[0].runner).toMatchObject({allowedTools: [rule]})
+    },
+  )
+
+  const configWithPlugin = (plugin: string) => ({
+    workspaceId: 'ws-test',
+    watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', runner: {executor: 'claude', allowedPlugins: [plugin]}}],
+  })
+
+  it.each(['', 'guard', 'guard@', '@local', 'guard@local@x', 'guard @local'])('rejects %j as a plugin id', plugin => {
+    const result = configSchema.safeParse(configWithPlugin(plugin))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, 'runner', 'allowedPlugins', 0], message: expect.stringMatching(/name@marketplace/)}),
+    ])
+  })
+
+  it('keeps a trimmed plugin id', () => {
+    expect(parseConfig(configWithPlugin(' guard@local ')).watchers[0].runner).toMatchObject({allowedPlugins: ['guard@local']})
+  })
+
   it('refuses the retired quietMs rather than ignoring a meaning that changed', () => {
     expect(() => parseConfig({
       workspaceId: 'ws-test',
@@ -26,6 +71,8 @@ describe('parseConfig', () => {
       kind: 'backlinks',
       target: 'claude',
       resume: true,
+      settleMs: 250,
+      editHoldMs: 120_000,
       runner: {
         executor: 'claude',
         allowedTools: [],
@@ -45,6 +92,25 @@ describe('parseConfig', () => {
     expect(() => parseConfig(query('WITH c AS (SELECT 1) UPDATE blocks SET content = ? RETURNING id'))).toThrow(/read-only/)
     expect(() => parseConfig(query('SELECT powersync_clear(1)'))).toThrow(/read-only/)
     expect(parseConfig(query('SELECT id FROM blocks')).watchers).toHaveLength(1)
+  })
+
+  it.each([['settleMs', 250], ['editHoldMs', 120_000]])('refuses explicit %s on a plain query watcher', (setting, value) => {
+    const result = configSchema.safeParse({
+      workspaceId: 'ws-test',
+      watchers: [{kind: 'query', name: 'q', sql: 'SELECT id FROM blocks', [setting]: value}],
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, setting], message: expect.stringMatching(/requires rowTasks/)}),
+    ])
+  })
+
+  it('refuses row tasks with channel delivery', () => {
+    const result = configSchema.safeParse({workspaceId: 'ws-test', watchers: [{kind: 'query', name: 'q', sql: 'SELECT id FROM blocks', rowTasks: true, delivery: 'channel'}]})
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, 'delivery'], message: expect.stringMatching(/rowTasks requires delivery="spawn"/)}),
+    ])
   })
 
   // Calls that name no workspace act on whichever one the user's focused app
@@ -304,5 +370,13 @@ describe('parseConfig', () => {
       }],
     })
     expect(config.watchers[0]).toMatchObject({kind: 'query', params: ['inbox-id']})
+  })
+
+  it('names a second daemon on the machine by its instance, refusing a name that is not a plain file-name part', () => {
+    expect(parseConfig({workspaceId: 'ws-test'}).instance).toBeUndefined()
+    expect(parseConfig({workspaceId: 'ws-test', instance: 'host'}).instance).toBe('host')
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: '../host'})).toThrow(/instance/)
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: ''})).toThrow(/instance/)
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: 'x'.repeat(65)})).toThrow(/instance/)
   })
 })

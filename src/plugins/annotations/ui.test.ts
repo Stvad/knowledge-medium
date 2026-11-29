@@ -3,6 +3,7 @@ import type {BlockResolveContext} from '@/extensions/blockInteraction.js'
 import {quotedInFooterContribution} from './quotedIn'
 import {nestedReadSelectionMenuContribution} from './readSelectionUi'
 import {THREAD_TYPE} from './schema'
+import {activateThread, deactivateThread, takeMarginReveal} from './uiStore'
 import type {ThreadSummary} from './summaries'
 import {
   COMMENT_CARD_KEY,
@@ -20,9 +21,24 @@ const thread = (id: string, open = true): ThreadSummary =>
   ({id, open, anchor: {kind: 'block'}, suggestion: false, commentCount: 1, quoterCount: 0, createdAt: 0})
 
 /** The contributions decide from the resolve context alone, so a context with
- *  just the fields they read is enough. */
-const ctx = (fields: {types?: string[]; isTopLevel?: boolean; blockContext?: Record<string, unknown>}) =>
-  ({types: fields.types ?? [], isTopLevel: fields.isTopLevel ?? false, blockContext: fields.blockContext} as unknown as BlockResolveContext)
+ *  just the fields they read is enough. `rows` is the block (`self`) and its
+ *  parent as stored, for the rules that read them. */
+const ctx = (fields: {
+  types?: string[]
+  isTopLevel?: boolean
+  blockContext?: Record<string, unknown>
+  rows?: {self?: Record<string, unknown>; parent?: Record<string, unknown>}
+}) => {
+  const self = {parentId: 'P', ...fields.rows?.self}
+  const blockOf = (data: unknown) => ({peek: () => data})
+  return {
+    types: fields.types ?? [],
+    isTopLevel: fields.isTopLevel ?? false,
+    blockContext: fields.blockContext,
+    block: blockOf(self),
+    repo: {block: () => blockOf(fields.rows?.parent ?? {})},
+  } as unknown as BlockResolveContext
+}
 
 describe('where the comments UI attaches', () => {
   it('adds a separate selection menu only to full nested block surfaces', () => {
@@ -51,6 +67,12 @@ describe('where the comments UI attaches', () => {
     expect(commentActionsContribution(ctx({blockContext: card}))).toBeTruthy()
     expect(commentActionsContribution(ctx({types: [THREAD_TYPE], blockContext: card}))).toBeNull()
     expect(commentActionsContribution(ctx({}))).toBeNull()
+  })
+
+  it('gives none to a property row in a card, or to its value', () => {
+    const card = {[COMMENT_CARD_KEY]: 'card:T', renderScopeId: 'card:T', scopeRootId: 'T', isNestedSurface: true}
+    expect(commentActionsContribution(ctx({blockContext: card, rows: {self: {isFieldForm: true}}}))).toBeNull()
+    expect(commentActionsContribution(ctx({blockContext: card, rows: {parent: {isFieldForm: true}}}))).toBeNull()
   })
 
   it('stops at a nested surface inside a card, such as a note embedded in a comment', () => {
@@ -83,4 +105,22 @@ describe('where the comments UI attaches', () => {
     expect(pillClick([thread('R', false)], true)).toEqual({kind: 'activate', threadId: 'R', revealClosed: true})
     expect(pillClick([thread('O')], false)).toEqual({kind: 'expand-inline'})
   })
+})
+
+it('reveals only the requested card once it is placed, including a repeat visit to the selected thread', () => {
+  const panel = 'margin-reveal'
+  try {
+    activateThread(panel, 'thread')
+    expect(takeMarginReveal(panel, 'thread')).toBeUndefined()
+    activateThread(panel, 'thread', 'reveal')
+    activateThread(panel, 'thread')
+    expect(takeMarginReveal(panel, 'neighbor')).toBeUndefined()
+    expect(takeMarginReveal(panel, 'thread')).toBe('reveal')
+    expect(takeMarginReveal(panel, 'thread')).toBeUndefined()
+    activateThread(panel, 'thread', 'reveal-and-focus')
+    expect(takeMarginReveal(panel, 'thread')).toBe('reveal-and-focus')
+    expect(takeMarginReveal(panel, 'thread')).toBeUndefined()
+  } finally {
+    deactivateThread(panel)
+  }
 })
