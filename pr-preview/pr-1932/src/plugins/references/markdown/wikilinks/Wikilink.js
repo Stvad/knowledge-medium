@@ -1,0 +1,1 @@
+export{HS as Wikilink}from"../../../../../chunks/app-YB_2B5I-.js";

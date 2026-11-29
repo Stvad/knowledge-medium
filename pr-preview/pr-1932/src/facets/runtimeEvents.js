@@ -1,0 +1,1 @@
+export{AX as appRuntimeUpdateEvent,jX as refreshAppRuntime}from"../../chunks/app-YB_2B5I-.js";

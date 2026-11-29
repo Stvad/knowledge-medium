@@ -1,0 +1,1 @@
+export{G3 as backlinksDataExtension}from"../../../chunks/app-YB_2B5I-.js";

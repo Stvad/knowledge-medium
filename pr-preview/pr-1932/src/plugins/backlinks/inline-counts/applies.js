@@ -1,0 +1,1 @@
+export{Gx as inlineBacklinksApplies}from"../../../../chunks/app-YB_2B5I-.js";

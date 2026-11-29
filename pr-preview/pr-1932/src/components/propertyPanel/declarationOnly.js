@@ -1,0 +1,1 @@
+export{oK as declarationOnlyDefinitionForName,sK as declarationOnlyStatusText}from"../../../chunks/app-YB_2B5I-.js";

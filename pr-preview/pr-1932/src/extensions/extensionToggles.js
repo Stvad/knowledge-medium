@@ -1,0 +1,1 @@
+export{xR as extensionDisplayName,SR as extensionName,CR as shownExtensionSource,wR as userExtensionShellToggle,TR as userExtensionToggle}from"../../chunks/app-YB_2B5I-.js";

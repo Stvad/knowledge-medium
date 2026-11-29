@@ -1,0 +1,1 @@
+export{DU as getElementScrollportBounds,OU as isEditorElement,kU as isElementProperlyVisible,AU as nearestScrollableAncestor,jU as shouldExitEditModeAfterBlur}from"../../chunks/app-YB_2B5I-.js";

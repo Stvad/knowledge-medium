@@ -1,0 +1,1 @@
+export{T$ as RENAME_BACKLINKS_PRECEDENCE,E$ as RENAME_BACKLINKS_PROCESSOR,D$ as applyRefRewrites,O$ as renameBacklinksProcessor,k$ as renameSameTxProcessors,A$ as replacementFor,j$ as splitBySurvivingSpan}from"../../../chunks/app-YB_2B5I-.js";

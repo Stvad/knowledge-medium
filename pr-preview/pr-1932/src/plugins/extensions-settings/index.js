@@ -1,0 +1,1 @@
+export{yv as extensionsOverridesProp,bv as extensionsPrefsType,Br as extensionsSettingsPlugin}from"../../../chunks/app-YB_2B5I-.js";

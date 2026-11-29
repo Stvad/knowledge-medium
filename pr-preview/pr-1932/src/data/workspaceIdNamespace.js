@@ -1,0 +1,1 @@
+export{wpt as DerivedIdNamespaceUnavailableError,Tpt as derivedIdNamespaceInTx,Ept as resolveDerivedIdNamespace}from"../../chunks/app-YB_2B5I-.js";

@@ -1,0 +1,1 @@
+export{Spt as aliasSeatNamespacesInTx,Cpt as resolveAliasSeatNamespaces}from"../../chunks/app-YB_2B5I-.js";

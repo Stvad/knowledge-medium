@@ -1,0 +1,1 @@
+export{QI as BlockPasteShellDecorator,$I as blockPasteShellDecorator}from"../../chunks/app-YB_2B5I-.js";

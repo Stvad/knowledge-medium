@@ -1,0 +1,1 @@
+export{wX as PropertyShapeButton,TX as PropertyShapeGlyph}from"../../../chunks/app-YB_2B5I-.js";

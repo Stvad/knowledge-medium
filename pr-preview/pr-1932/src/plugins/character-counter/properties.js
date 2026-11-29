@@ -1,0 +1,1 @@
+export{z3 as RAW_CHARACTER_COUNT_PROFILE_ID,B3 as WORDS_COUNT_PROFILE_ID,V3 as charExcludeProp,H3 as charLimitProp,U3 as charProfileProp,W3 as charScopeProp}from"../../../chunks/app-YB_2B5I-.js";

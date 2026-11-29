@@ -1,0 +1,1 @@
+export{Jx as DEFAULT_BACKLINKS_VIEW_ID,Yx as FLAT_BACKLINKS_VIEW_ID,Xx as GROUPED_BACKLINKS_VIEW_ID,Zx as backlinksViewProp,Qx as defaultBacklinksViewIdForBlock}from"../../../chunks/app-YB_2B5I-.js";

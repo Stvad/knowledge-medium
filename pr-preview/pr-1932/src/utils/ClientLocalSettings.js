@@ -1,0 +1,1 @@
+export{sR as ClientLocalSettings,cR as clientLocalSettings}from"../../chunks/app-YB_2B5I-.js";

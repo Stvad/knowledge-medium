@@ -1,0 +1,1 @@
+export{nnt as kernelDataExtension}from"../../chunks/app-YB_2B5I-.js";

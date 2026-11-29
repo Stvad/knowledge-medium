@@ -1,0 +1,1 @@
+export{QL as dispatchPointerAction,$L as setPointerActionDispatcher}from"../../chunks/app-YB_2B5I-.js";

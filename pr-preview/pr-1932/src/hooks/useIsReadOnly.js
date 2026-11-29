@@ -1,0 +1,1 @@
+export{OC as useIsReadOnly}from"../../chunks/app-YB_2B5I-.js";

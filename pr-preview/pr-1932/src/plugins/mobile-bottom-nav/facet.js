@@ -1,0 +1,1 @@
+export{YO as mobileBottomNavItemsFacet}from"../../../chunks/app-YB_2B5I-.js";

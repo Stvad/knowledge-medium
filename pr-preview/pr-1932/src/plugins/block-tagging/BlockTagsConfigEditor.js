@@ -1,0 +1,1 @@
+export{tp as BlockTagsConfigEditor}from"../../../chunks/app-YB_2B5I-.js";

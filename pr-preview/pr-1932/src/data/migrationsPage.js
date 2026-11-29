@@ -1,0 +1,1 @@
+export{ift as MIGRATIONS_PAGE_ALIAS,aft as getOrCreateMigrationsPage,oft as migrationsPageBlockId,sft as migrationsPageSpec}from"../../chunks/app-YB_2B5I-.js";

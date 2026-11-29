@@ -1,0 +1,1 @@
+export{zL as appUpdate,BL as useAppUpdateAvailable}from"../chunks/app-YB_2B5I-.js";

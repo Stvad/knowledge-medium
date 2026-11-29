@@ -1,0 +1,1 @@
+export{a2 as annotationsDataExtension}from"../../../chunks/app-YB_2B5I-.js";

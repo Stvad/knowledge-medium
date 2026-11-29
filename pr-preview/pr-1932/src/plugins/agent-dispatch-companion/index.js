@@ -1,0 +1,1 @@
+export{C_ as agentDispatchCompanionPlugin}from"../../../chunks/app-YB_2B5I-.js";

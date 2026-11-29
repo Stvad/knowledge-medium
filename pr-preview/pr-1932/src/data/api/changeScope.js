@@ -1,0 +1,1 @@
+export{tyt as CHANGE_SCOPE_POLICIES,nyt as ChangeScope,ryt as isChangeScope,iyt as policyForScope,ayt as scopeAllowedInReadOnly,oyt as scopeIsUndoable,syt as scopePoliciesEquivalent,cyt as scopeUploadsToServer,lyt as sourceForScope}from"../../../chunks/app-YB_2B5I-.js";

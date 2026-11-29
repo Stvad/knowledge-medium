@@ -1,0 +1,1 @@
+export{$tt as Block,ent as requireLoadedBlock}from"../../chunks/app-YB_2B5I-.js";

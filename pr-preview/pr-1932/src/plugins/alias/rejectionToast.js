@@ -1,0 +1,1 @@
+export{QC as aliasCollisionRejectionToast}from"../../../chunks/app-YB_2B5I-.js";

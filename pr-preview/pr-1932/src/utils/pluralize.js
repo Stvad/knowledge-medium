@@ -1,0 +1,1 @@
+export{krt as agree,Art as pluralize}from"../../chunks/app-YB_2B5I-.js";

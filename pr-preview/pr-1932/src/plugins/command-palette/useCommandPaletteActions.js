@@ -1,0 +1,1 @@
+export{yF as useCommandPaletteActions}from"../../../chunks/app-YB_2B5I-.js";

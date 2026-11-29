@@ -1,0 +1,1 @@
+export{FF as commandPaletteToggle}from"../../../chunks/app-YB_2B5I-.js";

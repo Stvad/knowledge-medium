@@ -1,0 +1,1 @@
+export{Q8 as defineVerbFacet}from"../../chunks/app-YB_2B5I-.js";

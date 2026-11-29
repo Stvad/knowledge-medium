@@ -1,0 +1,1 @@
+export{fL as ExtensionPromptSurface,pL as extensionPromptsExtension}from"../../../chunks/app-YB_2B5I-.js";

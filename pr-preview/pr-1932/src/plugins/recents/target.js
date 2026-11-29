@@ -1,0 +1,1 @@
+export{Ij as OPEN_RECENTS_ACTION_ID,Lj as openRecentsPage}from"../../../chunks/app-YB_2B5I-.js";

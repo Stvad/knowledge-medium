@@ -1,0 +1,1 @@
+export{gv as extensionApiCatalog,_v as extensionApiRuntimeExports}from"../../chunks/app-YB_2B5I-.js";

@@ -1,0 +1,1 @@
+export{RF as COMMAND_PALETTE_ACTION_ID,zF as COMMAND_PALETTE_CONTEXT,BF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,VF as commandPaletteActionContext}from"../../../chunks/app-YB_2B5I-.js";

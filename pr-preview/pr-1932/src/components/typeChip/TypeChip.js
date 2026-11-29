@@ -1,0 +1,1 @@
+export{BI as TypeChip}from"../../../chunks/app-YB_2B5I-.js";

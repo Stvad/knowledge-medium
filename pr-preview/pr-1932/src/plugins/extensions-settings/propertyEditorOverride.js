@@ -1,0 +1,1 @@
+export{Hr as extensionsOverridesUi}from"../../../chunks/app-YB_2B5I-.js";

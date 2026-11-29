@@ -1,0 +1,1 @@
+export{WS as blockrefMarkdownExtension}from"../../../../../chunks/app-YB_2B5I-.js";

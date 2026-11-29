@@ -1,0 +1,1 @@
+export{er as countCharacters,tr as countWords}from"../../../chunks/app-YB_2B5I-.js";

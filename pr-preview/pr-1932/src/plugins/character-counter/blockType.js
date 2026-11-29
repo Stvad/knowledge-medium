@@ -1,0 +1,1 @@
+export{P3 as CHAR_COUNTER_TYPE,F3 as CHAR_COUNTER_TYPE_CONTRIBUTIONS,I3 as COUNTER_TYPES,L3 as WORD_COUNTER_TYPE,R3 as wordCounterInitialValues}from"../../../chunks/app-YB_2B5I-.js";

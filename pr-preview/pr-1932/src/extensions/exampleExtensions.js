@@ -1,0 +1,1 @@
+export{OB as exampleExtensions,kB as insertExampleExtensionsUnder}from"../../chunks/app-YB_2B5I-.js";
