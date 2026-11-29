@@ -1,1 +1,0 @@
-export{ar as birthdayPlugin}from"../../../chunks/app-Dd8Qj4DX.js";

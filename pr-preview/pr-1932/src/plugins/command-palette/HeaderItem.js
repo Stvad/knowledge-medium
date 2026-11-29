@@ -1,1 +1,0 @@
-export{MF as CommandPaletteHeaderItem}from"../../../chunks/app-Dd8Qj4DX.js";

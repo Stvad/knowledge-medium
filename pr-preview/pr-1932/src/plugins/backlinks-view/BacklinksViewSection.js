@@ -1,1 +1,0 @@
-export{Wx as BacklinksViewSection,Gx as backlinksViewFooterContribution}from"../../../chunks/app-Dd8Qj4DX.js";

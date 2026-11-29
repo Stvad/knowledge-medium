@@ -1,1 +1,0 @@
-export{yL as approveExtensionHere}from"../../chunks/app-Dd8Qj4DX.js";
