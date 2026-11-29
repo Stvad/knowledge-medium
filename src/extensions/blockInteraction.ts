@@ -253,10 +253,11 @@ export const BLOCK_SHELL_ATTRIBUTE = 'data-block-shell'
  *  rows, and the placeholders `LazyViewportMount` labels with the scope for
  *  rows not mounted yet. A wrapper that mints its own scope (a backlink entry,
  *  an embed) labels its rows with that scope, so they never match another. */
-export const scopeRowSelector = (renderScopeId: string): string => {
+export const scopeRowSelector = (renderScopeId: string, blockId?: string): string => {
   const scope = CSS.escape(renderScopeId)
-  return `[${BLOCK_SHELL_ATTRIBUTE}][data-block-id][data-render-scope-id="${scope}"], ` +
-    `[data-lazy-block-id][data-lazy-render-scope-id="${scope}"]`
+  const id = blockId === undefined ? '' : `="${CSS.escape(blockId)}"`
+  return `[${BLOCK_SHELL_ATTRIBUTE}][data-block-id${id}][data-render-scope-id="${scope}"], ` +
+    `[data-lazy-block-id${id}][data-lazy-render-scope-id="${scope}"]`
 }
 
 /** The block a {@link scopeRowSelector} row stands for, mounted or not. */

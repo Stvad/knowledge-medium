@@ -56,9 +56,9 @@ import {ANCHOR_BADGES, useAnchorState} from './anchorState.ts'
 import {composerReady, readSelectionGesturesIn, reportFailure, submitComposer} from './actions.ts'
 import {highlightRanges} from './highlights.ts'
 import {AnnotationSurfaceContext, type AnnotationSurface} from './surface.ts'
-import {outlineLinkedBlocks} from './commentLinks.ts'
+import {goToComment, outlineLinkedBlocks} from './commentLinks.ts'
+import {pickCommentTarget} from './commentTargetPicker.tsx'
 import {deleteCommentFromCard} from './deleteComment.ts'
-import {moveCommentToOwnThread} from './ownThreadPicker.tsx'
 import {annotationMarginOpenProp} from './marginSchema.ts'
 import {startComment} from './newComment.ts'
 import {reanchorThread} from './reanchor.ts'
@@ -74,7 +74,7 @@ import {
   type ThreadAnchor,
 } from './schema.ts'
 import {drawsHighlight, pillCount, THREADS_FOR_BLOCK_QUERY, type HighlightThread, type ThreadSummary} from './summaries.ts'
-import {isThreadRefusal, replyTo, setThreadStatus} from './threads.ts'
+import {isThreadRefusal, moveToOwnThread, replyTo, setThreadStatus} from './threads.ts'
 import {
   activateThread,
   cardRenderScopeId,
@@ -668,6 +668,11 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const highlights = useHighlightFeed(block, chain)
   const outlineLinked = useOutlineLinked(block)
   const author = useCommentAuthor(block)
+  const moveComment = async (targetId?: string | null) => {
+    if (targetId === null) return
+    await moveToOwnThread(block.repo, {commentId: block.id, targetId})
+    if (blockContext.panelId) await goToComment(block.repo, blockContext.panelId, block.id)
+  }
   return (
     <div className="w-full" {...outlineLinked}>
       <div data-comment-turn="" className={author?.isSelf ? 'border-s-[3px] border-primary ps-1.5' : undefined}>
@@ -675,12 +680,11 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
           <Inner block={block}/>
         </MarkdownInputProvider>
         {!readOnly && (
-          <div className="flex gap-2 pb-0.5">
+          <div className="flex flex-wrap gap-x-2 pb-0.5">
             <ActionButton onClick={() => replyTo(block.repo, block.id).then(focusNewComment).catch(reportFailure)}>Reply</ActionButton>
             <ActionButton onClick={() => deleteCommentFromCard(block).catch(reportFailure)}>Delete</ActionButton>
-            <ActionButton onClick={() => moveCommentToOwnThread(block, blockContext.panelId).catch(reportFailure)}>
-              Own thread
-            </ActionButton>
+            <ActionButton onClick={() => moveComment().catch(reportFailure)}>Own thread</ActionButton>
+            <ActionButton onClick={() => pickCommentTarget(block).then(moveComment).catch(reportFailure)}>Retarget comment</ActionButton>
           </div>
         )}
       </div>

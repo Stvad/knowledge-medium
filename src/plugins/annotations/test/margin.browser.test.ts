@@ -3,7 +3,7 @@ import {resolve} from 'node:path'
 import {chromium, type Browser, type Locator, type Page} from 'playwright'
 import {createServer, type ViteDevServer} from 'vite'
 import {afterAll, afterEach, beforeAll, beforeEach, expect, it} from 'vitest'
-import type {seedAuthorStamps, seedMarginFixture} from './marginFixture'
+import type {moveFixtureCommentUnderCollapsedBlock, seedAuthorStamps, seedMarginFixture} from './marginFixture'
 
 let server: ViteDevServer | undefined
 let browser: Browser | undefined
@@ -97,6 +97,58 @@ const outline = () => page.locator('[data-panel-active="true"] [data-panel-scrol
 const card = (thread: {threadId: string}) => margin().locator(`[data-margin-card="${thread.threadId}"]`)
 const row = (thread: {targetId: string}) => outline().locator(`[data-block-shell][data-block-id="${thread.targetId}"]`)
 const scrollTop = () => outline().evaluate(port => port.scrollTop)
+const outlineRoot = () => outline().locator('[data-panel-text-frame] [data-block-shell]').first()
+const commentActionWait = {timeout: 15_000}
+
+it('moves a quoted comment to its own card on the same block and links to it from the quote', async () => {
+  const {displaced} = fixture
+  const oldCard = card(displaced)
+  const commentText = 'Second card in a dense group.'
+  const originalRootId = await outlineRoot().getAttribute('data-block-id')
+  await oldCard.getByRole('button', {name: 'Own thread', exact: true}).click(commentActionWait)
+
+  const oldSpot = oldCard.getByRole('link', {name: commentText, exact: true})
+  await oldSpot.waitFor(commentActionWait)
+  expect(await page.getByRole('dialog').count()).toBe(0)
+  const newCard = margin().locator('[data-margin-card]').filter({has: page.getByText('Whole block', {exact: true})})
+    .filter({has: page.getByText(commentText, {exact: true})})
+  await newCard.waitFor(commentActionWait)
+  expect(await newCard.locator('[data-margin-source-excerpt]').textContent()).toBe('Whole block · Outline row 4 with alpha, beta, and gamma.')
+
+  await oldCard.getByText('alpha', {exact: true}).click(commentActionWait)
+  const deactivate = (threadCard: Locator) => threadCard.getByRole('button', {name: 'Clear comment selection'})
+  await deactivate(oldCard).waitFor(commentActionWait)
+  await oldSpot.click(commentActionWait)
+  await deactivate(newCard).waitFor(commentActionWait)
+  expect(await outlineRoot().getAttribute('data-block-id')).toBe(originalRootId)
+}, 90_000)
+
+it('opens the target block when a moved comment’s reference leads to a hidden row', async () => {
+  const {first, sparse} = fixture
+  const destination = await page.evaluate<Awaited<ReturnType<typeof moveFixtureCommentUnderCollapsedBlock>>>(
+    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.moveFixtureCommentUnderCollapsedBlock(${JSON.stringify(first.commentId)}, ${JSON.stringify(sparse.targetId)}))`,
+  )
+  const oldSpot = card(first).getByRole('link', {name: 'First card in a dense group.', exact: true})
+  await oldSpot.waitFor(commentActionWait)
+  expect(await row(destination).count()).toBe(0)
+  expect(await outline().locator(`[data-lazy-block-id="${destination.targetId}"]`).count()).toBe(0)
+  await oldSpot.click(commentActionWait)
+  await expect.poll(() => outlineRoot().getAttribute('data-block-id'), commentActionWait).toBe(destination.targetId)
+  await card(destination).getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
+}, 90_000)
+
+it('retargets a comment through the block picker', async () => {
+  const {first} = fixture
+  await card(first).getByRole('button', {name: 'Retarget comment', exact: true}).click(commentActionWait)
+  const dialog = page.getByRole('dialog', {name: 'Retarget comment'})
+  await dialog.getByPlaceholder('Find the block it is about…').fill('Outline row 6 with alpha', commentActionWait)
+  await dialog.getByRole('option', {name: 'Outline row 6 with alpha, beta, and gamma.'}).click(commentActionWait)
+
+  await card(first).getByRole('link', {name: 'First card in a dense group.', exact: true}).waitFor(commentActionWait)
+  const destination = margin().locator('[data-margin-card]').filter({hasText: 'Outline row 6 with alpha, beta, and gamma.'})
+  await destination.getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
+}, 90_000)
+
 const box = async (locator: Locator) => {
   const bounds = await locator.boundingBox({timeout: 5_000})
   if (!bounds) throw new Error('The element has no bounding box')
@@ -410,7 +462,7 @@ it('shows author stamps and a self rule in a discussion with mixed authors', asy
   )
   await applyTheme(false)
   const light = await readRule(self)
-  expect(light).toMatchObject({width: '3px', color: light.primaryColor, actions: ['Reply', 'Delete', 'Own thread']})
+  expect(light).toMatchObject({width: '3px', color: light.primaryColor, actions: ['Reply', 'Delete', 'Own thread', 'Retarget comment']})
   await applyTheme(true)
   const dark = await readRule(self)
   expect(dark.color).not.toBe(light.color)
