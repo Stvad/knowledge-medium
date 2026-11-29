@@ -52,9 +52,9 @@ async function openFixture(bootWaitMs?: number) {
           scrollTop.set!.call(this, value)
         },
       })
-      for (const method of ['scrollTo', 'scrollBy', 'scrollIntoView'] as const) {
-        const native = Element.prototype[method] as (...args: unknown[]) => void
-        Object.assign(Element.prototype, {[method](this: Element, ...args: unknown[]) {
+      for (const method of ['scrollTo', 'scrollBy', 'scrollIntoView', 'focus'] as const) {
+        const native = HTMLElement.prototype[method] as (...args: unknown[]) => void
+        Object.assign(method === 'focus' ? HTMLElement.prototype : Element.prototype, {[method](this: Element, ...args: unknown[]) {
           record(method)
           native.apply(this, args)
         }})
@@ -62,8 +62,9 @@ async function openFixture(bootWaitMs?: number) {
     }),
   })
   fixture = await fixtureCall(page, 'seedMarginFixture')
-  // The first boot's wait also covers a fixture module nothing has transformed yet.
-  const waitMs = bootWaitMs ?? 10_000
+  // A cold run has not transformed the margin's own modules either. Kept well
+  // under the boot wait so the warm-up hook's budget covers both waits after it.
+  const waitMs = bootWaitMs ? 45_000 : 10_000
   await card(fixture.first).waitFor({timeout: waitMs})
   await margin().and(page.locator('[aria-busy="false"]')).waitFor({timeout: waitMs})
   page.on('load', () => { reloadsSinceReady++ })
@@ -387,7 +388,6 @@ it('can wheel past the final card and back', async () => {
   await wheelOutline(-24)
 })
 
-// The Chromium run took 83s under concurrent load including the cold app boot.
 it('shows author stamps and a self rule in a discussion with mixed authors', async () => {
   const {peerId, agentId, selfId} = await fixtureCall(page, 'seedAuthorStamps', fixture.first.commentId)
   await row(fixture.first).getByRole('button', {name: '3 open comment threads'}).click({timeout: 5_000})

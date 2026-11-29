@@ -1,6 +1,7 @@
 import type {Browser} from 'playwright'
 import {afterAll, beforeAll, expect, it} from 'vitest'
 import {
+  APP_BOOT_WAIT_MS,
   APP_COLD_BOOT_WAIT_MS,
   APP_WARM_UP_TIMEOUT_MS,
   fixtureModule,
@@ -30,7 +31,6 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close())
 
-// Budget: a warm boot (APP_BOOT_WAIT_MS) plus the waits below.
 it('wraps tagged mobile prose beneath a crowded top-right gutter', async () => {
   const {page, id} = await openFixture()
 
@@ -61,4 +61,4 @@ it('wraps tagged mobile prose beneath a crowded top-right gutter', async () => {
   expect(lines[0].right).toBeLessThanOrEqual(gutterBounds.left + 1)
   const linesBelowGutter = lines.filter(line => line.top >= gutterBounds.bottom)
   expect(Math.max(...linesBelowGutter.map(line => line.right))).toBeGreaterThan(gutterBounds.left + 80)
-}, 120_000)
+}, APP_BOOT_WAIT_MS + 60_000)

@@ -9,10 +9,13 @@ export const APP_BOOT_WAIT_MS = 60_000
 /** Budget for a boot that may be the run's first, which also optimizes
  *  dependencies and transforms every module. Only the file that runs first
  *  pays it, and any file can be first, so each suite boots once in a
- *  `beforeAll` with this wait and `APP_WARM_UP_TIMEOUT_MS` as the hook's own. */
+ *  `beforeAll` with this wait and `APP_WARM_UP_TIMEOUT_MS` as the hook's own.
+ *  The hook's budget must cover this wait plus the suite's waits on its fixture. */
 export const APP_COLD_BOOT_WAIT_MS = 150_000
 export const APP_WARM_UP_TIMEOUT_MS = 300_000
 
+/** Full Chromium, not Playwright's default headless shell: the shell isolates no
+ *  frames and has no prerender, so it hides what a real Chrome does. */
 export const launchChromium = (args: readonly string[] = []): Promise<Browser> =>
   chromium.launch({headless: true, channel: 'chromium', args: [...args]})
 
@@ -53,16 +56,16 @@ export async function openApp(browser: Browser, options: OpenAppOptions): Promis
   return page
 }
 
-type FixtureArgs<F> = F extends (...args: infer A) => unknown ? A : never
-type FixtureResult<F> = F extends (...args: never[]) => infer R ? Awaited<R> : never
+type FixtureExports<M> = {[K in keyof M]: (...args: never[]) => unknown}
 
 /** Calls the exports of a fixture module INSIDE the app's page, where it
  *  shares the app's module instances. `modulePath` is root-relative
- *  (`/src/…/fooFixture.ts`); arguments and results cross as JSON. */
-export const fixtureModule = <M>(modulePath: string) =>
-  <K extends keyof M & string>(page: Page, name: K, ...args: FixtureArgs<M[K]>): Promise<FixtureResult<M[K]>> => {
+ *  (`/src/…/fooFixture.ts`). Arguments cross as JSON, so pass only what
+ *  survives it. */
+export const fixtureModule = <M extends FixtureExports<M>>(modulePath: string) =>
+  <K extends keyof M & string>(page: Page, name: K, ...args: Parameters<M[K]>): Promise<Awaited<ReturnType<M[K]>>> => {
     const url = new URL(modulePath, inject('browserAppOrigin')).href
-    return page.evaluate<FixtureResult<M[K]>>(
+    return page.evaluate<Awaited<ReturnType<M[K]>>>(
       `import(${JSON.stringify(url)}).then(fixture => fixture[${JSON.stringify(name)}](...${JSON.stringify(args)}))`,
     )
   }
