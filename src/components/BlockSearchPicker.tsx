@@ -61,6 +61,7 @@ export interface BlockSearchPickerProps {
   suggestions?: {heading: string; blocks: readonly {blockId: string; content: string}[]}
   onSelect: (blockId: string) => void
   onCancel: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 export function BlockSearchPicker({
@@ -74,6 +75,7 @@ export function BlockSearchPicker({
   disabled = false,
   onSelect,
   onCancel,
+  onCloseAutoFocus,
 }: BlockSearchPickerProps) {
   const repo = useRepo()
 
@@ -143,6 +145,7 @@ export function BlockSearchPicker({
     <CommandDialog
       open
       onOpenChange={isOpen => { if (!isOpen) onCancel() }}
+      onCloseAutoFocus={onCloseAutoFocus}
       title={title}
       description={description}
       contentClassName="top-[12vh] translate-y-0"

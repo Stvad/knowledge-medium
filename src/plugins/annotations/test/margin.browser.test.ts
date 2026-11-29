@@ -100,15 +100,27 @@ const scrollTop = () => outline().evaluate(port => port.scrollTop)
 const outlineRoot = () => outline().locator('[data-panel-text-frame] [data-block-shell]').first()
 const commentActionWait = {timeout: 15_000}
 
-it('moves a quoted comment to its own card on the same block and links to it from the quote', async () => {
+it.each(['button', 'shortcut'])('moves a quoted comment with the %s and embeds its subtree at the quote', async gesture => {
   const {displaced} = fixture
   const oldCard = card(displaced)
   const commentText = 'Second card in a dense group.'
   const originalRootId = await outlineRoot().getAttribute('data-block-id')
-  await oldCard.getByRole('button', {name: 'Own thread', exact: true}).click(commentActionWait)
+  const replyText = 'A reply that should still render in the embed.'
+  await page.evaluate(async ({commentId, replyText}) => {
+    await window.__omniliner!.repo!.mutate.createChild({parentId: commentId!, content: replyText})
+  }, {commentId: displaced.commentId, replyText})
+  if (gesture === 'button') {
+    await oldCard.locator('[data-comment-turn]').first().getByRole('button', {name: 'Own thread', exact: true}).click(commentActionWait)
+  } else {
+    await oldCard.getByText(commentText, {exact: true}).click(commentActionWait)
+    await oldCard.locator('.cm-content').waitFor(commentActionWait)
+    await page.keyboard.press('Control+Shift+Semicolon')
+  }
 
-  const oldSpot = oldCard.getByRole('link', {name: commentText, exact: true})
-  await oldSpot.waitFor(commentActionWait)
+  const oldSpot = oldCard.locator('.blockembed')
+  await oldSpot.getByText(commentText, {exact: true}).waitFor(commentActionWait)
+  await oldSpot.getByText(replyText, {exact: true}).waitFor(commentActionWait)
+  expect(await oldSpot.getByRole('button', {name: 'Own thread', exact: true}).count()).toBe(0)
   expect(await page.getByRole('dialog').count()).toBe(0)
   const newCard = margin().locator('[data-margin-card]').filter({has: page.getByText('Whole block', {exact: true})})
     .filter({has: page.getByText(commentText, {exact: true})})
@@ -118,35 +130,52 @@ it('moves a quoted comment to its own card on the same block and links to it fro
   await oldCard.getByText('alpha', {exact: true}).click(commentActionWait)
   const deactivate = (threadCard: Locator) => threadCard.getByRole('button', {name: 'Clear comment selection'})
   await deactivate(oldCard).waitFor(commentActionWait)
-  await oldSpot.click(commentActionWait)
+  await oldSpot.locator('[data-block-bullet]').first().click(commentActionWait)
   await deactivate(newCard).waitFor(commentActionWait)
   expect(await outlineRoot().getAttribute('data-block-id')).toBe(originalRootId)
 }, 90_000)
 
-it('opens the target block when a moved comment’s reference leads to a hidden row', async () => {
+it('opens the target block from a moved comment’s embed when the row is hidden', async () => {
   const {first, sparse} = fixture
   const destination = await page.evaluate<Awaited<ReturnType<typeof moveFixtureCommentUnderCollapsedBlock>>>(
     `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.moveFixtureCommentUnderCollapsedBlock(${JSON.stringify(first.commentId)}, ${JSON.stringify(sparse.targetId)}))`,
   )
-  const oldSpot = card(first).getByRole('link', {name: 'First card in a dense group.', exact: true})
-  await oldSpot.waitFor(commentActionWait)
+  const oldSpot = card(first).locator('.blockembed')
+  await oldSpot.getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
   expect(await row(destination).count()).toBe(0)
   expect(await outline().locator(`[data-lazy-block-id="${destination.targetId}"]`).count()).toBe(0)
-  await oldSpot.click(commentActionWait)
+  await oldSpot.locator('[data-block-bullet]').first().click(commentActionWait)
   await expect.poll(() => outlineRoot().getAttribute('data-block-id'), commentActionWait).toBe(destination.targetId)
   await card(destination).getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
 }, 90_000)
 
-it('retargets a comment through the block picker', async () => {
+it.each(['button', 'shortcut'])('opens the retarget picker with the %s', async gesture => {
   const {first} = fixture
-  await card(first).getByRole('button', {name: 'Retarget comment', exact: true}).click(commentActionWait)
+  const commentText = 'First card in a dense group.'
+  const firstCard = card(first)
+  const retarget = firstCard.getByRole('button', {name: 'Retarget comment', exact: true})
   const dialog = page.getByRole('dialog', {name: 'Retarget comment'})
+  if (gesture === 'button') {
+    await retarget.click(commentActionWait)
+  } else {
+    await page.evaluate(`import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.setRetargetShortcut())`)
+    await expect.poll(() => retarget.getAttribute('title'), commentActionWait).toMatch(/^Retarget comment \(.+F9\)$/)
+    await firstCard.getByText(commentText, {exact: true}).click(commentActionWait)
+    await firstCard.locator('.cm-content').waitFor(commentActionWait)
+    await page.keyboard.press('Control+F9')
+    await dialog.waitFor(commentActionWait)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({...commentActionWait, state: 'hidden'})
+    await expect.poll(() => firstCard.evaluate(element =>
+      element.querySelector('.cm-content') === document.activeElement), commentActionWait).toBe(true)
+    await page.keyboard.press('Control+F9')
+  }
   await dialog.getByPlaceholder('Find the block it is about…').fill('Outline row 6 with alpha', commentActionWait)
   await dialog.getByRole('option', {name: 'Outline row 6 with alpha, beta, and gamma.'}).click(commentActionWait)
 
-  await card(first).getByRole('link', {name: 'First card in a dense group.', exact: true}).waitFor(commentActionWait)
+  await card(first).locator('.blockembed').getByText(commentText, {exact: true}).waitFor(commentActionWait)
   const destination = margin().locator('[data-margin-card]').filter({hasText: 'Outline row 6 with alpha, beta, and gamma.'})
-  await destination.getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
+  await destination.getByText(commentText, {exact: true}).waitFor(commentActionWait)
 }, 90_000)
 
 const box = async (locator: Locator) => {
