@@ -72,6 +72,7 @@ export async function seedMarginFixture() {
     const {threadId, commentId} = await createThread(repo, {targetId: id, anchor, comment}).catch(cause => {
       throw new Error(`Could not attach a fixture comment to outline row ${index + 1}. ${String(cause)}`, {cause})
     })
+    if (!commentId) throw new Error(`The fixture thread on outline row ${index + 1} has no comment`)
     return {threadId, targetId: id, commentId}
   }
 
@@ -79,7 +80,7 @@ export async function seedMarginFixture() {
   const displaced = await threadAt(COMMENT_GROUP_ROW, 'Second card in a dense group.', 'alpha')
   await threadAt(COMMENT_GROUP_ROW, 'Third card in a dense group.', 'beta')
   const closed = await threadAt(COMMENT_GROUP_ROW, 'A closed discussion on the same source.', 'gamma')
-  const reply = await repo.mutate.createChild({parentId: closed.commentId!, content: 'Reply to the closed discussion.'})
+  const reply = await repo.mutate.createChild({parentId: closed.commentId, content: 'Reply to the closed discussion.'})
   await repo.mutate.createChild({parentId: reply, content: DEEP_REPLY_TEXT})
   await setThreadStatus(repo, closed.threadId, 'resolved')
   await threadAt(COMMENT_GROUP_ROW + 1, 'Comment on the next outline row.')

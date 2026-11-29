@@ -10,6 +10,7 @@ import {resolve} from 'node:path'
 import react from '@vitejs/plugin-react'
 import {chromium, firefox, webkit, type Browser, type Page} from 'playwright'
 import {build, type Rollup} from 'vite'
+import {launchChromium} from '@/test/browserApp'
 
 const ENGINES = {chromium, webkit, firefox}
 
@@ -21,10 +22,8 @@ export type Engine = keyof typeof ENGINES
 export const selectedEngines = (): Engine[] =>
   (process.env.KM_BOUNDARY_ENGINES?.split(',') ?? Object.keys(ENGINES)) as Engine[]
 
-/** Full Chromium, not Playwright's default headless shell: the shell isolates no
- *  frames and has no prerender, so it hides what a real Chrome does. */
 export const launchEngine = (engine: Engine): Promise<Browser> =>
-  ENGINES[engine].launch(engine === 'chromium' ? {headless: true, channel: 'chromium'} : {headless: true})
+  engine === 'chromium' ? launchChromium() : ENGINES[engine].launch({headless: true})
 
 const bundleHost = async (): Promise<string> => {
   const here = import.meta.dirname

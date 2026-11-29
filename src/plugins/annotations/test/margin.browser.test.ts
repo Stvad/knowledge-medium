@@ -1,80 +1,70 @@
-import {mkdtemp, rm} from 'node:fs/promises'
-import {resolve} from 'node:path'
-import {chromium, type Browser, type Locator, type Page} from 'playwright'
-import {createServer, type ViteDevServer} from 'vite'
+import type {Browser, Locator, Page} from 'playwright'
 import {afterAll, afterEach, beforeAll, beforeEach, expect, it} from 'vitest'
-import type {moveFixtureCommentUnderCollapsedBlock, seedAuthorStamps, seedMarginFixture} from './marginFixture'
+import {
+  APP_COLD_BOOT_WAIT_MS,
+  APP_WARM_UP_TIMEOUT_MS,
+  fixtureModule,
+  launchChromium,
+  openApp,
+} from '@/test/browserApp'
 
-let server: ViteDevServer | undefined
+const fixtureCall = fixtureModule<typeof import('./marginFixture')>('/src/plugins/annotations/test/marginFixture.ts')
+
 let browser: Browser | undefined
-let cacheDir: string | undefined
-let origin: string
-let fixtureUrl: string
 let page: Page
-let fixture: Awaited<ReturnType<typeof seedMarginFixture>>
+let fixture: Awaited<ReturnType<typeof import('./marginFixture').seedMarginFixture>>
 /** Full document loads of `page` after its fixture was ready. Hash routes
  *  don't count; a dev-server dependency re-optimization reload does. */
 let reloadsSinceReady = 0
 
 beforeAll(async () => {
-  cacheDir = await mkdtemp(resolve('node_modules/.vite-margin-browser-'))
-  server = await createServer({
-    cacheDir,
-    envFile: false,
-    logLevel: 'error',
-    server: {host: '127.0.0.1', port: 0, watch: null, forwardConsole: false},
-  })
-  await server.listen()
-  const localUrl = server.resolvedUrls?.local[0]
-  if (!localUrl) throw new Error('The browser fixture server has no local URL')
-  origin = localUrl
-
-  browser = await chromium.launch({
-    headless: true,
-    channel: 'chromium',
-    // Apply each native wheel delta in one step for the geometry assertions.
-    args: ['--disable-smooth-scrolling'],
-  })
-  // The cache dir starts empty, so the first boot also optimizes dependencies
-  // and transforms the whole app. Pay that here, not inside the first test,
-  // with waits sized for it.
-  await openFixture(COLD_BOOT_WAIT_MS)
+  // Apply each native wheel delta in one step for the geometry assertions.
+  browser = await launchChromium(['--disable-smooth-scrolling'])
+  await openFixture(APP_COLD_BOOT_WAIT_MS)
   await page.close()
-}, 300_000)
+}, APP_WARM_UP_TIMEOUT_MS)
 
 beforeEach(() => openFixture())
 
-/** A cold boot's per-step wait: two to six times a warm boot's on CI. */
-const COLD_BOOT_WAIT_MS = 60_000
-
-async function openFixture(waitMs = 10_000) {
+async function openFixture(bootWaitMs?: number) {
   if (!browser) throw new Error('Chromium did not start')
   reloadsSinceReady = 0
-  page = await browser.newPage({viewport: {width: 1440, height: 780}})
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-  page.on('console', message => {
-    if (message.type() === 'error') pageErrors.push(message.text())
+  page = await openApp(browser, {
+    user: {id: 'margin-fixture', name: 'Fixture Reviewer'},
+    context: {viewport: {width: 1440, height: 780}},
+    bootWaitMs,
+    beforeLoad: page => page.addInitScript(() => {
+      addEventListener('pointermove', event => {
+        Object.assign(window, {__marginTestPointer: {x: event.clientX, y: event.clientY}})
+      }, true)
+      // Every scroll a SCRIPT makes, with its caller: what `wheelOutline` names
+      // when a wheel lands short, since a native wheel leaves no entry here.
+      const writes: string[] = []
+      Object.assign(window, {__marginTestScrollWrites: writes})
+      const record = (how: string) => {
+        writes.push(`${how} from ${new Error().stack?.split('\n').slice(3, 6).map(line => line.trim()).join(' < ')}`)
+      }
+      const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
+      Object.defineProperty(Element.prototype, 'scrollTop', {
+        ...scrollTop,
+        set(value: number) {
+          record(`scrollTop = ${value}`)
+          scrollTop.set!.call(this, value)
+        },
+      })
+      for (const method of ['scrollTo', 'scrollBy', 'scrollIntoView', 'focus'] as const) {
+        const native = HTMLElement.prototype[method] as (...args: unknown[]) => void
+        Object.assign(method === 'focus' ? HTMLElement.prototype : Element.prototype, {[method](this: Element, ...args: unknown[]) {
+          record(method)
+          native.apply(this, args)
+        }})
+      }
+    }),
   })
-  await page.addInitScript(() => {
-    localStorage.setItem('ftm.localOnly', 'true')
-    localStorage.setItem('ftm.user', JSON.stringify({id: 'margin-fixture', name: 'Fixture Reviewer'}))
-    addEventListener('pointermove', event => {
-      Object.assign(window, {__marginTestPointer: {x: event.clientX, y: event.clientY}})
-    }, true)
-  })
-  await page.goto(origin, {waitUntil: 'commit', timeout: 15_000})
-  try {
-    await page.waitForFunction(() => !!window.__omniliner?.repo?.activeWorkspaceId &&
-      !!document.querySelector('[data-panel-active="true"]'), null, {timeout: 75_000})
-  } catch (cause) {
-    const text = await page.locator('body').innerText()
-    throw new Error(`Local app did not open its panel. ${text}\n${pageErrors.join('\n')}`, {cause})
-  }
-  fixtureUrl = new URL('/src/plugins/annotations/test/marginFixture.ts', origin).href
-  fixture = await page.evaluate<Awaited<ReturnType<typeof seedMarginFixture>>>(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.seedMarginFixture())`,
-  )
+  fixture = await fixtureCall(page, 'seedMarginFixture')
+  // A cold run has not transformed the margin's own modules either. Kept well
+  // under the boot wait so the warm-up hook's budget covers both waits after it.
+  const waitMs = bootWaitMs ? 45_000 : 10_000
   await card(fixture.first).waitFor({timeout: waitMs})
   await margin().and(page.locator('[aria-busy="false"]')).waitFor({timeout: waitMs})
   page.on('load', () => { reloadsSinceReady++ })
@@ -86,11 +76,7 @@ afterEach(async () => {
   if (reloads > 0) throw new Error(`The page reloaded ${reloads} time(s) during the test, so its geometry is not the fixture's`)
 })
 
-afterAll(async () => {
-  await browser?.close()
-  await server?.close()
-  if (cacheDir) await rm(cacheDir, {recursive: true, force: true})
-})
+afterAll(() => browser?.close())
 
 const margin = () => page.getByRole('complementary', {name: 'Comments margin'})
 const outline = () => page.locator('[data-panel-active="true"] [data-panel-scrollport]')
@@ -107,7 +93,7 @@ it.each(['button', 'shortcut'])('moves a quoted comment with the %s and embeds i
   const originalRootId = await outlineRoot().getAttribute('data-block-id')
   const replyText = 'A reply that should still render in the embed.'
   await page.evaluate(async ({commentId, replyText}) => {
-    await window.__omniliner!.repo!.mutate.createChild({parentId: commentId!, content: replyText})
+    await window.__omniliner!.repo!.mutate.createChild({parentId: commentId, content: replyText})
   }, {commentId: displaced.commentId, replyText})
   if (gesture === 'button') {
     await oldCard.locator('[data-comment-turn]').first().getByRole('button', {name: 'Own thread', exact: true}).click(commentActionWait)
@@ -137,9 +123,7 @@ it.each(['button', 'shortcut'])('moves a quoted comment with the %s and embeds i
 
 it('opens the target block from a moved comment’s embed when the row is hidden', async () => {
   const {first, sparse} = fixture
-  const destination = await page.evaluate<Awaited<ReturnType<typeof moveFixtureCommentUnderCollapsedBlock>>>(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.moveFixtureCommentUnderCollapsedBlock(${JSON.stringify(first.commentId)}, ${JSON.stringify(sparse.targetId)}))`,
-  )
+  const destination = await fixtureCall(page, 'moveFixtureCommentUnderCollapsedBlock', first.commentId, sparse.targetId)
   const oldSpot = card(first).locator('.blockembed')
   await oldSpot.getByText('First card in a dense group.', {exact: true}).waitFor(commentActionWait)
   expect(await row(destination).count()).toBe(0)
@@ -158,7 +142,7 @@ it.each(['button', 'shortcut'])('opens the retarget picker with the %s', async g
   if (gesture === 'button') {
     await retarget.click(commentActionWait)
   } else {
-    await page.evaluate(`import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.setRetargetShortcut())`)
+    await fixtureCall(page, 'setRetargetShortcut')
     await expect.poll(() => retarget.getAttribute('title'), commentActionWait).toMatch(/^Retarget comment \(.+F9\)$/)
     await firstCard.getByText(commentText, {exact: true}).click(commentActionWait)
     await firstCard.locator('.cm-content').waitFor(commentActionWait)
@@ -219,15 +203,21 @@ const scrollersUnderPointer = () => page.evaluate(() => {
   return `(${x}, ${y}): ${scrollers.join(' < ') || 'none'}`
 })
 
+const scriptScrolls = () => page.evaluate(() =>
+  (window as unknown as {__marginTestScrollWrites: string[]}).__marginTestScrollWrites.splice(0))
+
 const wheelOutline = async (delta: number) => {
   const before = await scrollTop()
   const scrollersBefore = await scrollersUnderPointer()
+  await scriptScrolls()
   await page.mouse.wheel(0, delta)
   await expect.poll(async () => Math.abs(await scrollTop() - before - delta), {timeout: 3_000})
     .toBeLessThanOrEqual(2)
     .catch(async error => {
+      const scripted = await scriptScrolls()
       throw new Error(`Wheel ${delta} px moved the outline by ${(await scrollTop()) - before} px. ` +
-        `Scrollers under the pointer before ${scrollersBefore}; after ${await scrollersUnderPointer()}`, {cause: error})
+        `Scrollers under the pointer before ${scrollersBefore}; after ${await scrollersUnderPointer()}. ` +
+        `Scrolls made by script meanwhile: ${scripted.join('; ') || 'none'}`, {cause: error})
     })
 }
 
@@ -369,7 +359,7 @@ it('keeps an open thread usable while preparing a closed sibling with nested rep
   const closed = card(fixture.closed)
   await open.getByText('First card in a dense group.', {exact: true}).waitFor({timeout: 5_000})
   expect(await closed.count()).toBe(0)
-  await page.evaluate(`import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.holdChildList(${JSON.stringify(fixture.closed.reply)}))`)
+  await fixtureCall(page, 'holdChildList', fixture.closed.reply)
 
   await page.getByRole('button', {name: 'Show closed', exact: true}).click({timeout: 5_000})
   await page.getByRole('button', {name: 'Hide closed', exact: true}).waitFor({timeout: 5_000})
@@ -427,11 +417,8 @@ it('can wheel past the final card and back', async () => {
   await wheelOutline(-24)
 })
 
-// The Chromium run took 83s under concurrent load including the cold app boot.
 it('shows author stamps and a self rule in a discussion with mixed authors', async () => {
-  const {peerId, agentId, selfId} = await page.evaluate<Awaited<ReturnType<typeof seedAuthorStamps>>>(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.seedAuthorStamps(${JSON.stringify(fixture.first.commentId)}))`,
-  )
+  const {peerId, agentId, selfId} = await fixtureCall(page, 'seedAuthorStamps', fixture.first.commentId)
   await row(fixture.first).getByRole('button', {name: '3 open comment threads'}).click({timeout: 5_000})
   const discussion = card(fixture.first)
   await discussion.getByText('A follow-up from automation.', {exact: true}).waitFor({timeout: 5_000})
@@ -486,9 +473,7 @@ it('shows author stamps and a self rule in a discussion with mixed authors', asy
       actions: [...owner.querySelectorAll('button')].map(button => button.textContent?.trim()),
     }
   })
-  const applyTheme = (dark: boolean) => page.evaluate(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.applyFixtureTheme(${dark}))`,
-  )
+  const applyTheme = (dark: boolean) => fixtureCall(page, 'applyFixtureTheme', dark)
   await applyTheme(false)
   const light = await readRule(self)
   expect(light).toMatchObject({width: '3px', color: light.primaryColor, actions: ['Reply', 'Delete', 'Own thread', 'Retarget comment']})
@@ -499,9 +484,7 @@ it('shows author stamps and a self rule in a discussion with mixed authors', asy
   expect((await readRule(peer)).width).toBe('0px')
   expect((await readRule(agent)).width).toBe('0px')
 
-  const setPicture = (present: boolean) => page.evaluate(
-    `import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.setFixtureAuthorPicture(${JSON.stringify(selfId)}, ${present}))`,
-  )
+  const setPicture = (present: boolean) => fixtureCall(page, 'setFixtureAuthorPicture', selfId, present)
   await setPicture(true)
   const photo = visibleStamp(self).locator('img')
   await photo.waitFor({timeout: 5_000})
