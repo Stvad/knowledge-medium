@@ -1,0 +1,1 @@
+export{TX as adoptOrCreatePropertySchema}from"../../chunks/app-DOviUXGM.js";

@@ -1,1 +1,1 @@
-export{Vk as todayDailyNoteLanding}from"../../../chunks/app-D33eIZeu.js";
+export{VN as todayDailyNoteLanding}from"../../../chunks/app-DOviUXGM.js";

@@ -1,1 +1,1 @@
-export{o2 as FacetBridge}from"../../chunks/app-D33eIZeu.js";
+export{G7 as FacetBridge}from"../../chunks/app-DOviUXGM.js";

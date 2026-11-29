@@ -1,1 +1,1 @@
-export{OG as AppRuntimeContextProvider,kG as useAppRuntime}from"../../chunks/app-D33eIZeu.js";
+export{EX as AppRuntimeContextProvider,DX as useAppRuntime}from"../../chunks/app-DOviUXGM.js";

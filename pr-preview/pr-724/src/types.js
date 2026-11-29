@@ -1,1 +1,1 @@
-export{Sat as isChildBackedPropertiesWorkspace}from"../chunks/app-D33eIZeu.js";
+export{zpt as isChildBackedPropertiesWorkspace}from"../chunks/app-DOviUXGM.js";

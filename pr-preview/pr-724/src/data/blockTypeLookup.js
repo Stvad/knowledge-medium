@@ -1,0 +1,1 @@
+export{Snt as loadTypeIdsByBlock}from"../../chunks/app-DOviUXGM.js";

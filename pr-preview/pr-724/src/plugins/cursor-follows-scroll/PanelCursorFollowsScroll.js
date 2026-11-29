@@ -1,1 +1,1 @@
-export{TC as PanelCursorFollowsScroll}from"../../../chunks/app-D33eIZeu.js";
+export{_D as PanelCursorFollowsScroll}from"../../../chunks/app-DOviUXGM.js";

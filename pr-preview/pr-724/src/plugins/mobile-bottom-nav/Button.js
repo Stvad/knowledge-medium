@@ -1,1 +1,1 @@
-export{Xw as MobileBottomNavButton}from"../../../chunks/app-D33eIZeu.js";
+export{KO as MobileBottomNavButton}from"../../../chunks/app-DOviUXGM.js";

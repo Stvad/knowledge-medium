@@ -1,1 +1,1 @@
-export{G3 as Block,K3 as requireLoadedBlock}from"../../chunks/app-D33eIZeu.js";
+export{Xtt as Block,Ztt as requireLoadedBlock}from"../../chunks/app-DOviUXGM.js";
