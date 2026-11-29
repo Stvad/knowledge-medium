@@ -1,1 +1,1 @@
-export{XC as aliasCollisionRejectionToast}from"../../../chunks/app-Cmd4vA7K.js";
+export{XC as aliasCollisionRejectionToast}from"../../../chunks/app-BJ-4q7MV.js";

@@ -1,1 +1,1 @@
-export{$r as perfMonitorPlugin}from"../../../chunks/app-Cmd4vA7K.js";
+export{$r as perfMonitorPlugin}from"../../../chunks/app-BJ-4q7MV.js";
