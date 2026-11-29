@@ -1,1 +1,0 @@
-export{ep as blockTagsConfigUi}from"../../../chunks/app-RdNC3QYY.js";

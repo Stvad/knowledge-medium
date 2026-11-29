@@ -1,1 +1,0 @@
-export{bx as blockInfoPlugin}from"../../../chunks/app-RdNC3QYY.js";
