@@ -11,7 +11,7 @@ import {LazyBlockEntry} from '@/plugins/backlinks/BlockEntry.js'
 import {useBacklinks} from '@/plugins/backlinks/useBacklinks.js'
 import type {BlockRenderer} from '@/types.js'
 import {THREAD_TYPE} from './schema.ts'
-import {inCard} from './ui.tsx'
+import {inCard} from './commentCard.ts'
 
 /** Each quoter as a backlink entry: its breadcrumb above it, and editable in
  *  place. */

@@ -18,7 +18,7 @@ import type {Repo} from '@/data/repo'
 import {lazyBlockCacheKey, requestLazyMount} from '@/components/util/lazyMountRegistry.js'
 import {decodeRowProperty} from '@/data/rowProperty'
 import {scopeRowSelector} from '@/extensions/blockInteraction.js'
-import {navigationVerb} from '@/utils/navigation'
+import {navigationVerb, ZOOM_ORIGIN} from '@/utils/navigation'
 import {peekSurfaceZoom, setSurfaceZoom} from '@/utils/surfaceZoom'
 import {panelRenderScopeId} from '@/utils/renderScope'
 import {THREAD_TYPE, threadIsOpen, threadTargetIdOf} from './schema.ts'
@@ -133,7 +133,8 @@ export const threadNavigationContribution = navigationVerb.decorator(next => asy
   // A viewer can't expand the comments that hide the block, so it opens the
   // block itself.
   if (!landing || (landing.collapsed.length > 0 && repo.isReadOnly)) return next(request)
-  if (input.target === 'panel' && input.origin === 'follow-link' && typeof document !== 'undefined') {
+  const fromEmbedBullet = input.origin === ZOOM_ORIGIN && input.sourceRenderScopeId?.startsWith('embed:')
+  if (input.target === 'panel' && (input.origin === 'follow-link' || fromEmbedBullet) && typeof document !== 'undefined') {
     const panel = repo.block(input.panelId)
     await panel.load()
     const rowScope = uiStateRenderScopeId(panel, landing.targetId)

@@ -1,4 +1,5 @@
 import {ChangeScope} from '@/data/api'
+import {keybindingOverridesFacet} from '@/shortcuts/keybindingOverrides.js'
 import {orderKeysForInsert} from '@/data/mutators'
 import {isCollapsedProp, topLevelBlockIdProp} from '@/data/properties'
 import {userPageBlockId} from '@/data/stateBlocks'
@@ -8,6 +9,7 @@ import {attributionCreatorsProp, contributorPictureProp} from '@/plugins/contrib
 import {applyTheme} from '@/plugins/theme-toggle/theme'
 import {DEFAULT_THEME_ID_DARK, DEFAULT_THEME_ID_LIGHT} from '@/themeBootDefaults'
 import {captureAnchor} from '../anchor'
+import {COMMENT_MOVE_CONTEXT, RETARGET_COMMENT_ACTION_ID} from '../commentMoveActions'
 import {annotationMarginOpenProp} from '../marginSchema'
 import {createThread, moveToOwnThread, setThreadStatus} from '../threads'
 
@@ -119,6 +121,15 @@ export async function moveFixtureCommentUnderCollapsedBlock(commentId: string, p
   await repo.block(parentId).set(isCollapsedProp, true)
   const threadId = await moveToOwnThread(repo, {commentId, targetId})
   return {targetId, threadId}
+}
+
+export function setRetargetShortcut() {
+  window.__omniliner?.repo?.facetRuntime?.setRuntimeContributions(keybindingOverridesFacet, 'margin-test', [{
+    actionId: RETARGET_COMMENT_ACTION_ID,
+    context: COMMENT_MOVE_CONTEXT,
+    binding: {keys: 'Control+F9'},
+    source: 'margin-test',
+  }])
 }
 
 export async function setFixtureAuthorPicture(profileId: string, present: boolean) {

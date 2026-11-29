@@ -8,7 +8,7 @@ import {ChangeScope, propertyValue, type BlockData, type Tx} from '@/data/api'
 import {createChild, move} from '@/data/mutators'
 import {hasBlockType} from '@/data/properties'
 import {verbatimValueTextProblem} from '@/data/propertyChildren'
-import {referenceBlockContentForId} from '@/data/referenceBlock'
+import {EMBED_MARKER, referenceBlockContentForId} from '@/data/referenceBlock'
 import type {Repo} from '@/data/repo'
 import {createTypedChild} from '@/data/typedRecords'
 import {safeDecodeRowProperty} from '@/data/rowProperty'
@@ -272,8 +272,8 @@ export interface MoveToOwnThreadArgs {
   targetId?: string
 }
 
-/** Move the comment and its replies to a new whole-block thread, leaving a
- *  reference in their old position. One undo step; returns the new root. */
+/** Move the comment and its replies to a new whole-block thread, embedding
+ *  them in their old position. One undo step; returns the new root. */
 export const moveToOwnThread = async (repo: Repo, {commentId, targetId: chosenTargetId}: MoveToOwnThreadArgs): Promise<string> => {
   const container = await commentsPageForTarget(repo, chosenTargetId ?? commentId)
   return repo.tx(async tx => {
@@ -295,7 +295,7 @@ export const moveToOwnThread = async (repo: Repo, {commentId, targetId: chosenTa
     await tx.run(createChild, {
       parentId,
       position: {kind: 'before', siblingId: commentId},
-      content: referenceBlockContentForId(commentId),
+      content: EMBED_MARKER + referenceBlockContentForId(commentId),
       references: [{id: commentId, alias: commentId}],
     })
     await tx.run(move, {id: commentId, parentId: threadId, position: {kind: 'first'}})
