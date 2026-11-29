@@ -86,9 +86,22 @@ jobs:
 
   # Tests that drive real browsers (`*.browser.test.ts`). Their own job because
   # the gate has no browser binaries, and this is the only place a sandbox
-  # boundary gets exercised on every engine.
+  # boundary gets exercised on every engine. Two runners: the boundary suite
+  # alone takes as long as every app-booting suite together, and the files run
+  # one at a time (`vitest.browser.config.ts`). A new browser test lands in `app`.
   browser-tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: boundary
+            browsers: chromium webkit firefox
+            select: boundary.browser.test.ts
+          - suite: app
+            browsers: chromium
+            select: --exclude '**/boundary.browser.test.ts'
+    name: browser-tests (${{ matrix.suite }})
 
     steps:
       - name: Checkout code
@@ -107,7 +120,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install browsers
-        run: pnpm exec playwright install --with-deps chromium webkit firefox
+        run: pnpm exec playwright install --with-deps ${{ matrix.browsers }}
 
       - name: Run browser tests
-        run: pnpm run test:browser
+        run: pnpm run test:browser ${{ matrix.select }}
