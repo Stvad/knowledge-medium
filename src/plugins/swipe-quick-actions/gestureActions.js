@@ -1,1 +1,1 @@
-export{UF as swipeGestureActions,WF as swipeLeftOpenAction,GF as swipeLeftRevealAction,KF as swipeRightCloseAction}from"../../../chunks/app-BJ-4q7MV.js";
+export{UF as swipeGestureActions,WF as swipeLeftOpenAction,GF as swipeLeftRevealAction,KF as swipeRightCloseAction}from"../../../chunks/app-DsiK9Kh6.js";

@@ -1,1 +1,1 @@
-export{BP as INSERT_TUTORIAL_ACTION_ID,VP as insertTutorialAction,HP as insertTutorialIntoWorkspace,UP as openTutorialInActiveWorkspace}from"../../../chunks/app-BJ-4q7MV.js";
+export{BP as INSERT_TUTORIAL_ACTION_ID,VP as insertTutorialAction,HP as insertTutorialIntoWorkspace,UP as openTutorialInActiveWorkspace}from"../../../chunks/app-DsiK9Kh6.js";
