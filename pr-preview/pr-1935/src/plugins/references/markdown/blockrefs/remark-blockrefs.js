@@ -1,1 +1,1 @@
-export{GS as remarkBlockrefs}from"../../../../../chunks/app-DKoKG1uG.js";
+export{QS as remarkBlockrefs}from"../../../../../chunks/app-DIKpYAX4.js";

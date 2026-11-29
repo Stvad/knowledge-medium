@@ -1,1 +1,1 @@
-export{ar as birthdayPlugin}from"../../../chunks/app-DKoKG1uG.js";
+export{ar as birthdayPlugin}from"../../../chunks/app-DIKpYAX4.js";

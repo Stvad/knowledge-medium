@@ -1,1 +1,1 @@
-export{Af as clearSrsClipboard,jf as getSrsClipboard,Mf as setSrsClipboard,Nf as subscribeSrsClipboard}from"../../../chunks/app-DKoKG1uG.js";
+export{Af as clearSrsClipboard,jf as getSrsClipboard,Mf as setSrsClipboard,Nf as subscribeSrsClipboard}from"../../../chunks/app-DIKpYAX4.js";

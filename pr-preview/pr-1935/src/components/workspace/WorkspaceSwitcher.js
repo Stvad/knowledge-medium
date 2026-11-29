@@ -1,1 +1,1 @@
-export{Ak as WorkspaceSwitcher}from"../../../chunks/app-DKoKG1uG.js";
+export{Lk as WorkspaceSwitcher}from"../../../chunks/app-DIKpYAX4.js";

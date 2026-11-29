@@ -1,1 +1,1 @@
-export{k3 as characterCounterDataExtension}from"../../../chunks/app-DKoKG1uG.js";
+export{I3 as characterCounterDataExtension}from"../../../chunks/app-DIKpYAX4.js";

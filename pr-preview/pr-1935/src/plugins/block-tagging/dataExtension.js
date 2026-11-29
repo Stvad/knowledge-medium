@@ -1,1 +1,1 @@
-export{rp as blockTaggingDataExtension}from"../../../chunks/app-DKoKG1uG.js";
+export{rp as blockTaggingDataExtension}from"../../../chunks/app-DIKpYAX4.js";
