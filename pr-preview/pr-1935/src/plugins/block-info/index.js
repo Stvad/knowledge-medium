@@ -1,1 +1,0 @@
-export{Dx as blockInfoPlugin}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{FA as mintCanary,IA as validateCanary}from"../../../chunks/app-DIKpYAX4.js";

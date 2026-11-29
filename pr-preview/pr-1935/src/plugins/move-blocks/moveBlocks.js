@@ -1,1 +1,0 @@
-export{WC as moveBlocksTo}from"../../../chunks/app-DIKpYAX4.js";

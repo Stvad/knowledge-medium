@@ -1,1 +1,0 @@
-export{wv as extensionsOverridesProp,Tv as extensionsPrefsType,Br as extensionsSettingsPlugin}from"../../../chunks/app-DIKpYAX4.js";

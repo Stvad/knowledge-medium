@@ -1,1 +1,0 @@
-export{bC as BLOCK_HOLD_GESTURE,xC as BLOCK_HOLD_RECOGNIZER_ID,SC as blockHoldRecognizer}from"../../../chunks/app-DIKpYAX4.js";

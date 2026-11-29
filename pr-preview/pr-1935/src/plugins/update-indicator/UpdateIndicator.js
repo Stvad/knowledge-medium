@@ -1,1 +1,0 @@
-export{Ax as UpdateIndicator}from"../../../chunks/app-DIKpYAX4.js";

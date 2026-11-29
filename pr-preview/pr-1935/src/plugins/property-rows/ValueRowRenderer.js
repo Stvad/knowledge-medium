@@ -1,1 +1,0 @@
-export{hc as propertyReadContentContribution}from"../../../chunks/app-DIKpYAX4.js";

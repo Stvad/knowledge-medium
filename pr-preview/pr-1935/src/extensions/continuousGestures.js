@@ -1,1 +1,0 @@
-export{BV as GESTURE_ACTIVE,VV as GESTURE_CANCEL,HV as GESTURE_IDLE,UV as NO_BLOCK_GESTURES_ATTRIBUTE,WV as TOUCH_HOLD_MS,GV as TOUCH_SLOP_PX,KV as allowsBlockGestures,qV as continuousGestureRecognizersFacet,JV as createBlockGestureController,YV as enabledTouchAction,XV as suppressNextClick,ZV as unionTouchAction,QV as useContinuousGestures}from"../../chunks/app-DIKpYAX4.js";

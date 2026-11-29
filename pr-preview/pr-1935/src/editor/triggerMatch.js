@@ -1,1 +1,0 @@
-export{o0 as matchCharTrigger}from"../../chunks/app-DIKpYAX4.js";

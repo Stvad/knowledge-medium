@@ -1,1 +1,0 @@
-export{rR as dispatchPointerAction,iR as setPointerActionDispatcher}from"../../chunks/app-DIKpYAX4.js";

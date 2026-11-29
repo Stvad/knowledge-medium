@@ -1,1 +1,0 @@
-export{cF as openKeybindingsSettingsAction}from"../../../chunks/app-DIKpYAX4.js";

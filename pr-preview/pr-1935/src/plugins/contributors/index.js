@@ -1,1 +1,0 @@
-export{__ as contributorsPlugin}from"../../../chunks/app-DIKpYAX4.js";

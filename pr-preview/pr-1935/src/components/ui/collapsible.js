@@ -1,1 +1,0 @@
-"use client";export{MG as Collapsible,NG as CollapsibleContent,PG as CollapsibleTrigger}from"../../../chunks/app-DIKpYAX4.js";

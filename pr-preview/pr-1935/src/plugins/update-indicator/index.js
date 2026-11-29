@@ -1,1 +1,0 @@
-export{kx as updateIndicatorPlugin}from"../../../chunks/app-DIKpYAX4.js";

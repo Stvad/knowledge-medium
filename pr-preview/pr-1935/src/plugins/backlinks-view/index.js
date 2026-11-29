@@ -1,1 +1,0 @@
-export{Ix as backlinksViewPlugin}from"../../../chunks/app-DIKpYAX4.js";

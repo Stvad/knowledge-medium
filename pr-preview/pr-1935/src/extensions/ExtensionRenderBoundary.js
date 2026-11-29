@@ -1,1 +1,0 @@
-export{gW as ExtensionRenderBoundary}from"../../chunks/app-DIKpYAX4.js";

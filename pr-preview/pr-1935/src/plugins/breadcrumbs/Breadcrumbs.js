@@ -1,1 +1,0 @@
-export{lk as Breadcrumbs}from"../../../chunks/app-DIKpYAX4.js";

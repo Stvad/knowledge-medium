@@ -1,1 +1,0 @@
-export{ok as PromotableBreadcrumbList}from"../../../chunks/app-DIKpYAX4.js";

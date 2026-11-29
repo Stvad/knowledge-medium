@@ -1,1 +1,0 @@
-export{go as tablesPlugin}from"../../../chunks/app-DIKpYAX4.js";

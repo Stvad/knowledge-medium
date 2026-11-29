@@ -1,1 +1,0 @@
-export{ID as spatialNavigationShellDecorator}from"../../../chunks/app-DIKpYAX4.js";

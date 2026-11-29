@@ -1,1 +1,0 @@
-export{EV as BlockTypeBlockRenderer,DV as BlockTypeContentRenderer,OV as writeBlockTypeLabel}from"../../../chunks/app-DIKpYAX4.js";

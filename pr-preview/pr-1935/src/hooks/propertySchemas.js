@@ -1,1 +1,0 @@
-export{DX as usePropertySchemas}from"../../chunks/app-DIKpYAX4.js";

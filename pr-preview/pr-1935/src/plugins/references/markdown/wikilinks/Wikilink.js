@@ -1,1 +1,0 @@
-export{qS as Wikilink}from"../../../../../chunks/app-DIKpYAX4.js";

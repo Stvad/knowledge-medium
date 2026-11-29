@@ -1,1 +1,0 @@
-export{Hdt as deviceSurface,Udt as getClientId,Wdt as getDeviceLabel,Gdt as isClientIdPersistent,Kdt as resetClientIdCache}from"../../chunks/app-DIKpYAX4.js";

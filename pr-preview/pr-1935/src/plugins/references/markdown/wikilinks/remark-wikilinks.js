@@ -1,1 +1,0 @@
-export{JS as remarkWikilinks}from"../../../../../chunks/app-DIKpYAX4.js";

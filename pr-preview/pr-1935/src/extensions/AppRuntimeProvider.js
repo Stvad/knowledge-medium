@@ -1,1 +1,0 @@
-export{en as AppRuntimeProvider}from"../../chunks/app-DIKpYAX4.js";

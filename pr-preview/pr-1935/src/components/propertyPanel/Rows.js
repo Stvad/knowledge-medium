@@ -1,1 +1,0 @@
-export{LG as MetadataRow,RG as PropertySectionLabel}from"../../../chunks/app-DIKpYAX4.js";

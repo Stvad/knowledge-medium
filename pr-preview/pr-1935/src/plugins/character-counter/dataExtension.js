@@ -1,1 +1,0 @@
-export{I3 as characterCounterDataExtension}from"../../../chunks/app-DIKpYAX4.js";

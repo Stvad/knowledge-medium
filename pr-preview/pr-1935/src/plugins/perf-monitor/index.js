@@ -1,1 +1,0 @@
-export{$r as perfMonitorPlugin}from"../../../chunks/app-DIKpYAX4.js";

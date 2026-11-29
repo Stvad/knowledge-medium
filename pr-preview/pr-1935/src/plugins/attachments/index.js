@@ -1,1 +1,0 @@
-export{fw as attachmentsPlugin}from"../../../chunks/app-DIKpYAX4.js";

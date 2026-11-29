@@ -1,1 +1,0 @@
-export{I0 as dailyNotesLocalSchema}from"../../../chunks/app-DIKpYAX4.js";

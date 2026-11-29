@@ -1,1 +1,0 @@
-export{xv as extensionApiCatalog,Sv as extensionApiRuntimeExports}from"../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{Ox as BlockMetaCard}from"../../../chunks/app-DIKpYAX4.js";

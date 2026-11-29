@@ -1,1 +1,0 @@
-export{ar as birthdayPlugin}from"../../../chunks/app-DIKpYAX4.js";

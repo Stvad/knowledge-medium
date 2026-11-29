@@ -1,1 +1,0 @@
-export{hk as WorkspaceSwitcherSidebarSection,gk as pendingInvitationsHeaderItem,_k as workspaceHeaderPlugin,vk as workspaceSwitcherSidebarSection}from"../../../chunks/app-DIKpYAX4.js";

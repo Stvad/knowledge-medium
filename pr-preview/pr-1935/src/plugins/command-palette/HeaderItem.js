@@ -1,1 +1,0 @@
-export{zF as CommandPaletteHeaderItem}from"../../../chunks/app-DIKpYAX4.js";

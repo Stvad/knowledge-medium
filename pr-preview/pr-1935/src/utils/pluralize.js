@@ -1,1 +1,0 @@
-export{Prt as agree,Frt as pluralize}from"../../chunks/app-DIKpYAX4.js";

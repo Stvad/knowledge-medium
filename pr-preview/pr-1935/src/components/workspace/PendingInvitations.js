@@ -1,1 +1,0 @@
-export{GA as PendingInvitations}from"../../../chunks/app-DIKpYAX4.js";

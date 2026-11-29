@@ -1,1 +1,0 @@
-export{fQ as staticDataExtensions}from"../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{SH as useIsMobile,CH as usePointerCoarse}from"../../chunks/app-DIKpYAX4.js";

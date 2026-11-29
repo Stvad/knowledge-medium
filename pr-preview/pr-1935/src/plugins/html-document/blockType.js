@@ -1,1 +1,0 @@
-export{Q$ as htmlDocumentTypeSeed}from"../../../chunks/app-DIKpYAX4.js";

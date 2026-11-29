@@ -1,1 +1,0 @@
-export{xG as defineVariant,SG as defineVariantFacet}from"../../chunks/app-DIKpYAX4.js";

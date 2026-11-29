@@ -1,1 +1,0 @@
-export{CG as isFocalRender,wG as useIsFocalRender}from"../../chunks/app-DIKpYAX4.js";

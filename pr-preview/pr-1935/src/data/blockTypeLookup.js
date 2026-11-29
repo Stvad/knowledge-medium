@@ -1,1 +1,0 @@
-export{Ant as loadTypeIdsByBlock}from"../../chunks/app-DIKpYAX4.js";

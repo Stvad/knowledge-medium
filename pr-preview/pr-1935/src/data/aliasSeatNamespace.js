@@ -1,1 +1,0 @@
-export{Dpt as aliasSeatNamespacesInTx,Opt as resolveAliasSeatNamespaces}from"../../chunks/app-DIKpYAX4.js";

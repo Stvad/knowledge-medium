@@ -1,1 +1,0 @@
-export{kX as PropertyShapeButton,AX as PropertyShapeGlyph}from"../../../chunks/app-DIKpYAX4.js";

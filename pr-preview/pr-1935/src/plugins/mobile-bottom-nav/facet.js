@@ -1,1 +1,0 @@
-export{ek as mobileBottomNavItemsFacet}from"../../../chunks/app-DIKpYAX4.js";

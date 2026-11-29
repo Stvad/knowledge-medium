@@ -1,1 +1,0 @@
-export{IS as geoContentDecoratorContribution}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{Ia as startupMetricsPlugin}from"../../../chunks/app-DIKpYAX4.js";

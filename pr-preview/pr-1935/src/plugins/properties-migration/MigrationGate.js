@@ -1,1 +1,0 @@
-export{Vc as MigrationGate}from"../../../chunks/app-DIKpYAX4.js";

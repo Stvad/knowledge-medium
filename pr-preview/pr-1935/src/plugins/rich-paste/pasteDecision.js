@@ -1,1 +1,0 @@
-export{lw as richPasteDecisionContribution}from"../../../chunks/app-DIKpYAX4.js";

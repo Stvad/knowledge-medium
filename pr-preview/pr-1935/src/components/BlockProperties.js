@@ -1,1 +1,0 @@
-export{IG as BlockProperties}from"../../chunks/app-DIKpYAX4.js";

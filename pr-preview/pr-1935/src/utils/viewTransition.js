@@ -1,1 +1,0 @@
-export{MY as withMoveTransition}from"../../chunks/app-DIKpYAX4.js";

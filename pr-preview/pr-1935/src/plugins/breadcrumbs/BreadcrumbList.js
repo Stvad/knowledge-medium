@@ -1,1 +1,0 @@
-export{uk as BreadcrumbList}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{fR as ClientLocalSettings,pR as clientLocalSettings}from"../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{smt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DIKpYAX4.js";

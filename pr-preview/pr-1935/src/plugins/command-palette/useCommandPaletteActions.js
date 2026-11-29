@@ -1,1 +1,0 @@
-export{wF as useCommandPaletteActions}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{Ir as KeyCaptureInput}from"../../../chunks/app-DIKpYAX4.js";

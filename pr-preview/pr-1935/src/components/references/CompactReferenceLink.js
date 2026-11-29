@@ -1,1 +1,0 @@
-export{rP as CompactReferenceLink}from"../../../chunks/app-DIKpYAX4.js";

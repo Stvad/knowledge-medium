@@ -1,1 +1,0 @@
-export{pu as parsePropertiesJson}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{GI as TypeChip}from"../../../chunks/app-DIKpYAX4.js";

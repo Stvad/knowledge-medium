@@ -1,1 +1,0 @@
-export{DQ as tablesDataExtension}from"../../../chunks/app-DIKpYAX4.js";

@@ -1,1 +1,0 @@
-export{KA as usePendingInvitations}from"../../chunks/app-DIKpYAX4.js";
