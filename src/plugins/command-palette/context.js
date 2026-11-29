@@ -1,1 +1,1 @@
-export{IF as COMMAND_PALETTE_ACTION_ID,LF as COMMAND_PALETTE_CONTEXT,RF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,zF as commandPaletteActionContext}from"../../../chunks/app-CBj9yVpR.js";
+export{IF as COMMAND_PALETTE_ACTION_ID,LF as COMMAND_PALETTE_CONTEXT,RF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,zF as commandPaletteActionContext}from"../../../chunks/app-Cmd4vA7K.js";

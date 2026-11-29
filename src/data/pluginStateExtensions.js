@@ -1,1 +1,1 @@
-export{C6 as pluginPrefsExtension,w6 as pluginUIStateExtension}from"../../chunks/app-CBj9yVpR.js";
+export{C6 as pluginPrefsExtension,w6 as pluginUIStateExtension}from"../../chunks/app-Cmd4vA7K.js";
