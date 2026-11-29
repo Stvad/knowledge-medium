@@ -1,1 +1,1 @@
-export{Kf as ADD_TAG_ACTION_ID,qf as ADD_TAG_BLOCKS_ACTION_ID,Zf as appendTagToBlocks,Qf as appendTagToContent,Gf as blockTaggingPlugin,sp as blockTagsConfigProp}from"../../../chunks/app-D7J5BkKq.js";
+export{Kf as ADD_TAG_ACTION_ID,qf as ADD_TAG_BLOCKS_ACTION_ID,Zf as appendTagToBlocks,Qf as appendTagToContent,Gf as blockTaggingPlugin,sp as blockTagsConfigProp}from"../../../chunks/app-DQ0cp_j1.js";
