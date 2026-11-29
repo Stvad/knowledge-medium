@@ -236,7 +236,7 @@ describe('zooming inside a card', () => {
     expect(await focused(panelId)).toEqual({blockId: reply, renderScopeId: scope})
   })
 
-  it('a zoom made outside a card lands on the target, as any navigation to a comment does', async () => {
+  it('a zoom made outside a card opens the thread target as the panel root', async () => {
     const {reply, panelId, mount, zoom} = await shownThread()
     const scope = mount(panelRenderScopeId(panelId, 'page'))
 

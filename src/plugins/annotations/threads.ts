@@ -8,6 +8,7 @@ import {ChangeScope, propertyValue, type BlockData, type Tx} from '@/data/api'
 import {createChild, move} from '@/data/mutators'
 import {hasBlockType} from '@/data/properties'
 import {verbatimValueTextProblem} from '@/data/propertyChildren'
+import {referenceBlockContentForId} from '@/data/referenceBlock'
 import type {Repo} from '@/data/repo'
 import {createTypedChild} from '@/data/typedRecords'
 import {safeDecodeRowProperty} from '@/data/rowProperty'
@@ -21,6 +22,7 @@ import {
   annotationStatusProp,
   annotationTargetProp,
   THREAD_TYPE,
+  threadAnchorOf,
   threadTargetEdge,
   threadTargetIdOf,
   type ThreadStatus,
@@ -231,8 +233,7 @@ export const commentThreadOf = (block: BlockData, ancestors: readonly BlockData[
 }
 
 /** `commentThreadOf` as of `tx`. */
-const commentThreadInTx = async (tx: Tx, id: string): Promise<BlockData | null> => {
-  const block = await tx.get(id)
+const commentThreadInTx = async (tx: Tx, block: BlockData | null): Promise<BlockData | null> => {
   if (!block || block.deleted) return null
   const ancestors: BlockData[] = []
   for (let at = block.parentId; at !== null && ancestors.length < 100;) {
@@ -259,7 +260,7 @@ const rendersInside = async (tx: Tx, targetId: string, commentId: string): Promi
   for (let at: string | undefined = targetId; at !== undefined && !seen.has(at);) {
     if (await tx.isDescendantOf(at, commentId)) return true
     seen.add(at)
-    const thread = await commentThreadInTx(tx, at)
+    const thread = await commentThreadInTx(tx, await tx.get(at))
     at = thread ? threadTargetIdOf(thread) : undefined
   }
   return false
@@ -267,29 +268,36 @@ const rendersInside = async (tx: Tx, targetId: string, commentId: string): Promi
 
 export interface MoveToOwnThreadArgs {
   commentId: string
-  /** The block the new thread is on, as a whole. */
-  targetId: string
+  /** Defaults to the original thread's target. */
+  targetId?: string
 }
 
-/** Move a comment, with its replies, out of its thread to be the first
- *  comment of a new thread on the whole of `targetId`. One undo step; returns
- *  the new thread's root. */
-export const moveToOwnThread = async (repo: Repo, {commentId, targetId}: MoveToOwnThreadArgs): Promise<string> => {
-  const container = await commentsPageForTarget(repo, targetId)
+/** Move the comment and its replies to a new whole-block thread, leaving a
+ *  reference in their old position. One undo step; returns the new root. */
+export const moveToOwnThread = async (repo: Repo, {commentId, targetId: chosenTargetId}: MoveToOwnThreadArgs): Promise<string> => {
+  const container = await commentsPageForTarget(repo, chosenTargetId ?? commentId)
   return repo.tx(async tx => {
-    const thread = await commentThreadInTx(tx, commentId)
-    if (!thread) throw new ThreadRefusal('Only a comment in a thread can move to a thread of its own.')
-    // Its thread would be left with nothing in it. The root's own property
-    // rows are not comments.
-    const comment = (await tx.get(commentId))!
-    if (comment.parentId === thread.id && (await tx.childrenOf(thread.id, undefined, {propertyChildren: 'none'})).length === 1) {
-      throw new ThreadRefusal('This is its thread’s only comment, so it is a thread of its own already.')
-    }
+    const comment = await tx.get(commentId)
+    const thread = await commentThreadInTx(tx, comment)
+    const parentId = comment?.parentId
+    if (!thread || parentId == null) throw new ThreadRefusal('Only a comment in a thread can move to a thread of its own.')
+    const originalTargetId = threadTargetIdOf(thread)
+    const targetId = chosenTargetId ?? originalTargetId ?? ''
     await annotatableTarget(tx, targetId)
     if (await rendersInside(tx, targetId, commentId)) {
       throw new UnannotatableTargetError('A comment can’t move to a thread shown inside itself or its replies.')
     }
+    if (targetId === originalTargetId && threadAnchorOf(thread).kind === 'block' && parentId === thread.id &&
+      (await tx.childrenOf(thread.id, undefined, {propertyChildren: 'none'})).length === 1) {
+      throw new ThreadRefusal('This comment already has its own thread on that block.')
+    }
     const threadId = await writeThreadRoot(repo, tx, container.id, {targetId, anchor: null})
+    await tx.run(createChild, {
+      parentId,
+      position: {kind: 'before', siblingId: commentId},
+      content: referenceBlockContentForId(commentId),
+      references: [{id: commentId, alias: commentId}],
+    })
     await tx.run(move, {id: commentId, parentId: threadId, position: {kind: 'first'}})
     return threadId
   }, {scope: ChangeScope.BlockDefault, description: 'move comment to its own thread'})

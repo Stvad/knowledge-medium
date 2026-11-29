@@ -97,6 +97,43 @@ const outline = () => page.locator('[data-panel-active="true"] [data-panel-scrol
 const card = (thread: {threadId: string}) => margin().locator(`[data-margin-card="${thread.threadId}"]`)
 const row = (thread: {targetId: string}) => outline().locator(`[data-block-shell][data-block-id="${thread.targetId}"]`)
 const scrollTop = () => outline().evaluate(port => port.scrollTop)
+
+it('moves a quoted comment to its own card on the same block and links to it from the quote', async () => {
+  const {displaced} = fixture
+  const oldCard = card(displaced)
+  const commentText = 'Second card in a dense group.'
+  const outlineRoot = outline().locator('[data-panel-text-frame] [data-block-shell]').first()
+  const originalRootId = await outlineRoot.getAttribute('data-block-id')
+  await oldCard.getByRole('button', {name: 'Own thread', exact: true}).click({timeout: 5_000})
+
+  const oldSpot = oldCard.getByRole('link', {name: commentText, exact: true})
+  await oldSpot.waitFor({timeout: 5_000})
+  expect(await page.getByRole('dialog').count()).toBe(0)
+  const newCard = margin().locator('[data-margin-card]').filter({has: page.getByText('Whole block', {exact: true})})
+    .filter({has: page.getByText(commentText, {exact: true})})
+  await newCard.waitFor({timeout: 5_000})
+  expect(await newCard.locator('[data-margin-source-excerpt]').textContent()).toBe('Whole block · Outline row 4 with alpha, beta, and gamma.')
+
+  await oldCard.getByText('alpha', {exact: true}).click({timeout: 5_000})
+  const deactivate = (threadCard: Locator) => threadCard.getByRole('button', {name: 'Clear comment selection'})
+  await deactivate(oldCard).waitFor({timeout: 5_000})
+  await oldSpot.click({timeout: 5_000})
+  await deactivate(newCard).waitFor({timeout: 5_000})
+  expect(await outlineRoot.getAttribute('data-block-id')).toBe(originalRootId)
+}, 30_000)
+
+it('retargets a comment through the block picker', async () => {
+  const {first} = fixture
+  await card(first).getByRole('button', {name: 'Retarget comment', exact: true}).click({timeout: 5_000})
+  const dialog = page.getByRole('dialog', {name: 'Retarget comment'})
+  await dialog.getByPlaceholder('Find the block it is about…').fill('Outline row 6 with alpha', {timeout: 5_000})
+  await dialog.getByRole('option', {name: 'Outline row 6 with alpha, beta, and gamma.'}).click({timeout: 5_000})
+
+  await card(first).getByRole('link', {name: 'First card in a dense group.', exact: true}).waitFor({timeout: 5_000})
+  const destination = margin().locator('[data-margin-card]').filter({hasText: 'Outline row 6 with alpha, beta, and gamma.'})
+  await destination.getByText('First card in a dense group.', {exact: true}).waitFor({timeout: 5_000})
+}, 30_000)
+
 const box = async (locator: Locator) => {
   const bounds = await locator.boundingBox({timeout: 5_000})
   if (!bounds) throw new Error('The element has no bounding box')
@@ -410,7 +447,7 @@ it('shows author stamps and a self rule in a discussion with mixed authors', asy
   )
   await applyTheme(false)
   const light = await readRule(self)
-  expect(light).toMatchObject({width: '3px', color: light.primaryColor, actions: ['Reply', 'Delete', 'Own thread']})
+  expect(light).toMatchObject({width: '3px', color: light.primaryColor, actions: ['Reply', 'Delete', 'Own thread', 'Retarget comment']})
   await applyTheme(true)
   const dark = await readRule(self)
   expect(dark.color).not.toBe(light.color)

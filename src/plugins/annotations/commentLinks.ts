@@ -8,37 +8,14 @@
  * are outlined.
  */
 
-import {ChangeScope, type BlockData} from '@/data/api'
-import type {Block} from '@/data/block'
-import {revealChildren} from '@/data/mutators'
-import {focusBlock, isCollapsedProp, topLevelBlockIdProp, uiStateRenderScopeId} from '@/data/properties'
+import type {BlockData} from '@/data/api'
+import {focusBlock, topLevelBlockIdProp, uiStateRenderScopeId} from '@/data/properties'
 import type {Repo} from '@/data/repo'
-import {decodeRowProperty} from '@/data/rowProperty'
 import {navigate, navigationVerb} from '@/utils/navigation'
 import {panelRenderScopeId} from '@/utils/renderScope'
-import {zoomPath} from '@/utils/surfaceZoom'
-import {revealLanding, threadLanding} from './threadNavigation.ts'
+import {revealInPage, revealLandingInPanel, threadLanding} from './threadNavigation.ts'
 import {linkedBlockIds} from './threads.ts'
 import {isCardRenderScopeId} from './uiStore.ts'
-
-/** Expand what hides `blockId` in the page `panel` shows. False, with
- *  nothing written, when the block isn't on that page, or a viewer would have
- *  to expand something. */
-const revealInPage = async (repo: Repo, panel: Block, blockId: string): Promise<boolean> => {
-  await panel.load()
-  const topLevelBlockId = panel.peekProperty(topLevelBlockIdProp)
-  if (!topLevelBlockId) return false
-  if (topLevelBlockId === blockId) return true
-  const path = zoomPath((await repo.query.ancestors({id: blockId}).load()).ancestors, topLevelBlockId)
-  if (!path) return false
-  const collapsed = path.filter(ancestor => decodeRowProperty(ancestor, isCollapsedProp))
-  if (collapsed.length === 0) return true
-  if (repo.isReadOnly) return false
-  await repo.tx(async tx => {
-    for (const ancestor of collapsed) await revealChildren(tx, ancestor.id)
-  }, {scope: ChangeScope.BlockDefault, description: 'reveal linked block'})
-  return true
-}
 
 export const commentLinkNavigationContribution = navigationVerb.decorator(next => async request => {
   const {repo, input} = request
@@ -60,12 +37,7 @@ export const commentLinkNavigationContribution = navigationVerb.decorator(next =
  *  thread navigation does. */
 export const goToComment = async (repo: Repo, panelId: string, commentId: string): Promise<void> => {
   const landing = await threadLanding(repo, commentId)
-  const panel = repo.block(panelId)
-  const viewerBlocked = repo.isReadOnly && (landing?.collapsed.length ?? 0) > 0
-  if (landing && !viewerBlocked && await revealInPage(repo, panel, landing.targetId)) {
-    await revealLanding(repo, panelId, uiStateRenderScopeId(panel, landing.targetId), landing, commentId)
-    return
-  }
+  if (landing && await revealLandingInPanel(repo.block(panelId), landing, commentId)) return
   await navigate(repo, {blockId: commentId, target: 'panel', panelId})
 }
 
