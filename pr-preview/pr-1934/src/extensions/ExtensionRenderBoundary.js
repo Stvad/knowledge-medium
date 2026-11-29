@@ -1,0 +1,1 @@
+export{gW as ExtensionRenderBoundary}from"../../chunks/app-NXUTazVq.js";

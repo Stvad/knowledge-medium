@@ -1,0 +1,1 @@
+export{YS as blockrefMarkdownExtension}from"../../../../../chunks/app-NXUTazVq.js";

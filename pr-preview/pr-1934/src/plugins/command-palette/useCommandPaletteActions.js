@@ -1,0 +1,1 @@
+export{wF as useCommandPaletteActions}from"../../../chunks/app-NXUTazVq.js";

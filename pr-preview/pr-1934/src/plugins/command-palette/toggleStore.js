@@ -1,0 +1,1 @@
+export{BF as commandPaletteToggle}from"../../../chunks/app-NXUTazVq.js";

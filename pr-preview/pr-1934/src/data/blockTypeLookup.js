@@ -1,0 +1,1 @@
+export{Ant as loadTypeIdsByBlock}from"../../chunks/app-NXUTazVq.js";

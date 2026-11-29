@@ -1,0 +1,1 @@
+export{FB as insertDrawnBlock}from"../../chunks/app-NXUTazVq.js";

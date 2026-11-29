@@ -1,0 +1,1 @@
+export{ck as getBreadcrumbContentPreview}from"../../../chunks/app-NXUTazVq.js";

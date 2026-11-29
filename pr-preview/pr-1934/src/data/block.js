@@ -1,0 +1,1 @@
+export{int as Block,ant as requireLoadedBlock}from"../../chunks/app-NXUTazVq.js";

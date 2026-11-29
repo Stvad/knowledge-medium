@@ -1,0 +1,1 @@
+export{wB as ensureMetricsConsoleHook}from"../../chunks/app-NXUTazVq.js";
