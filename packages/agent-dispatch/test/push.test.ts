@@ -1,15 +1,16 @@
 import {describe, expect, it, vi} from 'vitest'
-import type {EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
+import {TAB_CONNECTED_EVENT_TYPE, type EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
 import {parseConfig} from '../src/config'
 import {
   buildRegistrationWatchers,
   CLEAR_REGISTRATION_TIMEOUT_MS,
   clearPushRegistration,
-  PUSH_CONSUMER,
   REGISTRATION_REFRESH_MS,
   REGISTRATION_TTL_MS,
   startPushLoop,
 } from '../src/push'
+
+const PUSH_CONSUMER = 'agent-dispatch'
 
 const config = parseConfig({
     workspaceId: 'ws-test',
@@ -31,7 +32,10 @@ const settled = (consumer: string, watcher: string, seq: number) => ({
 /** Drive the loop through a script of nextEvents outcomes, then stop it.
  *  Each entry is either a response or an error to throw; when the script
  *  is exhausted the loop sees isStopping() === true. */
-const runLoop = async (script: Array<EventsNextResponse | Error>, overrides: {nowStep?: number} = {}) => {
+const runLoop = async (
+  script: Array<EventsNextResponse | Error>,
+  overrides: {nowStep?: number, config?: typeof config} = {},
+) => {
   const responses = [...script]
   let clock = 0
   const runCommands: Array<Record<string, unknown>> = []
@@ -53,7 +57,7 @@ const runLoop = async (script: Array<EventsNextResponse | Error>, overrides: {no
         return next
       }),
     },
-    config,
+    config: overrides.config ?? config,
     graph,
     requestTick,
     log,
@@ -74,10 +78,21 @@ describe('buildRegistrationWatchers', () => {
     ])
   })
 
+  it('uses query settleMs for row tasks while plain queries keep burst coalescing', async () => {
+    const watchers = await buildRegistrationWatchers(parseConfig({
+      workspaceId: 'ws-test',
+      watchers: [
+        {kind: 'query', name: 'plain', sql: 'SELECT id FROM blocks'},
+        {kind: 'query', name: 'rows', sql: 'SELECT id FROM blocks', rowTasks: true, settleMs: 7_000},
+      ],
+    }).watchers, graph)
+    expect(watchers.map(watcher => watcher.settleMs)).toEqual([1_000, 7_000])
+  })
+
   it('clears the daemon consumer with an empty registration', async () => {
     const client = {runCommand: vi.fn(async () => ({}))}
 
-    await clearPushRegistration(client)
+    await clearPushRegistration(client, undefined)
 
     expect(client.runCommand).toHaveBeenCalledWith({
       type: 'watch-events',
@@ -89,6 +104,21 @@ describe('buildRegistrationWatchers', () => {
 })
 
 describe('startPushLoop', () => {
+  it('registers a named instance as its own consumer and ticks only on its events', async () => {
+    const hostConfig = parseConfig({
+      workspaceId: 'ws-test',
+      instance: 'host',
+      watchers: [{kind: 'backlinks', name: 'host-mentions', target: 'Assistant (host)'}],
+    })
+    const {runCommands, requestTick} = await runLoop([
+      {events: [settled(PUSH_CONSUMER, 'claude-mentions', 1)], nextSeq: 1},
+      {events: [settled('agent-dispatch-host', 'host-mentions', 2)], nextSeq: 2},
+    ], {config: hostConfig})
+
+    expect(runCommands[0]).toMatchObject({type: 'watch-events', consumer: 'agent-dispatch-host'})
+    expect(requestTick).toHaveBeenCalledTimes(1)
+  })
+
   it('registers once, then ticks on events for its consumer', async () => {
     const {runCommands, requestTick} = await runLoop([
       {events: [], nextSeq: 0},
@@ -116,6 +146,17 @@ describe('startPushLoop', () => {
     ])
     expect(requestTick).toHaveBeenCalledTimes(1)
     expect(runCommands).toHaveLength(2) // initial + post-reset
+  })
+
+  it('re-registers and sweeps at once when a tab connects, since a new tab starts with no watchers', async () => {
+    const {runCommands, requestTick, log} = await runLoop([
+      {events: [], nextSeq: 0},
+      {events: [{seq: 1, receivedAt: 0, clientId: 'reloaded-tab', event: {type: TAB_CONNECTED_EVENT_TYPE}}], nextSeq: 1},
+      {events: [], nextSeq: 1},
+    ])
+    expect(runCommands.filter(command => command.type === 'watch-events')).toHaveLength(2) // initial + after the tab connected
+    expect(requestTick).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('a tab connected'))
   })
 
   it('refreshes the registration once the refresh interval elapses', async () => {

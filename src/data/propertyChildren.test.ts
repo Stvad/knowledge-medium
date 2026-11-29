@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ChangeScope, CodecError, codecs, defineProperty, defineSameTxProcessor, propertyValue, type AnyPropertySchema, type BlockData, type PropertySchema, type Tx } from '@/data/api'
 import { keyAtStart, keysBetween } from './orderKey'
 import { propertyFieldContent } from './propertyChildren'
+import { keepsStoredValue } from './internals/propertyChildrenProcessor'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { contentReferencePrefillsFacet, projectedPropertyDefinitionsFacet, sameTxProcessorsFacet } from '@/data/facets'
@@ -20,6 +21,8 @@ import { parseBlockRefs, parseReferences } from '@/plugins/references/referenceP
 import { foldBlocksInTx, mergeBlocksInTx } from './blockMerge'
 import type { Repo } from './repo'
 import {
+  awaitsReferenceTarget,
+  scalarValueRow,
   childContentsToEncodedPropertyValue,
   convertValueChildContent,
   encodedPropertyValueToChildContents,
@@ -174,6 +177,49 @@ const expectEscapedEnvelope = (schema: typeof statusSchema, value: string, conte
   expect(content).not.toMatch(/[[(]/)
   expect(valueChildContentToEncoded(schema, content)).toBe(value)
 }
+
+describe('awaitsReferenceTarget', () => {
+  const refs = defineProperty('refs', {codec: codecs.refList(), defaultValue: [], changeScope: ChangeScope.BlockDefault})
+  const ref = defineProperty('ref', {codec: codecs.ref(), defaultValue: '', changeScope: ChangeScope.BlockDefault})
+  const words = defineProperty('words', {codec: codecs.list(codecs.string), defaultValue: [], changeScope: ChangeScope.BlockDefault})
+
+  it.each([
+    ['an unstamped named member', refs, '[[Name]]', null, true],
+    ['an unstamped named scalar', ref, '[[Name]]', null, true],
+    ['a stamped named member', refs, '[[Name]]', 'target', false],
+    // An id form decodes textually, before any stamp.
+    ['an id member', refs, '((target))', null, false],
+    // A marked row is a field row once its bit is stamped, never a value.
+    ['a marked row', refs, '::[[Name]]', null, false],
+    // Only a `ref` member reads the stamp; for text, `[[Name]]` is the value.
+    ['named text in a string list', words, '[[Name]]', null, false],
+    ['prose', refs, 'Name', null, false],
+  ] as const)('%s', (_case, schema, content, referenceTargetId, expected) => {
+    expect(awaitsReferenceTarget(schema, {content, referenceTargetId})).toBe(expected)
+  })
+})
+
+describe('keepsStoredValue', () => {
+  const refs = defineProperty('refs', {codec: codecs.refList(), defaultValue: [], changeScope: ChangeScope.BlockDefault})
+  const ref = defineProperty('ref', {codec: codecs.ref(), defaultValue: '', changeScope: ChangeScope.BlockDefault})
+  const shape = defineProperty('shape', {codec: codecs.unsafeIdentity<string[]>(), defaultValue: [], changeScope: ChangeScope.BlockDefault})
+
+  it.each([
+    ['an absent key, by anything', refs, undefined, ['a'], true],
+    ['an absent key, by an unset', refs, undefined, undefined, true],
+    ['a list, by an unset', refs, ['a'], undefined, false],
+    ['a list, by a superset in another order', refs, ['a', 'b'], ['b', 'c', 'a'], true],
+    ['a list, by one missing a member', refs, ['a', 'b'], ['a'], false],
+    ['a list, by one with fewer copies', refs, ['a', 'a'], ['a'], false],
+    ['a scalar, by itself', ref, 'a', 'a', true],
+    ['a scalar, by another value', ref, 'a', 'b', false],
+    ['a scalar, by an unset', ref, 'a', undefined, false],
+    // Only a list's members are counted; any other array is one value.
+    ['an array scalar, by a superset', shape, ['a'], ['a', 'b'], false],
+  ] as const)('%s', (_case, schema, stored, projected, expected) => {
+    expect(keepsStoredValue(schema, stored, projected)).toBe(expected)
+  })
+})
 
 describe('dormant at properties_migration = cell', () => {
   it('setProperty writes the cell only — no field rows', async () => {
@@ -907,33 +953,49 @@ describe('flipped workspace — ref-typed property values are editable `((id))` 
     expect(survivor?.reference_target_id).toBeNull()
   })
 
-  // #443 group 3: the projection's ref decode gates on the content's FORM, not
-  // on `reference_target_id` being non-null. End-to-end because the column read
-  // was defensible in isolation and only wrong once you see what DERIVE
-  // actually stamps: a whole-block `[[alias]]` resolves through the live alias
-  // index, so the column is populated with a REAL, WRONG block id. Before the
-  // fix this test measured `cell === 'mary-page'` — the property silently
-  // followed a name the user typed over the id it held.
-  it('a wikilink typed into a ref value unsets the cell — never re-points it', async () => {
+  it('projects a named ref without rewriting the authored wikilink', async () => {
     const repo = await setupWithRef()
     await createBlock(repo, 'p')
-    await createBlock(repo, 'mary-page')
-    await repo.tx(tx => tx.update('mary-page', {properties: {[aliasesProp.name]: ['Mary']}}),
+    await createBlock(repo, 'named-target')
+    await repo.tx(tx => tx.setProperty('named-target', aliasesProp, ['Named target']),
       {scope: ChangeScope.BlockDefault})
-    await repo.tx(tx => tx.setProperty('p', relatedSchema, 'target-xyz'),
+    await repo.tx(tx => tx.setProperty('p', relatedSchema, 'target-before'),
       {scope: ChangeScope.BlockDefault})
     const value = await relatedValueChild('p')
-
-    await repo.tx(tx => tx.update(value!.id, {content: '[[Mary]]'}),
+    await repo.tx(tx => tx.update(value!.id, {content: '[[Named target]]'}),
       {scope: ChangeScope.BlockDefault})
+    expect((await relatedValueChild('p'))?.reference_target_id).toBe('named-target')
+    expect(await relatedCell('p')).toBe('named-target')
+    expect((await relatedValueChild('p'))?.content).toBe('[[Named target]]')
+    await repo.tx(tx => tx.setProperty('p', relatedSchema, 'named-target'),
+      {scope: ChangeScope.BlockDefault})
+    expect((await relatedValueChild('p'))?.content).toBe('[[Named target]]')
 
-    expect(await relatedCell('p')).toBeUndefined()
-    const survivor = await relatedValueChild('p')
-    // The row keeps the user's text and stays visible/fixable in the tree...
-    expect(survivor?.content).toBe('[[Mary]]')
-    // ...and the derived column is still stamped, which is the whole point:
-    // it resolves, so the OLD decode would have coerced this into a ref value.
-    expect(survivor?.reference_target_id).toBe('mary-page')
+    await repo.tx(tx => tx.setProperty('p', relatedSchema, 'target-after'),
+      {scope: ChangeScope.BlockDefault})
+    expect(await relatedCell('p')).toBe('target-after')
+    expect((await relatedValueChild('p'))?.id).toBe(value!.id)
+  })
+
+  it('projects mixed refList forms and retains the named member when the list changes', async () => {
+    const repo = await setupWithRef()
+    const listSchema = defineProperty('related-list', {codec: codecs.refList(), defaultValue: [], changeScope: ChangeScope.BlockDefault})
+    registerDefinition(repo, 'test-list-definition', 'field-related-list', listSchema)
+    await createBlock(repo, 'p')
+    await createBlock(repo, 'named-target')
+    await repo.tx(tx => tx.setProperty('named-target', aliasesProp, ['Named target']), {scope: ChangeScope.BlockDefault})
+    await repo.tx(tx => tx.setProperty('p', listSchema, ['named-target', 'other-target']), {scope: ChangeScope.BlockDefault})
+    const field = (await childrenRows('p')).find(row => row.reference_target_id === 'field-related-list')!
+    const named = (await childrenRows(field.id))[0]!
+    await repo.tx(async tx => {
+      await tx.update(named.id, {content: '[[Named target]]'})
+      await tx.create({id: 'member-note', workspaceId: WS, parentId: named.id, orderKey: 'a0', content: 'member annotation'})
+    }, {scope: ChangeScope.BlockDefault})
+    expect((await bagOf('p'))[listSchema.name]).toEqual(['named-target', 'other-target'])
+    await repo.tx(tx => tx.setProperty('p', listSchema, ['named-target', 'added-target']), {scope: ChangeScope.BlockDefault})
+    expect((await bagOf('p'))[listSchema.name]).toEqual(['named-target', 'added-target'])
+    expect(await repo.load(named.id)).toMatchObject({deleted: false, content: '[[Named target]]'})
+    expect(await repo.load('member-note')).toMatchObject({deleted: false, parentId: named.id})
   })
 
   it('a merge-losing ref value keeps its stamp (no unsound stamp-clear) — #19', async () => {
@@ -1776,6 +1838,28 @@ describe('a scalar write rewrites the value the cell reads', () => {
     const [value] = (await childrenRows(field!.id)).filter(v => v.deleted === 0)
     return {repo, fieldId: field!.id, valueId: value!.id}
   }
+
+  it('clears the populated optional number once and preserves a divergent peer', async () => {
+    await seedWorkspace('children')
+    const repo = setup()
+    const schema = defineProperty('count', {
+      codec: codecs.optionalNumber, defaultValue: undefined, changeScope: ChangeScope.BlockDefault,
+    })
+    registerDefinition(repo, 'optional-count', COUNT_FIELD_ID, schema)
+    await createBlock(repo, 'p')
+    await repo.tx(tx => tx.setProperty('p', schema, 5), {scope: ChangeScope.BlockDefault})
+    const [field] = await countFieldRows('p')
+    const [value] = (await childrenRows(field!.id)).filter(v => v.deleted === 0)
+    await repo.tx(async tx => {
+      await tx.create({id: 'blank', workspaceId: WS, parentId: field!.id, orderKey: 'Zz', content: ''})
+      await tx.create({id: 'peer', workspaceId: WS, parentId: field!.id, orderKey: 'z', content: '9'})
+    }, {scope: ChangeScope.BlockDefault})
+    expect(await bagOf('p')).toMatchObject({count: 5})
+    await repo.tx(tx => tx.setProperty('p', schema, undefined), {scope: ChangeScope.BlockDefault})
+    expect(await contentOf(value!.id)).toBe('')
+    expect(await contentOf('peer')).toBe('9')
+    expect(await bagOf('p')).toMatchObject({count: 9})
+  })
 
   it('leaves a block ahead of the value alone', async () => {
     const {repo, fieldId, valueId} = await setupCount()
@@ -3077,6 +3161,25 @@ describe('revival re-materializes property children (#778)', () => {
     expect(await cellValue('p')).toBeUndefined()
     expect(await liveFieldRows('p')).toEqual([])
   })
+
+  it('unsets a key whose field row the reviving tx brought back and then deleted', async () => {
+    // Net, that field row stayed dead, so no field diff shows its delete.
+    await seedWorkspace('children')
+    const repo = await seedMaterializedProperty()
+    const [field] = await liveFieldRows('p')
+    await repo.mutate.delete({id: 'p'})
+
+    await repo.tx(async tx => {
+      await tx.restore('p')
+      await tx.setProperty('p', statusSchema, 'done')
+      const revived = (await tx.childrenOf('p', undefined)).filter(row => row.isFieldForm === true)
+      expect(revived.map(row => row.id)).toEqual([field!.id])
+      await deleteSubtreeInTx(tx, field!.id)
+    }, {scope: ChangeScope.BlockDefault})
+
+    expect(await liveFieldRows('p')).toEqual([])
+    expect(await cellValue('p')).toBeUndefined()
+  })
 })
 
 describe('§9 recognition on the WRITE side (round-2 review fixes)', () => {
@@ -3454,7 +3557,7 @@ describe('propertyCellValueRejection asks what the projection will ask', () => {
     // The symptom the disagreement produced: this is what the cell would have
     // become if the write above had been accepted.
     const contents = encodedPropertyValueToChildContents(choiceListSchema, ['a', 'b'])
-    expect(childContentsToEncodedPropertyValue(choiceListSchema, contents)).toEqual(['a', 'b'])
+    expect(childContentsToEncodedPropertyValue(choiceListSchema, contents, undefined)).toEqual(['a', 'b'])
   })
 })
 
@@ -3619,6 +3722,19 @@ describe('content <-> value codecs: blank numeric content is unparseable, not ze
     expect(content).toBe('0')
     expect(valueChildContentToEncoded(numberSchema, content)).toBe(0)
   })
+
+  it('stores an unset optional number as empty content and still reads legacy null text', () => {
+    const optionalNumberSchema = defineProperty('maybe-count', {
+      codec: codecs.optionalNumber,
+      defaultValue: undefined,
+      changeScope: ChangeScope.BlockDefault,
+    })
+    expect(propertyValueToChildContent(optionalNumberSchema, undefined)).toBe('')
+    expect(valueChildContentToEncoded(optionalNumberSchema, '')).toBeNull()
+    expect(valueChildContentToEncoded(optionalNumberSchema, 'null')).toBeNull()
+    expect(valueChildContentToEncoded(optionalNumberSchema, '0')).toBe(0)
+    expect(() => valueChildContentToEncoded(optionalNumberSchema, ' ')).toThrow(CodecError)
+  })
 })
 
 describe('content <-> value codecs: "null"-collision escaping (PR #386 review fix)', () => {
@@ -3652,6 +3768,23 @@ describe('content <-> value codecs: "null"-collision escaping (PR #386 review fi
     const content = encodedToValueChildContent(nullableStringSchema, null)
     expect(content).toBe('null')
     expect(valueChildContentToEncoded(nullableStringSchema, content)).toBeNull()
+  })
+
+  it.each(['', '""'])('preserves an existing optional string with content %j', content => {
+    expect(valueChildContentToEncoded(nullableStringSchema, content)).toBe(content)
+    expect(propertyValueToChildContent(nullableStringSchema, content)).toBe(content)
+  })
+
+  it('stores and reads a literal raw JSON null', () => {
+    const rawJson = kernelValuePresetCoresById['raw-json']
+    const schema = defineProperty('raw-value', {
+      codec: rawJson.build(rawJson.defaultConfig),
+      defaultValue: rawJson.defaultValue,
+      changeScope: ChangeScope.BlockDefault,
+    })
+    expect(propertyValueToChildContent(schema, null)).toBe('null')
+    expect(valueChildContentToEncoded(schema, 'null')).toBeNull()
+    expect(() => valueChildContentToEncoded(schema, '')).toThrow(CodecError)
   })
 
   it('ordinary strings are stored verbatim, unchanged', () => {
@@ -3711,7 +3844,7 @@ describe('content <-> value codecs: a JSON-spelled value child carries no span (
     for (const value of VALUES) {
       const legacy = JSON.stringify(value)
       expect(valueChildContentToEncoded(jsonSchema, legacy)).toEqual(value)
-      expect(childContentsToEncodedPropertyValue(listSchema, [legacy])).toEqual([value])
+      expect(childContentsToEncodedPropertyValue(listSchema, [legacy], undefined)).toEqual([value])
     }
   })
 
@@ -3839,14 +3972,7 @@ describe('content <-> value codecs: escaping strings content cannot hold as itse
   })
 })
 
-describe('content <-> value codecs: ref values decode from the id-carrying span', () => {
-  // A ref value child holds the reference in EDITABLE `((id))` form (the same
-  // affordance as any block reference), while the cell keeps a bare id. The
-  // read side parses the id out of the span, and accepts the ID-CARRYING forms
-  // ONLY (§9; #443 group 3). It used to read `reference_target_id` instead, on
-  // a stated invariant — "column is null iff content isn't a resolvable exact
-  // ref" — that was false: the derive stamps that column for a whole-block
-  // `[[alias]]` too, minting a seat when nothing claims it.
+describe('content <-> value codecs: reference value decoding', () => {
   const refSchema = defineProperty<string>('related', {
     codec: codecs.ref(),
     defaultValue: '',
@@ -3856,6 +3982,20 @@ describe('content <-> value codecs: ref values decode from the id-carrying span'
     codec: codecs.optionalRef(),
     defaultValue: undefined,
     changeScope: ChangeScope.BlockDefault,
+  })
+
+  it('uses a blank optional ref only after all populated or pending peers', () => {
+    const blank = {content: ''}
+    const pending = {content: '[[pending]]'}
+    const target = {content: '((chosen))'}
+    for (const [peer, expected] of [[pending, 'previous'], [target, 'chosen']] as const) {
+      const rows = [blank, peer, target]
+      expect(childContentsToEncodedPropertyValue(optionalRefSchema, rows, 'previous')).toBe(expected)
+      expect(scalarValueRow(optionalRefSchema, rows)).toBe(peer)
+      expect(scalarValueRow(optionalRefSchema, rows, '((new))')).toBe(peer)
+    }
+    expect(childContentsToEncodedPropertyValue(optionalRefSchema, [blank, 'unreadable'], 'previous')).toBeNull()
+    expect(scalarValueRow(optionalRefSchema, [blank, {content: 'unreadable'}])).toBe(blank)
   })
 
   it('writes a ref value as `((id))`, not the bare id', () => {
@@ -3901,24 +4041,13 @@ describe('content <-> value codecs: ref values decode from the id-carrying span'
     ).toThrow()
   })
 
-  // The case the column read got WRONG, and the reason this decode moved to a
-  // form check: in a real workspace this content has a non-null
-  // `reference_target_id`, so a column-trusting decode wrote a live block id
-  // into the cell. The end-to-end test above is the one that proves the column
-  // really is populated; here it's the form alone that decides.
-  it('rejects a whole-block wikilink', () => {
-    expect(() => valueChildContentToEncoded(refSchema, '[[Mary]]')).toThrow()
-  })
-
-  // ...and it must be THIS clause doing the refusing, not a downstream codec.
-  // For a required ref `codecs.ref().decode(undefined)` throws anyway, so the
-  // required case can't tell the two apart. `optionalRef` can: its
-  // `decode(undefined)` returns undefined without throwing, which
-  // `firstProjectedFieldValue` reads as "nothing parsed" — so a weakened
-  // clause here would stop the value scan on a wikilink row and skip a later
-  // sibling that does name an id.
-  it('rejects a wikilink in an OPTIONAL ref too, where no codec catches it', () => {
-    expect(() => valueChildContentToEncoded(optionalRefSchema, '[[Mary]]')).toThrow()
+  it.each([refSchema, optionalRefSchema])('accepts resolved names for $name and rejects unresolved names', schema => {
+    expect(valueChildContentToEncoded(schema, {content: '[[Page]]', referenceTargetId: 'page-target'}))
+      .toBe('page-target')
+    expect(() => valueChildContentToEncoded(schema, '[[Page]]')).toThrow()
+    expect(() => valueChildContentToEncoded(schema, {content: '[[Page]]', referenceTargetId: null})).toThrow()
+    expect(() => valueChildContentToEncoded(schema, {content: '::[[Page]]', referenceTargetId: 'page-target'})).toThrow()
+    expect(() => valueChildContentToEncoded(schema, {content: 'prose', referenceTargetId: 'stale-target'})).toThrow()
   })
 
   it('rejects the MARKED id-carrying form — `::((id))` is a field row, not a value', () => {
@@ -3928,14 +4057,12 @@ describe('content <-> value codecs: ref values decode from the id-carrying span'
       .toThrow()
   })
 
-  it('an optional ref preserves an explicit null (sentinel wins over the form check)', () => {
-    const content = encodedToValueChildContent(optionalRefSchema, null)
-    expect(content).toBe('null')
-    // Must NOT throw despite `null` being no reference form at all — the
-    // generic null sentinel runs first, so an intentionally-unset optional ref
-    // decodes to its unset form (encoded as null, like every other
-    // null-accepting codec).
-    expect(valueChildContentToEncoded(optionalRefSchema, content)).toBeNull()
+  it('stores an unset optional ref as empty content and still reads legacy null text', () => {
+    expect(propertyValueToChildContent(optionalRefSchema, undefined)).toBe('')
+    expect(valueChildContentToEncoded(optionalRefSchema, '')).toBeNull()
+    expect(valueChildContentToEncoded(optionalRefSchema, 'null')).toBeNull()
+    expect(() => valueChildContentToEncoded(optionalRefSchema, ' ')).toThrow(CodecError)
+    expect(() => valueChildContentToEncoded(refSchema, '')).toThrow(CodecError)
   })
 })
 
@@ -5109,39 +5236,44 @@ describe('convertValueChildContent: which reading of a value child wins (#1055)'
     convertValueChildContent(schemaOf(from), schemaOf(to), content)
 
   it('carries the VALUE across a pure spelling disagreement, both directions', () => {
-    expect(convert('string-list', 'list', 'x')).toEqual({outcome: 'converted', content: '"x"'})
-    expect(convert('list', 'string-list', '"x"')).toEqual({outcome: 'converted', content: 'x'})
+    expect(convert('string-list', 'list', 'x')).toEqual({outcome: 'converted', content: '"x"', encoded: 'x'})
+    expect(convert('list', 'string-list', '"x"')).toEqual({outcome: 'converted', content: 'x', encoded: 'x'})
   })
 
   it('re-reads the TEXT where the target cannot hold the value', () => {
     // The round trip fails on a type change, which is what routes every
     // coercion here without an ordering rule of its own. Asserted on the
     // canonicalized content: carrying the value would have kept the spacing.
-    expect(convert('string', 'number', ' 42 ')).toEqual({outcome: 'converted', content: '42'})
-    expect(convert('string', 'boolean', ' true ')).toEqual({outcome: 'converted', content: 'true'})
+    expect(convert('string', 'number', ' 42 ')).toEqual({outcome: 'converted', content: '42', encoded: 42})
+    expect(convert('string', 'boolean', ' true ')).toEqual({outcome: 'converted', content: 'true', encoded: true})
   })
 
   it('does NOT re-read the text for an IDENTITY target, which holds anything', () => {
-    expect(convert('string', 'list', '42')).toEqual({outcome: 'converted', content: '"42"'})
-    expect(convert('string', 'list', '[1,2]')).toEqual({outcome: 'converted', content: '"[1,2]"'})
+    expect(convert('string', 'list', '42')).toEqual({outcome: 'converted', content: '"42"', encoded: '42'})
+    expect(convert('string', 'list', '[1,2]')).toEqual({outcome: 'converted', content: '"[1,2]"', encoded: '[1,2]'})
   })
 
   it('re-reads the text for a row the OLD codec cannot read', () => {
     // A decline that has nothing to do with the target: within ONE `number`
     // property re-typed to `list`, the readable row keeps its number while
     // this stale one is re-read as JSON.
-    expect(convert('number', 'list', '[1,2]')).toEqual({outcome: 'converted', content: '[1,2]'})
+    expect(convert('number', 'list', '[1,2]')).toEqual({outcome: 'converted', content: '[1,2]', encoded: [1, 2]})
   })
 
-  it('re-spells a reference the stored text ALREADY carried', () => {
-    // The mint decline is gated on the stored text, not on the target: an
-    // alias the person wrote is an identity they wrote. Nothing else can
-    // answer here — the text route cannot read the alias form under `ref` at
-    // all, so declining would refuse the re-type rather than answer it
-    // differently.
-    expect(convert('string', 'ref', '[[Page]]'))
-      .toEqual({outcome: 'converted', content: '(([[Page]]))'})
+  it('resolves the authored named reference when changing text to ref', () => {
+    expect(convertValueChildContent(schemaOf('string'), schemaOf('ref'), {
+      content: '[[Page]]', referenceTargetId: 'page-target',
+    })).toEqual({outcome: 'converted', content: '((page-target))', encoded: 'page-target'})
+    expect(convert('string', 'ref', '[[Page]]')).toEqual({outcome: 'unreadable'})
     expect(convert('string', 'ref', 'Mary')).toEqual({outcome: 'unreadable'})
+  })
+
+  it('preserves named reference identity when changing ref to text or a list', () => {
+    const row = {content: '[[Page]]', referenceTargetId: 'page-target'}
+    expect(convertValueChildContent(schemaOf('ref'), schemaOf('string'), row))
+      .toEqual({outcome: 'converted', content: 'page-target', encoded: 'page-target'})
+    expect(convertValueChildContent(schemaOf('ref'), {...schemaOf('ref'), codec: codecs.refList()}, row))
+      .toEqual({outcome: 'converted', content: '[[Page]]'})
   })
 
   it('treats the EMPTY spelling as a spelling', () => {
@@ -5149,7 +5281,7 @@ describe('convertValueChildContent: which reading of a value child wins (#1055)'
     // the spelling for truthiness rather than for null would fall through to
     // the text route and keep the JSON `""` verbatim — #1055 again, at the one
     // value where it is invisible.
-    expect(convert('list', 'string', '""')).toEqual({outcome: 'converted', content: ''})
+    expect(convert('list', 'string', '""')).toEqual({outcome: 'converted', content: '', encoded: ''})
   })
 
   it('keeps a bare `null` the OLD codec read as the literal word (#1030)', () => {
@@ -5158,7 +5290,7 @@ describe('convertValueChildContent: which reading of a value child wins (#1055)'
     // word and the value route carries it. Settled only where a spelling
     // holds: `list` -> `string` has none, and the text route decides it the
     // other way.
-    expect(convert('string', 'list', 'null')).toEqual({outcome: 'converted', content: '"null"'})
+    expect(convert('string', 'list', 'null')).toEqual({outcome: 'converted', content: '"null"', encoded: 'null'})
   })
 })
 

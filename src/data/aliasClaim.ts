@@ -20,11 +20,8 @@
 import { ProcessorRejection, type AnyPropertySchema, type BlockData, type Tx } from '@/data/api'
 import { aliasesProp } from '@/data/properties'
 import { decodeRowProperty } from '@/data/rowProperty'
-import {
-  childContentsToEncodedPropertyValue,
-  fieldValueChildren,
-  unionValuesAcrossFieldRows,
-} from '@/data/propertyChildren'
+import { fieldValueChildren } from '@/data/propertyChildren'
+import { projectFieldRowValues } from '@/data/internals/propertyChildrenProcessor'
 import type { SnapshotsMap } from '@/data/internals/txSnapshots'
 
 /** A name claiming would abort on, and the other live blocks holding it. */
@@ -93,8 +90,7 @@ const revivedAliasNames = async (tx: Tx, tombstone: BlockData): Promise<string[]
       perFieldRow.push(await fieldValueChildren(tx, child.id))
     }
     if (schema !== null) {
-      const live = childContentsToEncodedPropertyValue(
-        schema, unionValuesAcrossFieldRows(schema, perFieldRow).map(value => value.content))
+      const live = projectFieldRowValues(schema, perFieldRow, tombstone.properties[aliasesProp.name])
       return Array.isArray(live) ? live.filter((value): value is string => typeof value === 'string') : []
     }
   }

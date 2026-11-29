@@ -2,10 +2,10 @@
  * The properties-as-blocks cell → children pass (§11 slice C).
  *
  * Every block whose `properties_json` holds a registered key gets the field and
- * value CHILD rows that key implies, from the same builders the live dual-write
- * uses — {@link plannedFieldRow} and {@link valueChildRowsFor} — so the two
- * writers cannot decide differently what a value's children are. Cells are left
- * exactly as they are: this pass ADDS the child representation.
+ * value CHILD rows that key implies, built from what the live dual-write uses —
+ * {@link plannedFieldRow} and {@link Tx.propertyValueChildContents} — so the
+ * two writers cannot decide differently what a value's children are. Cells
+ * are left exactly as they are: this pass ADDS the child representation.
  *
  * IT RUNS ONLY PAST THE FLIP, and is CREATE-ONLY: the live maintainers are on
  * and the children are the property truth, so the only work left is GAPS — a
@@ -40,6 +40,7 @@
  * already-has-a-field-row test above is what makes revisiting a block a no-op.
  */
 
+import type { ProposedValueChild } from '@/data/api/tx'
 import type {
   AnyPropertySchema, BlockData, NewBlockData, ResolvedPropertySchema,
 } from '@/data/api'
@@ -48,7 +49,6 @@ import type { WorkspaceBackfill, WorkspaceBackfillContext } from '@/data/facets'
 import { CallbackSet } from '@/utils/callbackSet'
 import { chunk as chunksOf } from 'lodash-es'
 import {
-  encodedPropertyValueToChildContents,
   getPropertyFieldTargetId,
   propertyCellValueRejection,
   propertyFieldContent,
@@ -145,12 +145,7 @@ type CellDecision =
   /** Cannot be planned: the codec refuses the value, or the definition's
    *  fieldId does not render as a field row. */
   | {readonly kind: 'refused'; readonly schema: ResolvedPropertySchema<unknown>; readonly cause: unknown}
-  /** What the pass materializes, with the value children it implies. */
-  | {
-    readonly kind: 'pending'
-    readonly schema: ResolvedPropertySchema<unknown>
-    readonly contents: readonly string[]
-  }
+  | {readonly kind: 'pending'; readonly schema: ResolvedPropertySchema<unknown>}
 
 /** The pass's per-cell decision, shared with {@link surveyPropertyCellCoverage}
  *  so the report an operator sizes and closes a repair by cannot disagree with
@@ -176,7 +171,7 @@ const decideCell = (
     // A fieldId with whitespace or parentheses does not render back out — a
     // property of the definition, which the value check cannot see.
     propertyFieldContent(schema.fieldId)
-    return {kind: 'pending', schema, contents: encodedPropertyValueToChildContents(schema, encoded)}
+    return {kind: 'pending', schema}
   } catch (cause) {
     return {kind: 'refused', schema, cause}
   }
@@ -417,22 +412,22 @@ const ownerField = (ownerId: string, fieldId: string): string => `${ownerId}\0${
 export const surveyPropertyCellCoverage = async (
   repo: Repo,
   workspaceId: string,
+  beforePage?: () => Promise<void>,
 ): Promise<PropertyCellCoverage> => {
-  // Guarded rather than trusted: past the retained previous workspace the
-  // resolver fails CLOSED, every key reads as unresolved, and every bucket
-  // reports zero — the all-clear this survey exists to withhold.
-  requirePropertyRegistryFor(repo, workspaceId)
-  const resolver = repo.propertySchemaResolverFor(workspaceId)
-  const resolveNameSchema = (name: string): ResolvedPropertySchema<unknown> | undefined => {
-    const resolution = resolver.resolve(name)
-    return resolution.status === 'resolved' ? resolution.schema : undefined
-  }
   const missing = coverageTally()
   const refused = coverageTally()
   const deleted = coverageTally()
   let blocksScanned = 0
   let cursor = ''
   for (;;) {
+    if (beforePage) await beforePage()
+    // Resolve against the current definitions after a pause that may span a rename.
+    requirePropertyRegistryFor(repo, workspaceId)
+    const resolver = repo.propertySchemaResolverFor(workspaceId)
+    const resolveNameSchema = (name: string): ResolvedPropertySchema<unknown> | undefined => {
+      const resolution = resolver.resolve(name)
+      return resolution.status === 'resolved' ? resolution.schema : undefined
+    }
     const page = await repo.db.getAll<{id: string; propertiesJson: string}>(
       SURVEY_SQL, [workspaceId, cursor, SCAN_PAGE])
     if (page.length === 0) break
@@ -470,6 +465,7 @@ export const surveyPropertyCellCoverage = async (
         }
       }
     }
+    if (page.length < SCAN_PAGE) break
   }
   return {
     blocksScanned,
@@ -703,9 +699,7 @@ const sweep = async (
       const planned: {
         owner: BlockData
         fieldRow: NewBlockData
-        /** Encoded by {@link decideCell}, so a value no codec will take costs
-         *  its own key instead of aborting the batch. */
-        contents: readonly string[]
+        contents: readonly ProposedValueChild[]
       }[] = []
       // Counted into locals and committed to `progress` only once the batch has
       // WRITTEN. A throw from either `createMany` rolls the transaction back,
@@ -754,7 +748,7 @@ const sweep = async (
           planned.push({
             owner,
             fieldRow: plannedFieldRow(tx, owner, decision.schema.fieldId),
-            contents: decision.contents,
+            contents: await tx.propertyValueChildContents(decision.schema, owner.properties[name], owner.workspaceId),
           })
           materializedHere += 1
         }

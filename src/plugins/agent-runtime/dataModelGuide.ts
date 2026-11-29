@@ -183,6 +183,9 @@ The graph is more than pages. The common typed blocks (by frequency):
 - **Properties are typed.** Each property name has a schema (codec +
   changeScope). Reading raw \`properties_json\` gives encoded values; the
   block APIs (\`block.get(schema)\`, \`peekProperty\`) decode them.
+- For a property using the \`day\` preset, give \`create-block\` or \`update-block\`
+  a daily note ID or a date such as \`today\` or \`2026-06-18\`. Dates resolve
+  to daily notes, and the stored values are their block IDs.
 - **Imported-source convention:** \`roam:*\` and \`readwise:*\` property names are
   origin-tagged data from a Roam/Readwise import (e.g. \`roam:author\`,
   \`roam:URL\`, \`roam:create/user\`, \`readwise:author\`). Treat them as the source
@@ -210,8 +213,11 @@ The convenience commands above wrap the starred ones (★) and add hydration.
 - ★ \`groupedBacklinks.forBlock({workspaceId, id, filter?, groupingConfig?})\`.
 - \`byType({workspaceId, type})\` → all blocks of a type (e.g. \`todo\`, \`srs-sm2.5\`).
 - \`recentBlocks({workspaceId, limit?})\` → recently-touched blocks.
-- \`children({id})\` / \`childIds({id})\` / \`subtree({id})\` / \`ancestors({id})\`
-  / \`manyAncestors({ids})\` → outline structure.
+- \`children({id, propertyChildren})\` / \`childIds({id, propertyChildren})\` /
+  \`subtree({id, propertyChildren})\` → outline structure. Name the view:
+  \`'none'\` leaves out property field rows, \`'all'\` (what an omitted
+  \`propertyChildren\` means) lists every child.
+- \`ancestors({id})\` / \`manyAncestors({ids})\`.
 - \`typedBlockIds({workspaceId, match?, exclude?, referencedBy?, order?})\` → the
   unified predicate engine backing backlinks/filters.
 - \`aliasesInWorkspace({workspaceId, filter?})\` → all alias strings.

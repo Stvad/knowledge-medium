@@ -44,6 +44,12 @@
  * afterCommit schedule all commit together).
  */
 
+import { PROPERTY_VALUES_RESOLVED_EVENT } from '@/data/internals/propertyChildrenProcessor'
+import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
+import type { AnyPropertySchema } from '@/data/api'
+import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetadata'
+import { buildSchemaOrNull } from '@/data/userSchemasService'
+import { presetIdProp } from '@/data/properties'
 import { z } from 'zod'
 import {
   ChangeScope,
@@ -75,11 +81,11 @@ import {
   resolveAliasSeatId,
 } from '@/data/targets'
 import {
-  AliasSeatNamespaceUnavailableError,
   aliasSeatNamespacesInTx,
   resolveAliasSeatNamespaces,
   type AliasSeatNamespaces,
 } from '@/data/aliasSeatNamespace'
+import { DerivedIdNamespaceUnavailableError } from '@/data/workspaceIdNamespace'
 import { hasSourceContent } from '@/data/blockTypes'
 import { WorkspaceKeyUnavailableError } from '@/sync/keys/openWorkspaceKeys'
 import { readIsChildBackedWorkspace } from '@/data/workspaceSchema'
@@ -144,14 +150,15 @@ interface SourcePlan {
    *  the row — used to skip a no-op write that would re-fire the
    *  field-watcher and produce a useless row_events / ps_crud entry. */
   referencesChanged: boolean
+  stampDateLink: boolean
 }
 
-/** A new-page mark whose seat cannot be minted — no key on this device (which
- *  has already locked the workspace), or the mode turned sealed between the
+/** A new-page mark whose seat cannot be minted — no key could be read on this
+ *  device (`WorkspaceKeyUnavailableError`), or the mode turned sealed between the
  *  read phase and the lock — stays underived (`null`); the rest of the source
  *  still derives. Any other failure is rethrown. */
 const leaveSeatOut = (err: unknown, sourceId: string): null => {
-  if (!(err instanceof AliasSeatNamespaceUnavailableError || err instanceof WorkspaceKeyUnavailableError)) throw err
+  if (!(err instanceof DerivedIdNamespaceUnavailableError || err instanceof WorkspaceKeyUnavailableError)) throw err
   console.warn(`[references] left a new page unminted for ${sourceId}: ${err.message}`)
   return null
 }
@@ -317,8 +324,11 @@ const buildSourcePlan = async (
     JSON.stringify(source.references)
     !== JSON.stringify(normalizeReferences(references))
 
+  const pendingDate = source.referenceTargetId == null && dateRefs.length > 0
+    ? parseExactReferenceBlockContent(source.content) : null
   return {
     sourceId: source.id,
+    stampDateLink: pendingDate?.kind === 'alias' && !pendingDate.fieldForm,
     workspaceId: source.workspaceId,
     basis: planBasisOf(source),
     references,
@@ -327,49 +337,6 @@ const buildSourcePlan = async (
     referencesChanged,
   }
 }
-
-/** Make the resolved date target CLAIM each long-form literal spelling
- *  that bound to it (e.g. "January 5th, 2026" alongside the ISO
- *  "2026-01-05"), so the binding gets the same
- *  `block_aliases_workspace_alias_unique` exclusivity protection a
- *  plain-alias seat gets from `ensureAliasTarget` claiming its literal.
- *  Without the claim the literal string stays unowned: any later block
- *  can legitimately claim it, and existing bindings are left silently
- *  pointing at the old target FOREVER — nothing watches "a
- *  previously-unclaimed literal was just claimed", and the source only
- *  re-parses on its own row's changes (found by
- *  referencesRecompute.fuzz.test.ts' stable-wrong-binding sweep).
- *
- *  `targetId` is whatever the ensure resolved — the deterministic daily
- *  seat OR a live block that claims the ISO (a user page aliased to the
- *  date). Claiming the spelling on the latter mutates a user page's
- *  alias list, deliberately: that page IS what the spelling resolves to,
- *  the claim is exactly the record that makes future resolutions
- *  exclusive, and removing it triggers the rename ladder which rewrites
- *  the sources properly. Callers run this AFTER the per-literal
- *  `tx.aliasLookup` recheck, so within this tx the literal is known
- *  unclaimed — the uniqueness trigger backstops same-device racers.
- *
- *  Documented residuals:
- *  - The claim outlives the referencing edit: undo of the source (or a
- *    later removal of the ISO alias from a user-page target) leaves the
- *    auto-claimed literal in place — orphan cleanup exempts dates
- *    (§7.6) and the rename ladder only rewrites sources bound under the
- *    REMOVED string, so a page can keep resolving a spelling the user
- *    never claimed. Rare, needs a lifecycle design (see issue #383's
- *    release/reclaim discussion) rather than a spot fix.
- *  - Concurrent claims of two spellings on two devices merge via
- *    whole-column properties LWW server-side: one device's append can be
- *    silently dropped, reverting that literal to bound-but-unclaimed
- *    (the pre-claim state). Nothing re-fires the claim — same blind spot
- *    this docblock's first paragraph describes. Small-fleet-rare;
- *    accepted. */
-const claimLiteralDateAliases = (
-  tx: Tx,
-  targetId: string,
-  iso: string,
-  aliases: readonly string[],
-): Promise<void> => appendDerivedAliasClaims(tx, targetId, aliases.filter(alias => alias !== iso))
 
 /** Write phase: apply one source's plan inside the active tx. Returns
  *  the list of alias-target ids this tx actually inserted (for
@@ -437,14 +404,10 @@ const applySourcePlan = async (
     for (const alias of aliases) {
       retarget(dailyNoteBlockId(plan.workspaceId, iso), ensured.id, alias)
     }
-    // §9 arrival-order repair (a whole-block `[[2026-01-05]]` — or
-    // long-form — row written before this daily-note target existed
-    // derived its reference_target_id to NULL) is no longer scheduled
-    // here: the kernel `core.aliasClaimRederive` hook observes this tx's
-    // alias gains (the seat insert AND any newly-claimed literal) and
-    // schedules the batched rederive centrally (issue #402 — per-caller
-    // schedule calls were the forget-me failure mode).
-    await claimLiteralDateAliases(tx, ensured.id, iso, aliases)
+    await appendDerivedAliasClaims(tx, ensured.id, aliases.filter(alias => alias !== iso))
+  }
+  if (plan.stampDateLink && current.referenceTargetId == null) {
+    tx.emitEvent(PROPERTY_VALUES_RESOLVED_EVENT, {workspaceId: plan.workspaceId, valueIds: [current.id]}, plan.workspaceId)
   }
   for (const {alias, id: predicted} of plan.aliasesToEnsure) {
     // The mode can turn sealed between the read phase and this lock. The
@@ -484,8 +447,32 @@ const applySourcePlan = async (
  *  a tx entirely when the parse came out idempotent. */
 const planNeedsWrite = (plan: SourcePlan): boolean =>
   plan.referencesChanged
+  || plan.stampDateLink
   || plan.aliasesToEnsure.length > 0
   || plan.datesToEnsure.length > 0
+
+/** The registry was captured before the edit. Derive property references
+ *  from the committed definition, including on undo and redo. */
+const committedReferenceSchemas = (event: CommittedEvent<undefined>, ctx: ProcessorCtx) => {
+  const replacements: Array<{previousName: string; schema: AnyPropertySchema}> = []
+  for (const {before, after} of event.changedRows) {
+    if (!before || !after || before.properties[presetIdProp.name] === after.properties[presetIdProp.name]) continue
+    const previous = parsePropertyDefinitionMetadata(before)
+    const next = parsePropertyDefinitionMetadata(after)
+    if (!previous || !next || next.seedKey) continue
+    const definitions = ctx.repo.propertyDefinitionsFor(after.workspaceId)
+    const registered = definitions?.definitionsByFieldId.get(after.id)
+    if (!registered || definitions?.definitionsByName.get(registered.name)?.[0]?.fieldId !== after.id) continue
+    const schema = buildSchemaOrNull(after, ctx.repo.valuePresetCores, next)
+    if (schema) replacements.push({previousName: previous.name, schema})
+  }
+  if (!replacements.length) return ctx.propertySchemas
+  const schemas = new Map(ctx.propertySchemas)
+  // Names may swap in a single edit. Vacate all old names before assigning any new one.
+  for (const {previousName} of replacements) schemas.delete(previousName)
+  for (const {schema} of replacements) schemas.set(schema.name, schema)
+  return schemas
+}
 
 export const parseReferencesProcessor = definePostCommitProcessor({
   name: PARSE_REFERENCES_PROCESSOR,
@@ -511,13 +498,14 @@ export const parseReferencesProcessor = definePostCommitProcessor({
     // Read phase — outside any tx; bare-connection reads, no writer
     // contention. Each plan describes what the write phase needs to do
     // (or nothing, if the parse came out idempotent).
+    const planContext = {...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}
     const plans: SourcePlan[] = []
     for (const row of event.changedRows) {
       // Skip hard-deletes (after === null) — nothing to parse.
       if (row.after === null) continue
       // Skip soft-deletes (after.deleted === true) — same reason.
       if (row.after.deleted) continue
-      plans.push(await buildSourcePlan(ctx, row.after, row.before))
+      plans.push(await buildSourcePlan(planContext, row.after, row.before))
     }
     if (!plans.some(planNeedsWrite)) return
 

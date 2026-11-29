@@ -1,16 +1,13 @@
-/** Renderer for `'property-schema'` blocks. Wraps the default block
- *  layout (so the block keeps normal indentation, children, focus,
- *  drag, hover, etc.) and only replaces the content area with a
- *  schema editor — name input, preset picker, dispatched
- *  `preset.ConfigEditor`, and a delete button. See
- *  user-defined-properties.md §4a. */
+/** The default block layout with a schema editor as its content.
+ *  Inline references display the stored property name. */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { useBlockContext } from '@/context/block.js'
 import { useHandle } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import {readValuePresetRegistry, readValuePresets} from '@/data/valuePresetRegistry'
-import { definitionSchema, type UnbuildableCause } from '@/data/userSchemasService'
+import { buildSchemaOrNull, definitionSchema, type UnbuildableCause } from '@/data/userSchemasService'
 import { openExtensionsSettings } from '@/extensions/openExtensionsSettings.js'
 import { isValidSeededDefinition } from '@/data/definitionSeeds.js'
 import { isGrammarShapedLabel, isRoundTrippableReferenceLabel } from '@/data/referenceBlock'
@@ -27,13 +24,15 @@ import {
   ChangeScope,
   ProcessorRejection,
   propertyValue,
+  scalarConversionBetween,
   type AnyJoinedValuePreset,
   type AnyValuePresetCore,
   type BlockData,
   type Tx,
 } from '@/data/api'
-import { decodeRowProperty } from '@/data/rowProperty.js'
+import { decodeRowProperty, safeDecodeRowProperty } from '@/data/rowProperty.js'
 import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetadata.js'
+import { effectiveHideInOutline } from '@/data/propertyDefinitionRegistry.js'
 import { jsonValuesEqual } from '@/data/internals/jsonCanonical.js'
 import { Input } from '@/components/ui/input.js'
 import { Button } from '@/components/ui/button.js'
@@ -79,6 +78,7 @@ type DefinitionFacts = ReturnType<typeof definitionFacts>
  *  stands when the queue admits it. */
 interface PlannedChange {
   change: Omit<ConfirmDefinitionChangeDialogProps, 'blockCount'>
+  scalarName?: string
   /** Everything the write REPLACES, still as the planner found it. Checked
    *  INSIDE the writing transaction, so it covers the only window left: the
    *  human pause of the confirmation, in which sync keeps running.
@@ -248,6 +248,8 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       id: d.id,
       workspaceId: d.workspaceId,
       properties: d.properties,
+      deleted: d.deleted,
+      createdAt: d.createdAt,
     } : undefined,
   })
   const runtime = useAppRuntime()
@@ -259,16 +261,23 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
   // delete-and-recreate, and the gate would be an async count the tx re-checks.
   const typeUnavailable = useCurrentTypeUnavailable(block)
 
-  // A materialized seed row is a kernel/plugin property *defined in code*.
-  // In v1 these are code-owned and unshadowable: their name, type, config,
-  // and lifecycle are fixed by the declaration. Editing the seed's own row
-  // has no legitimate meaning and silently corrupts the definition — e.g.
-  // switching its preset leaves a stored default the new codec can't decode,
-  // which drops the whole schema to metadata-only. Render read-only so the
-  // user sees what the property is without being able to mutate it. A viewer
-  // (repo read-only) is the same case for a different reason.
+  // Seed-backed schema identity, type, config, and lifecycle are code-owned;
+  // the outline preference is user-owned. A read-only repository locks both.
   const isSeedBacked = data ? isValidSeededDefinition(data) : false
   const readOnly = block.repo.isReadOnly || isSeedBacked
+  // `hideInOutline` can default from a code seed without being stored on the
+  // row. Subscribe through the existing schema registry event so the control
+  // follows both row edits and declaration/runtime changes.
+  const propertyDefinitions = useSyncExternalStore(
+    useCallback(cb => block.repo.onPropertySchemasChange(cb), [block.repo]),
+    () => block.repo.propertyDefinitions,
+    () => block.repo.propertyDefinitions,
+  )
+  const definitionMetadata = data ? parsePropertyDefinitionMetadata(data) : null
+  const storedHide = data?.properties[propertyHideInOutlineProp.name]
+  const effectiveHide = definitionMetadata && propertyDefinitions
+    ? effectiveHideInOutline(definitionMetadata, propertyDefinitions.seedsByKey)
+    : storedHide === true
 
 
   const facts = useMemo(() => definitionFacts(data?.properties), [data])
@@ -301,7 +310,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
    *  the fan-out's OWN total, so one that grew past the threshold meanwhile
    *  still shows its progress. */
   const throughFanoutGate = useCallback((
-    plan: (atStart: DefinitionFacts) => PlanResult,
+    plan: (atStart: DefinitionFacts, row: BlockData) => PlanResult,
   ): Promise<boolean> => queueDefinitionChange(async () => {
     // Every await from the read to the commit can throw, and one that escapes
     // leaves a void event handler holding the rejection and the caller's
@@ -323,13 +332,15 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       workspaceId = ws
       const kindAtStart = rowKind(atStart)
       if (kindAtStart === 'other') return false
-      const planned = plan(definitionFacts(atStart.properties))
+      const planned = plan(definitionFacts(atStart.properties), atStart)
       if ('skip' in planned) {
         if (planned.skip !== null) showError(planned.skip)
         return false
       }
-      const {change, stillCurrent, write} = planned
-      const consumers = await block.repo.countPropertyDefinitionConsumers(block.id, ws)
+      const {change, scalarName, stillCurrent, write} = planned
+      const consumers = kindAtStart !== 'definition' || scalarName === undefined
+        ? await block.repo.countPropertyDefinitionConsumers(block.id, ws)
+        : await block.repo.countPropertyDefinitionConsumers(block.id, ws, scalarName)
       // While blocks use it, every change to a definition whose CURRENT type
       // builds nothing here is refused in its transaction, which says why —
       // so there is nothing to ask the user to approve.
@@ -497,10 +508,18 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
     // setProperties applies a two-key DELTA read against the fresh in-tx row —
     // NOT a whole-bag replace off the (possibly stale) `data` render snapshot,
     // which would clobber any sibling key written between render and commit.
-    await throughFanoutGate(atStart => {
+    await throughFanoutGate((atStart, row) => {
       if (atStart.presetId === next) return {skip: null}
+      const config = target.configCodec
+        ? target.configCodec.encode(target.defaultConfig as never) as Record<string, unknown> : {}
+      const metadata = parsePropertyDefinitionMetadata(row)
+      const destination = metadata && buildSchemaOrNull({...row, properties: {
+        ...row.properties, [presetIdProp.name]: next, [presetConfigProp.name]: config,
+      }}, block.repo.valuePresetCores, metadata)
+      const conversion = destination && scalarConversionBetween(block.repo.valuePresetCores, atStart.presetId, destination)
       return {
         change: {kind: 'type', propertyName: atStart.name},
+        scalarName: conversion ? atStart.name : undefined,
         // The CONFIG as well as the preset, because the write below replaces
         // both: resetting it to the new preset's default is the point, and a
         // config edit that landed since the planner looked is one this would
@@ -513,9 +532,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
             // Reset config to the new preset's defaultConfig (re-encoded
             // through its configCodec, if any), since the previous preset's
             // config shape doesn't apply.
-            propertyValue(presetConfigProp, target.configCodec
-              ? target.configCodec.encode(target.defaultConfig as never) as Record<string, unknown>
-              : {}),
+            propertyValue(presetConfigProp, config),
           ],
         }),
       }
@@ -692,8 +709,8 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
         <label className="flex items-center gap-2 text-sm" data-property-schema-hide-in-outline="true">
           <Checkbox
             id={`${block.id}-hide-in-outline`}
-            checked={data.properties[propertyHideInOutlineProp.name] === true}
-            disabled={readOnly}
+            checked={effectiveHide}
+            disabled={block.repo.isReadOnly}
             onCheckedChange={(checked) => {
               void block.set(propertyHideInOutlineProp, checked === true)
                 .catch(() => { showError('Could not change the outline setting') })
@@ -757,17 +774,24 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
 }
 PropertySchemaContentRenderer.displayName = 'PropertySchemaContentRenderer'
 
-/** Outer wrapper: keeps the default block layout (children,
- *  indentation, drag handle, focus chrome) and swaps in the
- *  schema-editing content renderer. */
+const PropertySchemaReferenceContent = ({block}: BlockRendererProps) => {
+  const name = useHandle(block, {
+    selector: row => row ? safeDecodeRowProperty(row, propertyNameProp) : '',
+  })
+  return <span>{name || 'Unnamed property'}</span>
+}
+
 export const PropertySchemaBlockRenderer: BlockRenderer = Object.assign(
-  (props: BlockRendererProps) => (
-    <DefaultBlockRenderer
-      {...props}
-      ContentRenderer={PropertySchemaContentRenderer}
-      EditContentRenderer={PropertySchemaContentRenderer}
-    />
-  ),
+  (props: BlockRendererProps) => {
+    const {isReference} = useBlockContext()
+    return (
+      <DefaultBlockRenderer
+        {...props}
+        ContentRenderer={isReference ? PropertySchemaReferenceContent : PropertySchemaContentRenderer}
+        EditContentRenderer={PropertySchemaContentRenderer}
+      />
+    )
+  },
   {
     canRender: ({block}: BlockRendererProps): boolean => {
       // useRenderer's chooser also calls useData(block) before

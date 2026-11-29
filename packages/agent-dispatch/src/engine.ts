@@ -4,21 +4,47 @@
  * decisions live in watchers.ts and every side effect sits behind an
  * injected dependency, so the whole flow is testable with in-memory fakes.
  */
+import {randomUUID} from 'node:crypto'
 import os from 'node:os'
 import { errorMessage } from '@knowledge-medium/agent-cli/client'
 import { renderSubtreeOutline, type SubtreeOutlineRow } from '@knowledge-medium/agent-cli/subtreeOutline'
 import type { BacklinksWatcher, DaemonConfig, QueryWatcher, Watcher } from './config.js'
 import { PROPS } from './config.js'
-import type { Graph, ReplyWriter } from './graph.js'
-import { formatRunUsage, type AgentRunOptions, type AgentRunResult, type RunEvent } from './runner.js'
+import type { BlockData, BlockView, Graph, MemoryScope, ReplyWriter } from './graph.js'
+import { formatRunUsage, THINKING_ACTIVITY, type AgentRunOptions, type AgentRunResult, type RunEvent } from './runner.js'
 import { resumeOptionsForRun } from './resumeCommand.js'
+import type { QueryRow } from './queryDiff.js'
 import type { StateStore } from './state.js'
-import { decidePending, diffQueryRows, findThreadSession, isMention, MAX_ATTEMPTS, MAX_CURSOR_IDS, taskAttempts } from './watchers.js'
-import { DEFAULT_MENTION_CHANNEL_PROMPT, renderMentionPrompt, renderQueryPrompt } from './prompt.js'
+import { decidePending, diffQueryRows, findThreadSession, hasFreshRunningClaim, isMention, isTerminalTask, MAX_ATTEMPTS, MAX_CURSOR_IDS, retryRequestedAt, taskAttempts } from './watchers.js'
+import { DEFAULT_MENTION_CHANNEL_PROMPT, renderMentionPrompt, renderQueryPrompt, renderRowTaskPrompt } from './prompt.js'
 import { loadThreadContext } from './threadContext.js'
 import { diffMemory, renderMemoryChanges, type MemoryEntry } from './memory.js'
 import { MEMORY_DIFF_LIMIT } from './graph.js'
-import { KM_MCP_ALLOWED_TOOLS } from '@knowledge-medium/agent-cli/mcpShared'
+// Dispatch's km server (`./mcp.ts`) must never set `localMediaFiles`: this list pre-approves its add_media.
+import { KM_MCP_ALLOWED_TOOLS_WITHOUT_LOCAL_FILES as DISPATCH_MCP_ALLOWED_TOOLS } from '@knowledge-medium/agent-cli/mcpShared'
+
+type BlockTask =
+  | {kind: 'mention', id: string, watcher: BacklinksWatcher, deepLink: string, baselineMs: number}
+  | {kind: 'row', id: string, watcher: QueryWatcher, row: QueryRow, baselineMs: number}
+
+// A renamed watcher leaves claims under its former name for explicit recovery.
+const belongsToWatcher = (block: BlockView, watcher: Watcher) => {
+  const props = block.properties
+  return !props?.[PROPS.status] || !props[PROPS.watcher] || props[PROPS.watcher] === watcher.name
+}
+
+const rowTaskAction = (block: BlockView, watcher: QueryWatcher, createdSinceMs: number): 'run' | 'release' | 'skip' => {
+  const props = block.properties ?? {}
+  const status = props[PROPS.status]
+  if (Object.hasOwn(props, PROPS.askedAt)) {
+    return status && props[PROPS.watcher] === watcher.name ? 'release' : 'skip'
+  }
+  if (!belongsToWatcher(block, watcher) || isTerminalTask(block)) return 'skip'
+  const claimed = status === 'running' || (status === 'queued' && taskAttempts(block) > 0)
+  return claimed || (block.createdAt ?? -Infinity) >= createdSinceMs ? 'run' : 'skip'
+}
+
+const postsReply = (task: BlockTask) => task.kind === 'mention' || task.watcher.reply
 
 export interface ChannelEvent {
   content: string
@@ -36,8 +62,8 @@ export interface EngineDeps {
   /** EXPERIMENTAL: push an event into the ambient channel session
    *  (delivery: 'channel' watchers). Throws if unreachable. */
   deliverToChannel: (event: ChannelEvent) => Promise<void>
-  /** Generated --mcp-config path; null disables graph tools for runs. */
-  mcpConfigPath: string | null
+  /** Generated --mcp-config path and the server names allowed in Claude events. Null disables graph tools. */
+  mcpConfig: NonNullable<AgentRunOptions['mcpConfig']> | null
   log: (message: string) => void
   now?: () => number
   /** Sleep between terminal reply-reconcile retries — injected so tests run
@@ -47,6 +73,27 @@ export interface EngineDeps {
 
 const usageNote = (result: AgentRunResult): string =>
   result.usage ? ` · ${formatRunUsage(result.usage)}` : ''
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`
+
+/** When each step before a run's start ended, and how long its memory read took. */
+interface PreStartMarks {claimedAt: number, verifiedAt: number, preparedAt: number, memoryMs: number, startedAt: number}
+
+/** Where a run's wait went, from its claim: each step before the executor
+ *  starts, the executor until its first text output (narration before a tool
+ *  call counts), and the rest of the run. */
+const latencyNote = ({claimedAt, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt}: PreStartMarks & {
+  firstTextAt: number | null, endedAt: number,
+}): string => {
+  const steps = [
+    `claim ${seconds(verifiedAt - claimedAt)}`,
+    `context ${seconds(preparedAt - verifiedAt - memoryMs)}`,
+    `memory ${seconds(memoryMs)}`,
+    `placeholder ${seconds(startedAt - preparedAt)}`,
+  ].join(', ')
+  const firstText = firstTextAt === null ? '' : `, first text ${seconds(firstTextAt - claimedAt)}`
+  return ` · latency: started ${seconds(startedAt - claimedAt)} (${steps})${firstText}, ended ${seconds(endedAt - claimedAt)} after claim`
+}
 
 const truncate = (value: string, max = 500): string =>
   value.length > max ? `${value.slice(0, max)}…` : value
@@ -78,6 +125,8 @@ const logPreview = (content: string | null | undefined): string => {
  *  it to `status:error`. Bounded and short so a genuinely-down bridge fails
  *  fast; retrying is safe because the reconcile is keyed (reconcileReply). */
 const DELIVER_RETRY_DELAYS_MS = [200, 500, 1000] as const
+const THINKING_DEBOUNCE_MS = 3_000
+const STREAM_REPLY_INTERVAL_MS = 1_500
 
 /** agent:session values are executor-scoped: codex thread ids are stored
  *  as `codex:<id>`, claude session ids bare (anything stored before
@@ -118,7 +167,7 @@ const resumableSessionFor = (executor: 'claude' | 'codex', stored: string | null
 }
 
 export const createEngine = (deps: EngineDeps) => {
-  const {config, graph, replies, state, runTask, deliverToChannel, mcpConfigPath, log} = deps
+  const {config, graph, replies, state, runTask, deliverToChannel, mcpConfig, log} = deps
   const now = deps.now ?? Date.now
   const delay = deps.delay ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
 
@@ -218,12 +267,13 @@ export const createEngine = (deps: EngineDeps) => {
       cwd: runner.cwd ?? os.homedir(),
       allowedTools: runner.executor === 'claude'
         ? [...new Set([
-          ...(mcpConfigPath ? KM_MCP_ALLOWED_TOOLS : []),
+          ...(mcpConfig ? DISPATCH_MCP_ALLOWED_TOOLS : []),
           ...config.defaultAllowedTools,
           ...runner.allowedTools,
         ])]
         : [],
-      mcpConfigPath: mcpConfigPath ?? undefined,
+      allowedPlugins: runner.executor === 'claude' ? runner.allowedPlugins : undefined,
+      mcpConfig: mcpConfig ?? undefined,
       model: runner.model,
       effort: runner.executor === 'claude' ? runner.effort : undefined,
       resumeSessionId,
@@ -240,40 +290,69 @@ export const createEngine = (deps: EngineDeps) => {
     }
   }
 
-  /** Park a task that exhausted its retries. Re-read + re-decide first
-   *  (the pre-filter used a tick-start snapshot; the ambient session may
-   *  have closed it since), then write the terminal `error` props BEFORE
-   *  the reply, so the state sticks even if the reply write fails: a
-   *  reply-succeeds / setTaskProps-fails split would re-enter every
-   *  tick and spam ⚠️ blocks into the user's notes (the one write path with
-   *  no billed-run circuit breaker). */
-  const parkExhausted = async (watcher: BacklinksWatcher, sourceId: string) => {
-    const fresh = await graph.getBlock(sourceId)
-    if (decidePending({source: fresh ?? {id: sourceId}, nowMs: now()}).reason !== 'attempts-exhausted') return
-    const reason = `gave up after ${MAX_ATTEMPTS} attempts (runs kept crashing or the channel session never closed the task)`
-    await graph.setTaskProps(sourceId, {status: 'error', error: reason, nowMs: now()})
-    await replies.reconcileReplyTree(sourceId, `⚠️ agent-dispatch: ${reason}. Delete the agent:* properties to retry.`, {
-      replyKey: `park:${sourceId}`, shape: 'block', final: true,
+  const currentTaskBlock = async (task: BlockTask) => {
+    const {watcher, id} = task
+    const block = await graph.getBlock(id)
+    if (!block || !belongsToWatcher(block, watcher)) return null
+    // Defence in depth: an older app can resolve a literal row id as a reference despite exactIds.
+    if (task.kind === 'row' && (block.id !== id || block.workspaceId !== config.workspaceId)) {
+      log(`[${watcher.name}] skipped ${id}: block no longer matches the row in the configured workspace`)
+      return null
+    }
+    return block
+  }
+
+  const pendingDecision = (task: BlockTask, source: BlockView, editingActiveAtMs?: number) => {
+    const status = source.properties?.[PROPS.status]
+    if (task.kind === 'row' && rowTaskAction(source, task.watcher, task.baselineMs) !== 'run') {
+      return {pending: false, reason: 'ineligible-row'} as const
+    }
+    if (source.properties?.[PROPS.cancel] && (status === 'running' || status === 'queued')) {
+      if (task.watcher.delivery === 'spawn') return {pending: false, reason: 'cancelled'} as const
+      if (status === 'running') return {pending: false, reason: 'clear-cancel'} as const
+    }
+    return decidePending({
+      source, nowMs: now(), editingActiveAtMs,
+      settleMs: task.watcher.settleMs, editHoldMs: task.watcher.editHoldMs,
+      baselineMs: task.kind === 'mention' ? task.baselineMs : undefined,
+    })
+  }
+
+  /** Recheck the reason before parking. Write terminal props before a reply
+   *  so a failed reply cannot retrigger this unbilled write every tick. */
+  const parkTask = async (task: BlockTask, expected: 'attempts-exhausted' | 'cancelled') => {
+    const {watcher, id: sourceId} = task
+    const fresh = await currentTaskBlock(task)
+    if (!fresh || pendingDecision(task, fresh).reason !== expected) return
+    const reason = expected === 'cancelled' ? 'cancelled'
+      : `gave up after ${MAX_ATTEMPTS} attempts (runs kept crashing or the channel session never closed the task)`
+    await graph.setTaskProps(sourceId, {status: 'error', watcherKind: watcher.kind, error: reason, cancel: null, activity: null, nowMs: now()})
+    if (postsReply(task)) await replies.reconcileReplyTree(sourceId, `⚠️ agent-dispatch: ${reason}.`, {
+      replyKey: `park:${sourceId}:${randomUUID()}`, shape: 'block', final: true,
     }).catch(() => {})
     log(`[${watcher.name}] parked ${sourceId}: ${reason}`)
   }
 
   /** The watcher's memory as the run starts: what its prompt shows, and the
-   *  entries the reply's account of memory changes is diffed against. */
-  const loadMemory = async (watcher: BacklinksWatcher) => {
+   *  entries the reply's account of memory changes is diffed against. The
+   *  shared notes are fixed here, so an embed the run adds or removes is
+   *  reported as that one note rather than as the notes it shows appearing
+   *  or going; an edit through an embed the run added goes unlisted. */
+  const loadMemory = async (watcher: BacklinksWatcher, mentionId: string) => {
     const blockId = await graph.ensureMemoryBlock(await targetPageId(watcher.target))
-    const [outline, entries] = await Promise.all([graph.memoryOutline(blockId), graph.memoryEntries(blockId)])
-    return {blockId, outline, entries}
+    const outline = await graph.memoryOutline(blockId)
+    const scope: MemoryScope = {memoryId: blockId, sharedRoots: outline.sharedRoots, mentionId}
+    return {blockId, outline: outline.text, scope, entries: await graph.memoryEntries(scope)}
   }
 
   /** What the run changed in its memory, for the reply; null when nothing. */
   const memoryChanges = async (
-    watcher: BacklinksWatcher, memory: {blockId: string, entries: MemoryEntry[] | null},
+    watcher: Watcher, memory: {blockId: string, scope: MemoryScope, entries: MemoryEntry[] | null},
   ): Promise<string | null> => {
     try {
-      const after = await graph.memoryEntries(memory.blockId)
+      const after = await graph.memoryEntries(memory.scope)
       if (!memory.entries || !after) {
-        return `Memory has more than ${MEMORY_DIFF_LIMIT} blocks, so changes to it are not listed here.`
+        return `Memory and the shared notes it embeds have more than ${MEMORY_DIFF_LIMIT} blocks, so changes to them are not listed here.`
       }
       return renderMemoryChanges(diffMemory(memory.entries, after))
     } catch (error) {
@@ -282,37 +361,81 @@ export const createEngine = (deps: EngineDeps) => {
     }
   }
 
+  const preparePrompt = async (task: BlockTask, block: BlockData, ancestorBlocks: BlockData[]) => {
+    const sourceId = task.id
+    const subtreeRows = await graph.getSubtree(sourceId)
+    const subtree = renderSubtreeOutline(subtreeRows as SubtreeOutlineRow[], {includeProperties: true})
+    if (task.kind === 'row') {
+      const prompt = renderRowTaskPrompt(task.watcher.prompt, {
+        row: task.row, subtree, blockId: sourceId, watcherName: task.watcher.name,
+      })
+      return {prompt, memory: null, memoryMs: 0}
+    }
+    const {watcher} = task
+    // Context only: a thread that can't be read (an app without the
+    // comments verb, the plugin off) leaves the mention answered without it.
+    const thread = await loadThreadContext(graph, block, ancestorBlocks).catch(error => {
+      log(`[${watcher.name}] no thread context for ${sourceId}: ${errorMessage(error)}`)
+      return null
+    })
+    const memoryStartedAt = now()
+    const memory = watcher.memory
+      ? await loadMemory(watcher, sourceId).catch(error => {
+        log(`[${watcher.name}] no memory for ${sourceId}: ${errorMessage(error)}`)
+        return null
+      })
+      : null
+    const memoryMs = now() - memoryStartedAt
+    const defaultTemplate = watcher.delivery === 'channel' ? DEFAULT_MENTION_CHANNEL_PROMPT : undefined
+    const prompt = renderMentionPrompt(watcher.prompt ?? defaultTemplate, {
+      content: block.content ?? '',
+      subtree,
+      // graph.ancestors is nearest-first; the prompt reads root→leaf.
+      ancestors: ancestorBlocks.map(ancestor => ({id: ancestor.id, content: ancestor.content ?? ''})).reverse(),
+      blockId: sourceId,
+      deepLink: task.deepLink,
+      watcherName: watcher.name,
+      target: watcher.target,
+      thread: thread ?? undefined,
+      memory: memory ? {blockId: memory.blockId, outline: memory.outline, shared: memory.scope.sharedRoots.length > 0} : undefined,
+      // Only spawn delivery posts (and thus splits) the reply — the
+      // channel session writes its own, so don't nudge it.
+      splitReply: watcher.delivery !== 'channel' && watcher.splitReply,
+    })
+    return {prompt, memory, memoryMs}
+  }
+
   /** The pre-claim re-check; null when the mention is no longer pending. */
-  const readPendingMention = async (watcher: BacklinksWatcher, sourceId: string, baselineMs: number) => {
+  const readPendingTask = async (task: BlockTask) => {
+    const sourceId = task.id
     // Edit state first: a block read after "not being edited" can't be older
     // than the edit that ended, and the prompt is built from this read.
     const editingActiveAtMs = (await graph.beingEditedBlocks()).get(sourceId)
-    const block = await graph.getBlock(sourceId)
+    const block = await currentTaskBlock(task)
     if (!block) return null
-    const decision = decidePending({
-      source: block, nowMs: now(), settleMs: watcher.settleMs, editingActiveAtMs, editHoldMs: watcher.editHoldMs, baselineMs,
-    })
+    const decision = pendingDecision(task, block, editingActiveAtMs)
     if (!decision.pending) return null
-    return {block, decision, ancestorBlocks: await graph.ancestors(sourceId)}
+    return {block, decision, ancestorBlocks: task.kind === 'row' ? [] : await graph.ancestors(sourceId)}
   }
 
-  const processMention = async (
-    watcher: BacklinksWatcher, sourceId: string, deepLink: string, baselineMs: number, launchStamp: number,
-  ) => {
+  const processBlockTask = async (task: BlockTask, launchStamp: number) => {
+    const {watcher, id: sourceId} = task
+    const streamReply = task.kind === 'mention' && task.watcher.streamReply
     const {runner} = watcher
     // Pre-claim exits spawned nothing, so each one, a failed read included,
     // gives the launch slot back.
-    const pending = await readPendingMention(watcher, sourceId, baselineMs)
+    const pending = await readPendingTask(task)
       .catch(error => {
         refundLaunch(launchStamp)
         throw error
       })
     if (!pending) return refundLaunch(launchStamp)
     const {block, decision, ancestorBlocks} = pending
+    const acceptedRetry = retryRequestedAt(block) > 0 ? {retryAt: 0, cancel: null} : {}
 
     // Resolve the thread session BEFORE claiming so two follow-ups in
     // one thread can't run `--resume <same session>` concurrently.
-    const session = watcher.resume
+    const session = task.kind === 'mention' && task.watcher.resume
       ? resumableSessionFor(runner.executor, findThreadSession(block, ancestorBlocks))
       : null
     const sessionKey = session ? `session:${session}` : null
@@ -321,7 +444,8 @@ export const createEngine = (deps: EngineDeps) => {
       if (block.properties?.[PROPS.status] === 'queued') return
       log(`[${watcher.name}] ${sourceId} waiting: its thread's session ${session} is still running`)
       await graph.setTaskProps(sourceId, {
-        status: 'queued', watcher: watcher.name, executor: runner.executor, activity: THREAD_BUSY_ACTIVITY, nowMs: now(),
+        status: 'queued', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, activity: THREAD_BUSY_ACTIVITY, nowMs: now(),
+        ...acceptedRetry,
       })
       return
     }
@@ -339,18 +463,18 @@ export const createEngine = (deps: EngineDeps) => {
     // first, so a queued streamed reconcile never lands AFTER (and clobbers)
     // the note.
     let writes: Promise<unknown> = Promise.resolve()
-    // Last cumulative text streamed into the reply — kept so a FAILED run
-    // that had already streamed most of its (billed) answer keeps that
-    // partial (collapsed to a single note block) instead of discarding it.
+    // A failed run includes the latest text received from the runner, even
+    // if that text was still buffered when the run ended.
     let lastStreamedText = ''
     // Set once a TERMINAL reply (the ok answer, or the failure/partial note)
     // has been written. The infra-catch checks it so a transient blip on the
     // *terminal props write* — which lands AFTER a good reply — can't
     // re-enter the reply write and clobber the answer.
     let terminalReplyDelivered = false
-    // Per-run reply identity + shape, set once `attempt` is known (below).
-    let replyKey = ''
-    let replyShape: 'outline' | 'block' = 'block'
+    const attempt = taskAttempts(block) + 1
+    // Ask Agent can reset a mention's attempt count while its earlier reply keys remain.
+    const replyKey = task.kind === 'row' ? `row-reply:${sourceId}:${attempt}` : `reply:${sourceId}:${attempt}:${randomUUID()}`
+    const replyShape = task.kind === 'row' || task.watcher.splitReply ? 'outline' : 'block'
     // Abort handle for THIS run — a cancel request (agent:cancel, detected
     // in the tick) aborts it, killing the child. `signal.aborted` after the
     // run tells a user cancel apart from a timeout/crash.
@@ -368,34 +492,34 @@ export const createEngine = (deps: EngineDeps) => {
       markdown: string,
       {final = false, shape = replyShape}: {final?: boolean, shape?: 'outline' | 'block'} = {},
     ): Promise<void> => {
-      await replies.reconcileReplyTree(sourceId, markdown, {replyKey, shape, final})
+      if (postsReply(task)) await replies.reconcileReplyTree(sourceId, markdown, {replyKey, shape, final})
     }
-    const reconcileReplyWithRetry = async (
-      markdown: string,
-      opts: {final?: boolean, shape?: 'outline' | 'block'} = {},
-    ): Promise<void> => {
+    const writeWithRetry = async (label: string, write: () => Promise<void>): Promise<void> => {
       for (let attempt = 0; ; attempt += 1) {
         try {
-          await reconcileReply(markdown, opts)
+          await write()
           return
         } catch (error) {
           if (attempt >= DELIVER_RETRY_DELAYS_MS.length) throw error
-          log(`[${watcher.name}] retrying reply write for ${sourceId} after a transient error: ${errorMessage(error)}`)
+          log(`[${watcher.name}] retrying ${label} write for ${sourceId} after a transient error: ${errorMessage(error)}`)
           await delay(DELIVER_RETRY_DELAYS_MS[attempt])
         }
       }
     }
 
+    let claimed = false
+    let runSucceeded = false
+    const failureProps = () => !runSucceeded && task.kind === 'row' && attempt < MAX_ATTEMPTS && !abortController.signal.aborted
+      ? {status: 'queued' as const, attempts: attempt} : {status: 'error' as const, attempts: attempt, cancel: null}
     try {
-      const attempt = taskAttempts(block) + 1
-      // Fresh reply subtree per attempt; split unless the watcher opted out.
-      replyKey = `reply:${sourceId}:${attempt}`
-      replyShape = watcher.splitReply ? 'outline' : 'block'
       const claimStamp = now()
       log(`[${watcher.name}] claiming ${sourceId} ${logPreview(block.content)} (${decision.reason}, attempt ${attempt})`)
       await graph.setTaskProps(sourceId, {
-        status: 'running', watcher: watcher.name, executor: runner.executor, attempts: attempt, activity: null, nowMs: claimStamp,
+        status: 'running', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, attempts: attempt, activity: null, error: null, nowMs: claimStamp,
+        ...acceptedRetry,
       })
+
+      claimed = true
 
       // Claim-verify: re-read and confirm OUR claim stuck. Defends only
       // against a faster LOCAL overwrite (two daemons on one client); it
@@ -419,38 +543,9 @@ export const createEngine = (deps: EngineDeps) => {
       // the try so the finally always clears it.
       abortControllers.set(sourceId, abortController)
 
-      const subtreeRows = await graph.getSubtree(sourceId)
-      // Context only: a thread that can't be read (an app without the
-      // comments verb, the plugin off) leaves the mention answered without it.
-      const thread = await loadThreadContext(graph, block, ancestorBlocks).catch(error => {
-        log(`[${watcher.name}] no thread context for ${sourceId}: ${errorMessage(error)}`)
-        return null
-      })
-      const memory = watcher.memory
-        ? await loadMemory(watcher).catch(error => {
-          log(`[${watcher.name}] no memory for ${sourceId}: ${errorMessage(error)}`)
-          return null
-        })
-        : null
-      const defaultTemplate = watcher.delivery === 'channel' ? DEFAULT_MENTION_CHANNEL_PROMPT : undefined
-      const prompt = renderMentionPrompt(watcher.prompt ?? defaultTemplate, {
-        content: block.content ?? '',
-        // includeProperties: the prompt needs block properties (e.g.
-        // status='done') to reason about the subtree — a done sub-item
-        // should be skipped, which the lean id+content outline can't convey.
-        subtree: renderSubtreeOutline(subtreeRows as SubtreeOutlineRow[], {includeProperties: true}),
-        // graph.ancestors is nearest-first; the prompt reads root→leaf.
-        ancestors: ancestorBlocks.map(ancestor => ({id: ancestor.id, content: ancestor.content ?? ''})).reverse(),
-        blockId: sourceId,
-        deepLink,
-        watcherName: watcher.name,
-        target: watcher.target,
-        thread: thread ?? undefined,
-        memory: memory ? {blockId: memory.blockId, outline: memory.outline} : undefined,
-        // Only spawn delivery posts (and thus splits) the reply — the
-        // channel session writes its own, so don't nudge it.
-        splitReply: watcher.delivery !== 'channel' && watcher.splitReply,
-      })
+      const verifiedAt = now()
+      const {prompt, memory, memoryMs} = await preparePrompt(task, block, ancestorBlocks)
+      const preparedAt = now()
 
       if (watcher.delivery === 'channel') {
         // A Stop during the reads above: once delivered, the channel session
@@ -477,7 +572,7 @@ export const createEngine = (deps: EngineDeps) => {
       // streamReply: post an immediate placeholder so the reply appears at
       // once; the first streamed tick reconciles it into real content.
       // Best-effort — a cosmetic spinner must not fail the run.
-      if (watcher.streamReply) {
+      if (streamReply) {
         await reconcileReply(`💭 ${executorLabel(runner.executor)} is working…`).catch(() => {})
       }
 
@@ -494,8 +589,15 @@ export const createEngine = (deps: EngineDeps) => {
         })
       }
 
-      let lastActivity: string | null = null
-      let lastTextWriteMs = 0
+      type Step = {label: string, startedAt: number}
+      const seenSteps = new Set<string>()
+      const pendingSteps = new Map<string, Step>()
+      const oldestPendingStep = () => pendingSteps.values().next().value
+      const writeActivity = (step: Step) => queueWrite(() => graph.setActivity(sourceId, step.label, step.startedAt))
+      let thinkingTimer: ReturnType<typeof setTimeout> | undefined
+      const cancelThinking = () => clearTimeout(thinkingTimer)
+      let streamReplyTimer: ReturnType<typeof setTimeout> | undefined
+      let firstTextAt: number | null = null
       let sessionRecorded = false
       const resumeOptionsForSession = (sessionId: string | null) =>
         sessionId
@@ -503,18 +605,34 @@ export const createEngine = (deps: EngineDeps) => {
           : null
       const onEvent = (event: RunEvent) => {
         if (event.kind === 'activity') {
-          if (event.label === lastActivity) return
-          lastActivity = event.label
-          queueWrite(() => graph.setActivity(sourceId, event.label))
+          if (seenSteps.has(event.stepId)) return
+          seenSteps.add(event.stepId)
+          cancelThinking()
+          const step = {label: event.label, startedAt: now()}
+          pendingSteps.set(event.stepId, step)
+          if (oldestPendingStep() === step) writeActivity(step)
+        } else if (event.kind === 'activity-end') {
+          const previous = oldestPendingStep()
+          pendingSteps.delete(event.stepId)
+          const next = oldestPendingStep()
+          if (next === previous) return
+          if (next) {
+            writeActivity(next)
+          } else {
+            const endedAt = now()
+            thinkingTimer = setTimeout(() => writeActivity({label: THINKING_ACTIVITY, startedAt: endedAt}), THINKING_DEBOUNCE_MS)
+          }
         } else if (event.kind === 'text') {
-          if (!watcher.streamReply) return
+          firstTextAt ??= now()
+          if (!streamReply) return
           lastStreamedText = event.text
-          const nowMs = now()
-          if (nowMs - lastTextWriteMs < 1_500) return
-          lastTextWriteMs = nowMs
-          // Best-effort, single attempt — the next tick, or the terminal
-          // write, supersedes a dropped one.
-          queueWrite(() => reconcileReply(event.text))
+          if (streamReplyTimer !== undefined) return
+          // Flush even if the runner goes quiet while a tool is running.
+          streamReplyTimer = setTimeout(() => {
+            streamReplyTimer = undefined
+            const text = lastStreamedText
+            queueWrite(() => reconcileReply(text))
+          }, STREAM_REPLY_INTERVAL_MS)
         } else if (event.kind === 'session') {
           // Persist the session id the moment it arrives (the runner emits
           // it on the first init line), NOT only at the terminal write —
@@ -543,8 +661,17 @@ export const createEngine = (deps: EngineDeps) => {
       }
 
       const runOptions = runOptionsFor(watcher, prompt, session ?? undefined, onEvent, abortController.signal)
-      const result = await runTask(runOptions)
+      let result: AgentRunResult
+      const startedAt = now()
+      try {
+        result = await runTask(runOptions)
+        runSucceeded = result.ok
+      } finally {
+        cancelThinking()
+        clearTimeout(streamReplyTimer)
+      }
       await writes // ordering guarantee: no progress write races the final one below
+      const latency = () => latencyNote({claimedAt: claimStamp, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
       // written its memory before it ended.
       const memoryNote = memory ? await memoryChanges(watcher, memory) : null
@@ -560,17 +687,17 @@ export const createEngine = (deps: EngineDeps) => {
         // Terminal write: converges a streamed tree onto the final text, or
         // creates it fresh. Retried so a transient bridge blip recovers
         // rather than losing the billed answer.
-        await reconcileReplyWithRetry(withMemoryNote(finalText), {final: true})
+        await writeWithRetry('reply', () => reconcileReply(withMemoryNote(finalText), {final: true}))
         terminalReplyDelivered = true
-        await graph.setTaskProps(sourceId, {
+        await writeWithRetry('status', () => graph.setTaskProps(sourceId, {
           status: 'done',
           session: storedSessionFor(runner.executor, result.sessionId),
           resumeOptions: resumeOptionsForSession(result.sessionId),
           activity: null,
           cancel: null,
           nowMs: now(),
-        })
-        log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}`)
+        }))
+        log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       } else {
         // A user Stop aborts the run — signal.aborted distinguishes it from
         // a timeout/crash so the task parks `error: cancelled` (deliberate,
@@ -589,26 +716,27 @@ export const createEngine = (deps: EngineDeps) => {
         // after streaming most of its billed answer keeps that text with the
         // note appended, rather than losing it.
         const partial = lastStreamedText.trim()
-        await reconcileReplyWithRetry(
+        await writeWithRetry('reply', () => reconcileReply(
           withMemoryNote(partial ? `${partial}\n\n${failureNote}` : failureNote),
           {final: true, shape: 'block'},
-        )
+        ))
         terminalReplyDelivered = true
-        await graph.setTaskProps(sourceId, {
-          status: 'error',
+        await writeWithRetry('status', () => graph.setTaskProps(sourceId, {
+          ...failureProps(),
           error: reason,
           session: storedSessionFor(runner.executor, result.sessionId),
           resumeOptions: resumeOptionsForSession(result.sessionId),
           activity: null,
-          cancel: null,
           nowMs: now(),
-        })
-        log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}`)
+        }))
+        log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
     } catch (error) {
-      // Infra failure between claim and reply (bridge blip, spawn error,
-      // channel down): leave a visible trace AND status=error props.
-      const reason = truncate(errorMessage(error))
+      if (!claimed) {
+        refundLaunch(launchStamp)
+        throw error
+      }
+      const reason = abortController.signal.aborted ? 'cancelled' : truncate(errorMessage(error))
       const infraNote = `⚠️ agent-dispatch infrastructure error — ${reason}`
       // Drain any queued progress writes first — a streamed-text write
       // landing after the note would silently replace it.
@@ -620,17 +748,50 @@ export const createEngine = (deps: EngineDeps) => {
       if (!terminalReplyDelivered) {
         await reconcileReply(infraNote, {final: true, shape: 'block'}).catch(() => {})
       }
-      // Clear agent:cancel like the done/error terminal writes: a Stop
-      // may have set it (this catch can run right after the child was
-      // aborted, e.g. the reply write then failed). Left behind, the flag
-      // survives askAgent's retry-reset and would abort the fresh run on
-      // its very next tick.
-      await graph.setTaskProps(sourceId, {status: 'error', error: reason, activity: null, cancel: null, nowMs: now()}).catch(() => {})
+      // A queued retry preserves any Stop written before the next sweep.
+      await graph.setTaskProps(sourceId, {
+        ...failureProps(), error: reason, activity: null, nowMs: now(),
+      }).catch(() => {})
       throw error
     } finally {
       if (sessionKey) running.delete(sessionKey)
       if (liveSessionKey) running.delete(liveSessionKey)
       abortControllers.delete(sourceId)
+    }
+  }
+
+  const scheduleBlockTasks = async (tasks: BlockTask[], views: Map<string, BlockView>) => {
+    if (tasks.length === 0) return
+    const editing = await graph.beingEditedBlocks()
+    for (const task of tasks) {
+      const {watcher} = task
+      const view = views.get(task.id) ?? {id: task.id, properties: {}}
+      if (!belongsToWatcher(view, watcher)) continue
+      const key = `block:${task.id}`
+      if (running.has(key)) continue
+      const preview = pendingDecision(task, view, editing.get(task.id))
+      if (preview.reason === 'attempts-exhausted' || preview.reason === 'cancelled') {
+        const reason = preview.reason
+        launch(key, () => parkTask(task, reason))
+        continue
+      }
+      // A channel session can finish independently. Clear only its Stop,
+      // so a stale snapshot cannot overwrite its terminal status.
+      if (preview.reason === 'clear-cancel') {
+        await graph.clearCancel(task.id)
+        log(`[${watcher.name}] cleared an un-actionable agent:cancel on ${task.id}`)
+        continue
+      }
+      if (!preview.pending) continue
+      if (capacityLeft() <= 0) return
+      if (!spendBudgetLeft()) {
+        log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${task.id}`)
+        return
+      }
+      // Budget is consumed at the launch DECISION (synchronously) — the
+      // async task body would record too late to gate this same loop.
+      const launchStamp = recordLaunch()
+      launch(key, () => processBlockTask(task, launchStamp))
     }
   }
 
@@ -641,7 +802,16 @@ export const createEngine = (deps: EngineDeps) => {
     const tickStartMs = now()
     const targetId = await targetPageId(watcher.target)
 
-    const sources = (await graph.backlinkSources(targetId)).filter(source => isMention(source.sourceFields))
+    // A property value block is never a task's source: the property belongs
+    // to its owner, and while child-backed workspaces still dual-write the
+    // cell the owner carries the same reference under the property's name,
+    // where `isMention` decides it. Its own edge is plain content, so
+    // `isMention` would count an attribution value as a mention and every
+    // reply would summon the agent again. Once the cell goes, this must map
+    // a value block to its owner instead of dropping it.
+    const backlinks = await graph.backlinkSources(targetId)
+    const values = backlinks.length === 0 ? new Set<string>() : await graph.propertyValueBlocks(backlinks.map(source => source.id))
+    const sources = backlinks.filter(source => !values.has(source.id) && isMention(source.sourceFields))
 
     // First sight of this watcher: record the baseline and fire nothing.
     // Pointing a watcher at an established page must not claim (and
@@ -655,82 +825,93 @@ export const createEngine = (deps: EngineDeps) => {
       return
     }
 
-    if (sources.length === 0) return
-
-    // Cheap pre-filter (one batched query): already-processed mentions
-    // must not consume launch slots or per-block round-trips. The same
-    // decision re-runs with a fresh read inside processMention before
-    // any claim is written.
     const views = await graph.blockViews(sources.map(source => source.id))
-    const editing = await graph.beingEditedBlocks()
-    for (const source of sources) {
-      const view = views.get(source.id) ?? {id: source.id, properties: {}}
-      // Clear a agent:cancel the daemon can't act on. sweepCancellations
-      // aborts only runs we OWN (a live abortController); a Stop on a
-      // channel-delivered task, or on a run stranded by a hard daemon kill,
-      // leaves status:running with no controller here, so nothing ever
-      // clears the flag and the chip reads "cancelling…" forever. A spawn
-      // run mid-claim IS in `running`, so its genuinely-pending Stop is
-      // never dropped here.
-      if (
-        view.properties?.[PROPS.cancel]
-        && view.properties?.[PROPS.status] === 'running'
-        && !running.has(source.id)
-        && !abortControllers.has(source.id)
-      ) {
-        // Clear ONLY the cancel property, in a merged single-key write. The
-        // batched `views` snapshot is stale by now and a channel task's
-        // ambient session may write status:done concurrently; re-affirming
-        // status:running would revert that, and the stale agent:updated-at
-        // would make the stale-running sweep REDELIVER the task. A
-        // cancel-only write can't clobber a terminal status, and clearing an
-        // already-satisfied flag is idempotent — so no re-read is needed.
-        await graph.clearCancel(source.id)
-        log(`[${watcher.name}] cleared an un-actionable agent:cancel on ${source.id}`)
-        continue
-      }
-      if (running.has(source.id)) continue
-      const preview = decidePending({
-        source: view,
-        nowMs: now(),
-        settleMs: watcher.settleMs,
-        editingActiveAtMs: editing.get(source.id),
-        editHoldMs: watcher.editHoldMs,
-        baselineMs,
-      })
-
-      if (preview.reason === 'attempts-exhausted') {
-        // Terminal write (once) so the pre-filter skips it forever.
-        launch(source.id, () => parkExhausted(watcher, source.id))
-        continue
-      }
-      if (!preview.pending) continue
-      if (capacityLeft() <= 0) return
-      if (!spendBudgetLeft()) {
-        log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${source.id}`)
-        return
-      }
-      // Budget is consumed at the launch DECISION (synchronously) — the
-      // async task body would record too late to gate this same loop.
-      const launchStamp = recordLaunch()
-      launch(source.id, () => processMention(watcher, source.id, source.deepLink, baselineMs, launchStamp))
-    }
+    await scheduleBlockTasks(sources.map(({id, deepLink}) => ({kind: 'mention', id, deepLink, baselineMs, watcher})), views)
   }
 
-  const tickQueryWatcher = async (watcher: QueryWatcher) => {
-    const key = `query:${watcher.name}`
-    if (running.has(key)) return
-
-    const rows = await graph.sqlAll(watcher.sql, watcher.params)
-    const prev = await state.getCursor(watcher.name)
+  const queryDiff = (watcher: QueryWatcher, rows: unknown[], prev: string[] | null) => {
     const diff = diffQueryRows(rows, prev)
     if (diff.invalidRows > 0) {
       log(`[${watcher.name}] skipped ${diff.invalidRows} row(s) without a string id — the watcher SQL must select an id column`)
     }
     if (diff.oversized) {
       log(`[${watcher.name}] query returned ${rows.length} rows (cursor bound ${MAX_CURSOR_IDS}) — refusing to diff; narrow the watcher SQL`)
+    }
+    return diff
+  }
+
+  /** Ask Agent keeps an active claim. Release it to a mention only after the
+   *  local run settles or a restarted daemon verifies that its claim is stale. */
+  const releaseAskedRow = async (task: Extract<BlockTask, {kind: 'row'}>): Promise<boolean> => {
+    if (running.has(`block:${task.id}`)) return false
+    const fresh = await currentTaskBlock(task)
+    if (!fresh || rowTaskAction(fresh, task.watcher, task.baselineMs) !== 'release' || hasFreshRunningClaim(fresh, now())) return false
+    await graph.setTaskProps(task.id, {
+      status: 'queued', watcher: '', attempts: 0, activity: null, error: null, cancel: null, nowMs: now(),
+    })
+    log(`[${task.watcher.name}] released ${task.id} for its requested mention`)
+    return true
+  }
+
+  const tickRowTasks = async (watcher: QueryWatcher) => {
+    const key = JSON.stringify([config.workspaceId, watcher.name])
+    const tickStartMs = now()
+    const saved = await state.getRowTasks(key)
+    const rows = await graph.sqlAll(watcher.sql, watcher.params).catch(error => {
+      if (!saved) throw error
+      log(`[${watcher.name}] discovery SQL failed; checking saved rows: ${errorMessage(error)}`)
+      return []
+    })
+    const diff = queryDiff(watcher, rows, saved?.baselineIds ?? null)
+    if (!saved && diff.oversized) return
+    const candidates = new Map<string, {row: QueryRow, saved: boolean}>()
+    for (const row of saved?.pending ?? []) candidates.set(row.id, {row, saved: true})
+    for (const row of diff.newRows) {
+      if (!candidates.has(row.id)) candidates.set(row.id, {row, saved: false})
+    }
+    const ids = saved ? [...candidates.keys()] : diff.seenIds
+    const views = await graph.blockViews(ids, config.workspaceId)
+    for (const id of ids) {
+      if (!views.has(id)) log(`[${watcher.name}] skipped ${id}: no live block with this id in the configured workspace`)
+    }
+    if (!saved) {
+      await state.setRowTasks(key, {baselineMs: tickStartMs, baselineIds: [...views.keys()], pending: []})
+      log(`[${watcher.name}] row-task baseline established (${views.size} existing blocks)`)
       return
     }
+
+    const pending: QueryRow[] = []
+    const tasks: BlockTask[] = []
+    for (const candidate of candidates.values()) {
+      const {row} = candidate
+      const view = views.get(row.id)
+      if (!view) continue
+      const task = {kind: 'row' as const, id: row.id, watcher, row, baselineMs: saved.baselineMs}
+      const action = rowTaskAction(view, watcher, saved.baselineMs)
+      if (action === 'run') {
+        tasks.push(task)
+        pending.push(row)
+      } else if (action === 'release' && candidate.saved && !await releaseAskedRow(task)) {
+        pending.push(row)
+      }
+    }
+    // Keep the original columns until the graph reports a terminal state,
+    // including while the budget or an editor holds the task.
+    if (pending.length !== saved.pending.length || pending.some((row, i) => row !== saved.pending[i])) {
+      await state.setRowTasks(key, {...saved, pending})
+    }
+    await scheduleBlockTasks(tasks, views)
+  }
+
+  const tickQueryWatcher = async (watcher: QueryWatcher) => {
+    if (watcher.rowTasks) return tickRowTasks(watcher)
+    const key = `query:${watcher.name}`
+    if (running.has(key)) return
+
+    const rows = await graph.sqlAll(watcher.sql, watcher.params)
+    const prev = await state.getCursor(watcher.name)
+    const diff = queryDiff(watcher, rows, prev)
+    if (diff.oversized) return
 
     if (prev === null) {
       await state.setCursor(watcher.name, diff.seenIds)

@@ -1,7 +1,11 @@
+import {adoptOrCreatePropertySchema} from '@/data/propertySchemaCreation'
 import {
   ChangeScope,
+  PropertySchemaIdentityError,
   type AnyPropertyEditorOverride,
   type AnyPropertySchema,
+  type Tx,
+  scopePoliciesEquivalent,
 } from '@/data/api'
 import type { Block } from '@/data/block'
 import { typesProp } from '@/data/properties.js'
@@ -12,17 +16,33 @@ import {
 import type { AddPropertyArgs } from './AddPropertyForm'
 import {declarationOnlyDefinitionForName} from './declarationOnly'
 
-export const writeProperty = (
+const canWriteProperty = (block: Block, schema: AnyPropertySchema): boolean =>
+  !block.repo.isReadOnly
+  && !isPropertyPanelReadOnlyProperty(schema.name)
+  && !declarationOnlyDefinitionForName(schema.name, block.repo.propertyDefinitions)
+
+export const writeProperty = async (
   block: Block,
   schema: AnyPropertySchema,
-  decodedValue: unknown,
-): Promise<void> => {
-  if (isPropertyPanelReadOnlyProperty(schema.name)) return Promise.resolve()
-  if (declarationOnlyDefinitionForName(
-    schema.name,
-    block.repo.propertyDefinitions,
-  )) return Promise.resolve()
-  return block.set(schema, decodedValue)
+  value: unknown,
+  prepare?: {workspaceId: string; run: (tx: Tx) => Promise<void>},
+): Promise<boolean> => {
+  if (!canWriteProperty(block, schema)) return false
+  return block.repo.tx(async tx => {
+    const owner = await tx.get(block.id)
+    if (owner?.deleted !== false) return false
+    if (prepare && owner.workspaceId !== prepare.workspaceId) return false
+    const currentSchema = await tx.resolvePropertySchema(block.id, schema).catch((error: unknown) => {
+      if (error instanceof PropertySchemaIdentityError) return undefined
+      throw error
+    })
+    if (!currentSchema || currentSchema.codec !== schema.codec || !scopePoliciesEquivalent(currentSchema.changeScope, schema.changeScope)
+      || !canWriteProperty(block, currentSchema)) return false
+    tx.assertWritableWorkspace(owner.workspaceId)
+    if (prepare) await prepare.run(tx)
+    await tx.setProperty(block.id, currentSchema, value)
+    return true
+  }, {scope: schema.changeScope, description: `set property ${schema.name} on ${block.id}`})
 }
 
 /** AddPropertyForm submit handler: adopt a registered schema if the
@@ -45,23 +65,12 @@ export const addProperty = async (
     return undefined
   }
 
-  if (args.adopted) {
-    return args.adopted
-  }
-
-  // Existing registered schema with the same name → adopt it instead
-  // of creating a duplicate (the form should have offered it as a
-  // suggestion; this is the fallback for non-autocomplete submits).
-  const existing = schemas.get(name)
-  if (existing) {
-    return existing
-  }
-
   try {
-    return await block.repo.userSchemas.addSchema({
+    return (await adoptOrCreatePropertySchema(block.repo, {
+      ...args,
+      adopted: args.adopted ?? schemas.get(name),
       name,
-      presetId: args.presetId,
-    })
+    })).schema
   } catch (err) {
     console.error(`[addProperty] failed to register schema for "${name}":`, err)
     return undefined

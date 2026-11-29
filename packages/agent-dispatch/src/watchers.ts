@@ -4,7 +4,7 @@
  * watchers (a source block without our status property is pending), so
  * a daemon restart re-derives the queue instead of trusting a cache.
  */
-import { MAX_RUN_TIMEOUT_MS, PROPS, type TaskStatus } from './config.js'
+import { MAX_RUN_TIMEOUT_MS, PROPS } from './config.js'
 
 /** The slice of a block the pending-decision needs. */
 export interface BlockView {
@@ -32,11 +32,9 @@ export interface PendingDecision {
 const prop = (block: BlockView | undefined, key: string): unknown =>
   block?.properties?.[key]
 
-const taskStatus = (block: BlockView | undefined): TaskStatus | null => {
-  const value = prop(block, PROPS.status)
-  return value === 'queued' || value === 'running' || value === 'done' || value === 'error'
-    ? value
-    : null
+export const isTerminalTask = (source: BlockView): boolean => {
+  const status = prop(source, PROPS.status)
+  return Boolean(prop(source, PROPS.reply)) || status === 'done' || status === 'error'
 }
 
 export const taskAttempts = (block: BlockView | undefined): number => {
@@ -48,7 +46,13 @@ export const taskAttempts = (block: BlockView | undefined): number => {
  *  re-queued on the next sweep. The daemon is the only writer of these
  *  properties, so a long-stale `running` can only mean a dead run: the
  *  window outlasts the longest allowed run plus its kill and final write. */
+// A stale row retry reads any partial edits the abandoned run left in its subtree.
 export const STALE_RUNNING_MS = MAX_RUN_TIMEOUT_MS + 5 * 60_000
+
+export const hasFreshRunningClaim = (source: BlockView, nowMs: number): boolean => {
+  const updatedAt = prop(source, PROPS.updatedAt)
+  return prop(source, PROPS.status) === 'running' && typeof updatedAt === 'number' && nowMs - updatedAt < STALE_RUNNING_MS
+}
 
 /** A task is re-claimed at most this many times before it's parked as
  *  `error` — caps the requeue loop (and its bill) when something keeps
@@ -60,10 +64,16 @@ export const MAX_ATTEMPTS = 3
  *  edit means the user went on writing, so the ask stops overriding the hold. */
 export const ASK_COVERS_EDIT_MS = 1_000
 
-const askCoversLatestEdit = (source: BlockView): boolean => {
-  const askedAt = prop(source, PROPS.askedAt)
-  return typeof askedAt === 'number'
-    && (source.editedAtMs ?? Number.POSITIVE_INFINITY) <= askedAt + ASK_COVERS_EDIT_MS
+export const retryRequestedAt = (source: BlockView): number => {
+  const stamp = prop(source, PROPS.retryAt)
+  return typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : 0
+}
+
+const requestCoversLatestEdit = (source: BlockView): boolean => {
+  const retryAt = retryRequestedAt(source)
+  const requestedAt = retryAt > 0 ? retryAt : prop(source, PROPS.askedAt)
+  return typeof requestedAt === 'number'
+    && (source.editedAtMs ?? Number.POSITIVE_INFINITY) <= requestedAt + ASK_COVERS_EDIT_MS
 }
 
 export interface PendingArgs {
@@ -97,40 +107,37 @@ export interface PendingArgs {
  * - wait out the settle window so an edit's last write isn't missed.
  */
 export const decidePending = ({source, nowMs, settleMs = 0, editingActiveAtMs = null, editHoldMs = 0, baselineMs}: PendingArgs): PendingDecision => {
+  const status = prop(source, PROPS.status)
   if (prop(source, PROPS.reply)) return {pending: false, reason: 'is-reply'}
-
-  const status = taskStatus(source)
-  if (status === 'running') {
-    const updatedAt = prop(source, PROPS.updatedAt)
-    const age = typeof updatedAt === 'number' ? nowMs - updatedAt : Number.POSITIVE_INFINITY
-    if (age < STALE_RUNNING_MS) return {pending: false, reason: 'already-processed'}
-    if (taskAttempts(source) >= MAX_ATTEMPTS) return {pending: false, reason: 'attempts-exhausted'}
-    return {pending: true, reason: 'stale-running'}
+  if (status === 'done' || (status === 'error' && retryRequestedAt(source) <= 0)) {
+    return {pending: false, reason: 'already-processed'}
   }
+  if (hasFreshRunningClaim(source, nowMs)) return {pending: false, reason: 'already-processed'}
+  if (status === 'running' && taskAttempts(source) >= MAX_ATTEMPTS) return {pending: false, reason: 'attempts-exhausted'}
   // `queued` is seen-but-unclaimed: it goes through every gate below.
-  if (status && status !== 'queued') return {pending: false, reason: 'already-processed'}
 
   // Baseline gate only for UNCLAIMED blocks (a claim implies the block
   // already passed it). Unknown edit time counts as old: every real row
   // carries updated_at, and firing on "can't tell" is the direction
   // that claims — and bills — a page's entire history.
-  if (typeof baselineMs === 'number'
+  if (status !== 'running' && typeof baselineMs === 'number'
     && !(typeof source.editedAtMs === 'number' && source.editedAtMs >= baselineMs)) {
     return {pending: false, reason: 'pre-baseline'}
   }
 
   const editedAgoMs = typeof source.editedAtMs === 'number' ? nowMs - source.editedAtMs : Number.POSITIVE_INFINITY
-  if (typeof editingActiveAtMs === 'number' && !askCoversLatestEdit(source)
+  if (typeof editingActiveAtMs === 'number' && !requestCoversLatestEdit(source)
     && Math.min(editedAgoMs, nowMs - editingActiveAtMs) < editHoldMs) {
     return {pending: false, reason: 'being-edited'}
   }
   if (editedAgoMs < settleMs) return {pending: false, reason: 'still-typing'}
 
-  return {pending: true, reason: 'pending'}
+  return {pending: true, reason: status === 'running' ? 'stale-running' : 'pending'}
 }
 
-/** Reference fields through which the app credits a block's contributors. */
-const ATTRIBUTION_FIELDS = new Set(['attribution:creators', 'attribution:editors'])
+/** Reference fields through which the app credits a block's contributors.
+ *  Never a mention, so never something the write guard refuses either. */
+export const ATTRIBUTION_FIELDS: ReadonlySet<string> = new Set(['attribution:creators', 'attribution:editors'])
 
 /** A backlink is a mention unless attribution is its only reference to the
  *  target: were the target page the run's contributor, every block the run

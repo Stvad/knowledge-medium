@@ -83,11 +83,17 @@ export interface SiblingAnchor {
  *  but are referenced by the Tx interface. */
 import type { Mutator } from './mutator'
 import type { ScheduledArgsFor } from './processor'
-import type { SameTxEventPayload } from './sameTxProcessor'
+import type { SameTxEventPayload, SameTxReadDb } from './sameTxProcessor'
 
-/** Transactional session. Async reads, no arbitrary queries. Spec §5.3. */
+/** Named value links carry the alias target resolved for their proposed content. */
+export type ProposedValueChild = Pick<BlockData, 'content' | 'referenceTargetId'>
+
+/** Transactional session. Reads use the current write lock and writes go through the tracked primitives. */
 export interface Tx {
   // ──── Reads ────
+
+  /** Read extension-owned data under this write lock. Use the Tx primitives for writes. */
+  readonly readDb: SameTxReadDb
 
   /** Read with read-your-own-writes. Runs inside `db.writeTransaction`,
    *  so SQL natively sees writes already issued by this tx. Returns null
@@ -96,7 +102,8 @@ export interface Tx {
 
   /** Sync read: tx-private snapshots map first (own writes in this tx),
    *  then the shared (pre-tx) cache. Returns null if neither has it.
-   *  The shared cache is mutated only on commit walk (v4.24), so
+   *  Repeated peeks of the same written version return the same immutable
+   *  snapshot. The shared cache is mutated only on commit walk (v4.24), so
    *  outside-tx readers never observe in-flight tx state. */
   peek(id: string): BlockData | null
 
@@ -130,6 +137,12 @@ export interface Tx {
    *  Missing and soft-deleted ids are simply absent from the result — the
    *  caller is a pass that expects some of its candidates to have moved on. */
   liveRowsForIds(workspaceId: string, ids: readonly string[]): Promise<BlockData[]>
+
+  /** Whether row `id` did not exist at all — not even as a tombstone — when
+   *  this transaction began, and the transaction has written it since: true
+   *  for a row created here, even if deleted again; false for a pre-existing
+   *  row, a restored tombstone included. Synchronous, from the tx's snapshots. */
+  createdInThisTx(id: string): boolean
 
   /** Every property FIELD ROW under any of `parentIds`, live and tombstoned
    *  alike, batched through the same shared cap. The union is deliberate: "this owner
@@ -194,6 +207,10 @@ export interface Tx {
    *  create the row without references and leave the content to whatever reads
    *  it afterwards. */
   derivedReferencesFor(content: string): BlockReference[] | undefined
+
+  /** Encode a cell into value rows using the target and alias ownership visible to this write. */
+  propertyValueChildContents(schema: AnyPropertySchema, encoded: unknown, workspaceId: string):
+    Promise<ProposedValueChild[]>
 
   // ──── Tree moves (structural) ────
 
@@ -409,8 +426,8 @@ export interface Tx {
    *  Returns EVERY child by default — property field/value rows included.
    *  This is the structural view: the actual tree, no hidden rows, so a
    *  traversal can never silently miss machinery it needs to carry (delete
-   *  cascade, copy, merge). The display-visible view — which excludes
-   *  recognized property field rows (docs/properties-as-blocks-migration.html §9) — is opt-IN via
+   *  cascade, copy, merge). The view without recognized property field rows
+   *  (docs/properties-as-blocks-migration.html §9) is opt-IN via
    *  `{propertyChildren: 'none'}`; `'non-hidden'` drops only the field rows
    *  whose definition is hidden (see {@link PropertyChildrenView}).
    *  Recognition is data-keyed, not flip-gated, so it prunes in every
@@ -537,10 +554,9 @@ export interface Tx {
 
   /** Emit a same-tx domain event. Event processors registered for
    *  `name` run later in the same writeTransaction, after the user fn
-   *  returns and before commit. The tx must already have performed a
-   *  write so the event has a pinned workspace and rolls back with the
-   *  originating mutation. */
-  emitEvent<P extends string>(name: P, payload: SameTxEventPayload<P>): void
+   *  returns and before commit. Supply a workspace for event-only transactions;
+   *  otherwise the event uses the workspace pinned by an earlier write. */
+  emitEvent<P extends string>(name: P, payload: SameTxEventPayload<P>, workspaceId?: string): void
 
   readonly meta: TxMeta
 }

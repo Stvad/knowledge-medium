@@ -187,6 +187,22 @@ describe('resolveBlockRef', () => {
 describe('view-outline', () => {
   const ROOT = uuid('00000001', 1)
 
+  it('lists children and counts their children with parent-key lookups', async () => {
+    await createAll([{id: ROOT}, {id: 'child', parentId: ROOT}])
+    const levels: Array<{sql: string, params: unknown[]}> = []
+    await duringReads({
+      before: async (sql, params) => {
+        if (sql.includes(' AS child_count')) levels.push({sql, params: params as unknown[]})
+      },
+    }, () => view({type: 'view-outline', ref: ROOT, depth: 1}))
+    expect(levels).toHaveLength(1)
+    const {sql, params} = levels[0]!
+    const plan = (await sharedDb.db.getAll<{detail: string}>(`EXPLAIN QUERY PLAN ${sql}`, params)).map(row => row.detail)
+    for (const alias of ['child', 'vc']) {
+      expect(plan).toContain(`SEARCH ${alias} USING INDEX idx_blocks_parent_order (parent_id=?)`)
+    }
+  })
+
   it('renders markdown lines, hides UI-hidden properties, summarizes structured values', async () => {
     const other = uuid('00000002', 2)
     const first = uuid('00000003', 3)
@@ -1078,7 +1094,7 @@ describe('structural edge cases', () => {
 
   it('numbers backlinks by the positions consumed, a deleted one included', () => {
     const row = (id: string, position: number) => ({
-      id, content: `row ${id}`, cut: 0, types: [], properties: [], omittedProperties: 0,
+      id, content: `row ${id}`, cut: 0, types: [], properties: [], omittedProperties: 0, refs: [], omittedRefs: 0,
       position, parentId: null, breadcrumb: [], childCount: 0, viaProperties: [],
     })
     const text = renderBacklinksView({
@@ -1733,6 +1749,18 @@ describe('raw commands accept the same refs', () => {
     }
     expect(await executeCommand({commandId: 'r2', type: 'get-block', id: 'not-a-block'}, context)).toBeNull()
     expect(await executeCommand({commandId: 'r3', type: 'get-block', id: 'e0e0e0e0'}, context)).toBeNull()
+  })
+
+  it('only boolean true requests literal ids on raw block and subtree reads', async () => {
+    const id = uuid('e0e0e0e0', 2)
+    await create({id, content: 'Resolved'})
+    const ref = `^${id}`
+    await create({id: ref, content: 'Literal'})
+    // A direct runtime caller can bypass wire validation.
+    const exactIds = 'false' as unknown as boolean
+    const block = await executeCommand({commandId: 'r', type: 'get-block', id: ref, exactIds}, context) as {id: string}
+    const subtree = await executeCommand({commandId: 's', type: 'get-subtree', rootId: ref, exactIds}, context) as {id: string}[]
+    expect([block.id, subtree[0]?.id]).toEqual([id, id])
   })
 
   it('refuses a raw read of a block outside the workspace the call names', async () => {

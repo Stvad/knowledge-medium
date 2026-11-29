@@ -1,33 +1,20 @@
 // @vitest-environment node
 import {describe, expect, it} from 'vitest'
-import {byPlacement, fitColumn, placeCards, scrollToShow, type MarginCard} from './placement'
+import {byPlacement, fitColumn, placeCards, type MarginCard} from './placement'
 
 const cards = (...pairs: Array<[anchor: number, height: number]>) => pairs.map(([anchor, height]) => ({anchor, height}))
 
 describe('placeCards', () => {
   it('puts each card at its anchor while they do not overlap', () => {
-    expect(placeCards(cards([0, 40], [100, 40], [300, 40]), -1, 8, 1000)).toEqual([0, 100, 300])
+    expect(placeCards(cards([0, 40], [100, 40], [300, 40]), 8)).toEqual([0, 100, 300])
   })
 
   it('pushes a card that would overlap the one above below it', () => {
-    expect(placeCards(cards([0, 80], [20, 40], [30, 40]), -1, 8, 1000)).toEqual([0, 88, 136])
-  })
-
-  it('pins the focused card to its anchor and pushes the cards above it up', () => {
-    expect(placeCards(cards([0, 80], [20, 40], [30, 40]), 2, 8, 1000)).toEqual([-106, -18, 30])
-  })
-
-  it('keeps cards below the focused one pushed down from it', () => {
-    expect(placeCards(cards([0, 40], [10, 100], [20, 40], [400, 10]), 1, 8, 1000)).toEqual([-38, 10, 118, 400])
-  })
-
-  it('leaves the focused card unpinned while its row is out of view', () => {
-    expect(placeCards(cards([0, 80], [20, 40], [1200, 40]), 2, 8, 1000)).toEqual([0, 88, 1200])
-    expect(placeCards(cards([-50, 40], [20, 40]), 0, 8, 1000)).toEqual([-50, 20])
+    expect(placeCards(cards([0, 80], [20, 40], [30, 40]), 8)).toEqual([0, 88, 136])
   })
 
   it('places nothing for no cards', () => {
-    expect(placeCards([], -1, 8, 1000)).toEqual([])
+    expect(placeCards([], 8)).toEqual([])
   })
 })
 
@@ -99,25 +86,5 @@ describe('byPlacement', () => {
 
   it('breaks a tie in place by stored order', () => {
     expect(sorted(card('b', 0, 10, 1), card('a', 0, 10, 0))).toEqual(['a', 'b'])
-  })
-})
-
-describe('scrollToShow', () => {
-  const clip = {top: 100, bottom: 900}
-
-  it('leaves a box that shows alone', () => {
-    expect(scrollToShow({top: 200, bottom: 300}, clip, 8)).toBe(0)
-  })
-
-  it('scrolls a box below the clip up to its foot', () => {
-    expect(scrollToShow({top: 1000, bottom: 1100}, clip, 8)).toBe(208)
-  })
-
-  it('scrolls a box above the clip down to its head', () => {
-    expect(scrollToShow({top: 20, bottom: 60}, clip, 8)).toBe(-88)
-  })
-
-  it('shows the top of a box taller than the clip', () => {
-    expect(scrollToShow({top: 1000, bottom: 2500}, clip, 8)).toBe(892)
   })
 })

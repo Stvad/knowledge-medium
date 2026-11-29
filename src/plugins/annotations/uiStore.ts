@@ -12,7 +12,7 @@
 
 import {useSyncExternalStore} from 'react'
 import {CallbackSet} from '@/utils/callbackSet'
-import {surfaceRenderScopeId} from '@/utils/renderScope'
+import {surfaceOfRenderScopeId, surfaceRenderScopeId} from '@/utils/renderScope'
 import {createKeyedToggleSet} from '@/utils/toggleStore'
 import type {RangeAnchor} from './anchor.ts'
 
@@ -27,6 +27,14 @@ export type CardSurface = 'comments' | 'margin'
  *  definition: a card renders in it, and a navigation focuses into it. */
 export const cardRenderScopeId = (surface: CardSurface, parentRenderScopeId: string, threadId: string): string =>
   surfaceRenderScopeId(surface, parentRenderScopeId, threadId)
+
+const CARD_SURFACES: ReadonlySet<string> = new Set<CardSurface>(['comments', 'margin'])
+
+/** Is `renderScopeId` a card's, one of `cardRenderScopeId`'s? */
+export const isCardRenderScopeId = (renderScopeId: string | undefined): boolean => {
+  const surface = renderScopeId === undefined ? undefined : surfaceOfRenderScopeId(renderScopeId)
+  return surface !== undefined && CARD_SURFACES.has(surface)
+}
 
 /** An edit suggestion being composed. A comment needs no composer: it is
  *  written at once (`startComment`). */
@@ -103,8 +111,9 @@ export const useComposer = (key: string): ComposerState | undefined =>
 /** Panels whose margin is drawn right now: switched on AND wide enough. Their
  *  pills hand threads to the margin instead of expanding them inline. */
 const marginShowing = new Set<string>()
-/** The thread whose card is pinned to its anchor in each panel's margin. */
-const activeThreads = new Map<string, string>()
+type MarginReveal = 'reveal' | 'reveal-and-focus'
+/** A reveal waits for placement when its card is still loading or closed. */
+const activeThreads = new Map<string, {id: string; reveal?: MarginReveal}>()
 const showingClosed = createKeyedToggleSet('annotations-show-closed')
 
 export const setMarginShowing = (panelId: string, showing: boolean): void => {
@@ -117,16 +126,29 @@ export const setMarginShowing = (panelId: string, showing: boolean): void => {
 export const useMarginShowing = (panelId: string | undefined): boolean =>
   useSyncExternalStore(subscribe, () => panelId !== undefined && marginShowing.has(panelId))
 
-export const activateThread = (panelId: string, threadId: string): void => {
-  if (activeThreads.get(panelId) === threadId) return
-  activeThreads.set(panelId, threadId)
+export const activateThread = (panelId: string, threadId: string, intent: 'select' | MarginReveal = 'select'): void => {
+  const reveal = intent === 'select' ? undefined : intent
+  if (!reveal && activeThreads.get(panelId)?.id === threadId) return
+  activeThreads.set(panelId, {id: threadId, reveal})
   listeners.notify()
 }
 
-export const peekActiveThread = (panelId: string): string | undefined => activeThreads.get(panelId)
+export const takeMarginReveal = (panelId: string, threadId: string): MarginReveal | undefined => {
+  const active = activeThreads.get(panelId)
+  if (active?.id !== threadId) return undefined
+  const reveal = active.reveal
+  active.reveal = undefined
+  return reveal
+}
+
+export const deactivateThread = (panelId: string): void => {
+  if (activeThreads.delete(panelId)) listeners.notify()
+}
+
+export const peekActiveThread = (panelId: string): string | undefined => activeThreads.get(panelId)?.id
 
 export const useActiveThread = (panelId: string): string | undefined =>
-  useSyncExternalStore(subscribe, () => activeThreads.get(panelId))
+  useSyncExternalStore(subscribe, () => peekActiveThread(panelId))
 
 export const toggleShowClosed = showingClosed.toggle
 export const showClosedThreads = showingClosed.add
@@ -138,7 +160,7 @@ export const peekMarginShowing = (panelId: string): boolean => marginShowing.has
  *  else inline under its block. */
 export const outerCardSurface = (panelId: string): CardSurface => marginShowing.has(panelId) ? 'margin' : 'comments'
 
-/** Show `threadId`'s card for the block that `key` names in `panelId`: pinned
+/** Show `threadId`'s card for the block that `key` names in `panelId`: revealed
  *  in the margin, and expanded inline for when the margin isn't drawn, with
  *  closed threads shown if it is closed. */
 export const revealThread = (panelId: string, key: string, threadId: string, open: boolean): void => {
@@ -147,7 +169,7 @@ export const revealThread = (panelId: string, key: string, threadId: string, ope
     showingResolved.add(key)
     showingClosed.add(panelId)
   }
-  activateThread(panelId, threadId)
+  activateThread(panelId, threadId, peekMarginShowing(panelId) ? 'reveal' : 'select')
 }
 
 /** The notifications that move cards without mounting or unmounting one, for
