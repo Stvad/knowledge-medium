@@ -608,9 +608,9 @@ export const createEngine = (deps: EngineDeps) => {
         lastStreamFlushAt = now()
         queueWrite(async () => {
           const text = lastStreamedText
-          if (text === writtenStreamText) return
-          writtenStreamText = text
+          if (!text || text === writtenStreamText) return
           await reconcileReply(text)
+          writtenStreamText = text
         })
       }
       let firstTextAt: number | null = null
