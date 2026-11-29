@@ -152,17 +152,24 @@ it('opens the target block from a moved comment’s embed when the row is hidden
 it.each(['button', 'shortcut'])('opens the retarget picker with the %s', async gesture => {
   const {first} = fixture
   const commentText = 'First card in a dense group.'
-  const retarget = card(first).getByRole('button', {name: 'Retarget comment', exact: true})
+  const firstCard = card(first)
+  const retarget = firstCard.getByRole('button', {name: 'Retarget comment', exact: true})
+  const dialog = page.getByRole('dialog', {name: 'Retarget comment'})
   if (gesture === 'button') {
     await retarget.click(commentActionWait)
   } else {
     await page.evaluate(`import(${JSON.stringify(fixtureUrl)}).then(fixture => fixture.setRetargetShortcut())`)
     await expect.poll(() => retarget.getAttribute('title'), commentActionWait).toMatch(/^Retarget comment \(.+F9\)$/)
-    await card(first).getByText(commentText, {exact: true}).click(commentActionWait)
-    await card(first).locator('.cm-content').waitFor(commentActionWait)
+    await firstCard.getByText(commentText, {exact: true}).click(commentActionWait)
+    await firstCard.locator('.cm-content').waitFor(commentActionWait)
+    await page.keyboard.press('Control+F9')
+    await dialog.waitFor(commentActionWait)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({...commentActionWait, state: 'hidden'})
+    await expect.poll(() => firstCard.evaluate(element =>
+      element.querySelector('.cm-content') === document.activeElement), commentActionWait).toBe(true)
     await page.keyboard.press('Control+F9')
   }
-  const dialog = page.getByRole('dialog', {name: 'Retarget comment'})
   await dialog.getByPlaceholder('Find the block it is about…').fill('Outline row 6 with alpha', commentActionWait)
   await dialog.getByRole('option', {name: 'Outline row 6 with alpha, beta, and gamma.'}).click(commentActionWait)
 

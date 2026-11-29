@@ -32,6 +32,7 @@ interface CommandDialogProps extends DialogProps {
   description?: string
   contentClassName?: string
   commandProps?: Omit<CommandRootProps, "children">
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 const commandDialogClassName = "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
@@ -42,13 +43,14 @@ const CommandDialog = ({
   description = "Search for a command to run.",
   contentClassName,
   commandProps,
+  onCloseAutoFocus,
   ...props
 }: CommandDialogProps) => {
   const {className: commandClassName, ...rootCommandProps} = commandProps ?? {}
 
   return (
     <Dialog {...props}>
-      <DialogContent className={cn("overflow-hidden p-0", contentClassName)}>
+      <DialogContent className={cn("overflow-hidden p-0", contentClassName)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command

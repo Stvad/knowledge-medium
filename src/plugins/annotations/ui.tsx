@@ -16,7 +16,7 @@
  *   comment in the root's place (`ZoomableSurface`).
  */
 
-import {useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode} from 'react'
+import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode} from 'react'
 import type {ReactCodeMirrorRef} from '@uiw/react-codemirror'
 import {MessageSquare, PanelRight} from 'lucide-react'
 import type {Block} from '@/data/block'
@@ -337,6 +337,7 @@ const Composer = ({block, composerKey, composer}: {block: Block; composerKey: st
  *  anchored (by hand or by an agent) to a comment of itself must not render
  *  itself forever. */
 const CARD_CHAIN_KEY = 'annotations.cardChain'
+const CommentMoveHintsContext = createContext<ReadonlyMap<string, string>>(new Map())
 
 const cardChainOf = (blockContext: Record<string, unknown>): readonly string[] =>
   Array.isArray(blockContext[CARD_CHAIN_KEY]) ? blockContext[CARD_CHAIN_KEY] as string[] : NO_IDS
@@ -361,6 +362,7 @@ const rootCrumbLabel = (anchor: ThreadAnchor): string =>
  *  and the comments outside the zoom are hidden until it is zoomed out. */
 const ThreadCardBody = ({thread, renderScopeId, zoom}: {thread: ThreadSummary; renderScopeId: string; zoom: SurfaceZoom | null}) => {
   const parent = useBlockContext()
+  const moveHints = useActionKeyHints(COMMENT_MOVE_CONTEXT)
   const shownId = zoom?.blockId ?? thread.id
   // Stable across the card's own re-renders (a zoom), which would otherwise
   // hand every block in it a new context.
@@ -387,7 +389,9 @@ const ThreadCardBody = ({thread, renderScopeId, zoom}: {thread: ThreadSummary; r
         [CONTRIBUTOR_CARD_HEADER_KEY]: thread.id,
         [CARD_CHAIN_KEY]: chain,
       }}>
-        <BlockComponent blockId={shownId}/>
+        <CommentMoveHintsContext value={moveHints}>
+          <BlockComponent blockId={shownId}/>
+        </CommentMoveHintsContext>
       </NestedBlockContextProvider>
     </div>
   )
@@ -665,7 +669,7 @@ const CommentActions = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const outlineLinked = useOutlineLinked(block)
   const author = useCommentAuthor(block)
   const uiStateBlock = useUIStateBlock()
-  const moveHints = useActionKeyHints(COMMENT_MOVE_CONTEXT)
+  const moveHints = useContext(CommentMoveHintsContext)
   const moveDeps: CommentMoveDependencies = {block, uiStateBlock, panelId: blockContext.panelId}
   return (
     <div className="w-full" {...outlineLinked}>
