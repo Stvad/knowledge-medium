@@ -1,1 +1,0 @@
-export{aw as attachmentsPlugin}from"../../../chunks/app-DfNlBlTm.js";
