@@ -1,0 +1,1 @@
+export{X8 as defineVerbFacet}from"../../chunks/app-DfNlBlTm.js";

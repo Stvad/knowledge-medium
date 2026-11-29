@@ -1,0 +1,1 @@
+export{sh as moveCommentToOwnThread}from"../../../chunks/app-DfNlBlTm.js";
