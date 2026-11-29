@@ -1,1 +1,1 @@
-export{hU as useShortcutSurfaceActivations}from"../../chunks/app-rl0BzYAC.js";
+export{hU as useShortcutSurfaceActivations}from"../../chunks/app-RdNC3QYY.js";

@@ -1,1 +1,1 @@
-export{gC as blockDragPlugin}from"../../../chunks/app-rl0BzYAC.js";
+export{gC as blockDragPlugin}from"../../../chunks/app-RdNC3QYY.js";

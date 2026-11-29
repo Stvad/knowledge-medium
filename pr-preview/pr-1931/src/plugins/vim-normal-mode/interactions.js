@@ -1,1 +1,1 @@
-export{QE as ENTER_BLOCK_EDIT_MODE_GESTURE_ACTION_ID,$E as enterBlockEditModeOnGestureAction,eD as vimClickToFocusDecorator,tD as vimNormalModeActivation}from"../../../chunks/app-rl0BzYAC.js";
+export{QE as ENTER_BLOCK_EDIT_MODE_GESTURE_ACTION_ID,$E as enterBlockEditModeOnGestureAction,eD as vimClickToFocusDecorator,tD as vimNormalModeActivation}from"../../../chunks/app-RdNC3QYY.js";
