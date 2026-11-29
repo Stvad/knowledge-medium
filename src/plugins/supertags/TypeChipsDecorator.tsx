@@ -112,22 +112,12 @@ const VisibleTypeChipsLayout = ({
   const alignment = content.trim().length === 0 ? 'items-center' : 'items-baseline'
 
   return (
-    <div className={`flex w-full flex-wrap ${alignment} gap-x-1.5 gap-y-0.5`}>
-      {/* Visible chips → intrinsic width so they hug the end of the
-          text, with a 2rem floor for empty editors and a small end
-          gutter so the caret at the final character is not painted
-          flush against the following chip. In edit mode the gutter must
-          also live inside `.cm-content`: CodeMirror's clipped scroller
-          can otherwise crop the end-of-doc cursor. Scope that padding to
-          the direct block text editor so typed blocks don't restyle
-          nested CodeMirror viewers inside embeds.
-          Embed CONTENT renderers (video player etc.) sit inside this
-          wrapper even though the decorator is innermost — a 100%-width
-          iframe/video/audio has no useful intrinsic width (react-player
-          renders an audio element for audio-file URLs), so fit-content
-          would collapse it; give those the full row and let the chips
-          wrap below. */}
-      <div className="min-w-8 max-w-full pr-1 [&>.km-block-text-editor_.cm-content]:!pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
+    <div className={`flex w-full flex-wrap ${alignment} gap-x-2.5 gap-y-0.5`}>
+      {/* The flex gap lets full-width text reach the right edge, where it
+          can flow beneath top-right gutter items. Keep the caret clearance
+          inside the direct CodeMirror editor's clipped scroller.
+          Embedded media has no useful intrinsic width and takes the full row. */}
+      <div className="min-w-8 max-w-full [&>.km-block-text-editor_.cm-content]:!pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
         <Inner block={block}/>
       </div>
       <TypeChips block={block} typeIds={visible} registry={registry}/>
