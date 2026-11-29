@@ -1,1 +1,1 @@
-export{NI as kernelPropertyUiExtension,PI as typesPropertyUi,FI as typesPropertyUiExtension}from"../../../chunks/app-DsiK9Kh6.js";
+export{BI as kernelPropertyUiExtension,VI as typesPropertyUi,HI as typesPropertyUiExtension}from"../../../chunks/app-2Kn3c2w0.js";

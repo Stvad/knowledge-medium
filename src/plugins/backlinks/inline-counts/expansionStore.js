@@ -1,1 +1,1 @@
-export{Bx as toggleBacklinkExpansion,Vx as useBacklinkExpansion}from"../../../../chunks/app-DsiK9Kh6.js";
+export{qx as toggleBacklinkExpansion,Jx as useBacklinkExpansion}from"../../../../chunks/app-2Kn3c2w0.js";

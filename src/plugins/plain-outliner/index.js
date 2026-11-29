@@ -1,1 +1,1 @@
-export{ik as plainOutlinerPlugin}from"../../../chunks/app-DsiK9Kh6.js";
+export{dk as plainOutlinerPlugin}from"../../../chunks/app-2Kn3c2w0.js";

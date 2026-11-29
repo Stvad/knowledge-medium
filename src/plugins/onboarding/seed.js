@@ -1,1 +1,1 @@
-export{WP as seedTutorial}from"../../../chunks/app-DsiK9Kh6.js";
+export{ZP as seedTutorial}from"../../../chunks/app-2Kn3c2w0.js";

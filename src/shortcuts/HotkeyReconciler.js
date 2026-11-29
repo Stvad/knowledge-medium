@@ -1,1 +1,1 @@
-export{GL as HotkeyReconciler}from"../../chunks/app-DsiK9Kh6.js";
+export{QL as HotkeyReconciler}from"../../chunks/app-2Kn3c2w0.js";

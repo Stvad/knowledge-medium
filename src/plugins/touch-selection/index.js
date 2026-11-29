@@ -1,1 +1,1 @@
-export{pC as BLOCK_HOLD_GESTURE,rC as touchSelectionPlugin,lC as touchSelectionToolbarItemsFacet}from"../../../chunks/app-DsiK9Kh6.js";
+export{bC as BLOCK_HOLD_GESTURE,uC as touchSelectionPlugin,gC as touchSelectionToolbarItemsFacet}from"../../../chunks/app-2Kn3c2w0.js";
