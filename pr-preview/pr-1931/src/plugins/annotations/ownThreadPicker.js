@@ -1,0 +1,1 @@
+export{sh as moveCommentToOwnThread}from"../../../chunks/app-rl0BzYAC.js";

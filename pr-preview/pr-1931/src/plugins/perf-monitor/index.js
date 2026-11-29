@@ -1,0 +1,1 @@
+export{$r as perfMonitorPlugin}from"../../../chunks/app-rl0BzYAC.js";

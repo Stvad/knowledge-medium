@@ -1,0 +1,1 @@
+export{LM as Label}from"../../../chunks/app-rl0BzYAC.js";

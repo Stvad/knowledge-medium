@@ -1,0 +1,1 @@
+export{Vr as extensionsDataExtension}from"../../../chunks/app-rl0BzYAC.js";
