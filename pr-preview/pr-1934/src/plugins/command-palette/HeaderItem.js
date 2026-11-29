@@ -1,1 +1,1 @@
-export{zF as CommandPaletteHeaderItem}from"../../../chunks/app-NXUTazVq.js";
+export{zF as CommandPaletteHeaderItem}from"../../../chunks/app-DOPVze0Y.js";

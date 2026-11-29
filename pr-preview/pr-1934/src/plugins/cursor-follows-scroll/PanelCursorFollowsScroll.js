@@ -1,1 +1,1 @@
-export{wD as PanelCursorFollowsScroll}from"../../../chunks/app-NXUTazVq.js";
+export{wD as PanelCursorFollowsScroll}from"../../../chunks/app-DOPVze0Y.js";

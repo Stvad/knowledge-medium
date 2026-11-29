@@ -1,1 +1,1 @@
-export{qI as DEFAULT_TYPE_COLORS,JI as defaultTypeColor,YI as pickLeastUsedTypeColor}from"../../chunks/app-NXUTazVq.js";
+export{qI as DEFAULT_TYPE_COLORS,JI as defaultTypeColor,YI as pickLeastUsedTypeColor}from"../../chunks/app-DOPVze0Y.js";

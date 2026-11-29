@@ -1,1 +1,1 @@
-export{fp as roamImportPlugin}from"../../../chunks/app-NXUTazVq.js";
+export{fp as roamImportPlugin}from"../../../chunks/app-DOPVze0Y.js";
