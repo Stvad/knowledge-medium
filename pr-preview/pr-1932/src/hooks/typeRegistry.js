@@ -1,1 +1,1 @@
-export{Zq as useTypes}from"../../chunks/app-YB_2B5I-.js";
+export{Yq as useTypes}from"../../chunks/app-Dd8Qj4DX.js";

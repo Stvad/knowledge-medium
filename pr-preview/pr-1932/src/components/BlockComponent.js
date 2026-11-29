@@ -1,1 +1,1 @@
-export{hz as BlockChildren,gz as BlockComponent}from"../../chunks/app-YB_2B5I-.js";
+export{pz as BlockChildren,mz as BlockComponent}from"../../chunks/app-Dd8Qj4DX.js";

@@ -1,1 +1,1 @@
-export{QJ as canonicalizeChord,$J as matchesMouseEvent,eY as normalizeChord,tY as normalizeChordSequence,nY as pointerBindingDescriptor,rY as splitPressTokens,iY as toChordArray}from"../../chunks/app-YB_2B5I-.js";
+export{XJ as canonicalizeChord,ZJ as matchesMouseEvent,QJ as normalizeChord,$J as normalizeChordSequence,eY as pointerBindingDescriptor,tY as splitPressTokens,nY as toChordArray}from"../../chunks/app-Dd8Qj4DX.js";
