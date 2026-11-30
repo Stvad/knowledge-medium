@@ -23,7 +23,7 @@ export const selectedEngines = (): Engine[] =>
   (process.env.KM_BOUNDARY_ENGINES?.split(',') ?? Object.keys(ENGINES)) as Engine[]
 
 export const launchEngine = (engine: Engine): Promise<Browser> =>
-  engine === 'chromium' ? launchChromium() : ENGINES[engine].launch({headless: true})
+  engine === 'chromium' ? launchChromium([], {scrollbars: true}) : ENGINES[engine].launch({headless: true})
 
 const bundleHost = async (): Promise<string> => {
   const here = import.meta.dirname

@@ -83,6 +83,14 @@ const FRAGMENT_ADDS_TO_HISTORY: Record<Engine, boolean> = {
   firefox: false,
 }
 
+/** Scrollbars that take width from the document, on these builds. Where they
+ *  overlay it instead, a scrollbar can't change how tall a document is. */
+const SCROLLBARS_TAKE_WIDTH: Record<Engine, boolean> = {
+  chromium: true,
+  webkit: true,
+  firefox: true,
+}
+
 let servers: BoundaryServers
 beforeAll(async () => {
   servers = await startServers()
@@ -575,6 +583,40 @@ describe.each(selectedEngines())('%s', engine => {
     it('never grows past the clamp however tall the document is', async () => {
       await mount(host, 'sandboxed', blockOf(1_000_000))
       await untilHeight(MAX_FRAME_HEIGHT)
+    })
+
+    /** The document's viewport: how much width a vertical scrollbar takes from
+     *  it, and how tall it is under any horizontal one. */
+    const viewport = () => documentFrame(host).locator('html').evaluate(root => ({
+      scrollbar: innerWidth - root.clientWidth,
+      height: root.clientHeight,
+      scrolls: root.scrollHeight > root.clientHeight,
+    }))
+
+    describe.skipIf(!SCROLLBARS_TAKE_WIDTH[engine])('with scrollbars that take width', () => {
+      it('scrolls a document taller than the clamp', async () => {
+        await mount(host, 'sandboxed', blockOf(MAX_FRAME_HEIGHT + 1_000))
+        await untilHeight(MAX_FRAME_HEIGHT)
+        const {scrolls, scrollbar} = await viewport()
+        expect(scrolls).toBe(true)
+        expect(scrollbar).toBeGreaterThan(0)
+      })
+
+      // The frame starts short, so a document that scrolled there would be
+      // measured narrower than it ends up, and too short for its frame.
+      it('gives a document whose height follows its width no scrollbar', async () => {
+        const width = await host.page.locator('#mount').evaluate(mount => mount.getBoundingClientRect().width)
+        await mount(host, 'sandboxed', `${NO_MARGIN}<div style="aspect-ratio:1/2"></div>`)
+        await untilHeight(width * 2)
+        await nextRender(host)
+        expect(await viewport()).toEqual({scrollbar: 0, height: width * 2, scrolls: false})
+      })
+
+      it('makes room for a horizontal scrollbar under the document', async () => {
+        await mount(host, 'sandboxed', `${NO_MARGIN}<div style="width:5000px;height:300px"></div>`)
+        await vi.waitFor(async () => expect(await viewport()).toEqual({scrollbar: 0, height: 300, scrolls: false}), {timeout: 5_000, interval: 25})
+        expect(await frameHeight(host)).toBeGreaterThan(300)
+      })
     })
 
     const mountNested = (message: string) =>
