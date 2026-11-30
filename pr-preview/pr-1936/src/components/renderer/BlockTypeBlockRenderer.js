@@ -1,1 +1,1 @@
-export{EV as BlockTypeBlockRenderer,DV as BlockTypeContentRenderer,OV as writeBlockTypeLabel}from"../../../chunks/app-BCR5Zu-R.js";
+export{EV as BlockTypeBlockRenderer,DV as BlockTypeContentRenderer,OV as writeBlockTypeLabel}from"../../../chunks/app-Cto-8ri4.js";

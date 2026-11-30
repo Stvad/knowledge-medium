@@ -1,1 +1,1 @@
-export{QP as EXTENSIONS_PAGE_TITLE,$P as TUTORIAL_DEFAULT_TITLE,eF as TUTORIAL_VIM_TITLE,tF as extensionsPageOutline,nF as tutorialOutline}from"../../../chunks/app-BCR5Zu-R.js";
+export{QP as EXTENSIONS_PAGE_TITLE,$P as TUTORIAL_DEFAULT_TITLE,eF as TUTORIAL_VIM_TITLE,tF as extensionsPageOutline,nF as tutorialOutline}from"../../../chunks/app-Cto-8ri4.js";

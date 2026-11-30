@@ -1,1 +1,1 @@
-export{vw as createAttachmentCleanerIO,yw as listMediaBlocks,bw as listWorkspaceObjects}from"../../../chunks/app-BCR5Zu-R.js";
+export{vw as createAttachmentCleanerIO,yw as listMediaBlocks,bw as listWorkspaceObjects}from"../../../chunks/app-Cto-8ri4.js";

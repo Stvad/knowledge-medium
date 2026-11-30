@@ -1,1 +1,1 @@
-export{BF as commandPaletteToggle}from"../../../chunks/app-BCR5Zu-R.js";
+export{BF as commandPaletteToggle}from"../../../chunks/app-Cto-8ri4.js";

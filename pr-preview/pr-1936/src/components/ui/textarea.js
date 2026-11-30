@@ -1,1 +1,1 @@
-export{t as Textarea}from"../../../chunks/textarea-B0tVGoTh.js";
+export{t as Textarea}from"../../../chunks/textarea-2CwSQVwr.js";

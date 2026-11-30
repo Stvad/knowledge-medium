@@ -1,1 +1,1 @@
-export{oc as ROW_CAP,sc as canAddRow,cc as rowPropertyNames,lc as rowQuery,uc as useColumns,dc as useRowIds,fc as useViewIds,pc as viewQuery}from"../../../chunks/app-BCR5Zu-R.js";
+export{oc as ROW_CAP,sc as canAddRow,cc as rowPropertyNames,lc as rowQuery,uc as useColumns,dc as useRowIds,fc as useViewIds,pc as viewQuery}from"../../../chunks/app-Cto-8ri4.js";

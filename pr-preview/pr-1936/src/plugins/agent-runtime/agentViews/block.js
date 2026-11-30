@@ -1,1 +1,1 @@
-export{Xy as buildBlockView,Zy as renderBlockView}from"../../../../chunks/app-BCR5Zu-R.js";
+export{Xy as buildBlockView,Zy as renderBlockView}from"../../../../chunks/app-Cto-8ri4.js";

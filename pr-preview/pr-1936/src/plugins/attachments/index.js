@@ -1,1 +1,1 @@
-export{fw as attachmentsPlugin}from"../../../chunks/app-BCR5Zu-R.js";
+export{fw as attachmentsPlugin}from"../../../chunks/app-Cto-8ri4.js";

@@ -1,1 +1,1 @@
-export{vE as videoPlayerMarkdownExtension}from"../../../chunks/app-BCR5Zu-R.js";
+export{vE as videoPlayerMarkdownExtension}from"../../../chunks/app-Cto-8ri4.js";

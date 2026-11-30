@@ -1,1 +1,1 @@
-export{TB as bindBlockActionContext,EB as createSharedBlockActions,DB as enterEditMode,OB as extendSelectionDown,kB as extendSelectionUp,AB as requestEditorFocusIfEditing}from"../../chunks/app-BCR5Zu-R.js";
+export{TB as bindBlockActionContext,EB as createSharedBlockActions,DB as enterEditMode,OB as extendSelectionDown,kB as extendSelectionUp,AB as requestEditorFocusIfEditing}from"../../chunks/app-Cto-8ri4.js";

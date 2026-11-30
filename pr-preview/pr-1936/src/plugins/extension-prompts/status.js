@@ -1,1 +1,1 @@
-export{yL as extensionPromptDiagnosticContribution,bL as extensionPromptDiagnosticSource}from"../../../chunks/app-BCR5Zu-R.js";
+export{yL as extensionPromptDiagnosticContribution,bL as extensionPromptDiagnosticSource}from"../../../chunks/app-Cto-8ri4.js";

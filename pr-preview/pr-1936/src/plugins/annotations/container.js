@@ -1,1 +1,1 @@
-export{G4 as COMMENTS_PAGE_ALIAS,K4 as commentsPageBlockId,q4 as commentsPageSpec,J4 as getOrCreateCommentsPage}from"../../../chunks/app-BCR5Zu-R.js";
+export{G4 as COMMENTS_PAGE_ALIAS,K4 as commentsPageBlockId,q4 as commentsPageSpec,J4 as getOrCreateCommentsPage}from"../../../chunks/app-Cto-8ri4.js";

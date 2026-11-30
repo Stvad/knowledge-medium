@@ -1,1 +1,1 @@
-export{DX as usePropertySchemas}from"../../chunks/app-BCR5Zu-R.js";
+export{DX as usePropertySchemas}from"../../chunks/app-Cto-8ri4.js";
