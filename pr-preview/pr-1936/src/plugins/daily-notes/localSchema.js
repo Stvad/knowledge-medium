@@ -1,0 +1,1 @@
+export{I0 as dailyNotesLocalSchema}from"../../../chunks/app-BCR5Zu-R.js";

@@ -1,0 +1,1 @@
+export{NL as appUpdatePromptExtension}from"../../../chunks/app-BCR5Zu-R.js";

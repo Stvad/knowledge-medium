@@ -1,0 +1,1 @@
+export{wpt as getOrCreatePropertiesPage,Tpt as propertiesPageBlockId,Ept as propertiesPageSpec}from"../../chunks/app-BCR5Zu-R.js";

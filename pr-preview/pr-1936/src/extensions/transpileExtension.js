@@ -1,0 +1,1 @@
+export{qR as EXTENSION_BABEL_PRESETS,JR as extensionSourceFilename,YR as transpileExtension}from"../../chunks/app-BCR5Zu-R.js";

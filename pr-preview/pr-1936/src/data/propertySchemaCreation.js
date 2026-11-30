@@ -1,0 +1,1 @@
+export{MX as adoptOrCreatePropertySchema}from"../../chunks/app-BCR5Zu-R.js";

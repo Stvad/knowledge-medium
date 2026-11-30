@@ -1,0 +1,1 @@
+export{II as BlockEmbed}from"../../../chunks/app-BCR5Zu-R.js";

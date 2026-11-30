@@ -1,0 +1,1 @@
+export{o5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-BCR5Zu-R.js";

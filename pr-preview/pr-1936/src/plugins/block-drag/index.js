@@ -1,0 +1,1 @@
+export{CC as blockDragPlugin}from"../../../chunks/app-BCR5Zu-R.js";

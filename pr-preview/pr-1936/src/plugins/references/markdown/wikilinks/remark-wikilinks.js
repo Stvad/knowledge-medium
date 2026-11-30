@@ -1,0 +1,1 @@
+export{JS as remarkWikilinks}from"../../../../../chunks/app-BCR5Zu-R.js";

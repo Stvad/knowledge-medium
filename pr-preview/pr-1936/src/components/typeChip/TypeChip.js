@@ -1,0 +1,1 @@
+export{GI as TypeChip}from"../../../chunks/app-BCR5Zu-R.js";

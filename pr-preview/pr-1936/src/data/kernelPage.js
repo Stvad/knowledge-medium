@@ -1,0 +1,1 @@
+export{pft as getOrCreateKernelPage,mft as kernelPageBlockId}from"../../chunks/app-BCR5Zu-R.js";

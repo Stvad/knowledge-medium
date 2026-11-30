@@ -1,0 +1,1 @@
+export{xa as syncMetricsPlugin}from"../../../chunks/app-BCR5Zu-R.js";

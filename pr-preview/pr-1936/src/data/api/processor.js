@@ -1,0 +1,1 @@
+export{xvt as definePostCommitProcessor}from"../../../chunks/app-BCR5Zu-R.js";

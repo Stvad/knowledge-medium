@@ -1,0 +1,1 @@
+export{Wc as migratePropertiesToBlocksAction,Bc as propertiesMigrationPlugin}from"../../../chunks/app-BCR5Zu-R.js";

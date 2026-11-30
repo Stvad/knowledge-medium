@@ -1,0 +1,1 @@
+export{irt as KERNEL_PROCESSORS}from"../../../chunks/app-BCR5Zu-R.js";

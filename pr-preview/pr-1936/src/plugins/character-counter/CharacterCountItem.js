@@ -1,0 +1,1 @@
+export{Kn as characterCountItemContribution}from"../../../chunks/app-BCR5Zu-R.js";

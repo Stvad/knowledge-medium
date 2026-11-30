@@ -1,0 +1,1 @@
+export{pM as useAncestorCrumbs}from"../../chunks/app-BCR5Zu-R.js";

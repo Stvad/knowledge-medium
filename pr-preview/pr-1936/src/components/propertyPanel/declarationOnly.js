@@ -1,0 +1,1 @@
+export{dK as declarationOnlyDefinitionForName,fK as declarationOnlyStatusText}from"../../../chunks/app-BCR5Zu-R.js";

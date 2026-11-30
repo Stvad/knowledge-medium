@@ -1,0 +1,1 @@
+export{Qr as openExtensionsSettingsAction}from"../../../chunks/app-BCR5Zu-R.js";

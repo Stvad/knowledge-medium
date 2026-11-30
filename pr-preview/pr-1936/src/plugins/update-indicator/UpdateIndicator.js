@@ -1,0 +1,1 @@
+export{Ax as UpdateIndicator}from"../../../chunks/app-BCR5Zu-R.js";

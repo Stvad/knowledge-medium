@@ -1,0 +1,1 @@
+export{kpt as DerivedIdNamespaceUnavailableError,Apt as derivedIdNamespaceInTx,jpt as resolveDerivedIdNamespace}from"../../chunks/app-BCR5Zu-R.js";

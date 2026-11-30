@@ -1,0 +1,1 @@
+export{Xs as QueryText}from"../../../../chunks/app-BCR5Zu-R.js";

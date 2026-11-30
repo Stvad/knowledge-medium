@@ -1,0 +1,1 @@
+export{KS as wikilinkMarkdownExtension}from"../../../../../chunks/app-BCR5Zu-R.js";

@@ -1,0 +1,1 @@
+export{gW as ExtensionRenderBoundary}from"../../chunks/app-BCR5Zu-R.js";

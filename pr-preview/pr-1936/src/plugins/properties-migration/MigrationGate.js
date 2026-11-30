@@ -1,0 +1,1 @@
+export{Vc as MigrationGate}from"../../../chunks/app-BCR5Zu-R.js";

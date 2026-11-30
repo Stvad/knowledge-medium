@@ -1,0 +1,1 @@
+export{FX as appRuntimeUpdateEvent,IX as refreshAppRuntime}from"../../chunks/app-BCR5Zu-R.js";

@@ -1,0 +1,1 @@
+export{Sz as LazyBlockComponent}from"../../chunks/app-BCR5Zu-R.js";

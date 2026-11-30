@@ -1,0 +1,1 @@
+export{xv as extensionApiCatalog,Sv as extensionApiRuntimeExports}from"../../chunks/app-BCR5Zu-R.js";

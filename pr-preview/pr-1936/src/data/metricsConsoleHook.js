@@ -1,0 +1,1 @@
+export{wB as ensureMetricsConsoleHook}from"../../chunks/app-BCR5Zu-R.js";

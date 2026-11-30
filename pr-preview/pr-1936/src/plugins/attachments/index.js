@@ -1,0 +1,1 @@
+export{fw as attachmentsPlugin}from"../../../chunks/app-BCR5Zu-R.js";

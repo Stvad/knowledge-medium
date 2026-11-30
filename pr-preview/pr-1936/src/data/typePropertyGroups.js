@@ -1,0 +1,1 @@
+export{sK as typePropertyGroups}from"../../chunks/app-BCR5Zu-R.js";

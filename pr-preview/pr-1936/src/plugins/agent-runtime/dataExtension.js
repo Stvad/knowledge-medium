@@ -1,0 +1,1 @@
+export{i5 as agentRuntimeDataExtension}from"../../../chunks/app-BCR5Zu-R.js";

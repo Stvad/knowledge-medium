@@ -1,0 +1,1 @@
+export{Z$ as htmlDocumentDataExtension}from"../../../chunks/app-BCR5Zu-R.js";

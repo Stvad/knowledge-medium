@@ -1,0 +1,1 @@
+export{fM as BlockCrumbs}from"../../chunks/app-BCR5Zu-R.js";

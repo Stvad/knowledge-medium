@@ -1,0 +1,1 @@
+export{DQ as tablesDataExtension}from"../../../chunks/app-BCR5Zu-R.js";

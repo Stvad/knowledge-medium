@@ -1,0 +1,1 @@
+export{L$ as preferredSpanReplacement}from"../../../chunks/app-BCR5Zu-R.js";

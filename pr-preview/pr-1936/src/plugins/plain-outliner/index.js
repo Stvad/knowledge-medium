@@ -1,0 +1,1 @@
+export{dk as plainOutlinerPlugin}from"../../../chunks/app-BCR5Zu-R.js";

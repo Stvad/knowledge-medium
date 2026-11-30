@@ -1,0 +1,1 @@
+export{mL as editorAutocompleteExtension}from"../../chunks/app-BCR5Zu-R.js";

@@ -1,0 +1,1 @@
+export{IG as BlockProperties}from"../../chunks/app-BCR5Zu-R.js";

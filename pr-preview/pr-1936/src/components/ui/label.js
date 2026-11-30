@@ -1,0 +1,1 @@
+export{WM as Label}from"../../../chunks/app-BCR5Zu-R.js";

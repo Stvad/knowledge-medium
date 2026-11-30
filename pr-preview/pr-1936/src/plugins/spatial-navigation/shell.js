@@ -1,0 +1,1 @@
+export{ID as spatialNavigationShellDecorator}from"../../../chunks/app-BCR5Zu-R.js";

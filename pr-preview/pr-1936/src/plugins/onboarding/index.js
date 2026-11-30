@@ -1,0 +1,1 @@
+export{QP as EXTENSIONS_PAGE_TITLE,$P as TUTORIAL_DEFAULT_TITLE,eF as TUTORIAL_VIM_TITLE,YE as onboardingPlugin,ZP as seedTutorial}from"../../../chunks/app-BCR5Zu-R.js";

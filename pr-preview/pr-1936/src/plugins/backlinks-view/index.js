@@ -1,0 +1,1 @@
+export{Ix as backlinksViewPlugin}from"../../../chunks/app-BCR5Zu-R.js";

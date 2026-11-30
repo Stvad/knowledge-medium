@@ -1,0 +1,1 @@
+export{snt as kernelDataExtension}from"../../chunks/app-BCR5Zu-R.js";

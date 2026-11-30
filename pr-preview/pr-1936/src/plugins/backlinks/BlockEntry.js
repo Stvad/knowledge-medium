@@ -1,0 +1,1 @@
+export{lS as LazyBlockEntry}from"../../../chunks/app-BCR5Zu-R.js";

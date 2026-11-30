@@ -1,0 +1,1 @@
+export{vm as resolveDailyPage}from"../../../chunks/app-BCR5Zu-R.js";

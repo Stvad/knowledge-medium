@@ -1,0 +1,1 @@
+export{qS as Wikilink}from"../../../../../chunks/app-BCR5Zu-R.js";

@@ -1,0 +1,1 @@
+export{Vj as OPEN_RECENTS_ACTION_ID,kj as openRecentsAction,Aj as recentsHeaderItem,jj as recentsPlugin}from"../../../chunks/app-BCR5Zu-R.js";

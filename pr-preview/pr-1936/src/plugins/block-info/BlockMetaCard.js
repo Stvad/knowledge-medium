@@ -1,0 +1,1 @@
+export{Ox as BlockMetaCard}from"../../../chunks/app-BCR5Zu-R.js";
