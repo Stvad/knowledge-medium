@@ -156,30 +156,25 @@ export const FRAME_SCRIPT = `(function () {
   var createRange = proto.createRange
   var body = function () { return bodyOf.call(document) }
 
-  // A document that fits the tallest frame has nothing to scroll, since its frame
-  // grows to fit; a scrollbar there narrows it, and a document whose height
-  // follows its width then reports a height that overflows it at full width,
-  // so the scrollbar stays. Ahead of the source and at no specificity, so the
-  // source's own root overflow wins. Accepted: a document that is shorter when
-  // narrower and straddles the clamp flips between the two.
-  var fit = document.createElement('style')
-  document.head.appendChild(fit)
-  var scrolls = null
-  var setScrolls = function (value) {
-    if (value === scrolls) return
-    scrolls = value
-    fit.textContent = value ? '' : ':where(:root){overflow-y:hidden}'
-  }
+  // The document is measured as it is with no vertical scrollbar, since that is
+  // how it sits in a frame sized to it. Measured with one, a document whose
+  // height follows its width reports its narrowed height, overflows that frame
+  // at full width, and keeps a scrollbar with nothing to scroll. The sheet is on
+  // only while measuring, so the source's own scrollbars are untouched.
+  var unscrolled = document.createElement('style')
+  unscrolled.textContent = ':root{scrollbar-width:none!important}'
+  document.head.appendChild(unscrolled)
+  unscrolled.disabled = true
 
   var last = -1
   var report = function () {
     var root = body()
-    var html = rootOf.call(document)
-    var height = Math.max(html.getBoundingClientRect().height, root ? root.scrollHeight : 0)
-    setScrolls(height > ${MAX_FRAME_HEIGHT})
-    // With no vertical scrollbar to reach them, room for the horizontal one, or
-    // it covers the document's last pixels.
-    if (!scrolls) height += innerHeight - html.clientHeight
+    unscrolled.disabled = false
+    var height = Math.max(
+      rootOf.call(document).getBoundingClientRect().height,
+      root ? root.scrollHeight : 0
+    )
+    unscrolled.disabled = true
     if (height === last) return
     last = height
     post({type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)}, height: height})
