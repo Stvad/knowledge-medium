@@ -1,1 +1,0 @@
-export{mc as propertyRowsPlugin}from"../../../chunks/app-Cto-8ri4.js";

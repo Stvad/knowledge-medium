@@ -1,1 +1,0 @@
-export{MY as withMoveTransition}from"../../chunks/app-Cto-8ri4.js";

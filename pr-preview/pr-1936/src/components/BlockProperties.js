@@ -1,1 +1,0 @@
-export{IG as BlockProperties}from"../../chunks/app-Cto-8ri4.js";

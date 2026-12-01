@@ -1,1 +1,0 @@
-export{pg as confirmThreadDeletion}from"../../../chunks/app-Cto-8ri4.js";

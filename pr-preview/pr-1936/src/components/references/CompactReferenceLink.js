@@ -1,1 +1,0 @@
-export{rP as CompactReferenceLink}from"../../../chunks/app-Cto-8ri4.js";

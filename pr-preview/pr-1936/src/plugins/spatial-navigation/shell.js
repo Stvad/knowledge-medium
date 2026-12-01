@@ -1,1 +1,0 @@
-export{ID as spatialNavigationShellDecorator}from"../../../chunks/app-Cto-8ri4.js";

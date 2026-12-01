@@ -1,1 +1,0 @@
-export{wpt as getOrCreatePropertiesPage,Tpt as propertiesPageBlockId,Ept as propertiesPageSpec}from"../../chunks/app-Cto-8ri4.js";

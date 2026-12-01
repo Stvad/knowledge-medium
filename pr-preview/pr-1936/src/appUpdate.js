@@ -1,1 +1,0 @@
-export{WL as appUpdate,GL as useAppUpdateAvailable}from"../chunks/app-Cto-8ri4.js";

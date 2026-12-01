@@ -1,1 +1,0 @@
-export{IS as geoContentDecoratorContribution}from"../../../chunks/app-Cto-8ri4.js";

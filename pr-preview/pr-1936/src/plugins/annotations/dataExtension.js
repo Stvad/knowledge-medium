@@ -1,1 +1,0 @@
-export{u2 as annotationsDataExtension}from"../../../chunks/app-Cto-8ri4.js";

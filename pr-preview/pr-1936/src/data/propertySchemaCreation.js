@@ -1,1 +1,0 @@
-export{MX as adoptOrCreatePropertySchema}from"../../chunks/app-Cto-8ri4.js";

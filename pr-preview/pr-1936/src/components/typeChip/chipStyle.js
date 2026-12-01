@@ -1,1 +1,0 @@
-export{KI as chipStyle}from"../../../chunks/app-Cto-8ri4.js";

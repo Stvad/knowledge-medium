@@ -1,1 +1,0 @@
-export{CG as isFocalRender,wG as useIsFocalRender}from"../../chunks/app-Cto-8ri4.js";

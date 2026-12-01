@@ -1,1 +1,0 @@
-export{avt as SYSTEM_AUTHOR_PREFIX,ovt as isSystemAuthor,svt as systemAuthor}from"../../../chunks/app-Cto-8ri4.js";

@@ -1,1 +1,0 @@
-export{jk as getOrCreateShortcutsBlock,Mk as journalShortcutBlockId,Nk as shortcutsBlockId}from"../../../chunks/app-Cto-8ri4.js";

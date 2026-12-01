@@ -1,1 +1,0 @@
-export{Kl as dataIntegrityPlugin}from"../../../chunks/app-Cto-8ri4.js";

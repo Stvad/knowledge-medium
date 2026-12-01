@@ -1,1 +1,0 @@
-export{xG as defineVariant,SG as defineVariantFacet}from"../../chunks/app-Cto-8ri4.js";

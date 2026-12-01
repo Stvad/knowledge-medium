@@ -1,1 +1,0 @@
-export{TX as floatingAnchorFromRect,EX as useAnchoredFloating}from"../../../chunks/app-Cto-8ri4.js";

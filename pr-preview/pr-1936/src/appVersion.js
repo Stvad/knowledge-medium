@@ -1,1 +1,0 @@
-export{ld as appVersion}from"../chunks/app-Cto-8ri4.js";

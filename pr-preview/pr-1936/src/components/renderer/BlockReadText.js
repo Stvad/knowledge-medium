@@ -1,1 +1,0 @@
-export{sW as BlockReadText}from"../../../chunks/app-Cto-8ri4.js";

@@ -1,1 +1,0 @@
-export{rR as dispatchPointerAction,iR as setPointerActionDispatcher}from"../../chunks/app-Cto-8ri4.js";

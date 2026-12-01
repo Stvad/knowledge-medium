@@ -1,1 +1,0 @@
-export{SH as useIsMobile,CH as usePointerCoarse}from"../../chunks/app-Cto-8ri4.js";

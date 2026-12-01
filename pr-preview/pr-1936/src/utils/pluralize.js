@@ -1,1 +1,0 @@
-export{Prt as agree,Frt as pluralize}from"../../chunks/app-Cto-8ri4.js";

@@ -1,1 +1,0 @@
-export{HG as PropertyRow,UG as PropertyValueCell}from"../../../chunks/app-Cto-8ri4.js";

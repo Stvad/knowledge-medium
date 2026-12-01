@@ -1,1 +1,0 @@
-export{NL as appUpdatePromptExtension}from"../../../chunks/app-Cto-8ri4.js";

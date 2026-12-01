@@ -1,1 +1,0 @@
-export{o0 as matchCharTrigger}from"../../chunks/app-Cto-8ri4.js";

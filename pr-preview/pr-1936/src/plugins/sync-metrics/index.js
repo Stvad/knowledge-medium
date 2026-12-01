@@ -1,1 +1,0 @@
-export{xa as syncMetricsPlugin}from"../../../chunks/app-Cto-8ri4.js";

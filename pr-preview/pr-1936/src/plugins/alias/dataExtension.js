@@ -1,1 +1,0 @@
-export{C8 as aliasDataExtension}from"../../../chunks/app-Cto-8ri4.js";

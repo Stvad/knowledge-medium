@@ -1,1 +1,0 @@
-export{FA as mintCanary,IA as validateCanary}from"../../../chunks/app-Cto-8ri4.js";

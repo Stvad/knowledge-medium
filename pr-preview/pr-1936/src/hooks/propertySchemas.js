@@ -1,1 +1,0 @@
-export{DX as usePropertySchemas}from"../../chunks/app-Cto-8ri4.js";
