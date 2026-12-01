@@ -1,0 +1,1 @@
+export{Am as annotationsPlugin}from"../../../chunks/app-BnuHxU9e.js";

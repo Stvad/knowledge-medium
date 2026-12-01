@@ -1,0 +1,1 @@
+export{smt as deriveWorkspaceIdNamespace}from"../../../chunks/app-BnuHxU9e.js";

@@ -1,0 +1,1 @@
+export{xvt as definePostCommitProcessor}from"../../../chunks/app-BnuHxU9e.js";
