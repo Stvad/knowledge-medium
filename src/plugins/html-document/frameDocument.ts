@@ -156,13 +156,25 @@ export const FRAME_SCRIPT = `(function () {
   var createRange = proto.createRange
   var body = function () { return bodyOf.call(document) }
 
+  // The document is measured as it is with no vertical scrollbar, since that is
+  // how it sits in a frame sized to it. Measured with one, a document whose
+  // height follows its width reports its narrowed height, overflows that frame
+  // at full width, and keeps a scrollbar with nothing to scroll. The sheet is on
+  // only while measuring, so the source's own scrollbars are untouched.
+  var unscrolled = document.createElement('style')
+  unscrolled.textContent = ':root{scrollbar-width:none!important}'
+  document.head.appendChild(unscrolled)
+  unscrolled.disabled = true
+
   var last = -1
   var report = function () {
     var root = body()
+    unscrolled.disabled = false
     var height = Math.max(
       rootOf.call(document).getBoundingClientRect().height,
       root ? root.scrollHeight : 0
     )
+    unscrolled.disabled = true
     if (height === last) return
     last = height
     post({type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)}, height: height})

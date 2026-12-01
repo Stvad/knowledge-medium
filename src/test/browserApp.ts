@@ -15,9 +15,16 @@ export const APP_COLD_BOOT_WAIT_MS = 150_000
 export const APP_WARM_UP_TIMEOUT_MS = 300_000
 
 /** Full Chromium, not Playwright's default headless shell: the shell isolates no
- *  frames and has no prerender, so it hides what a real Chrome does. */
-export const launchChromium = (args: readonly string[] = []): Promise<Browser> =>
-  chromium.launch({headless: true, channel: 'chromium', args: [...args]})
+ *  frames and has no prerender, so it hides what a real Chrome does.
+ *  `scrollbars` keeps the classic scrollbars, which take width from what they
+ *  scroll; Playwright hides them in headless mode. */
+export const launchChromium = (args: readonly string[] = [], {scrollbars = false} = {}): Promise<Browser> =>
+  chromium.launch({
+    headless: true,
+    channel: 'chromium',
+    args: [...args],
+    ignoreDefaultArgs: scrollbars ? ['--hide-scrollbars'] : [],
+  })
 
 export interface OpenAppOptions {
   /** The local-only identity the page signs in as. */
