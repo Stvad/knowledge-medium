@@ -1,1 +1,1 @@
-export{IG as BlockProperties}from"../../chunks/app-B38jZblu.js";
+export{IG as BlockProperties}from"../../chunks/app-okXTTBYz.js";

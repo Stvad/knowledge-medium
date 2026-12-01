@@ -1,1 +1,1 @@
-export{wv as extensionsOverridesProp,Tv as extensionsPrefsType,Br as extensionsSettingsPlugin}from"../../../chunks/app-B38jZblu.js";
+export{wv as extensionsOverridesProp,Tv as extensionsPrefsType,Br as extensionsSettingsPlugin}from"../../../chunks/app-okXTTBYz.js";

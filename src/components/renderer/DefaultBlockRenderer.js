@@ -1,1 +1,1 @@
-export{IV as BlockFrame,LV as BulletDot,RV as DefaultBlockLayout,zV as DefaultBlockRenderer}from"../../../chunks/app-B38jZblu.js";
+export{IV as BlockFrame,LV as BulletDot,RV as DefaultBlockLayout,zV as DefaultBlockRenderer}from"../../../chunks/app-okXTTBYz.js";
