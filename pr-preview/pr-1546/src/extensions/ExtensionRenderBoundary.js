@@ -1,1 +1,0 @@
-export{DF as ExtensionRenderBoundary}from"../../chunks/app-BGWFrtUY.js";

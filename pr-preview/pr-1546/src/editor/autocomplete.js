@@ -1,1 +1,0 @@
-export{qj as editorAutocompleteExtension}from"../../chunks/app-BGWFrtUY.js";

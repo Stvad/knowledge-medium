@@ -1,1 +1,0 @@
-export{lA as SWIPE_QUICK_ACTIONS_GESTURE_ID,uA as SWIPE_TRIGGER_PX,dA as swipeRecognizer}from"../../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{ev as Wikilink}from"../../../../../chunks/app-BGWFrtUY.js";

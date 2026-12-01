@@ -1,1 +1,0 @@
-export{RU as staticDataExtensions}from"../../chunks/app-BGWFrtUY.js";

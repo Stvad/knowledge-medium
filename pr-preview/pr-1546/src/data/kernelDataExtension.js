@@ -1,1 +1,0 @@
-export{G0 as kernelDataExtension}from"../../chunks/app-BGWFrtUY.js";

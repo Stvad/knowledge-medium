@@ -1,1 +1,0 @@
-export{Sot as CHANGE_SCOPE_POLICIES,Cot as ChangeScope,wot as isChangeScope,Tot as policyForScope,Eot as scopeAllowedInReadOnly,Dot as scopeIsUndoable,Oot as scopePoliciesEquivalent,kot as scopeUploadsToServer,Aot as sourceForScope}from"../../../chunks/app-BGWFrtUY.js";

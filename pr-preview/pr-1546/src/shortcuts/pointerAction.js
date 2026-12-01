@@ -1,1 +1,0 @@
-export{PM as dispatchPointerAction,FM as setPointerActionDispatcher}from"../../chunks/app-BGWFrtUY.js";

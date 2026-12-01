@@ -1,1 +1,0 @@
-export{Cat as SYSTEM_AUTHOR_PREFIX,wat as isSystemAuthor,Tat as systemAuthor}from"../../../chunks/app-BGWFrtUY.js";

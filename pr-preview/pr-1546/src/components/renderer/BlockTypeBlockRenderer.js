@@ -1,1 +1,0 @@
-export{DP as BlockTypeBlockRenderer,OP as BlockTypeContentRenderer,kP as writeBlockTypeLabel}from"../../../chunks/app-BGWFrtUY.js";

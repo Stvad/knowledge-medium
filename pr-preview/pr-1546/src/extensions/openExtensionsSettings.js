@@ -1,1 +1,0 @@
-export{eP as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,tP as openExtensionsSettings}from"../../chunks/app-BGWFrtUY.js";

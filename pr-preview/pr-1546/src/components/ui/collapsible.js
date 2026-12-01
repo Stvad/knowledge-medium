@@ -1,1 +1,0 @@
-"use client";export{uR as Collapsible,dR as CollapsibleContent,fR as CollapsibleTrigger}from"../../../chunks/app-BGWFrtUY.js";

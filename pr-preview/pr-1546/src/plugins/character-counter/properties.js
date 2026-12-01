@@ -1,1 +1,0 @@
-export{MJ as charLimitProp,NJ as charProfileProp,PJ as charScopeProp}from"../../../chunks/app-BGWFrtUY.js";

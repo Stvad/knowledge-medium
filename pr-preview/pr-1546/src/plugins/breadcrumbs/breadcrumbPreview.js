@@ -1,1 +1,0 @@
-export{WC as getBreadcrumbContentPreview}from"../../../chunks/app-BGWFrtUY.js";

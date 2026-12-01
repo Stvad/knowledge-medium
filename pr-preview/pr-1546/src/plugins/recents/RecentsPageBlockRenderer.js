@@ -1,1 +1,0 @@
-export{gE as RecentsList,_E as RecentsPageBlockRenderer}from"../../../chunks/app-BGWFrtUY.js";

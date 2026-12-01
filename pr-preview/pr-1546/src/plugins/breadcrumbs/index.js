@@ -1,1 +1,0 @@
-export{KC as BreadcrumbList,UC as BreadcrumbRenderer,GC as Breadcrumbs,HC as PromotableBreadcrumbList,RC as breadcrumbRendererContribution,zC as breadcrumbRendererExtension,BC as breadcrumbsPlugin,WC as getBreadcrumbContentPreview,VC as usePromotableBreadcrumb}from"../../../chunks/app-BGWFrtUY.js";

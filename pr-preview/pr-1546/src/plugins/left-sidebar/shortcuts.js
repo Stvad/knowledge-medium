@@ -1,1 +1,0 @@
-export{mw as getOrCreateShortcutsBlock,hw as journalShortcutBlockId,gw as shortcutsBlockId}from"../../../chunks/app-BGWFrtUY.js";

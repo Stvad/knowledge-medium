@@ -1,1 +1,0 @@
-export{uM as appUpdatePromptExtension}from"../../../chunks/app-BGWFrtUY.js";

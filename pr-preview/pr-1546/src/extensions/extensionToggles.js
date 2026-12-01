@@ -1,1 +1,0 @@
-export{tN as extensionDisplayName,nN as extensionName,rN as userExtensionShellToggle,iN as userExtensionToggle}from"../../chunks/app-BGWFrtUY.js";

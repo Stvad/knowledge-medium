@@ -1,1 +1,0 @@
-export{KC as BreadcrumbList}from"../../../chunks/app-BGWFrtUY.js";

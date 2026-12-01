@@ -1,1 +1,0 @@
-export{Sm as authorIdOf}from"../../../chunks/app-BGWFrtUY.js";

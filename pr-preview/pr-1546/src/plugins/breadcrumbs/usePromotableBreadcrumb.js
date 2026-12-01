@@ -1,1 +1,0 @@
-export{VC as usePromotableBreadcrumb}from"../../../chunks/app-BGWFrtUY.js";

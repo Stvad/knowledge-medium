@@ -1,1 +1,0 @@
-export{yF as useIsMobile,bF as usePointerCoarse}from"../../chunks/app-BGWFrtUY.js";

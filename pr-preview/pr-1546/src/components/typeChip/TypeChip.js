@@ -1,1 +1,0 @@
-export{QA as TypeChip}from"../../../chunks/app-BGWFrtUY.js";

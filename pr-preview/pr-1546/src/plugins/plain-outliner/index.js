@@ -1,1 +1,0 @@
-export{qC as plainOutlinerPlugin}from"../../../chunks/app-BGWFrtUY.js";

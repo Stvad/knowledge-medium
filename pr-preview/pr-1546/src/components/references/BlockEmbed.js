@@ -1,1 +1,0 @@
-export{UA as BlockEmbed}from"../../../chunks/app-BGWFrtUY.js";

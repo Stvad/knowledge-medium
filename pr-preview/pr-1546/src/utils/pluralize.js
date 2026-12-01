@@ -1,1 +1,0 @@
-export{p4 as agree,m4 as pluralize}from"../../chunks/app-BGWFrtUY.js";

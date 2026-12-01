@@ -1,1 +1,0 @@
-export{md as confirmThreadDeletion}from"../../../chunks/app-BGWFrtUY.js";

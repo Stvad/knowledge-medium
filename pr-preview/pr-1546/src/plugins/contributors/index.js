@@ -1,1 +1,0 @@
-export{Uf as contributorsPlugin}from"../../../chunks/app-BGWFrtUY.js";

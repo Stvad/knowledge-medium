@@ -1,1 +1,0 @@
-export{aM as approveExtensionHere}from"../../chunks/app-BGWFrtUY.js";

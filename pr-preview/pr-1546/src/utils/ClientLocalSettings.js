@@ -1,1 +1,0 @@
-export{GM as ClientLocalSettings,KM as clientLocalSettings}from"../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{kat as defineQuery}from"../../../chunks/app-BGWFrtUY.js";

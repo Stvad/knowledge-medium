@@ -1,1 +1,0 @@
-export{mR as BlockProperties}from"../../chunks/app-BGWFrtUY.js";

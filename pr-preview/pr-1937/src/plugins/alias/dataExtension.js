@@ -1,1 +1,0 @@
-export{C8 as aliasDataExtension}from"../../../chunks/app-BnuHxU9e.js";

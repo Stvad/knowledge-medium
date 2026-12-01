@@ -1,1 +1,0 @@
-export{AJ as CHAR_COUNTER_TYPE,un as RAW_CHARACTER_COUNT_PROFILE_ID,fn as charCountDisplay,MJ as charLimitProp,NJ as charProfileProp,PJ as charScopeProp,dn as characterCountProfilesFacet,cn as characterCounterPlugin}from"../../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{gU as SuspenseFallback}from"../../../chunks/app-BGWFrtUY.js";

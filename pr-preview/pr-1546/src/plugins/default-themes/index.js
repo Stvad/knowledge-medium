@@ -1,1 +1,0 @@
-export{cE as DEFAULT_THEME_ID_DARK,lE as DEFAULT_THEME_ID_LIGHT,qT as defaultThemeContributions,KT as defaultThemesPlugin}from"../../../chunks/app-BGWFrtUY.js";

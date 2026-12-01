@@ -1,1 +1,0 @@
-export{Xj as ExtensionPromptSurface,Zj as extensionPromptsExtension}from"../../../chunks/app-BGWFrtUY.js";

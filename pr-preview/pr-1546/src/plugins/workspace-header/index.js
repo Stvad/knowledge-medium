@@ -1,1 +1,0 @@
-export{QC as WorkspaceSwitcherSidebarSection,$C as pendingInvitationsHeaderItem,ew as workspaceHeaderPlugin,tw as workspaceSwitcherSidebarSection}from"../../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{Zk as CommandPaletteHeaderItem}from"../../../chunks/app-BGWFrtUY.js";

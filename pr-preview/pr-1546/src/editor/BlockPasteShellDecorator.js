@@ -1,1 +1,0 @@
-export{Lj as BlockPasteShellDecorator,Rj as blockPasteShellDecorator}from"../../chunks/app-BGWFrtUY.js";

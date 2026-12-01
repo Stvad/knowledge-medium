@@ -1,1 +1,0 @@
-export{kJ as characterCounterDataExtension}from"../../../chunks/app-BGWFrtUY.js";

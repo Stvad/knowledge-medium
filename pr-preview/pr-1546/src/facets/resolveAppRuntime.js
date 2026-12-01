@@ -1,1 +1,0 @@
-export{qM as resolveAppRuntime,JM as resolveAppRuntimeSync}from"../../chunks/app-BGWFrtUY.js";

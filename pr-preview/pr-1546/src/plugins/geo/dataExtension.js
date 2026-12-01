@@ -1,1 +1,0 @@
-export{DG as geoDataExtension}from"../../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{BR as declarationOnlyDefinitionForName,VR as declarationOnlyStatusText}from"../../../chunks/app-BGWFrtUY.js";

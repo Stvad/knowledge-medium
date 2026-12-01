@@ -1,1 +1,0 @@
-export{OA as DEFAULT_QUICK_ACTION_ITEMS,kA as SWIPE_RIGHT_BLOCK_ACTION_ID,AA as isQuickActionItem,jA as quickActionItemsFacet}from"../../../chunks/app-BGWFrtUY.js";

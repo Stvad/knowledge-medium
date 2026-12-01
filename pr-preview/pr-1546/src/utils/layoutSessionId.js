@@ -1,1 +1,0 @@
-export{iet as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,aet as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,oet as __resetLayoutSessionIdForTesting,set as getLayoutSessionId,cet as isInstalledAppDisplayMode,let as readOrCreateLayoutSessionId}from"../../chunks/app-BGWFrtUY.js";

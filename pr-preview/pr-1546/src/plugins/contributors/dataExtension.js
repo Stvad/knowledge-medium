@@ -1,1 +1,0 @@
-export{fJ as contributorProfilesQueryExtension,pJ as contributorsDataExtension}from"../../../chunks/app-BGWFrtUY.js";

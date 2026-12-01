@@ -1,1 +1,0 @@
-export{pO as dailyDateWikilinkDecorator}from"../../../chunks/app-BGWFrtUY.js";

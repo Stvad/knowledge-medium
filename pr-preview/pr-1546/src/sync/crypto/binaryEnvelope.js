@@ -1,1 +1,0 @@
-export{rT as BINARY_ENVELOPE_MAGIC,iT as BINARY_ENVELOPE_MIN_BYTES,aT as BINARY_ENVELOPE_OVERHEAD_BYTES,oT as BINARY_MAGIC_BYTES,sT as decodeBinaryEnvelope,cT as encodeBinaryEnvelope,lT as hasBinaryEnvelopeMagic}from"../../../chunks/app-BGWFrtUY.js";

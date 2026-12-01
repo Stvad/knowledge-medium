@@ -1,1 +1,0 @@
-export{xM as appUpdate,SM as useAppUpdateAvailable}from"../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{BP as GESTURE_ACTIVE,VP as GESTURE_CANCEL,HP as GESTURE_IDLE,UP as TOUCH_HOLD_MS,WP as TOUCH_SLOP_PX,GP as continuousGestureRecognizersFacet,KP as createBlockGestureController,qP as enabledTouchAction,JP as suppressNextClick,YP as unionTouchAction,XP as useContinuousGestures}from"../../chunks/app-BGWFrtUY.js";

@@ -1,1 +1,0 @@
-export{sJ as annotationMarginOpenProp}from"../../../chunks/app-BGWFrtUY.js";

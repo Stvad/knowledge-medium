@@ -1,1 +1,0 @@
-export{pk as openKeybindingsSettingsAction}from"../../../chunks/app-BGWFrtUY.js";

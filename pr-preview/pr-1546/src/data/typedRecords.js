@@ -1,1 +1,0 @@
-export{Bm as adoptTypedBlock,Vm as createTypedChild,znt as derivedBlockId,Hm as getOrCreateTypedChild}from"../../chunks/app-BGWFrtUY.js";

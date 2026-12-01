@@ -1,1 +1,0 @@
-export{kT as usePendingInvitations}from"../../chunks/app-BGWFrtUY.js";
