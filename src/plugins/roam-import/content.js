@@ -1,1 +1,1 @@
-export{xm as applyHeading,Sm as collectContentRefUids,Cm as rewriteRoamContent,wm as rewriteRoamHashtags}from"../../../chunks/app-2xvdAiwW.js";
+export{xm as applyHeading,Sm as collectContentRefUids,Cm as rewriteRoamContent,wm as rewriteRoamHashtags}from"../../../chunks/app-B38jZblu.js";

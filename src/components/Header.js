@@ -1,1 +1,1 @@
-export{Gz as Header}from"../../chunks/app-2xvdAiwW.js";
+export{Gz as Header}from"../../chunks/app-B38jZblu.js";

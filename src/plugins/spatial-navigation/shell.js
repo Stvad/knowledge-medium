@@ -1,1 +1,1 @@
-export{ID as spatialNavigationShellDecorator}from"../../../chunks/app-2xvdAiwW.js";
+export{ID as spatialNavigationShellDecorator}from"../../../chunks/app-B38jZblu.js";

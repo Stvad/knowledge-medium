@@ -1,1 +1,1 @@
-export{v3 as CHOOSE_CONTRIBUTOR_MESSAGE,y3 as contributorAttributionProcessor}from"../../../chunks/app-2xvdAiwW.js";
+export{v3 as CHOOSE_CONTRIBUTOR_MESSAGE,y3 as contributorAttributionProcessor}from"../../../chunks/app-B38jZblu.js";

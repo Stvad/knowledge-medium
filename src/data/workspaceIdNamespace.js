@@ -1,1 +1,1 @@
-export{kpt as DerivedIdNamespaceUnavailableError,Apt as derivedIdNamespaceInTx,jpt as resolveDerivedIdNamespace}from"../../chunks/app-2xvdAiwW.js";
+export{kpt as DerivedIdNamespaceUnavailableError,Apt as derivedIdNamespaceInTx,jpt as resolveDerivedIdNamespace}from"../../chunks/app-B38jZblu.js";

@@ -1,1 +1,1 @@
-export{hU as BlockEditor}from"../../chunks/app-2xvdAiwW.js";
+export{hU as BlockEditor}from"../../chunks/app-B38jZblu.js";

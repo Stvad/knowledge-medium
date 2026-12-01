@@ -1,1 +1,1 @@
-export{Ir as KeyCaptureInput}from"../../../chunks/app-2xvdAiwW.js";
+export{Ir as KeyCaptureInput}from"../../../chunks/app-B38jZblu.js";

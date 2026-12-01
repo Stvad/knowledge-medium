@@ -1,1 +1,1 @@
-export{Ant as loadTypeIdsByBlock}from"../../chunks/app-2xvdAiwW.js";
+export{Ant as loadTypeIdsByBlock}from"../../chunks/app-B38jZblu.js";
