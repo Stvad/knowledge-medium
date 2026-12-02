@@ -1,1 +1,1 @@
-export{Ok as LeftSidebar,kk as LeftSidebarCoreSection,Ak as LeftSidebarShortcutsSection}from"../../../chunks/app-tT8AwadN.js";
+export{kk as LeftSidebar,Ak as LeftSidebarCoreSection,jk as LeftSidebarShortcutsSection}from"../../../chunks/app-DA23AA8y.js";

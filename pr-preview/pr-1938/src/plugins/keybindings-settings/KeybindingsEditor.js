@@ -1,1 +1,1 @@
-export{Fr as KeybindingsEditor}from"../../../chunks/app-tT8AwadN.js";
+export{Ir as KeybindingsEditor}from"../../../chunks/app-DA23AA8y.js";

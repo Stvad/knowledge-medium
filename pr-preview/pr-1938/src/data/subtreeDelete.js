@@ -1,1 +1,1 @@
-export{Nat as deleteSubtreeAnnouncedInTx,Pat as deleteSubtreeInTx}from"../../chunks/app-tT8AwadN.js";
+export{Pat as deleteSubtreeAnnouncedInTx,Fat as deleteSubtreeInTx}from"../../chunks/app-DA23AA8y.js";

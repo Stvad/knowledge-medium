@@ -1,1 +1,1 @@
-export{xL as extensionPromptStore,SL as pendingExtensionPrompts}from"../../../chunks/app-tT8AwadN.js";
+export{SL as extensionPromptStore,CL as pendingExtensionPrompts}from"../../../chunks/app-DA23AA8y.js";

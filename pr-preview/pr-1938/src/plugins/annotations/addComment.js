@@ -1,1 +1,1 @@
-export{fy as addComment,py as anchorForQuote,my as suggestedContent}from"../../../chunks/app-tT8AwadN.js";
+export{py as addComment,my as anchorForQuote,hy as suggestedContent}from"../../../chunks/app-DA23AA8y.js";

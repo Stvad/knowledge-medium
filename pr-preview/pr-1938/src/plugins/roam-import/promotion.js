@@ -1,1 +1,1 @@
-export{Pp as computePromotedFromChildren,Fp as detectInlineAttribute}from"../../../chunks/app-tT8AwadN.js";
+export{Fp as computePromotedFromChildren,Ip as detectInlineAttribute}from"../../../chunks/app-DA23AA8y.js";

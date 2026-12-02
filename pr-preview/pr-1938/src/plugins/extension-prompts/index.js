@@ -1,1 +1,1 @@
-export{_L as ExtensionPromptSurface,vL as extensionPromptsExtension}from"../../../chunks/app-tT8AwadN.js";
+export{vL as ExtensionPromptSurface,yL as extensionPromptsExtension}from"../../../chunks/app-DA23AA8y.js";

@@ -1,1 +1,1 @@
-export{sh as COMMENT_MOVE_CONTEXT,ch as OWN_THREAD_ACTION_ID,lh as RETARGET_COMMENT_ACTION_ID,uh as commentMoveActions,dh as commentMoveActivation,fh as commentMoveContext}from"../../../chunks/app-tT8AwadN.js";
+export{ch as COMMENT_MOVE_CONTEXT,lh as OWN_THREAD_ACTION_ID,uh as RETARGET_COMMENT_ACTION_ID,dh as commentMoveActions,fh as commentMoveActivation,ph as commentMoveContext}from"../../../chunks/app-DA23AA8y.js";

@@ -1,1 +1,1 @@
-export{sl as DbMirrorSettingsDialog}from"../../../chunks/app-tT8AwadN.js";
+export{cl as DbMirrorSettingsDialog}from"../../../chunks/app-DA23AA8y.js";
