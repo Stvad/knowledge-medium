@@ -4,6 +4,7 @@ import {
   CLEAR_SELECTION_MESSAGE_TYPE,
   documentWindowOf,
   FRAME_SANDBOX,
+  INITIAL_FRAME_HEIGHT,
   MARKS_MESSAGE_TYPE,
   NO_MARKS,
   readFrameReport,
@@ -12,8 +13,6 @@ import {
   type FrameSelection,
 } from './frameDocument.ts'
 import {useFrameThemeCss} from './frameTheme.ts'
-
-const INITIAL_FRAME_HEIGHT = 150
 
 export interface HtmlFrameHandle {
   clearSelection: () => void

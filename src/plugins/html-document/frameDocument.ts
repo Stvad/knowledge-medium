@@ -55,6 +55,8 @@ export const framePolicy = (reporterNonce: string | null): string => [
 ].join('; ')
 
 export const MIN_FRAME_HEIGHT = 24
+/** Until the document first reports. */
+export const INITIAL_FRAME_HEIGHT = 150
 /** Past this a document scrolls inside its box. */
 export const MAX_FRAME_HEIGHT = 4000
 
@@ -156,12 +158,13 @@ export const FRAME_SCRIPT = `(function () {
   var createRange = proto.createRange
   var body = function () { return bodyOf.call(document) }
 
-  // A frame sized to the document shows no vertical scrollbar until the document
-  // outgrows the clamp, so it is measured without one too. A scrollbar narrows a
-  // document whose height follows its width; one it got at any point, such as
-  // while its frame was still short, would leave it taller than the frame sized
-  // to it, and so keep a scrollbar no new height would remove. Its overflow is
-  // left alone, so content the height leaves out still scrolls, without a bar.
+  // A frame sized to the document shows no scrollbar until the document outgrows
+  // the clamp, and the document is measured without one. Narrowed by a bar, a
+  // document whose height follows its width can outgrow the frame sized to it,
+  // and the bar would never go away. Past the clamp the frame scrolls, so the
+  // sheet is off; it is switched on to measure, or a document could not come
+  // back under the clamp. Its overflow is left alone: content its height leaves
+  // out, or too wide for the frame, still scrolls, without a bar.
   var unscrolled = document.createElement('style')
   unscrolled.textContent = ':root{scrollbar-width:none!important}'
   document.head.appendChild(unscrolled)
