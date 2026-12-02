@@ -1,1 +1,0 @@
-export{cnt as kernelDataExtension}from"../../chunks/app-DA23AA8y.js";

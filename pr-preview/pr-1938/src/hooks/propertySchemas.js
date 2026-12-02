@@ -1,1 +1,0 @@
-export{OX as usePropertySchemas}from"../../chunks/app-DA23AA8y.js";

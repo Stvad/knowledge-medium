@@ -1,1 +1,0 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-DA23AA8y.js";

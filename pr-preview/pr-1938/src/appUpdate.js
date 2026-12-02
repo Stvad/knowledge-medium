@@ -1,1 +1,0 @@
-export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-DA23AA8y.js";

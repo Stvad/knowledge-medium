@@ -1,1 +1,0 @@
-export{fy as authorIdOf}from"../../../chunks/app-DA23AA8y.js";

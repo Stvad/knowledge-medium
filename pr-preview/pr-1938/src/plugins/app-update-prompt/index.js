@@ -1,1 +1,0 @@
-export{PL as appUpdatePromptExtension}from"../../../chunks/app-DA23AA8y.js";

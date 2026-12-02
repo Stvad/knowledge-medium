@@ -1,1 +1,0 @@
-export{rn as staticAppExtensions}from"../../chunks/app-DA23AA8y.js";

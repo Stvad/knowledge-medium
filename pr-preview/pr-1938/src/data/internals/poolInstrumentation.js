@@ -1,1 +1,0 @@
-export{X5 as instrumentAdapter}from"../../../chunks/app-DA23AA8y.js";

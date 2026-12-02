@@ -1,1 +1,0 @@
-export{or as birthdayPlugin}from"../../../chunks/app-DA23AA8y.js";

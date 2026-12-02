@@ -1,1 +1,0 @@
-export{VZ as omnilinerNamespace}from"../../chunks/app-DA23AA8y.js";
