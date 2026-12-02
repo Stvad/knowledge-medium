@@ -1,1 +1,1 @@
-export{FS as pickCurrentLocation}from"../../../chunks/app-okXTTBYz.js";
+export{IS as pickCurrentLocation}from"../../../chunks/app-DSprsoSj.js";

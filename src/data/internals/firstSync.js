@@ -1,1 +1,1 @@
-export{frt as onFirstSync,prt as onSyncSettled}from"../../../chunks/app-okXTTBYz.js";
+export{prt as onFirstSync,mrt as onSyncSettled}from"../../../chunks/app-DSprsoSj.js";

@@ -1,1 +1,1 @@
-export{rC as blockrefCompletionSource}from"../../chunks/app-okXTTBYz.js";
+export{iC as blockrefCompletionSource}from"../../chunks/app-DSprsoSj.js";

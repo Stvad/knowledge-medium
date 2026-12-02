@@ -1,1 +1,1 @@
-export{Uz as usePanelLayoutProjection}from"../../chunks/app-okXTTBYz.js";
+export{Wz as usePanelLayoutProjection}from"../../chunks/app-DSprsoSj.js";
