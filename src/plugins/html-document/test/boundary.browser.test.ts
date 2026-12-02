@@ -617,13 +617,48 @@ describe.each(selectedEngines())('%s', engine => {
         await untilViewport({scrollbar: 0, height: width * 2, overflows: false})
       })
 
+      // Narrowed by a scrollbar it wraps onto more rows, so a scrollbar it gets
+      // at any point has something to scroll, and stays.
+      describe('a document that grows as it narrows', () => {
+        const mountWrapping = async () => {
+          const width = await host.page.locator('#mount').evaluate(mount => mount.getBoundingClientRect().width)
+          const tile = `<div style="width:${width / 4}px;height:50px"></div>`
+          await mount(host, 'sandboxed', `${NO_MARGIN}<div style="display:flex;flex-wrap:wrap">${tile.repeat(16)}</div>`)
+        }
+
+        it('gets no scrollbar from the short frame it starts in', async () => {
+          await mountWrapping()
+          await untilViewport({scrollbar: 0, height: 200, overflows: false})
+        })
+
+        it('keeps no scrollbar after its overflow comes and goes', async () => {
+          await mountWrapping()
+          await untilViewport({scrollbar: 0, height: 200, overflows: false})
+          await documentFrame(host).locator('html').evaluate(async root => {
+            const tall = document.createElement('div')
+            tall.style.cssText = 'position:absolute;top:0;width:1px;height:1000px'
+            document.body.append(tall)
+            void root.clientWidth
+            await new Promise(requestAnimationFrame)
+            await new Promise(requestAnimationFrame)
+            tall.remove()
+          })
+          await untilViewport({scrollbar: 0, height: 200, overflows: false})
+        })
+      })
+
       // Out of flow, so its height is not the document's, but still in reach.
       it('scrolls to content the document\'s height leaves out', async () => {
         await mount(host, 'sandboxed', `${NO_MARGIN}<div style="height:100px"></div><div style="position:absolute;top:0;height:900px;width:10px"></div>`)
         await untilHeight(100)
-        const {overflows, scrollbar} = await viewport()
-        expect(overflows).toBe(true)
-        expect(scrollbar).toBeGreaterThan(0)
+        expect(await viewport()).toEqual({scrollbar: 0, height: 100, overflows: true})
+        const box = await host.page.locator('#mount iframe').boundingBox()
+        if (!box) throw new Error('frame has no box')
+        await host.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await host.page.mouse.wheel(0, 200)
+        await vi.waitFor(async () =>
+          expect(await documentFrame(host).locator('html').evaluate(root => root.scrollTop)).toBeGreaterThan(0),
+        {timeout: 2_000, interval: 25})
       })
     })
 
