@@ -1,0 +1,1 @@
+export{cw as richPastePlugin}from"../../../chunks/app-tT8AwadN.js";

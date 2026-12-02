@@ -1,0 +1,1 @@
+export{irt as KERNEL_PROCESSORS}from"../../../chunks/app-tT8AwadN.js";

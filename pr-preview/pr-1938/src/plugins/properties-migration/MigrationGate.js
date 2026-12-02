@@ -1,0 +1,1 @@
+export{Vc as MigrationGate}from"../../../chunks/app-tT8AwadN.js";

@@ -1,0 +1,1 @@
+export{dk as plainOutlinerPlugin}from"../../../chunks/app-tT8AwadN.js";

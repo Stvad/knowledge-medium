@@ -1,0 +1,1 @@
+export{GI as TypeChip}from"../../../chunks/app-tT8AwadN.js";

@@ -1,0 +1,1 @@
+export{uk as BreadcrumbList}from"../../../chunks/app-tT8AwadN.js";

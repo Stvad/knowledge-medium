@@ -1,0 +1,1 @@
+export{HL as checkForAppUpdate,UL as registerServiceWorker}from"../chunks/app-tT8AwadN.js";

@@ -1,0 +1,1 @@
+export{oB as CLOSE_CURRENT_PANEL_ACTION_ID,sB as CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID,cB as EDIT_MODE_CM_ACTION_PREFIX,lB as OPEN_PREFERENCES_ACTION_ID,uB as RELOAD_IN_SAFE_MODE_ACTION_ID,dB as TOGGLE_MAXIMIZE_PANEL_ACTION_ID,fB as defaultActionContextsExtension,pB as defaultActionsExtension,mB as getDefaultActionGroups,hB as getDefaultActions}from"../../chunks/app-tT8AwadN.js";

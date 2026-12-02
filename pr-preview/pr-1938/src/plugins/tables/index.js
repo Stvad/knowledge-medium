@@ -1,0 +1,1 @@
+export{go as tablesPlugin}from"../../../chunks/app-tT8AwadN.js";
