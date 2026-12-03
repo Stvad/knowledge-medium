@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { Session } from '@supabase/supabase-js'
 
 // Importing the module builds a REAL supabase client, so auth-js works the
-// stored session / callback URL in the background with nothing awaiting it.
+// stored session in the background with nothing awaiting it.
 // Answering that with a stubbed `fetch` is a trap: any 4xx is fatal to auth-js,
 // and its failure path calls `_removeSession()` — deleting the very key
 // `readPersistedSession` is asserted to return. Nothing here needs a client.

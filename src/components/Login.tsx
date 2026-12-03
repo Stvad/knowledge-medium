@@ -164,9 +164,6 @@ interface SupabaseLoginProps {
   onContinueLocally: () => void
 }
 
-// Seed the first render from the persisted session for an instant offline
-// paint.
-const seedSession = (): Session | null => readPersistedSession()
 
 function SupabaseLogin({children, onContinueLocally}: SupabaseLoginProps) {
   const client = supabase!
@@ -181,7 +178,8 @@ function SupabaseLogin({children, onContinueLocally}: SupabaseLoginProps) {
   // startup and bounce the user to the login screen despite a usable local
   // database. Seeding from storage lets us paint immediately; the listener
   // upgrades the token in the background once we're back online.
-  const [session, setSession] = useState<Session | null>(seedSession)
+  // Seeded from the persisted session for an instant offline paint.
+  const [session, setSession] = useState<Session | null>(readPersistedSession)
   // If we seeded a session we can render right away. Otherwise wait for the
   // first auth event. Derived from the seed once via the lazy initializer so
   // it can't diverge from `session`.
