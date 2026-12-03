@@ -4,9 +4,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
   bridgeHost,
   bridgePort,
-  bridgeServerUrl,
   bridgeSecret as resolveBridgeSecret,
-  pairingUrl,
 } from './config.js'
 import {
   type Audience,
@@ -812,7 +810,9 @@ const handleRequest = async (
     return
   }
 
-  const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host}`)
+  // Only path and query are read, so the base is fixed: the Host header is
+  // attacker-chosen and an unparseable one must not throw.
+  const requestUrl = new URL(request.url ?? '/', 'http://bridge.invalid')
   cleanup()
 
   try {
@@ -989,11 +989,19 @@ if (process.argv.includes('--exit-on-stdin-close')) {
   process.stdin.on('end', exit).on('error', exit).resume()
 }
 
-const server = http.createServer(handleRequest)
+// Defence in depth: no request may take the process down. Covers what the handler's
+// own catch cannot, such as its sendJson throwing once headers were already sent.
+const server = http.createServer((request, response) => {
+  handleRequest(request, response).catch((error: unknown) => {
+    console.error('Unhandled bridge request error', error)
+    if (!response.headersSent) sendJson(response, 500, {error: 'Internal error'})
+    else response.destroy()
+  })
+})
 
 server.listen(port, host, () => {
   console.log(`Agent runtime server listening at http://${host}:${port}`)
-  void pairingUrl(bridgeServerUrl()).then(url => {
-    console.log(`Pair app with: ${url}`)
-  })
+  // The pairing URL carries the bridge secret, so it is printed only by the
+  // interactive commands, never into this process's log.
+  console.log('Pair the app with the URL from `kmagent pair-url`')
 })

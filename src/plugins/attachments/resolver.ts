@@ -23,9 +23,8 @@
  * fails CLOSED (no fetch, no passthrough) — never `getMode`'s two-valued
  * downgrade, which would serve attacker plaintext for an evicted-pin workspace.
  *
- * Returns verified BYTES, not an object URL: the renderer (Phase 4) wraps them
- * as `Blob([bytes], { type: mime })` → `createObjectURL` (mime is block
- * metadata) and owns the revoke-on-unmount lifecycle. Keeping the resolver at
+ * Returns verified BYTES, not an object URL: the renderer's `useAssetObjectUrl`
+ * turns them into a URL of an inert type and owns the revoke-on-unmount lifecycle. Keeping the resolver at
  * bytes makes the security-critical core fully unit-testable without the DOM.
  */
 

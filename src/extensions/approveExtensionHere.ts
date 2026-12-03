@@ -8,6 +8,7 @@ import {
 } from '@/extensions/compileExtensionModule.js'
 import type {Repo} from '@/data/repo'
 import {showError} from '@/utils/toast.js'
+import {confirmExtensionApproval} from './confirmExtensionApproval.js'
 
 export const approveExtensionHere = async (
   repo: Repo,
@@ -33,6 +34,7 @@ export const approveExtensionHere = async (
       return false
     }
     if (block.content !== liveSource || await hashExtensionSource(liveSource) !== liveHash) return changed()
+    if (!await confirmExtensionApproval({name, kind, source: liveSource})) return false
     if (kind === 'imports-unpinned') {
       const {pinExtensionImports} = await import('@knowledge-medium/agent-cli/freezeExtensionImports')
       const pinned = await pinExtensionImports(liveSource)

@@ -16,12 +16,34 @@ const pinExtensionImports = vi.hoisted(() => vi.fn())
 vi.mock('@knowledge-medium/agent-cli/freezeExtensionImports', () => ({pinExtensionImports}))
 const refreshAppRuntime = vi.hoisted(() => vi.fn())
 vi.mock('@/facets/runtimeEvents.js', () => ({refreshAppRuntime}))
+const confirmExtensionApproval = vi.hoisted(() => vi.fn())
+vi.mock('@/extensions/confirmExtensionApproval.js', () => ({confirmExtensionApproval}))
 
 describe('approveExtensionHere', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     // Default: the approval store is readable (no existing pin to protect).
     lookupApproval.mockResolvedValue({status: 'unapproved'})
+    confirmExtensionApproval.mockResolvedValue(true)
+  })
+
+  // The source is synced, so any member of the workspace may have written it:
+  // the click on Enable/Update only opens the code for review.
+  it.each([
+    {kind: 'needs-approval' as const},
+    {kind: 'update-available' as const, approvedHash: 'OLD'},
+    {kind: 'imports-unpinned' as const, hasStaticUnpinnedImports: true},
+  ])('shows the user the source before a $kind approval, and approves nothing they decline', async (variant) => {
+    const tx = vi.fn()
+    const repo = {load: vi.fn().mockResolvedValue({content: 'SRC'}), tx} as unknown as Repo
+    confirmExtensionApproval.mockResolvedValue(false)
+
+    expect(await approveExtensionHere(repo, 'ext', {...revision, ...variant})).toBe(false)
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', kind: variant.kind, source: 'SRC'})
+    expect(approveExtension).not.toHaveBeenCalled()
+    expect(pinExtensionImports).not.toHaveBeenCalled()
+    expect(tx).not.toHaveBeenCalled()
+    expect(showError).not.toHaveBeenCalled()
   })
 
   it('fails closed (no load, no approve) when the approval store is unreadable', async () => {

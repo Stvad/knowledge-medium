@@ -13,6 +13,7 @@ interface ConfigModule {
   bridgeSecret: () => Promise<string>
   bridgeUrl: () => string
   loadOrCreateBridgeConfig: () => Promise<{bridgeSecret: string}>
+  openBridgeLog: () => Promise<fs.FileHandle>
   pairingUrl: (
     runtimeBridgeUrl?: string,
     options?: {openTokensDialog?: boolean},
@@ -23,6 +24,7 @@ const originalEnv = {
   AGENT_RUNTIME_BRIDGE_SECRET: process.env.AGENT_RUNTIME_BRIDGE_SECRET,
   AGENT_RUNTIME_CONFIG_FILE: process.env.AGENT_RUNTIME_CONFIG_FILE,
   AGENT_RUNTIME_HOST: process.env.AGENT_RUNTIME_HOST,
+  AGENT_RUNTIME_LOG_FILE: process.env.AGENT_RUNTIME_LOG_FILE,
   AGENT_RUNTIME_PORT: process.env.AGENT_RUNTIME_PORT,
   AGENT_RUNTIME_URL: process.env.AGENT_RUNTIME_URL,
 }
@@ -59,6 +61,21 @@ describe('agent runtime config', () => {
     expect(first.bridgeSecret).toMatch(/^[0-9a-f]{64}$/)
     expect(second.bridgeSecret).toBe(first.bridgeSecret)
     expect(stat.mode & 0o777).toBe(0o600)
+  })
+
+  it('opens the bridge log owner-only, tightening one created looser', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-runtime-log-'))
+    const logFile = path.join(dir, 'agent-bridge.log')
+    await fs.writeFile(logFile, 'earlier\n', {mode: 0o644})
+    await fs.chmod(logFile, 0o644)
+    process.env.AGENT_RUNTIME_LOG_FILE = logFile
+
+    const {openBridgeLog} = await loadConfigModule()
+    const handle = await openBridgeLog()
+    await handle.close()
+
+    expect((await fs.stat(logFile)).mode & 0o777).toBe(0o600)
+    expect(await fs.readFile(logFile, 'utf8')).toBe('earlier\n')
   })
 
   it('keeps env bridge secrets as an override', async () => {
