@@ -5057,8 +5057,9 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
     // against them and the bag the owner died with.
     it.each([
       ['a restore with a properties patch', (tx: Tx) => tx.restore('p', {properties: {tags: ['a']}})],
-      ['a setProperty on the restored owner', async (tx: Tx) => {
+      ['setProperty calls on the restored owner', async (tx: Tx) => {
         await tx.restore('p')
+        await tx.setProperty('p', tagsSchema, ['a', 'x'])
         await tx.setProperty('p', tagsSchema, ['a'])
       }],
     ] as const)('%s removes what the dead cell held and keeps an arrival', async (_, write) => {
