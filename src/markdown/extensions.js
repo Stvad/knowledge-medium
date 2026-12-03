@@ -1,1 +1,1 @@
-export{AG as markdownExtensionsFacet,jG as resolveMarkdownRenderConfig}from"../../chunks/app-CmEAmKMV.js";
+export{AG as markdownExtensionsFacet,jG as resolveMarkdownRenderConfig}from"../../chunks/app-TC2bkrFW.js";

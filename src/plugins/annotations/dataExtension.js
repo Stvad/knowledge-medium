@@ -1,1 +1,1 @@
-export{d2 as annotationsDataExtension}from"../../../chunks/app-CmEAmKMV.js";
+export{d2 as annotationsDataExtension}from"../../../chunks/app-TC2bkrFW.js";
