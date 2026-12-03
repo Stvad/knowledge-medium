@@ -1,1 +1,1 @@
-export{Cn as useFrameThemeCss}from"../../../chunks/app-DO3axfav.js";
+export{Cn as useFrameThemeCss}from"../../../chunks/app-C0-yQzuk.js";

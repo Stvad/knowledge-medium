@@ -1,1 +1,1 @@
-export{C_ as CONTRIBUTOR_CARD_HEADER_KEY,w_ as CONTRIBUTOR_CARD_MODE_KEY,T_ as contributorBadgeItemContribution,E_ as contributorCardDecoratorContribution}from"../../../chunks/app-DO3axfav.js";
+export{w_ as CONTRIBUTOR_CARD_HEADER_KEY,T_ as CONTRIBUTOR_CARD_MODE_KEY,E_ as contributorBadgeItemContribution,D_ as contributorCardDecoratorContribution}from"../../../chunks/app-C0-yQzuk.js";

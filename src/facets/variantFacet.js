@@ -1,1 +1,1 @@
-export{SG as defineVariant,CG as defineVariantFacet}from"../../chunks/app-DO3axfav.js";
+export{DG as defineVariant,OG as defineVariantFacet}from"../../chunks/app-C0-yQzuk.js";

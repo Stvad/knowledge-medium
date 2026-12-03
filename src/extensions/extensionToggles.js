@@ -1,1 +1,1 @@
-export{DR as extensionDisplayName,OR as extensionName,kR as shownExtensionSource,AR as userExtensionShellToggle,jR as userExtensionToggle}from"../../chunks/app-DO3axfav.js";
+export{MR as extensionDisplayName,NR as extensionName,PR as shownExtensionSource,FR as userExtensionShellToggle,IR as userExtensionToggle}from"../../chunks/app-C0-yQzuk.js";
