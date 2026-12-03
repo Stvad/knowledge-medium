@@ -1,0 +1,1 @@
+export{wb as boundDisplayId,Tb as idMark}from"../../../../chunks/app-BO1Gdv7M.js";

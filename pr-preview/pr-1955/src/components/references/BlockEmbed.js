@@ -1,0 +1,1 @@
+export{PI as BlockEmbed}from"../../../chunks/app-BO1Gdv7M.js";

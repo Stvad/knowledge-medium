@@ -1,0 +1,1 @@
+export{NX as appRuntimeUpdateEvent,PX as refreshAppRuntime}from"../../chunks/app-BO1Gdv7M.js";

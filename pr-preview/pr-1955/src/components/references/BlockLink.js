@@ -1,0 +1,1 @@
+export{rP as BlockLink}from"../../../chunks/app-BO1Gdv7M.js";

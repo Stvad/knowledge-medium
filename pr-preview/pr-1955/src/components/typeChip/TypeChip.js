@@ -1,0 +1,1 @@
+export{UI as TypeChip}from"../../../chunks/app-BO1Gdv7M.js";

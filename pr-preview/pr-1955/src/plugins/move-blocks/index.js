@@ -1,0 +1,1 @@
+export{FC as MOVE_BLOCKS_ACTION_ID,IC as MULTI_SELECT_MOVE_BLOCKS_ACTION_ID,UC as MoveDestinationPicker,VC as isWithinSubtreeOfAny,LC as moveBlockAction,RC as moveBlocksAction,MC as moveBlocksPlugin,HC as moveBlocksTo,BC as unselectMovedBlocks}from"../../../chunks/app-BO1Gdv7M.js";

@@ -1,0 +1,1 @@
+export{GS as Wikilink}from"../../../../../chunks/app-BO1Gdv7M.js";

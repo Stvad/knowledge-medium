@@ -1,0 +1,1 @@
+export{gE as videoPlayerMarkdownExtension}from"../../../chunks/app-BO1Gdv7M.js";

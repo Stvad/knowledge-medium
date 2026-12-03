@@ -1,0 +1,1 @@
+export{kX as propertyShapeLabel}from"../../../chunks/app-BO1Gdv7M.js";

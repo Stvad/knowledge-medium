@@ -1,0 +1,1 @@
+export{TQ as tablesDataExtension}from"../../../chunks/app-BO1Gdv7M.js";

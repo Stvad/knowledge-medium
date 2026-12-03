@@ -1,0 +1,1 @@
+export{_R as dynamicExtensionsExtension,vR as isExtensionContribution}from"../../chunks/app-BO1Gdv7M.js";

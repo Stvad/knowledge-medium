@@ -1,0 +1,1 @@
+export{X6 as aliasDataExtension}from"../../../chunks/app-BO1Gdv7M.js";

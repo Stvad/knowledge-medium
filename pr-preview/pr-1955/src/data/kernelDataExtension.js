@@ -1,0 +1,1 @@
+export{dnt as kernelDataExtension}from"../../chunks/app-BO1Gdv7M.js";

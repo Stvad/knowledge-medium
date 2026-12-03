@@ -1,0 +1,1 @@
+export{D5 as SYNCED_TABLES,O5 as syncedWriteTarget,k5 as writeTargets}from"../../chunks/app-BO1Gdv7M.js";

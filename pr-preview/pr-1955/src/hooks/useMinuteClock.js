@@ -1,0 +1,1 @@
+export{Lj as useMinuteClock}from"../../chunks/app-BO1Gdv7M.js";
