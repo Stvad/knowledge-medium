@@ -1,0 +1,1 @@
+export{wC as blockDragPlugin}from"../../../chunks/app-Dk9GSEff.js";

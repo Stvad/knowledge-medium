@@ -1,0 +1,1 @@
+export{gvt as defineQuery}from"../../../chunks/app-Dk9GSEff.js";

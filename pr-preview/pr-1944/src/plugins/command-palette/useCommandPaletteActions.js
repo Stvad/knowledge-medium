@@ -1,0 +1,1 @@
+export{TF as useCommandPaletteActions}from"../../../chunks/app-Dk9GSEff.js";

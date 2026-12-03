@@ -1,0 +1,1 @@
+export{Dpt as getOrCreatePropertiesPage,Opt as propertiesPageBlockId,kpt as propertiesPageSpec}from"../../chunks/app-Dk9GSEff.js";

@@ -1,0 +1,1 @@
+export{TB as ensureMetricsConsoleHook}from"../../chunks/app-Dk9GSEff.js";

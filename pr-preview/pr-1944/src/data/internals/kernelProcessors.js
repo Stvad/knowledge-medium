@@ -1,0 +1,1 @@
+export{ort as KERNEL_PROCESSORS}from"../../../chunks/app-Dk9GSEff.js";
