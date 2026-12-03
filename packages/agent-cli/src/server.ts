@@ -4,9 +4,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
   bridgeHost,
   bridgePort,
-  bridgeServerUrl,
   bridgeSecret as resolveBridgeSecret,
-  pairingUrl,
 } from './config.js'
 import {
   type Audience,
@@ -1002,7 +1000,7 @@ const server = http.createServer((request, response) => {
 
 server.listen(port, host, () => {
   console.log(`Agent runtime server listening at http://${host}:${port}`)
-  void pairingUrl(bridgeServerUrl()).then(url => {
-    console.log(`Pair app with: ${url}`)
-  })
+  // The pairing URL carries the bridge secret, so it is printed only by the
+  // interactive commands, never into this process's log.
+  console.log('Pair the app with the URL from `kmagent pair-url`')
 })

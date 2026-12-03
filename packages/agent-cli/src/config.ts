@@ -101,6 +101,17 @@ export const bridgeLogPath = () =>
   process.env.AGENT_RUNTIME_LOG_FILE
   ?? path.join(agentRuntimeConfigDir(), 'agent-bridge.log')
 
+/** Owner-only, like the config files: the log carries request errors and
+ *  must not be readable by other local users. chmod covers a log created
+ *  looser before this rule. */
+export const openBridgeLog = async (): Promise<fs.FileHandle> => {
+  const logPath = bridgeLogPath()
+  await fs.mkdir(path.dirname(logPath), {recursive: true})
+  const handle = await fs.open(logPath, 'a', 0o600)
+  await handle.chmod(0o600)
+  return handle
+}
+
 interface BridgeConfig {
   bridgeSecret?: string
   createdAt?: number
