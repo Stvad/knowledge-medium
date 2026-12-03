@@ -1,0 +1,1 @@
+export{NX as adoptOrCreatePropertySchema}from"../../chunks/app-CcUbNNmd.js";

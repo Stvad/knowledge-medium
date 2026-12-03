@@ -1,0 +1,1 @@
+export{tk as mobileBottomNavItemsFacet}from"../../../chunks/app-CcUbNNmd.js";

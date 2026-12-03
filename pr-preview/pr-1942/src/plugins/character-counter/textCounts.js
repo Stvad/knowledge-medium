@@ -1,0 +1,1 @@
+export{tr as countCharacters,nr as countWords}from"../../../chunks/app-CcUbNNmd.js";
