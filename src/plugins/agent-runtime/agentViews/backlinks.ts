@@ -142,7 +142,7 @@ const backlinkRows = async (
   const targetOnly = new Set([targetId])
   const parentIds = [...new Set(linkOnly.flatMap(source => contextParentId(source) ?? []))]
   const [renderer, refs, crumbs, childCounts, via, parents, firstChildren, siblings] = await Promise.all([
-    createPropertyRenderer(repo, sources, 'brief', {workspaceId, targetProperties: params.targetProperties}),
+    createPropertyRenderer(repo, workspaceId, sources, 'brief', params),
     // A reference to the target is what put the row here; the header names it.
     resolveRowRefs(repo, workspaceId, sources.map(source => ({...source, skip: targetOnly})), params),
     loadCrumbs(repo, ids, workspaceId),
@@ -322,7 +322,7 @@ export const buildGroupedBacklinksView = async (
   const members = await loadBlocks(repo, memberIds, {workspaceId: block.workspaceId})
   const targetOnly = new Set([block.id])
   const [renderer, refs] = await Promise.all([
-    createPropertyRenderer(repo, members, 'brief', {workspaceId: block.workspaceId, targetProperties: params.targetProperties}),
+    createPropertyRenderer(repo, block.workspaceId, members, 'brief', params),
     resolveRowRefs(repo, block.workspaceId, members.map(member => ({...member, skip: targetOnly})), params),
   ])
   const memberById = new Map(members.map(member => [member.id, member]))

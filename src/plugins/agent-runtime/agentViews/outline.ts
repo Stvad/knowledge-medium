@@ -220,7 +220,7 @@ export const buildOutlineView = async (
   // then drops is counted by `budgetDropped` instead.
   const embedsOf = (id: string) => (id === root.id ? rootEmbeds : nodes.get(id)?.embeds) ?? []
   const [renderer, refs] = await Promise.all([
-    createPropertyRenderer(repo, blocks, detail, {workspaceId, targetProperties: params.targetProperties}),
+    createPropertyRenderer(repo, workspaceId, blocks, detail, params),
     resolveRowRefs(repo, workspaceId, blocks.map(block => ({...block, skip: new Set(embedsOf(block.id))})), params),
   ])
 

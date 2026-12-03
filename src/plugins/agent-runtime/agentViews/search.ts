@@ -171,7 +171,7 @@ export const buildSearchView = async (
   const shownIds = shown.map(block => block.id)
   const duplicateIds = page.flatMap(group => group.slice(1, 1 + MAX_DUPLICATES_SHOWN).map(block => block.id))
   const [renderer, refs, crumbs, siblings] = await Promise.all([
-    createPropertyRenderer(repo, shown, 'brief', {workspaceId, targetProperties: params.targetProperties}),
+    createPropertyRenderer(repo, workspaceId, shown, 'brief', params),
     resolveRowRefs(repo, workspaceId, shown, params),
     loadCrumbs(repo, [...shownIds, ...duplicateIds], workspaceId),
     recordSiblings(repo, shownIds, records, workspaceId),

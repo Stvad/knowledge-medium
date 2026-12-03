@@ -62,7 +62,7 @@ export const buildBlockView = async (
   const end = boundary > contentOffset ? boundary : Math.min(block.content.length, contentOffset + 2)
 
   const [renderer, refs, crumbs, childCounts, backlinkCount] = await Promise.all([
-    createPropertyRenderer(repo, [block], 'full', {workspaceId, targetProperties: params.targetProperties}),
+    createPropertyRenderer(repo, workspaceId, [block], 'full', params),
     resolveRowRefs(repo, workspaceId, [block], params, BLOCK_REFS),
     loadCrumbs(repo, [block.id], block.workspaceId),
     visibleChildCounts(repo, [block.id], workspaceId),
