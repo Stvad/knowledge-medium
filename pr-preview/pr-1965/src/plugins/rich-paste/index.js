@@ -1,1 +1,0 @@
-export{uw as richPastePlugin}from"../../../chunks/app-CS66XJL0.js";

@@ -1,1 +1,0 @@
-export{G3 as CHAR_COUNTER_TYPE,K3 as CHAR_COUNTER_TYPE_CONTRIBUTIONS,q3 as COUNTER_TYPES,J3 as WORD_COUNTER_TYPE,Y3 as wordCounterInitialValues}from"../../../chunks/app-CS66XJL0.js";

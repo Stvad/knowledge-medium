@@ -1,1 +1,0 @@
-export{ua as ResponsivenessTotals,da as SLOW_MS,fa as observeResponsiveness}from"../../../chunks/app-CS66XJL0.js";

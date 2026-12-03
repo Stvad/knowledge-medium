@@ -1,1 +1,0 @@
-export{RX as adoptOrCreatePropertySchema}from"../../chunks/app-CS66XJL0.js";

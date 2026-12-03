@@ -1,1 +1,0 @@
-export{Ob as boundDisplayId,kb as idMark}from"../../../../chunks/app-CS66XJL0.js";

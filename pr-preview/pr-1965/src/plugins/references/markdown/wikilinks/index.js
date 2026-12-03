@@ -1,1 +1,0 @@
-export{JS as wikilinkMarkdownExtension}from"../../../../../chunks/app-CS66XJL0.js";

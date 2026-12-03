@@ -1,1 +1,0 @@
-export{SD as COLEMAK_KEYBINDINGS_PLUGIN_ID,CD as colemakKeybindingsPlugin,wD as colemakMovementKeybindingOverrides}from"../../../chunks/app-CS66XJL0.js";

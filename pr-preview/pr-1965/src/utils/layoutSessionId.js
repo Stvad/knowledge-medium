@@ -1,1 +1,0 @@
-export{nft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,rft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,ift as __resetLayoutSessionIdForTesting,aft as getLayoutSessionId,oft as isInstalledAppDisplayMode,sft as readOrCreateLayoutSessionId}from"../../chunks/app-CS66XJL0.js";

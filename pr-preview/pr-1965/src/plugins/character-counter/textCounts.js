@@ -1,1 +1,0 @@
-export{tr as countCharacters,nr as countWords}from"../../../chunks/app-CS66XJL0.js";

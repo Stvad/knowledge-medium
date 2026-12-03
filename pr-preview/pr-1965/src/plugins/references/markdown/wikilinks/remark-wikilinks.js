@@ -1,1 +1,0 @@
-export{XS as remarkWikilinks}from"../../../../../chunks/app-CS66XJL0.js";

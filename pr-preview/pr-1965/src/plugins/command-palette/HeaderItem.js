@@ -1,1 +1,0 @@
-export{HF as CommandPaletteHeaderItem}from"../../../chunks/app-CS66XJL0.js";
