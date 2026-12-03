@@ -1,1 +1,1 @@
-export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-x19EEuS0.js";
+export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-DFmwaJf8.js";
