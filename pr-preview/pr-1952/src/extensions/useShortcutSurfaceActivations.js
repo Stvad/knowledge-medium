@@ -1,0 +1,1 @@
+export{CU as useShortcutSurfaceActivations}from"../../chunks/app-DUA3HBGB.js";

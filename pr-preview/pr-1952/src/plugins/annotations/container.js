@@ -1,0 +1,1 @@
+export{X4 as COMMENTS_PAGE_ALIAS,Z4 as commentsPageBlockId,Q4 as commentsPageSpec,$4 as getOrCreateCommentsPage}from"../../../chunks/app-DUA3HBGB.js";

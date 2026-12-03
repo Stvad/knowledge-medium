@@ -1,0 +1,1 @@
+export{MQ as tablesDataExtension}from"../../../chunks/app-DUA3HBGB.js";

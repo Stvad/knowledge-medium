@@ -1,0 +1,1 @@
+export{Y3 as RAW_CHARACTER_COUNT_PROFILE_ID,X3 as WORDS_COUNT_PROFILE_ID,Z3 as charExcludeProp,Q3 as charLimitProp,$3 as charProfileProp,e6 as charScopeProp}from"../../../chunks/app-DUA3HBGB.js";

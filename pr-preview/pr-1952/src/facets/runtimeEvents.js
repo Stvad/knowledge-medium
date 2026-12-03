@@ -1,0 +1,1 @@
+export{BX as appRuntimeUpdateEvent,VX as refreshAppRuntime}from"../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{Fpt as aliasSeatNamespacesInTx,Ipt as resolveAliasSeatNamespaces}from"../../chunks/app-DUA3HBGB.js";

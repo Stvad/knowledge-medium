@@ -1,0 +1,1 @@
+export{Lx as backlinksViewPlugin}from"../../../chunks/app-DUA3HBGB.js";

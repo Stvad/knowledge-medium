@@ -1,0 +1,1 @@
+export{r1 as htmlDocumentTypeSeed}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{yZ as SuspenseFallback}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{gK as declarationOnlyDefinitionForName,_K as declarationOnlyStatusText}from"../../../chunks/app-DUA3HBGB.js";

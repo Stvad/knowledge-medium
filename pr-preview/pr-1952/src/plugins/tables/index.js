@@ -1,0 +1,1 @@
+export{_o as tablesPlugin}from"../../../chunks/app-DUA3HBGB.js";

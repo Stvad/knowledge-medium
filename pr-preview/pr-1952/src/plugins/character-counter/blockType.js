@@ -1,0 +1,1 @@
+export{W3 as CHAR_COUNTER_TYPE,G3 as CHAR_COUNTER_TYPE_CONTRIBUTIONS,K3 as COUNTER_TYPES,q3 as WORD_COUNTER_TYPE,J3 as wordCounterInitialValues}from"../../../chunks/app-DUA3HBGB.js";

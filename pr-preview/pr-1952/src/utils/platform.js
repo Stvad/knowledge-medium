@@ -1,0 +1,1 @@
+export{hY as isIOS,gY as isMacPlatform}from"../../chunks/app-DUA3HBGB.js";

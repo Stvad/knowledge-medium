@@ -1,0 +1,1 @@
+export{_Q as staticDataExtensions}from"../../chunks/app-DUA3HBGB.js";

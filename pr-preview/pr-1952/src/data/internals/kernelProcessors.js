@@ -1,0 +1,1 @@
+export{urt as KERNEL_PROCESSORS}from"../../../chunks/app-DUA3HBGB.js";

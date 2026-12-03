@@ -1,0 +1,1 @@
+export{O8 as aliasDataExtension}from"../../../chunks/app-DUA3HBGB.js";

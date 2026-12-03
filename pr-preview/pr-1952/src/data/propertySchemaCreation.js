@@ -1,0 +1,1 @@
+export{LX as adoptOrCreatePropertySchema}from"../../chunks/app-DUA3HBGB.js";

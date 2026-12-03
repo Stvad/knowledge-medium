@@ -1,0 +1,1 @@
+export{OG as isFocalRender,kG as useIsFocalRender}from"../../chunks/app-DUA3HBGB.js";

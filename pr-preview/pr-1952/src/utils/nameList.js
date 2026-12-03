@@ -1,0 +1,1 @@
+export{Hrt as NAMES_IN_A_SENTENCE,Urt as describeNames,Wrt as firstFew}from"../../chunks/app-DUA3HBGB.js";

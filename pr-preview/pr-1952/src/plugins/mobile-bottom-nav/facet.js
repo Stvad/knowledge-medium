@@ -1,0 +1,1 @@
+export{tk as mobileBottomNavItemsFacet}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{W3 as CHAR_COUNTER_TYPE,Y3 as RAW_CHARACTER_COUNT_PROFILE_ID,X3 as WORDS_COUNT_PROFILE_ID,q3 as WORD_COUNTER_TYPE,rr as charCountDisplay,Z3 as charExcludeProp,Q3 as charLimitProp,$3 as charProfileProp,e6 as charScopeProp,Yn as characterCountProfilesFacet,Wn as characterCounterPlugin,$n as textCountProfile}from"../../../chunks/app-DUA3HBGB.js";

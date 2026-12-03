@@ -1,0 +1,1 @@
+export{Brt as agree,Vrt as pluralize}from"../../chunks/app-DUA3HBGB.js";

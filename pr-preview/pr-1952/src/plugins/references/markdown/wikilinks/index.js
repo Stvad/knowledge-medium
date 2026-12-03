@@ -1,0 +1,1 @@
+export{qS as wikilinkMarkdownExtension}from"../../../../../chunks/app-DUA3HBGB.js";

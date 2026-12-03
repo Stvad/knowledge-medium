@@ -1,0 +1,1 @@
+export{IX as propertyShapeLabel}from"../../../chunks/app-DUA3HBGB.js";

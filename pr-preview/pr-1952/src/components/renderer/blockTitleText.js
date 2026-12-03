@@ -1,0 +1,1 @@
+export{UW as BLOCK_TITLE_TEXT_CLASS,WW as useBlockTitleTextClass}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{J4 as annotationMarginOpenProp,Y4 as annotationMarginShareProp}from"../../../chunks/app-DUA3HBGB.js";

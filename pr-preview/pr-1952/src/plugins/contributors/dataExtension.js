@@ -1,0 +1,1 @@
+export{b3 as contributorsDataExtension}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{VG as BlockProperties}from"../../chunks/app-DUA3HBGB.js";

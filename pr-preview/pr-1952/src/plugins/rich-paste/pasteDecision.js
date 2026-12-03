@@ -1,0 +1,1 @@
+export{uw as richPasteDecisionContribution}from"../../../chunks/app-DUA3HBGB.js";

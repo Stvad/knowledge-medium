@@ -1,0 +1,1 @@
+export{AX as floatingAnchorFromRect,jX as useAnchoredFloating}from"../../../chunks/app-DUA3HBGB.js";

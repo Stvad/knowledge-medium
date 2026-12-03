@@ -1,0 +1,1 @@
+export{n1 as htmlDocumentDataExtension}from"../../../chunks/app-DUA3HBGB.js";

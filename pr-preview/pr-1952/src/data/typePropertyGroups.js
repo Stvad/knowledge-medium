@@ -1,0 +1,1 @@
+export{fK as typePropertyGroups}from"../../chunks/app-DUA3HBGB.js";

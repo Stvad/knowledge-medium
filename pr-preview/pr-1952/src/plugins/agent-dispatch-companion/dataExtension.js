@@ -1,0 +1,1 @@
+export{d5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{hmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DUA3HBGB.js";

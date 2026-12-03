@@ -1,0 +1,1 @@
+export{MX as usePropertySchemas}from"../../chunks/app-DUA3HBGB.js";

@@ -1,0 +1,1 @@
+export{EG as defineVariant,DG as defineVariantFacet}from"../../chunks/app-DUA3HBGB.js";

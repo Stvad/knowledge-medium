@@ -1,0 +1,1 @@
+export{V3 as characterCounterDataExtension}from"../../../chunks/app-DUA3HBGB.js";

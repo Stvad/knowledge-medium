@@ -1,0 +1,1 @@
+export{tft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,nft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,rft as __resetLayoutSessionIdForTesting,ift as getLayoutSessionId,aft as isInstalledAppDisplayMode,oft as readOrCreateLayoutSessionId}from"../../chunks/app-DUA3HBGB.js";

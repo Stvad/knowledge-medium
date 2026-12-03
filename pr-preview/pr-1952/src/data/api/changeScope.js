@@ -1,0 +1,1 @@
+export{myt as CHANGE_SCOPE_POLICIES,hyt as ChangeScope,gyt as isChangeScope,_yt as policyForScope,vyt as scopeAllowedInReadOnly,yyt as scopeIsUndoable,byt as scopePoliciesEquivalent,xyt as scopeUploadsToServer,Syt as sourceForScope}from"../../../chunks/app-DUA3HBGB.js";
