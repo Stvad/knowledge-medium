@@ -62,10 +62,15 @@ describe('convertEmptyChildBlockToProperty', () => {
     expect(repo.block('child').peekRaw()?.deleted).toBe(true)
   })
 
-  it('refuses when a child lands between the emptiness check and the delete', async () => {
-    // A sync arrival or another tab: written raw, so no processor repairs it
-    // before the assertion. It lands AFTER the early check has read `child` as
-    // empty, so only a re-check inside the deleting tx can see it.
+  // A sync arrival or another tab: written raw, so no processor repairs it
+  // before the assertion. It lands AFTER the early check has read `child` as
+  // empty, so only a re-check inside the deleting tx can see it.
+  it.each([
+    ['a child', `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json,
+         created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+       VALUES ('late-child', 'ws-1', 'child', 'a0', 'arrived late', '{}', 0, 0, 0, 'u', 'u', 0)`],
+    ['a property', `UPDATE blocks SET properties_json = '{"note":"arrived late"}' WHERE id = 'child'`],
+  ])('refuses when %s lands between the emptiness check and the delete', async (_name, rawWrite) => {
     // The handle is the one the gesture's early check will load: same args,
     // so the same cached handle.
     const handle = repo.query.childIds({id: 'child', propertyChildren: 'all'})
@@ -76,11 +81,7 @@ describe('convertEmptyChildBlockToProperty', () => {
       if (!raced) {
         raced = true
         await h.db.writeTransaction(async tx => {
-          await tx.execute(
-            `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json,
-               created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
-             VALUES ('late-child', 'ws-1', 'child', 'a0', 'arrived late', '{}', 0, 0, 0, 'u', 'u', 0)`,
-          )
+          await tx.execute(rawWrite)
         })
       }
       return ids
@@ -91,7 +92,6 @@ describe('convertEmptyChildBlockToProperty', () => {
     expect(raced).toBe(true)
     expect(converted).toBe(false)
     expect(await h.db.get('SELECT deleted FROM blocks WHERE id = ?', ['child'])).toEqual({deleted: 0})
-    expect(await h.db.get('SELECT deleted FROM blocks WHERE id = ?', ['late-child'])).toEqual({deleted: 0})
     expect(repo.block('parent').peekProperty(showPropertiesProp)).toBeUndefined()
     expect(consumePendingPropertyCreateRequest('parent')).toBeUndefined()
   })
