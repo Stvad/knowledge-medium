@@ -1,1 +1,1 @@
-export{R1 as getOrCreateLocationsPage,z1 as locationsPageBlockId,B1 as locationsPageSpec}from"../../../chunks/app-DODsZR8W.js";
+export{R1 as getOrCreateLocationsPage,z1 as locationsPageBlockId,B1 as locationsPageSpec}from"../../../chunks/app-HuIsFcuw.js";
