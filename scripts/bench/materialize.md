@@ -345,3 +345,82 @@ Node also serves misses from the OS page cache): 1,200,000 owed rows build in
 23.1–23.3 s, in 50,000-row transactions (one transaction took 28.7 s under the
 same load). Chromium took about twice Node's time at 150k, so a 1.2M build there
 is likely nearer a minute; that figure is reasoned, not measured.
+
+## Page reads per row: the cache-bound drain by statement
+
+Wall time on a laptop SSD understates a cache-bound drain and moves with machine
+load (the runs above shared the machine at load averages of 8–45). A device whose
+database outgrows its page cache is bound by page I/O: the measurement behind
+#1771 was about 35 page reads and 12 page writes per materialized row. So
+`materialize-page-reads.ts` counts them:
+
+```sh
+pnpm exec vite-node --config vitest.config.ts scripts/bench/materialize-page-reads.ts -- \
+  --records 150000 --cache-kb 32000 --window 20000 --bulk-load
+```
+
+It runs the production materializer over the fixture above (scattered ids), as
+the observer's queue drain does: windows read from `blocks_synced_changes` by
+seq, consumed after each window, then the deferred search-index build. The
+database is `node:sqlite` with a writer and a reader connection on one WAL file,
+as production's write-ahead VFS has, and a small extension (`page-reads/cachestat.c`,
+compiled on first use with the system C compiler) reads `sqlite3_db_status`'s
+cache-miss and cache-write counters around every statement. Counts are exact and
+the same on every run of the same code, so two variants compare by their counts,
+whatever else the machine is doing.
+
+The cache is scaled with the fixture: production gives about 1.2M rows 256 MB,
+so 150k rows get 32 MB and 600k get 128 MB, split evenly as production splits
+it. The finished file is about ten times the cache. Flags: `--drop-index a,b`
+(`--recreate` builds them again after the pass, counted in it), `--writer-share F`,
+`--dbstat`, `--keep`, `--json`; the file header lists the rest.
+
+What the probe does not model: PowerSync's download writing the staging table on
+the same writer while the drain runs, the oplog's pages, and a disk whose reads
+are slow. A "miss" is a read from the file or the WAL, which on the device is an
+OPFS read.
+
+### Measured, 2026-12-02 (600k encrypted rows, 128 MB cache, 20k bulk windows)
+
+Pages per materialized row: misses (reads) and writes (cache spills and commit).
+`master` is the code before this change.
+
+| Variant | Reads (writer + reader) | Writes | Page I/O |
+| --- | ---: | ---: | ---: |
+| `master` | 5.40 (4.70 + 0.70) | 2.81 | 8.21 |
+| Flags and in-tx staging read by staging rowid (this change) | 3.90 (3.20 + 0.70) | 2.80 | 6.70 |
+| this change + `nonempty_properties`, `workspace_recent` built after the pass | 3.07 | 1.89 | 4.96 |
+| this change + 3/4 of the same 128 MB to the writer | 2.61 (1.79 + 0.83) | 2.31 | 4.92 |
+
+At 150k rows and 32 MB, `master` reads 4.47 pages per row and this change 3.18.
+
+Where `master` reads, per row at 600k: the `blocks` upsert 1.51 (and 1.15 of the
+writes), all of it index maintenance on keys a random id scatters; the
+`needs_apply` UPDATE 1.07; the staging reads by id 0.51 on each connection; the
+deferred search-index build 0.81; the change-queue delete 0.33 (and 0.33 writes),
+which is `idx_blocks_synced_changes_id_op` losing entries in id order; the
+derived-column stamps 0.28.
+
+What changed and why it reads less:
+
+- The `needs_apply` UPDATE ran after the upserts, by id. The window's staging
+  pages had been read moments before, but the upserts' index writes evicted
+  them, so each row's flag cost a page read again. It now runs before the
+  upserts, by the rowids just read: 1.07 → 0.01.
+- The in-transaction staging re-read probed `blocks_synced`'s id index once per
+  row. It now reads by the rowids Phase 1 saw: a window's rows arrived together,
+  so they sit on a few contiguous table pages. 0.51 → 0.14.
+
+The reader connection starts every read transaction with an empty cache while
+anything else commits: SQLite discards a connection's whole page cache when
+another connection has changed the file, whatever it changed (measured with the
+same extension, native SQLite in WAL mode; the pager logic is the same over the
+browser's VFS, which is reasoned, not measured). During a drain the writer
+commits every window, so the reader's half of the budget holds about one
+window's reads and nothing across windows — which is why moving budget to the
+writer is the largest single lever in the table.
+
+Fixture caveat: `idx_blocks_parent_order` and `idx_blocks_workspace_recent` are
+cheap here only because the fixture's parents repeat for eleven consecutive
+rows and its timestamps rise with arrival; a real workspace's arrival order is
+unlikely to be that kind to them, so the upsert's share is a lower bound.

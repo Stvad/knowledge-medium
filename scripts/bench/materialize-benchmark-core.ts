@@ -145,7 +145,13 @@ export const runMaterializePass = async (
   key: CryptoKey,
   /** `bulkLoad`: the production bulk hold — windows carry the bulk scope, and
    *  the deferred search-index build runs after the last one, inside `wallMs`. */
-  options: {windowSize?: number; getCek?: GetCek; metrics?: MaterializeMetrics; bulkLoad?: boolean} = {},
+  options: {
+    windowSize?: number; getCek?: GetCek; metrics?: MaterializeMetrics; bulkLoad?: boolean
+    /** Consume each window from `blocks_synced_changes` as the observer's
+     *  queue drain does (read it by seq, delete it after the window), so the
+     *  queue's own index maintenance is in the pass. */
+    consumeQueue?: boolean
+  } = {},
 ): Promise<MaterializePassResult> => {
   const windowSize = options.windowSize ?? DEFAULT_MATERIALIZE_WINDOW_SIZE
   const metrics = options.metrics ?? createMaterializeMetrics()
@@ -166,7 +172,15 @@ export const runMaterializePass = async (
   let totalTransactionMs = 0
   let applied = 0
   let skippedStale = 0
-  for (const upserted of idsByWindow(fixture, windowSize)) {
+  for (const fixtureWindow of idsByWindow(fixture, windowSize)) {
+    let upserted = fixtureWindow
+    let maxSeq: number | null = null
+    if (options.consumeQueue) {
+      const queued = await db.getAll<{seq: number; id: string}>(
+        'SELECT seq, id FROM blocks_synced_changes ORDER BY seq LIMIT ?', [windowSize])
+      upserted = queued.map(row => row.id)
+      maxSeq = queued[queued.length - 1]?.seq ?? null
+    }
     let firstTxAt: number | null = null
     const instrumented = instrumentMaterializeDb(db, metrics, () => { firstTxAt = performance.now() })
     const beforeTx = metrics.txElapsedMs
@@ -181,6 +195,7 @@ export const runMaterializePass = async (
     if (outcome.deferred.length || outcome.quarantined.length || outcome.applied.length + outcome.skippedStale.length !== upserted.length) {
       throw new Error(`Unexpected ${mode} materialization outcome: ${JSON.stringify({applied: outcome.applied.length, skipped: outcome.skippedStale.length, deferred: outcome.deferred.length, quarantined: outcome.quarantined.length})}`)
     }
+    if (maxSeq !== null) await instrumented.execute('DELETE FROM blocks_synced_changes WHERE seq <= ?', [maxSeq])
   }
   if (options.bulkLoad) {
     const started = performance.now()
