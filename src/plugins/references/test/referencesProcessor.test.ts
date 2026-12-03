@@ -2431,6 +2431,35 @@ describe('parseReferences — workspace-switch reprojection', () => {
       {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
     ])
   })
+  it('hands a stale row to the parse, which writes the column once (#1820)', async () => {
+    // A row as another device synced it: its column lacks the `reviewer`
+    // projection AND holds an entry the parse would not derive from this
+    // content. The backfill writing its own add-only result left the stale
+    // entry for the parse to rewrite in a second transaction.
+    await env.repo.tx(
+      tx => tx.create({
+        id: 'srcB', workspaceId: 'ws-b', parentId: null, orderKey: 'a0',
+        content: 'plain text', properties: {reviewer: 'target-a'},
+      }),
+      {scope: ChangeScope.BlockDefault, allowUnloadedWorkspace: true},
+    )
+    await flush()
+    await env.h.db.execute(
+      `UPDATE blocks SET references_json = '[{"id":"gone","alias":"Gone"}]' WHERE id = ?`, ['srcB'])
+    const writesBefore = (await env.h.db.get<{n: number}>(
+      `SELECT count(*) n FROM row_events WHERE block_id = 'srcB'`)).n
+
+    env.repo.setActiveWorkspaceId('ws-b')
+    env.repo.scheduleWorkspaceRefBackfill('ws-b')
+    await flush()
+
+    expect(JSON.parse((await env.read('srcB'))!.references_json)).toEqual([
+      {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
+    ])
+    const writes = (await env.h.db.get<{n: number}>(
+      `SELECT count(*) n FROM row_events WHERE block_id = 'srcB'`)).n - writesBefore
+    expect(writes).toBe(1)
+  })
 })
 
 describe('parseReferences — property field rows reference their definition, never mint a phantom page (§9, PR #386 review)', () => {

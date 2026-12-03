@@ -36,7 +36,6 @@ import {
   ProcessorRejection,
   QueryNotRegisteredError,
   derivedRefKey,
-  reconcileDerived,
 } from '@/data/api'
 import {
   latestRefProjectionSchema,
@@ -53,7 +52,6 @@ import { runTx, type PowerSyncDb, type RunTxParams, type TxLockHooks } from './i
 import { STRANDED_CLAIM_RECOVERY } from './internals/graphBackfillClaim'
 import { countConsumingParents } from './internals/propertyDefinitionChangeProcessor'
 import { onSyncSettled } from './internals/firstSync'
-import { devAssertionsEnabled } from './internals/devAssertions'
 import type { BlockCache } from '@/data/blockCache'
 import {
   BLOCKS_TABLE_COLUMN_NAMES,
@@ -67,6 +65,7 @@ import { kernelDataExtension } from './kernelDataExtension'
 import {
   contentReferencePrefillFor,
   contentReferencePrefillsFacet,
+  referencesRederiveFacet,
   systemPagesFacet,
   type WorkspaceBackfill,
   type BackfillCompletionClaim,
@@ -1546,8 +1545,8 @@ export class Repo {
     dbContention: ReturnType<DbMetrics['contention']['snapshot']>
     /** High-water mark across all `repo.tx` calls since the last reset.
      *  Pairs with `db.writeTransaction.maxMs` to attribute outliers to a
-     *  concrete description (e.g. 'reproject ref-typed properties after
-     *  schema swap'). `description: null` means the slowest tx so far
+     *  concrete description (e.g. 'processor: references.parseReferences').
+     *  `description: null` means the slowest tx so far
      *  was opened without a description. */
     slowestTx: Readonly<{description: string | null; ms: number}>
     /** Bounded list of recent (description, ms) entries — the most
@@ -2411,7 +2410,7 @@ export class Repo {
     }
     // Track the slowest tx by description so cold-start metrics can
     // attribute writeTransaction outliers to a concrete site (e.g.
-    // 'reproject ref-typed properties after schema swap', mutator names).
+    // processor txs, mutator names).
     // Cheaper than recording every tx; only the high-water mark wins.
     const txMs = performance.now() - txT0
     const description = result.description ?? null
@@ -2922,9 +2921,13 @@ export class Repo {
     // its marker unset) so it re-runs when that workspace is next opened
     // (`scheduleWorkspaceRefBackfill` on bootstrap). This mirrors the
     // seed-materialization access gate. A switch DURING the scan is still handled
-    // by the per-block frozen-snapshot fallback below and by `repo.tx`'s readiness
-    // gate, which cancels a tx parked across an active-workspace flip.
+    // by the scheduled-snapshot fallback below and by `repo.tx`'s readiness gate,
+    // which cancels the parse's tx parked across an active-workspace flip.
     if (this.client.activeWorkspaceId !== workspaceId) return
+    // With References off nothing derives the column, so there is nothing to
+    // hand rows to: skip, markers unset, and the next open retries.
+    const rederive = this.facetRuntime?.read(referencesRederiveFacet)[0]
+    if (rederive === undefined) return
     const t0 = performance.now()
     let blocksUpdated = 0
     let scanScheduled = false
@@ -2953,15 +2956,14 @@ export class Repo {
       //    every non-essential off at once. Stripping on absence is what
       //    silently deleted ~10k `next-review-date` backlinks fleet-wide when
       //    SRS was toggled off.
-      //  - PRESENT but non-ref ⇒ scanned, but reprojection is ADD-ONLY (see the
-      //    per-block loop), so this is a no-op: there is nothing new to project.
-      //    A real ref→non-ref redefine's now-stale derived refs are swept lazily
-      //    by the references processor on each block's next write, not here.
-      // Reprojection therefore never strips derived refs. Removal is always
-      // value-driven (the per-block processor recomputes a field when its value
-      // changes) or an explicit delete — never a side-effect of a schema going
-      // absent or non-ref. Far cheaper than the mass silent delete that an
-      // eager strip risked.
+      //  - PRESENT but non-ref ⇒ scanned, but it projects nothing, so no row is
+      //    handed on for it. A real ref→non-ref redefine's now-stale derived
+      //    refs are swept lazily by the references processor on each block's
+      //    next write, not here.
+      // A schema going absent or non-ref therefore never triggers a rewrite:
+      // only a row lacking a reference a present ref schema projects is handed
+      // to the parse, which retains absent-schema refs. Far cheaper than the
+      // mass silent delete that an eager strip risked.
       const markers = await this.reprojectionMarkers.load()
       const namesToScan: string[] = []
       let skippedByMarker = 0
@@ -3027,68 +3029,30 @@ export class Repo {
         ? this._propertySchemas
         : propertySchemas
 
-      const blocksByWorkspace = new Map<string, BlockData[]>()
+      // The schema each scanned name projects against, overlaid on the live
+      // registry so the parse below derives with exactly the map this decision
+      // used (`latestRefProjectionSchema` may keep a scheduled schema the live
+      // registry no longer has).
+      const projectionSchemas = new Map(liveSchemas)
+      for (const name of namesToScan) {
+        const schema = latestRefProjectionSchema(propertySchemas, liveSchemas, name)
+        if (schema !== undefined) projectionSchemas.set(name, schema)
+      }
+      // Only rows whose stored column LACKS a projected reference are handed
+      // on; the parse decides the column's whole value, so this pass never
+      // writes it with a rule of its own.
+      const lacking: string[] = []
       for (const row of rows) {
         const block = parseBlockRow(row)
-        const blocks = blocksByWorkspace.get(block.workspaceId) ?? []
-        blocks.push(block)
-        blocksByWorkspace.set(block.workspaceId, blocks)
+        const stored = new Set(block.references.map(derivedRefKey))
+        const lacks = namesToScan.some(name =>
+          projectedRefsForField(block, projectionSchemas.get(name), name)
+            .some(ref => !stored.has(derivedRefKey(ref))))
+        if (lacks) lacking.push(block.id)
       }
-
-      for (const blocks of blocksByWorkspace.values()) {
-        await this.tx(async tx => {
-          for (const block of blocks) {
-            const liveBlock = await tx.get(block.id)
-            if (liveBlock === null || liveBlock.deleted) continue
-            // Add-only / retain-on-source contract
-            // (docs/contracts/derived-data-add-only.md): reprojection NEVER
-            // strips. It fires on a schema change while block *values* are
-            // static, so recompute can only ADD — a still-ref field projects
-            // exactly its existing refs (no-op), a newly-ref field gains refs,
-            // and a now-non-ref / absent field keeps its existing refs
-            // (projection adds nothing). `reconcileDerived`'s default retain-all
-            // enforces that: all removal is lazy and value-driven — the
-            // per-block references processor recomputes a field on the next
-            // write to its value — never a side effect of a schema going absent
-            // (plugin toggled off, ?safeMode) or non-ref here.
-            const projected = namesToScan.flatMap(name =>
-              projectedRefsForField(
-                liveBlock,
-                latestRefProjectionSchema(propertySchemas, liveSchemas, name),
-                name,
-              )
-            )
-            const reconciled = reconcileDerived({
-              prior: liveBlock.references,
-              recomputed: projected,
-              keyOf: derivedRefKey,
-            })
-            if (devAssertionsEnabled()) {
-              // L2 dev/test-only assertion (off in prod): reprojection
-              // must be ADD-ONLY — prior ⊆ reconciled. A dropped ref here is the
-              // mass-strip regression; fail it in CI, never on a
-              // user's write. (The length-equality skip below also assumes this
-              // superset, so this guards that optimization too.)
-              const nextKeys = new Set(reconciled.map(derivedRefKey))
-              for (const ref of liveBlock.references) {
-                if (!nextKeys.has(derivedRefKey(ref))) {
-                  throw new Error(
-                    `[reprojection] add-only violated: block ${liveBlock.id} dropped ref ${ref.sourceField ?? ''}/${ref.id}`,
-                  )
-                }
-              }
-            }
-            // Retain-all add-only ⇒ reconciled ⊇ prior, so an equal length means
-            // nothing new was projected. Skip the no-op write (avoids re-firing
-            // the field-watcher / write amplification).
-            if (reconciled.length === liveBlock.references.length) continue
-            await tx.update(liveBlock.id, {references: reconciled}, {skipMetadata: true})
-            blocksUpdated += 1
-          }
-        }, {
-          scope: ChangeScope.References,
-          description: 'reproject ref-typed properties after schema swap',
-        })
+      if (lacking.length > 0) {
+        await rederive.rederive({repo: this, workspaceId, blockIds: lacking, propertySchemas: projectionSchemas})
+        blocksUpdated = lacking.length
       }
 
       // Record markers for names that are now ref-typed; clear markers
