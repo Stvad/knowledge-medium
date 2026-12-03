@@ -1,1 +1,1 @@
-export{Ca as collectSyncMetricsEffect,wa as startSyncMetricsCollector}from"../../../chunks/app-FQusuwCG.js";
+export{Ca as collectSyncMetricsEffect,wa as startSyncMetricsCollector}from"../../../chunks/app-BpH8iV2B.js";

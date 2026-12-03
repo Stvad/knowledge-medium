@@ -1,1 +1,1 @@
-export{YS as remarkWikilinks}from"../../../../../chunks/app-FQusuwCG.js";
+export{YS as remarkWikilinks}from"../../../../../chunks/app-BpH8iV2B.js";
