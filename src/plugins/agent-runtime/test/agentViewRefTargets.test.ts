@@ -123,7 +123,7 @@ describe('refs[].value — the value a value-like target stands for', () => {
     await create({id: page, content: 'An essay', properties: {published: day}})
     await repo.tx(async tx => { await tx.delete(day) }, {scope: ChangeScope.BlockDefault})
 
-    const out = await view<BlockView>({type: 'view-block', ref: page, format: 'json'})
+    const out = await view<BlockView>({type: 'view-block', ref: page, format: 'json', targetProperties: ['daily-note:date']})
     expect(lineOf(out, 'published').refs).toEqual([{id: day}])
   })
 
@@ -185,10 +185,25 @@ describe('refs[].properties — target properties the caller names', () => {
     ])
   })
 
-  it('refuses a property name a JSON path cannot quote', async () => {
-    const page = uuid('b3000001', 1)
+  it('reads a property whose name holds a quote or a backslash', async () => {
+    const odd = 'say "hi" \\ bye'
+    const target = uuid('b3000001', 1)
+    await create({id: target, content: 'Target', properties: {[odd]: 'yes'}})
+    const holder = uuid('b3000002', 2)
+    await create({id: holder, content: 'holder', properties: {planned: [target]}})
+
+    const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json', targetProperties: [odd]})
+    expect(lineOf(out, 'planned').refs).toEqual([{id: target, properties: {[odd]: 'yes'}}])
+  })
+
+  it('refuses targetProperties that are not a short list of names, or come without JSON', async () => {
+    const page = uuid('b4000001', 1)
     await create({id: page, content: 'page'})
-    await expect(view({type: 'view-block', ref: page, format: 'json', targetProperties: ['a"b']}))
-      .rejects.toThrow(/targetProperties/)
+    await expect(view({type: 'view-block', ref: page, format: 'json', targetProperties: 'daily-note:date'}))
+      .rejects.toThrow(/^targetProperties: /)
+    await expect(view({type: 'view-block', ref: page, format: 'json', targetProperties: Array.from({length: 11}, (_, i) => `p${i}`)}))
+      .rejects.toThrow(/^targetProperties: /)
+    await expect(view({type: 'view-block', ref: page, targetProperties: ['daily-note:date']}))
+      .rejects.toThrow('targetProperties needs format json')
   })
 })

@@ -512,8 +512,8 @@ export const systemPagesFacet = defineFacet<SystemPage, readonly SystemPage[]>({
  *  property that IS the block's value, never a mere sort key. Contributed by the
  *  target type's plugin, so user-defined references get it without per-property
  *  registration. Lookup is by target type, with the last contribution winning on
- *  collision. The write side's counterpart (calendar expressions accepted for a
- *  day ref) is still daily-notes' own: `resolveAgentDayProperties`. */
+ *  collision. Writes do not read it: accepting a calendar expression for a day
+ *  ref is the agent runtime's own rule. */
 export interface RefTargetValueProperty {
   readonly targetType: string
   /** Name of a registered `PropertySchema` on the target block type. */

@@ -3,7 +3,7 @@ import type { AnyPropertySchema, BlockData } from '@/data/api'
 import { decodeRefId, decodeRefListIds, isRefCodec, isRefListCodec, memberCodecOf } from '@/data/api/codecs.js'
 import { aliasesProp, typesProp } from '@/data/properties.js'
 import { refTargetValuePropertiesFacet } from '@/data/facets.js'
-import { TARGET_PROPERTY_NAME_RE } from '@knowledge-medium/agent-cli/protocol'
+import { jsonPathForProperty } from '@/data/internals/typedBlockQuery.js'
 import { isPropertyPanelHiddenProperty } from '@/components/propertyPanel/visibility.js'
 import { boundDisplayId, idMark } from './displayIds.ts'
 import { boundLabels, charBoundary, clipLine, ellipsize, firstAliasSql, formatCount, oneLine, textHeadSql } from './text.ts'
@@ -193,10 +193,6 @@ export interface PropertyRenderer {
   typeLabels(block: BlockData): string[]
 }
 
-/** A JSON path that names one property; the name is checked by
- *  {@link TARGET_PROPERTY_NAME_RE} first. */
-const propertyPath = (name: string): string => `$."${name}"`
-
 /** What a ref's target needs, projected at the database: the first alias and
  *  a bounded head of the content, never a whole (possibly huge) row; then which
  *  of `valueTypes` it carries, and each of `names` as its JSON type and value.
@@ -244,10 +240,6 @@ export const createPropertyRenderer = async (
   detail: PropertyDetail | 'none',
   {workspaceId, targetProperties = []}: {workspaceId: string} & TargetPropertiesParam,
 ): Promise<PropertyRenderer> => {
-  const unreadable = targetProperties.find(name => !TARGET_PROPERTY_NAME_RE.test(name))
-  if (unreadable !== undefined) {
-    throw new Error(`targetProperties: ${JSON.stringify(unreadable)} cannot be read; a property name has no " or \\`)
-  }
   // Only what the detail can show is prepared: brief inlines the first few
   // plain names, full the first MAX_PROPERTIES, none nothing (type labels
   // still work). The rest are counted.
@@ -300,7 +292,6 @@ export const createPropertyRenderer = async (
 
   // Facet order decides between two value types one target carries.
   const valueProperties = [...(repo.facetRuntime?.read(refTargetValuePropertiesFacet, workspaceId).values() ?? [])]
-    .filter(({property}) => TARGET_PROPERTY_NAME_RE.test(property))
   const names = [...new Set([...valueProperties.map(({property}) => property), ...targetProperties])]
 
   interface Target {
@@ -317,7 +308,7 @@ export const createPropertyRenderer = async (
   if (refIds.size > 0) {
     const params: unknown[] = [
       ...(valueProperties.length > 0 ? [JSON.stringify(valueProperties.map(({targetType}) => targetType))] : []),
-      ...names.flatMap(name => [propertyPath(name), propertyPath(name)]),
+      ...names.flatMap(name => [jsonPathForProperty(name), jsonPathForProperty(name)]),
       JSON.stringify([...refIds]),
     ]
     const rows = await repo.db.getAll<Record<string, unknown>>(targetRowsSql(names, valueProperties.length > 0), params)
