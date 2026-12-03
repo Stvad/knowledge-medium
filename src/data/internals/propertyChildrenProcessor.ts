@@ -1178,6 +1178,8 @@ const reconcileMemberValueChildren = async (
   for (const key of contentKeys) removed.set(key, (removed.get(key) ?? 0) - 1)
   for (const row of surplus) {
     // An unparseable row is keyed by its own id, so it is never counted removed.
+    // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
+    // nothing in the rows says which copy the writer saw.
     const {key} = keyByRow.get(row.id)!
     const left = removed.get(key) ?? 0
     if (left <= 0) continue
