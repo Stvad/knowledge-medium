@@ -1,1 +1,1 @@
-export{W4 as annotationMarginOpenProp,G4 as annotationMarginShareProp}from"../../../chunks/app-DO1V8xhQ.js";
+export{W4 as annotationMarginOpenProp,G4 as annotationMarginShareProp}from"../../../chunks/app-DO3axfav.js";

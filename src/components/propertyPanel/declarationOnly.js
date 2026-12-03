@@ -1,1 +1,1 @@
-export{fK as declarationOnlyDefinitionForName,pK as declarationOnlyStatusText}from"../../../chunks/app-DO1V8xhQ.js";
+export{fK as declarationOnlyDefinitionForName,pK as declarationOnlyStatusText}from"../../../chunks/app-DO3axfav.js";
