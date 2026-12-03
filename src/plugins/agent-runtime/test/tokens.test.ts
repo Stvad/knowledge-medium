@@ -153,6 +153,25 @@ describe('AgentTokenStore — tokens minted per workspace', () => {
     expect(storage.getItem(legacyKey('alice', WS_1))).not.toBeNull()
   })
 
+  // A full quota fails the fold's write of the merged list, but not the
+  // revoke of the last token, which only removes the user's key.
+  it('a revoke sticks while a failed fold has left the per-workspace key behind', () => {
+    seedLegacy('alice', WS_1, [legacyToken('T1')])
+    storage.failingWrites.add(userKey('alice'))
+
+    store.revoke('alice', 'T1')
+
+    expect(store.list('alice')).toEqual([])
+  })
+
+  it('a revoke that cannot take the token out of storage throws', () => {
+    seedLegacy('alice', WS_1, [legacyToken('T1'), legacyToken('T2')])
+    storage.failingWrites.add(userKey('alice'))
+    storage.failingWrites.add(legacyKey('alice', WS_1))
+
+    expect(() => store.revoke('alice', 'T1')).toThrow()
+  })
+
   // Local-only user ids are whatever name was typed, colons included.
   it('does not take the tokens of a user whose id extends this one', () => {
     seedLegacy('vlad:work', WS_1, [legacyToken('TW')])
