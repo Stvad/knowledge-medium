@@ -1546,8 +1546,8 @@ export class Repo {
     /** High-water mark across all `repo.tx` calls since the last reset.
      *  Pairs with `db.writeTransaction.maxMs` to attribute outliers to a
      *  concrete description (e.g. 'processor: references.parseReferences').
-     *  `description: null` means the slowest tx so far
-     *  was opened without a description. */
+     *  `description: null` means the slowest tx so far was opened without a
+     *  description. */
     slowestTx: Readonly<{description: string | null; ms: number}>
     /** Bounded list of recent (description, ms) entries — the most
      *  recent `TX_LOG_CAPACITY` writeTransactions across the Repo's

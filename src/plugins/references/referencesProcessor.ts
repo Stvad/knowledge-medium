@@ -125,10 +125,10 @@ interface SourcePlan {
    *  by this stale plan (found by referencesRecompute.fuzz.test.ts:
    *  self-referencing block whose alias is renamed ends with content
    *  `[[new]]` but a stored ref still carrying `old`). The references
-   *  portion covers writers that touch ONLY the references column, such
-   *  as raw bridge writes: their
-   *  entries would otherwise be silently dropped by a plan built from the
-   *  pre-write row, with no watched-field change left to re-derive them. */
+   *  portion covers writers that touch ONLY the references column, such as
+   *  raw bridge writes: their entries would otherwise be silently dropped by
+   *  a plan built from the pre-write row, with no watched-field change left
+   *  to re-derive them. */
   basis: string
   /** Resolved-or-to-be-created refs the source's `references` column
    *  should end up with. The id may name a non-yet-existing target if
@@ -488,9 +488,8 @@ export const parseReferencesProcessor = definePostCommitProcessor({
   // `row.after.deleted` skip below, so the extra firings are no-ops.
   //
   // `references` is watched so references-ONLY writers (raw bridge writes)
-  // re-converge: the
-  // stale-plan guard drops a plan whose references basis moved, and this
-  // re-fire is what rebuilds it from the fresh row — retention
+  // re-converge: the stale-plan guard drops a plan whose references basis
+  // moved, and this re-fire is what rebuilds it from the fresh row — retention
   // (isRetainableAbsentRef) keeps entries the parse can't re-derive.
   // No self-loop: this processor's own references write re-fires one
   // read phase that comes out idempotent (planNeedsWrite false) and
