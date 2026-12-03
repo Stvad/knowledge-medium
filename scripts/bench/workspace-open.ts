@@ -21,7 +21,7 @@
  * the rows the per-open reference-target sweep finds unresolved every time.
  * `--stale-rate` is the fraction of `next-review-date` owners that arrive with a
  * `references` column the parse would not write: the property's projection
- * missing and a content entry pointing at an id no row has (#1820's shape).
+ * missing and a content entry the content does not hold (#1820's shape).
  * `--passes a,b` runs only the named passes; `--full-rescan` reproduces the
  * reconcile rescan a host ran before #1831.
  */
@@ -146,8 +146,10 @@ const cloneUnits = (unit: Record<string, unknown>[], copies: number) => {
       if (ghost && (Number(ghost[1]) + k * TEMPLATE_UNITS) % 100 < ghostRate * 100) { ghostsDropped++; continue }
       if (String(copy.properties_json).includes('"next-review-date"') && (k * 7 + out.length) % 100 < staleRate * 100) {
         const refs = JSON.parse(String(copy.references_json)) as {id: string; alias: string; sourceField?: string}[]
-        copy.references_json = JSON.stringify(refs.filter(ref => ref.sourceField === undefined)
-          .map((ref, i) => i === 0 ? {...ref, id: cloneId(k, 0xfffff)} : ref))
+        copy.references_json = JSON.stringify([
+          ...refs.filter(ref => ref.sourceField === undefined),
+          {id: cloneId(k, 0xfffff), alias: 'Gone'},
+        ])
         staled++
       }
       out.push(copy)
