@@ -85,7 +85,7 @@ const DELETE_BLOCK_SQL = 'DELETE FROM blocks WHERE id = ?'
 
 const setNeedsApplySql = (value: 0 | 1, count: number): string =>
   `UPDATE blocks_synced SET needs_apply = ${value} `
-  + `WHERE id IN (${buildInClause(count)}) AND needs_apply <> ${value}`
+  + `WHERE rowid IN (${buildInClause(count)}) AND needs_apply <> ${value}`
 
 /** What the drain decided about ONE staged version, and which version it was.
  *
@@ -232,6 +232,12 @@ const DECODE_CONCURRENCY = 16
 // every retry refail.
 const STAGING_READ_CHUNK = MAX_IDS_PER_IN_CLAUSE
 
+/** A staging row as Phase 1 read it, with where it sits in `blocks_synced`. */
+interface StagingRead {
+  readonly row: BlockRow
+  readonly rowid: number
+}
+
 /** Read staging rows for `ids` in bounded chunks so the IN-clause never exceeds
  *  SQLite's bound-parameter limit. Missing ids (already removed) are simply
  *  absent from the result. */
@@ -239,16 +245,16 @@ const readStagingRows = async (
   db: PowerSyncDb,
   ids: readonly string[],
   chunkSize: number,
-): Promise<BlockRow[]> => {
-  const out: BlockRow[] = []
+): Promise<StagingRead[]> => {
+  const out: StagingRead[] = []
   for (let i = 0; i < ids.length; i += chunkSize) {
     const chunk = ids.slice(i, i + chunkSize)
-    const rows = await db.getAll<BlockRow>(
-      `SELECT ${COLUMN_NAMES.join(', ')} FROM blocks_synced
+    const rows = await db.getAll<BlockRow & {staging_rowid: number}>(
+      `SELECT ${COLUMN_NAMES.join(', ')}, rowid AS staging_rowid FROM blocks_synced
         WHERE id IN (${buildInClause(chunk.length)})`,
       chunk,
     )
-    out.push(...rows)
+    for (const {staging_rowid, ...row} of rows) out.push({row, rowid: staging_rowid})
   }
   return out
 }
@@ -285,21 +291,36 @@ const readPendingUploadIds = async (db: RowsReader): Promise<Set<string>> => {
   return new Set(rows.map(row => row.id))
 }
 
-/** Current staged row + flag for `ids`, read INSIDE the write tx so the
- *  decision and its record commit together. Chunked like the other id-keyed
- *  reads. Absent ids left the staging table since Phase 1. */
+interface StagedNow {
+  readonly row: BlockRow
+  readonly needsApply: boolean
+  readonly rowid: number
+}
+
+/** The staged rows now at the `rowids` Phase 1 read, by id, read INSIDE the
+ *  write tx so the decision and its record commit together.
+ *
+ *  By rowid, not by id: a window's rows sit together in `blocks_synced` (they
+ *  arrived together), so this walks a few table pages instead of probing the
+ *  id index once per row. A row replaced or removed since Phase 1 is not at
+ *  its old rowid (PowerSync's put is a REPLACE, which re-inserts), so its id is
+ *  absent here — the same answer a changed row gets from `syncedColumnsEqual`.
+ *  A rowid that SQLite gave to another row meanwhile answers for that row's
+ *  id, truthfully. */
 const readStagedNow = async (
-  db: RowsReader, ids: readonly string[], chunkSize: number,
-): Promise<Map<string, { row: BlockRow; needsApply: boolean }>> => {
-  const out = new Map<string, { row: BlockRow; needsApply: boolean }>()
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize)
-    const rows = await db.getAll<BlockRow & { needs_apply: number }>(
-      `SELECT ${COLUMN_NAMES.join(', ')}, needs_apply FROM blocks_synced
-        WHERE id IN (${buildInClause(chunk.length)})`,
+  db: RowsReader, rowids: readonly number[], chunkSize: number,
+): Promise<Map<string, StagedNow>> => {
+  const out = new Map<string, StagedNow>()
+  for (let i = 0; i < rowids.length; i += chunkSize) {
+    const chunk = rowids.slice(i, i + chunkSize)
+    const rows = await db.getAll<BlockRow & { needs_apply: number; staging_rowid: number }>(
+      `SELECT ${COLUMN_NAMES.join(', ')}, needs_apply, rowid AS staging_rowid FROM blocks_synced
+        WHERE rowid IN (${buildInClause(chunk.length)})`,
       chunk,
     )
-    for (const row of rows) out.set(row.id, { row, needsApply: row.needs_apply === 1 })
+    for (const {needs_apply, staging_rowid, ...row} of rows) {
+      out.set(row.id, { row, needsApply: needs_apply === 1, rowid: staging_rowid })
+    }
   }
   return out
 }
@@ -363,7 +384,9 @@ export const materializeStagingRows = async (
   const decisions: FlagDecision[] = []
 
   const startedAt = performance.now()
-  const stagingRows = await readStagingRows(db, change.upserted, readChunkSize)
+  const stagingReads = await readStagingRows(db, change.upserted, readChunkSize)
+  const stagingRows = stagingReads.map(read => read.row)
+  const stagingRowidById = new Map(stagingReads.map(read => [read.row.id, read.rowid]))
 
   // Bulk-read the gate's local state for the whole batch up front, rather than
   // two awaited probes per row. On a large backlog those per-row probes — a
@@ -504,7 +527,9 @@ export const materializeStagingRows = async (
     // Phase 1 or carried here as a candidate.
     const stagedNow = await readStagedNow(
       tx,
-      [...decisions.map(decision => decision.id), ...candidates.map(candidate => candidate.plaintext.id)],
+      [...decisions.map(decision => decision.id), ...candidates.map(candidate => candidate.plaintext.id)]
+        .map(id => stagingRowidById.get(id)!)
+        .sort((a, b) => a - b),
       readChunkSize,
     )
     const stillStaged = (id: string, judged: BlockRow): boolean => {
@@ -561,6 +586,37 @@ export const materializeStagingRows = async (
       decisions.push({id: plaintext.id, staged, needsApply: false})
     }
 
+    // The decision and its record commit together — that is the whole reason
+    // this is a column on the staging row rather than something a reader
+    // re-derives. A pass that reads the flag inside its own write transaction
+    // is excluded from this one by the write lock, so it never sees a decision
+    // half-made. Only for the version actually judged: a row replaced since
+    // Phase 1 belongs to whoever judges THAT version. `stagedNow` is still
+    // current here — nothing in this transaction writes `blocks_synced`.
+    //
+    // Before the upserts and by rowid, for the page cache: these are the rows
+    // `readStagedNow` just read, and after the upserts' index writes their
+    // pages are cold again — a page read per row once the database outgrows
+    // the cache (scripts/bench/materialize-page-reads.ts).
+    for (const decision of decisions) {
+      if (!stillStaged(decision.id, decision.staged)) continue
+      const now = stagedNow.get(decision.id)!
+      // Only rows whose flag actually MOVES — see `resolved` / `reflagged` on
+      // MaterializeOutcome. The write is a no-op either way; the report is not.
+      if (decision.needsApply === now.needsApply) continue
+      if (decision.needsApply) reflagged.push(decision.id)
+      else resolved.push(decision.id)
+    }
+    for (const [value, ids] of [[0, resolved], [1, reflagged]] as const) {
+      const rowids = ids.map(id => stagedNow.get(id)!.rowid).sort((a, b) => a - b)
+      for (let i = 0; i < rowids.length; i += readChunkSize) {
+        const chunk = rowids.slice(i, i + readChunkSize)
+        // `needs_apply <> value` is DEFENCE IN DEPTH now that the lists carry
+        // only movers: it filters on the read they were built from, in this lock.
+        await tx.execute(setNeedsApplySql(value, chunk.length), chunk)
+      }
+    }
+
     // Keep per-row triggers, ordering, and the authoritative in-tx gates, but
     // send several rows per SQLite worker round trip under the bind ceiling.
     for (let i = 0; i < rowsToWrite.length; i += ROWS_PER_UPSERT) {
@@ -602,30 +658,6 @@ export const materializeStagingRows = async (
     // arrives as an upsert, so only an out-of-band hard delete reaches this
     // branch. #404 item 6.
 
-    // The decision and its record commit together — that is the whole reason
-    // this is a column on the staging row rather than something a reader
-    // re-derives. A pass that reads the flag inside its own write transaction
-    // is excluded from this one by the write lock, so it never sees a decision
-    // half-made. Only for the version actually judged: a row replaced since
-    // Phase 1 belongs to whoever judges THAT version. `stagedNow` is still
-    // current here — nothing in this transaction writes `blocks_synced`.
-    for (const decision of decisions) {
-      if (!stillStaged(decision.id, decision.staged)) continue
-      const now = stagedNow.get(decision.id)!
-      // Only rows whose flag actually MOVES — see `resolved` / `reflagged` on
-      // MaterializeOutcome. The write is a no-op either way; the report is not.
-      if (decision.needsApply === now.needsApply) continue
-      if (decision.needsApply) reflagged.push(decision.id)
-      else resolved.push(decision.id)
-    }
-    for (const [value, ids] of [[0, resolved], [1, reflagged]] as const) {
-      for (let i = 0; i < ids.length; i += readChunkSize) {
-        const chunk = ids.slice(i, i + readChunkSize)
-        // `needs_apply <> value` is DEFENCE IN DEPTH now that the lists carry
-        // only movers: it filters on the read they were built from, in this lock.
-        await tx.execute(setNeedsApplySql(value, chunk.length), chunk)
-      }
-    }
     // Back to the resting state: another source-NULL writer to `blocks` must
     // not inherit this window's exemption.
     if (bulkLoadScope !== null) await tx.execute('UPDATE tx_context SET scope = NULL WHERE id = 1')
