@@ -1,0 +1,1 @@
+export{qS as wikilinkMarkdownExtension}from"../../../../../chunks/app-BWO7kX02.js";

@@ -1,0 +1,1 @@
+export{LI as BlockEmbed}from"../../../chunks/app-BWO7kX02.js";

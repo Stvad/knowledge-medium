@@ -1,0 +1,1 @@
+export{mA as MAX_OBJECT_BYTES,hA as encodeBytes,gA as encodedSize,_A as fitsObjectLimit,vA as verifyObjectBytes}from"../../chunks/app-BWO7kX02.js";
