@@ -1,1 +1,1 @@
-export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-CcUbNNmd.js";
+export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-Dd8OPH7y.js";
