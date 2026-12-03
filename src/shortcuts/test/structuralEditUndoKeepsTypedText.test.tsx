@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * Pins that undoing a split, a merge or a multi-line paste keeps the text typed
- * just before it, while the editor's content write was still debounced.
+ * Pins that undoing a split, a merge, a multi-line paste or an edit-mode Ask
+ * Agent keeps the text typed just before it, while the editor's content write
+ * was still debounced.
  */
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
@@ -12,6 +13,8 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
 import { focusBlock, peekFocusedBlockLocation } from '@/data/properties'
+import { flushPendingEditorContent } from '@/data/pendingEditorContent'
+import { readPendingEditorJournal } from '@/data/pendingEditorJournal'
 import { outlineRenderScopeId } from '@/utils/renderScope'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
@@ -22,6 +25,8 @@ import { useInEditMode } from '@/data/globalState'
 import { CodeMirrorContentRenderer } from '@/components/renderer/CodeMirrorContentRenderer'
 import { getDefaultActions } from '@/shortcuts/defaultShortcuts'
 import { pasteDecisionVerb } from '@/paste/decision'
+import { askAgentActions, EDIT_MODE_ASK_AGENT_ACTION_ID } from '@/plugins/agent-dispatch-companion/askAgent'
+import { agentDispatchCompanionDataExtension } from '@/plugins/agent-dispatch-companion/dataExtension'
 import {
   ActionContextTypes,
   type ActionConfig,
@@ -36,6 +41,10 @@ const ROOT = 'root'
 const SCOPE = outlineRenderScopeId(ROOT)
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => USER}))
+const unsavedText = vi.hoisted(() => ({shown: [] as string[]}))
+vi.mock('@/components/unsavedEditorText', () => ({
+  showUnsavedEditorText: (text: string) => { unsavedText.shown.push(text) },
+}))
 
 function EditorWhileEditing({blockId}: {blockId: string}) {
   const repo = useRepo()
@@ -72,7 +81,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
   beforeEach(async () => {
     await resetTestDb(sharedDb.db)
     window.addEventListener('selectionchange', swallowSelectionChange, true)
-    repo = createTestRepo({db: sharedDb.db, user: USER}).repo
+    repo = createTestRepo({db: sharedDb.db, user: USER, extensions: [agentDispatchCompanionDataExtension]}).repo
     repo.setActiveWorkspaceId(WS)
     await repo.tx(async tx => {
       await tx.create({id: PANEL, workspaceId: WS, parentId: null, orderKey: 'a0', content: ''})
@@ -128,8 +137,13 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     return view
   }
 
-  const runEditAction = async (id: string, blockId: string, editorView: EditorView) => {
-    const action = getDefaultActions({repo}).find(
+  const runEditAction = async (
+    id: string,
+    blockId: string,
+    editorView: EditorView,
+    actions: readonly ActionConfig[] = getDefaultActions({repo}),
+  ) => {
+    const action = actions.find(
       (candidate): candidate is ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> =>
         candidate.id === id && candidate.context === ActionContextTypes.EDIT_MODE_CM,
     )
@@ -196,6 +210,45 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     await redo()
     expect(content('block-a')).toBe('first typedsecond')
     expect(await isBlockDeleted(repo, 'block-b')).toBe(true)
+  })
+
+  it('Ask Agent in edit mode', async () => {
+    const view = await typeInto('block-a', ' typed')
+
+    await runEditAction(EDIT_MODE_ASK_AGENT_ACTION_ID, 'block-a', view, askAgentActions)
+    expect(content('block-a')).toBe('first typed [[claude]]')
+
+    await undo()
+    expect(content('block-a')).toBe('first typed')
+
+    await redo()
+    expect(content('block-a')).toBe('first typed [[claude]]')
+  })
+
+  it('a delete that lands while the text is pending shows the text instead of hiding it in the deleted row', async () => {
+    unsavedText.shown.length = 0
+    await typeInto('block-a', ' typed')
+    // Not through the UI, which saves pending text first: a delete synced in.
+    await repo.tx(tx => tx.delete('block-a'), {scope: ChangeScope.BlockDefault, description: 'remote delete'})
+    act(() => flushPendingEditorContent())
+
+    await vi.waitFor(() => expect(unsavedText.shown).toEqual(['first typed']))
+    expect(await sharedDb.db.get('SELECT deleted, content FROM blocks WHERE id = ?', ['block-a']))
+      .toEqual({deleted: 1, content: 'first'})
+  })
+
+  it('the page going away journals the pending text, and nothing once it is stored', async () => {
+    localStorage.clear()
+    await typeInto('block-a', ' typed')
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(readPendingEditorJournal()).toEqual([
+      {blockId: 'block-a', workspaceId: WS, userId: USER.id, content: 'first typed', bases: ['first']},
+    ])
+    await vi.waitFor(() => expect(readPendingEditorJournal()).toEqual([]))
+    expect(content('block-a')).toBe('first typed')
+
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(readPendingEditorJournal()).toEqual([])
   })
 
   const pasteMultiline = async (chord?: KeyboardEventInit) => {

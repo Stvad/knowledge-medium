@@ -9,6 +9,7 @@
 import type { Block } from '@/data/block'
 import { ChangeScope, propertyValue } from '@/data/api'
 import { holdsSource, takesTextEdit } from '@/data/blockTypes'
+import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 import {
   ActionContextTypes,
   type ActionConfig,
@@ -132,6 +133,8 @@ const editModeAsk: ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> = {
     // debounced commit will push the doc text over whatever the tx
     // writes, and a doc without the mention would strip the backlink
     // right back out before the daemon ever saw it.
+    // The typed text lands as its own undo step, so undoing the ask keeps it.
+    flushPendingEditorContent()
     const live = editorView.state.doc.toString()
     const next = contentWithAgentMention(live)
     if (next !== live) {

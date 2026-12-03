@@ -21,7 +21,9 @@ import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
-import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
+import { registerPendingEditorContent, type PendingEditorText } from '@/data/pendingEditorContent.js'
+import { DeletedConflictError } from '@/data/api'
+import { showUnsavedEditorText } from '@/components/unsavedEditorText.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
   block: Block
@@ -63,6 +65,10 @@ export const BlockEditor = ({
   const uiStateBlock = useUIStateBlock()
   const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
 
+  // The text the debounce below holds, and the last text it handed to a write.
+  const pendingContent = useRef<string | null>(null)
+  const lastHandedContent = useRef<string | null>(null)
+
   // useRef-wrapped debounce is the per-component-instance idiom; its
   // body runs on debounce-fire (not during render), so the ref writes
   // inside are safe even though the new react-hooks rule flags the
@@ -79,8 +85,14 @@ export const BlockEditor = ({
   // when it observes `live === incoming` — i.e. when the cache
   // genuinely confirms our write.
   const pushChange = useRef(
-    debounce((value: string) => {
-      void block.setContent(value)
+    // eslint-disable-next-line react-hooks/refs -- the body runs on debounce fire, not during render
+    debounce((value: string): Promise<void> => {
+      pendingContent.current = null
+      lastHandedContent.current = value
+      return block.setContent(value).catch((err: unknown) => {
+        if (!(err instanceof DeletedConflictError)) throw err
+        showUnsavedEditorText(value, 'This block was deleted before your last edit was saved.')
+      })
     }, 300),
   ).current
 
@@ -112,8 +124,19 @@ export const BlockEditor = ({
   // Content only: whoever reads "not being edited" needs the text stored, not
   // the selection, and flushing the selection too would queue one more
   // transaction ahead of the focus write.
-  const flushContent = useCallback(() => { pushChange.flush() }, [pushChange])
-  useLayoutEffect(() => registerPendingContentFlush(flushContent), [flushContent])
+  const flushContent = useCallback(() => pushChange.flush(), [pushChange])
+  const pendingText = useCallback((): PendingEditorText | null => {
+    const content = pendingContent.current
+    const workspaceId = block.peek()?.workspaceId
+    if (content === null || workspaceId === undefined) return null
+    const bases = [lastCommittedContent.current, lastHandedContent.current]
+      .filter((base): base is string => base !== null)
+    return {blockId: block.id, workspaceId, userId: block.repo.user.id, content, bases: [...new Set(bases)]}
+  }, [block])
+  useLayoutEffect(
+    () => registerPendingEditorContent({flush: flushContent, pending: pendingText}),
+    [flushContent, pendingText],
+  )
 
   // Leaving this block's editor (unmount / block switch) is the "done
   // editing" signal. The debounced content commit above may still be in
@@ -170,6 +193,7 @@ export const BlockEditor = ({
     // ensured `live === lastCommittedContent` before we got here, so
     // there are no unflushed user keystrokes to lose.
     pushChange.cancel()
+    pendingContent.current = null
     lastCommittedContent.current = incoming
     lastAdoptedUpdatedAt.current = incomingUpdatedAt
     // pushChange is the per-component-instance debounce captured from
@@ -292,6 +316,7 @@ export const BlockEditor = ({
       // eslint-disable-next-line react-hooks/refs
       value={initialContent.current}
       onChange={(value) => {
+        pendingContent.current = value
         pushChange(value)
       }}
       onUpdate={(viewUpdate) => {
