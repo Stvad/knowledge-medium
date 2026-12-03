@@ -4634,19 +4634,8 @@ export class Repo {
       })
       if (snapshots.size === 0) continue
       // Explicit fan-out (docs/properties-as-blocks-migration.html §11 implementation note): `updated_at` is
-      // deliberately unchanged, so the cache's `applyIfNewer` LWW gate would
-      // reject the repair and row-version-driven invalidation sees nothing.
-      // Refresh already-cached snapshots directly (never populate cold rows)
-      // and notify handles. NEVER regress a newer cached row: in the sync
-      // ack-to-echo window the cache can legitimately be AHEAD of disk, and
-      // the LWW gate this bypasses exists precisely to protect that — only
-      // replace a snapshot the stamped disk row is at least as new as.
-      for (const {after} of snapshots.values()) {
-        const cached = this.cache.getSnapshot(after.id)
-        if (cached !== undefined && cached.updatedAt <= after.updatedAt) {
-          this.cache.setSnapshot(after)
-        }
-      }
+      // deliberately unchanged, so row-version-driven invalidation sees nothing.
+      for (const {after} of snapshots.values()) this.cache.applyRepair(after)
       this.handleStore.invalidate(
         snapshotsToChangeNotification(snapshots, this.invalidationRules),
       )

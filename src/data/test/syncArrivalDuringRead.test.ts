@@ -1,9 +1,10 @@
 /**
- * A read that took its SQL snapshot before a sync arrival, and writes its rows
- * into the cache after the arrival, carries the row's previous state, while
- * the arrival may have left a row nothing held out of the cache. The read must
- * write the arrival's copy instead, so a load still leaves every row it read
- * in the cache, current.
+ * A read that took its SQL snapshot before a cache write from outside any read
+ * (a sync arrival, a local commit, a repair), and writes its rows into the
+ * cache after it, carries the row's previous state, while a sync arrival may
+ * have left a row nothing held out of the cache. The read must write the
+ * latest such write instead, so a load still leaves every row it read in the
+ * cache, current.
  *
  * Each test interposes the arrival between the read's SQL and its cache write
  * by wrapping the db call the read path makes.
@@ -53,18 +54,18 @@ const arrive = (id: string, snap: SyncSnapshot) =>
 const newer = (row: BlockData, content: string): BlockData =>
   ({...row, content, updatedAt: row.updatedAt + 1})
 
-/** Run `arrival` after the next call of `method` has read, before its caller
- *  sees the rows. */
-const arriveAfterNextRead = (method: 'getOptional' | 'getAll', arrival: () => void) => {
+/** Run `arrival` (awaited) after the next call of `method` has read, before
+ *  its caller sees the rows. */
+const arriveAfterNextRead = (method: 'getOptional' | 'getAll', arrival: () => unknown) => {
   const original = repo.db[method].bind(repo.db) as (...a: unknown[]) => Promise<unknown>
   vi.spyOn(repo.db, method).mockImplementationOnce((async (...args: unknown[]) => {
     const rows = await original(...args)
-    arrival()
+    await arrival()
     return rows
   }) as never)
 }
 
-describe('a sync arrival during a read', () => {
+describe('a cache write during a read', () => {
   it('leaves repo.load\'s row cached at the arrival\'s version', async () => {
     const {child} = await seedColdRepo()
     arriveAfterNextRead('getOptional', () => arrive('child', {before: child, after: newer(child, 'after')}))
@@ -142,6 +143,43 @@ describe('a sync arrival during a read', () => {
     await repo.runQuery('plugin:composedChildren', {id: 'parent'})
 
     expect(repo.cache.getSnapshot('child')?.content).toBe('after')
+  })
+
+  it('writes a local commit made after a recorded sync removal, not the removal', async () => {
+    const {child} = await seedColdRepo()
+    await repo.load('parent')
+    arriveAfterNextRead('getAll', async () => {
+      arrive('child', {before: child, after: null})
+      await repo.tx(tx => tx.update('child', {content: 'restored'}), {scope: 'block-default'})
+    })
+
+    await repo.load('parent', {children: true})
+
+    expect(repo.cache.isMissing('child')).toBe(false)
+    expect(repo.cache.getSnapshot('child')?.content).toBe('restored')
+  })
+
+  it('keeps repo.load from marking missing a row a local commit created', async () => {
+    await seedColdRepo()
+    arriveAfterNextRead('getOptional', () => repo.tx(
+      tx => tx.create({id: 'late', workspaceId: WS, parentId: 'parent', orderKey: 'a1', content: 'late'}),
+      {scope: 'block-default'},
+    ))
+
+    await repo.load('late')
+
+    expect(repo.cache.getSnapshot('late')?.content).toBe('late')
+  })
+
+  it('leaves repo.load\'s row cached at a repair made during the read', async () => {
+    const {child} = await seedColdRepo()
+    // A repair keeps updated_at, so the read's copy carries the same stamp.
+    const repaired = {...child, referenceTargetId: 'parent'}
+    arriveAfterNextRead('getOptional', () => repo.cache.applyRepair(repaired))
+
+    await repo.load('child')
+
+    expect(repo.cache.getSnapshot('child')?.referenceTargetId).toBe('parent')
   })
 
   it('closes the fence of a query that throws', async () => {
