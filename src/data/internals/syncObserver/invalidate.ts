@@ -13,8 +13,9 @@
  * compared the row to decide what to write to disk, so `snapshots` only
  * contains rows it actually wrote. The cache write here is `applySyncArrival`:
  * a row the cache neither holds nor watches is left out, and any other goes
- * through `applyIfNewer(after, 'sync')` — the in-memory LWW: it heals a 0-stamped pristine default LIVE for
- * free (any real server value out-stamps 0), takes an EQUAL-stamped row the
+ * through `applyIfNewer(after, 'sync')` — the in-memory LWW: it heals a
+ * 0-stamped pristine default LIVE for free (any real server value out-stamps
+ * 0), takes an EQUAL-stamped row the
  * drain found different (#1163), and REJECTS an older-stamped delivery over a
  * newer local cache value.
  *
@@ -50,9 +51,8 @@ export type SyncCache = Pick<BlockCache, 'applySyncArrival'>
 
 /**
  * Reflect a materialization pass's `snapshots` into the cache and notify
- * handles. Updates each row's cache snapshot (`applySyncArrival`, which marks a
- * removed row missing — a lean childIds handle can hold its membership without
- * the row ever being cached) and, for the rows the cache accepted, emits one
+ * handles. Updates each row's cache snapshot (`applySyncArrival`) and, for the
+ * rows the cache did not reject, emits one
  * `ChangeNotification` (rowIds / parentIds / workspaceIds / plugin).
  *
  * Returns the notification that was dispatched, or null if every row was

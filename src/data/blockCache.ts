@@ -83,12 +83,10 @@ export class BlockCacheMetrics {
   }
 }
 
-/** Held across a SQL read whose rows will be written to the cache: see
- *  `BlockCache.openReadFence`. */
+/** The cache writes of one SQL read: see `BlockCache.openReadFence`. */
 export interface ReadFence {
-  /** A sync arrival touched `id` since the fence opened, so the read's copy
-   *  may predate it and must not be written to the cache. */
-  supersedes(id: string): boolean
+  hydrate(row: BlockData): void
+  markMissing(id: string): void
   close(): void
 }
 
@@ -113,8 +111,8 @@ export class BlockCache {
    *  missing" (peek → null) per spec §5.2. Cleared on setSnapshot
    *  (the row exists now). */
   private readonly missingIds = new Set<string>()
-  /** Per open `ReadFence`, the ids sync arrivals touched since it opened. */
-  private readonly openReads = new Set<Set<string>>()
+  /** Per open `ReadFence`, each sync arrival since it opened, by id. */
+  private readonly openReads = new Set<Map<string, BlockData | null>>()
   /** Mutable counters for cache write/notify activity. Increments
    *  inline in the hot path; consumers snapshot via `metrics.snapshot()`
    *  through `repo.metrics()`. */
@@ -216,12 +214,11 @@ export class BlockCache {
    *  subscriber for is NOT written: the cache starts empty on every launch,
    *  so every reader already loads an uncached row from SQL, and writing it
    *  would leave a first sync's whole workspace on the heap. It still returns
-   *  true — collection handles over it must be invalidated.
-   *
-   *  Every arrival is recorded in the open read fences first, since a read
-   *  in flight may carry this row's previous state. */
+   *  true — collection handles over it must be invalidated. A removal always
+   *  marks the id missing: a lean childIds handle can hold its membership
+   *  without the row ever being cached. */
   applySyncArrival(id: string, after: BlockData | null): boolean {
-    for (const touched of this.openReads) touched.add(id)
+    for (const arrivals of this.openReads) arrivals.set(id, after)
     if (after === null) return this.markMissing(id)
     if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
       return this.applyIfNewer(after, 'sync')
@@ -230,17 +227,34 @@ export class BlockCache {
     return true
   }
 
-  /** Open before a SQL read whose rows will be written to the cache, close
-   *  after they are. A row a sync arrival touched in between may be read in
-   *  its previous state while the arrival left the cache newer or cold
-   *  (`applySyncArrival`); `supersedes` names it so the read skips it. */
+  /** Open before a SQL read whose rows will be written to the cache, write
+   *  them through it, close it after. The read's copy of a row a sync arrival
+   *  touched in between may predate the arrival, which may have left the slot
+   *  cold (`applySyncArrival`), so the fence writes the arrival's copy instead
+   *  — a load still leaves every row it read in the cache.
+   *
+   *  Holds each arrival until `close`: a read that never settles would hold
+   *  every later one. No in-tree resolve waits on anything but SQL. */
   openReadFence(): ReadFence {
-    const touched = new Set<string>()
-    this.openReads.add(touched)
-    return {
-      supersedes: id => touched.has(id),
-      close: () => { this.openReads.delete(touched) },
+    const arrivals = new Map<string, BlockData | null>()
+    this.openReads.add(arrivals)
+    const writeArrival = (id: string): boolean => {
+      if (!arrivals.has(id)) return false
+      const after = arrivals.get(id)!
+      if (after === null) this.markMissing(id)
+      else this.applyIfNewer(after, 'sync')
+      return true
     }
+    return {
+      hydrate: row => { if (!writeArrival(row.id)) this.applyIfNewer(row, 'hydrate') },
+      markMissing: id => { if (!writeArrival(id)) this.markMissing(id) },
+      close: () => { this.openReads.delete(arrivals) },
+    }
+  }
+
+  /** Fences opened and not yet closed. */
+  get openReadFences(): number {
+    return this.openReads.size
   }
 
   deleteSnapshot(id: string): boolean {

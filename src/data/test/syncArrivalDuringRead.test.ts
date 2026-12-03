@@ -1,19 +1,24 @@
 /**
  * A read that took its SQL snapshot before a sync arrival, and writes its rows
- * into the cache after the arrival, carries the row's previous state. The
- * arrival either took the cache to the newer row or (for a row nothing held)
- * left it cold; either way the read's copy must not reach the cache.
+ * into the cache after the arrival, carries the row's previous state, while
+ * the arrival may have left a row nothing held out of the cache. The read must
+ * write the arrival's copy instead, so a load still leaves every row it read
+ * in the cache, current.
  *
  * Each test interposes the arrival between the read's SQL and its cache write
- * by wrapping the one db call the read path makes.
+ * by wrapping the db call the read path makes.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BlockData } from '@/data/api'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { defineQuery, type BlockData } from '@/data/api'
+import { queriesFacet } from '@/data/facets'
+import { kernelDataExtension } from '@/data/kernelDataExtension.js'
 import { applySyncInvalidation } from '@/data/internals/syncObserver/invalidate'
 import type { SyncSnapshot } from '@/data/internals/syncObserver/materialize'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { resolveFacetRuntimeSync } from '@/facets/facet'
 import type { Repo } from '@/data/repo'
 
 let sharedDb: TestDb
@@ -22,31 +27,35 @@ afterAll(async () => { await sharedDb.cleanup() })
 beforeEach(async () => { await resetTestDb(sharedDb.db) })
 
 const WS = 'ws-1'
+let repo: Repo
+afterEach(() => {
+  expect(repo.cache.openReadFences, 'every read closes its fence').toBe(0)
+})
 
-/** Seed `parent` with one child `child` through a first Repo, then hand back a
- *  second Repo over the same db, whose cache has never seen either row. */
-const coldRepoWithChild = async (): Promise<{repo: Repo; child: BlockData}> => {
+/** Seed `parent` > `child` through a first Repo; `repo` becomes a second Repo
+ *  over the same db, whose cache has never seen either row. */
+const seedColdRepo = async (): Promise<{parent: BlockData; child: BlockData}> => {
   const {repo: writer} = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}})
   await writer.tx(async tx => {
     await tx.create({id: 'parent', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'parent'})
     await tx.create({id: 'child', workspaceId: WS, parentId: 'parent', orderKey: 'a0', content: 'before'})
   }, {scope: 'block-default'})
+  const parent = writer.cache.getSnapshot('parent')!
   const child = writer.cache.getSnapshot('child')!
-  const {repo} = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}})
+  repo = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}}).repo
   expect(repo.cache.getSnapshot('child'), 'precondition: the reading repo is cold').toBeUndefined()
-  return {repo, child}
+  return {parent, child}
 }
 
-const arrive = (repo: Repo, id: string, snap: SyncSnapshot) =>
+const arrive = (id: string, snap: SyncSnapshot) =>
   applySyncInvalidation(repo.cache, repo.handleStore, new Map([[id, snap]]))
+
+const newer = (row: BlockData, content: string): BlockData =>
+  ({...row, content, updatedAt: row.updatedAt + 1})
 
 /** Run `arrival` after the next call of `method` has read, before its caller
  *  sees the rows. */
-const arriveAfterNextRead = (
-  repo: Repo,
-  method: 'getOptional' | 'getAll',
-  arrival: () => void,
-) => {
+const arriveAfterNextRead = (method: 'getOptional' | 'getAll', arrival: () => void) => {
   const original = repo.db[method].bind(repo.db) as (...a: unknown[]) => Promise<unknown>
   vi.spyOn(repo.db, method).mockImplementationOnce((async (...args: unknown[]) => {
     const rows = await original(...args)
@@ -56,19 +65,39 @@ const arriveAfterNextRead = (
 }
 
 describe('a sync arrival during a read', () => {
-  it('keeps repo.load from caching the pre-arrival row', async () => {
-    const {repo, child} = await coldRepoWithChild()
-    const after = {...child, content: 'after', updatedAt: child.updatedAt + 1}
-    arriveAfterNextRead(repo, 'getOptional', () => arrive(repo, 'child', {before: child, after}))
+  it('leaves repo.load\'s row cached at the arrival\'s version', async () => {
+    const {child} = await seedColdRepo()
+    arriveAfterNextRead('getOptional', () => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.load('child')
 
-    expect(repo.cache.getSnapshot('child')?.content).not.toBe('before')
+    expect(repo.cache.getSnapshot('child')?.content).toBe('after')
+  })
+
+  it('leaves an ancestor repo.load read cached at the arrival\'s version', async () => {
+    const {parent} = await seedColdRepo()
+    await repo.load('child')
+    // The ancestor walk is the next getAll after the row read.
+    arriveAfterNextRead('getAll', () => arrive('parent', {before: parent, after: newer(parent, 'renamed')}))
+
+    await repo.load('child', {ancestors: true})
+
+    expect(repo.cache.getSnapshot('parent')?.content).toBe('renamed')
+  })
+
+  it('leaves a repo.load child read cached at the arrival\'s version', async () => {
+    const {child} = await seedColdRepo()
+    await repo.load('parent')
+    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
+
+    await repo.load('parent', {children: true})
+
+    expect(repo.cache.getSnapshot('child')?.content).toBe('after')
   })
 
   it('keeps repo.load from reviving a row the arrival removed', async () => {
-    const {repo, child} = await coldRepoWithChild()
-    arriveAfterNextRead(repo, 'getOptional', () => arrive(repo, 'child', {before: child, after: null}))
+    const {child} = await seedColdRepo()
+    arriveAfterNextRead('getOptional', () => arrive('child', {before: child, after: null}))
 
     await repo.load('child')
 
@@ -77,13 +106,9 @@ describe('a sync arrival during a read', () => {
   })
 
   it('keeps repo.load from marking missing a row the arrival created', async () => {
-    const {repo} = await coldRepoWithChild()
-    const created: BlockData = {
-      ...(await repo.load('parent'))!,
-      id: 'late', parentId: 'parent', content: 'late',
-    }
-    repo.cache.subscribe('late', () => {})
-    arriveAfterNextRead(repo, 'getOptional', () => arrive(repo, 'late', {before: null, after: created}))
+    const {parent} = await seedColdRepo()
+    const created: BlockData = {...parent, id: 'late', parentId: 'parent', content: 'late'}
+    arriveAfterNextRead('getOptional', () => arrive('late', {before: null, after: created}))
 
     await repo.load('late')
 
@@ -91,13 +116,38 @@ describe('a sync arrival during a read', () => {
     expect(repo.cache.getSnapshot('late')?.content).toBe('late')
   })
 
-  it('keeps a query from caching the pre-arrival row', async () => {
-    const {repo, child} = await coldRepoWithChild()
-    const after = {...child, content: 'after', updatedAt: child.updatedAt + 1}
-    arriveAfterNextRead(repo, 'getAll', () => arrive(repo, 'child', {before: child, after}))
+  it('leaves a query\'s row cached at the arrival\'s version', async () => {
+    const {child} = await seedColdRepo()
+    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.query.children({id: 'parent'}).load()
 
-    expect(repo.cache.getSnapshot('child')?.content).not.toBe('before')
+    expect(repo.cache.getSnapshot('child')?.content).toBe('after')
+  })
+
+  it('leaves a composed subquery\'s row cached at the arrival\'s version', async () => {
+    const {child} = await seedColdRepo()
+    const composed = defineQuery<{id: string}, number>({
+      name: 'plugin:composedChildren',
+      argsSchema: z.object({id: z.string()}),
+      resultSchema: z.number(),
+      resolve: async ({id}, ctx) => (await ctx.run('core.children', {id})).length,
+    })
+    repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      queriesFacet.of(composed, {source: 'plugin'}),
+    ]))
+    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
+
+    await repo.runQuery('plugin:composedChildren', {id: 'parent'})
+
+    expect(repo.cache.getSnapshot('child')?.content).toBe('after')
+  })
+
+  it('closes the fence of a query that throws', async () => {
+    await seedColdRepo()
+    vi.spyOn(repo.db, 'getAll').mockRejectedValueOnce(new Error('read failed'))
+
+    await expect(repo.query.children({id: 'parent'}).load()).rejects.toThrow('read failed')
   })
 })

@@ -1001,13 +1001,14 @@ export class Repo {
    *  cleanly with the QueryCtx plumbing in `dispatchQuery`. */
   private hydrateRows(
     rows: ReadonlyArray<BlockRow>,
-    opts: {ctx?: ResolveContext; declareRowDeps?: boolean; fence?: ReadFence} = {},
+    fence: ReadFence,
+    opts: {ctx?: ResolveContext; declareRowDeps?: boolean} = {},
   ): BlockData[] {
-    const {ctx, declareRowDeps = Boolean(ctx), fence} = opts
+    const {ctx, declareRowDeps = Boolean(ctx)} = opts
     const out: BlockData[] = []
     for (const r of rows) {
       const data = parseBlockRow(r)
-      if (!fence?.supersedes(data.id)) this.cache.applyIfNewer(data, 'hydrate')
+      fence.hydrate(data)
       if (ctx && declareRowDeps) ctx.depend({kind: 'row', id: data.id})
       out.push(data)
     }
@@ -1106,17 +1107,6 @@ export class Repo {
   get typesPageId(): string | null {
     if (!this.client.activeWorkspaceId) return null
     return typesPageBlockId(this.client.activeWorkspaceId)
-  }
-
-  /** Run `CHILDREN_SQL` for `parentId` and hydrate every row into the
-   *  per-row cache. Shared by the `repo.load(id, {children: true})`
-   *  opts path, `repo.children(id)` handle, and the hydrating variant
-   *  of `repo.childIds(id)`. Collection-level reactivity is owned by
-   *  the `LoaderHandle` returned from `repo.children` / `repo.childIds`
-   *  — `BlockCache` doesn't track per-parent "loaded" state. */
-  private async hydrateChildren(parentId: string, fence: ReadFence): Promise<BlockData[]> {
-    const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [parentId])
-    return this.hydrateRows(rows, {fence})
   }
 
   /** Typed-dispatch sugar. `repo.mutate.indent({id})` opens a 1-mutator
@@ -1465,8 +1455,9 @@ export class Repo {
    *      `notifiesSupersededInBatch`).
    *    - `blockCache` — write/notify activity
    *      (`setSnapshotCalls`, `setSnapshotDedupHits/Misses`,
-   *      `applyIfNewerSyncCalls`/`Rejected` for row_events-tail
-   *      arrivals, `applyIfNewerHydrateCalls`/`Rejected` for
+   *      `applyIfNewerSyncCalls`/`Rejected` for sync arrivals the
+   *      cache holds or watches, `syncArrivalsUncached` for the ones
+   *      it left out, `applyIfNewerHydrateCalls`/`Rejected` for
    *      kernel-query `hydrateRows` + `repo.load` re-reads,
    *      `notifies`).
    *    - `queries` — per-query-name resolve timings keyed by full
@@ -1692,24 +1683,24 @@ export class Repo {
   ): Promise<BlockData | null> {
     const fence = this.cache.openReadFence()
     try {
-      const hydrate = (data: BlockData) => {
-        if (!fence.supersedes(data.id)) this.cache.applyIfNewer(data, 'hydrate')
-      }
       const row = await this.db.getOptional<BlockRow>(
         'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
       )
       if (row === null) {
-        if (!fence.supersedes(id)) this.cache.markMissing(id)
+        fence.markMissing(id)
         return null
       }
       const data = parseBlockRow(row)
-      hydrate(data)
+      fence.hydrate(data)
 
-      if (opts?.children) await this.hydrateChildren(id, fence)
+      if (opts?.children) {
+        const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [id])
+        this.hydrateRows(rows, fence)
+      }
 
       if (opts?.ancestors) {
         const {chain} = await ancestorWalk(this.db, id)
-        for (const r of chain) hydrate(parseBlockRow(r))
+        for (const r of chain) fence.hydrate(parseBlockRow(r))
       }
 
       if (opts?.descendants) {
@@ -1717,7 +1708,7 @@ export class Repo {
         const maxDepth = typeof opts.descendants === 'number' ? opts.descendants : Infinity
         for (const r of subtreeRows) {
           if (r.depth > maxDepth) continue
-          hydrate(parseBlockRow(r))
+          fence.hydrate(parseBlockRow(r))
         }
       }
 
@@ -5150,7 +5141,8 @@ export class Repo {
       repo: this,
       hydrateBlocks: (rows, opts) => this.hydrateRows(
         rows as unknown as ReadonlyArray<BlockRow>,
-        {ctx: dataSink, declareRowDeps: opts?.declareRowDeps ?? true, fence},
+        fence,
+        {ctx: dataSink, declareRowDeps: opts?.declareRowDeps ?? true},
       ),
       depend: (dep) => dataSink.depend(dep),
       run: ((name: string, args: unknown, opts?: {deps?: 'inherit' | 'none'}) =>
