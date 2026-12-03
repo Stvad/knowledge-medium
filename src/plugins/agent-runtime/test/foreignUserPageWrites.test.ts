@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ChangeScope } from '@/data/api'
 import { USER_TYPE } from '@/data/blockTypes'
 import { USER_PREFS_PATH_PART } from '@/data/userPrefs'
-import { ensureUserPageInTx, stateChildBlockId, userPageBlockId } from '@/data/stateBlocks'
+import { ensureUserPageInTx, pluginPrefsBlockId, stateChildBlockId, userPageBlockId } from '@/data/stateBlocks'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -160,8 +160,67 @@ describe('agent writes inside another member\'s user page', () => {
     expect((await row(OTHER_LEAF)).content).toBe('their pref')
   })
 
+  it('a parent cycle elsewhere does not stall an agent write', async () => {
+    // Sync can land a cycle that local writes would refuse.
+    await sharedDb.db.execute('UPDATE blocks SET parent_id = ? WHERE id = ?', [NOTE, NOTES])
+    await run({type: 'update-block', id: NOTE, content: 'edited'})
+    expect((await row(NOTE)).content).toBe('edited')
+  }, 10_000)
+
+  it('deleting the user type\'s value child in a child-backed workspace is refused', async () => {
+    const ws = 'ws-children'
+    await sharedDb.db.execute(
+      `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time, encryption_mode, wk_canary, properties_migration)
+       VALUES (?, 'children', ?, 1, 1, 'none', NULL, 'children')`, [ws, ME.id])
+    const childRepo = createTestRepo({db: sharedDb.db, user: ME, newId: () => crypto.randomUUID()}).repo.withTxContext({contributorId: null})
+    const childContext = createTestAgentContext(childRepo, ws, [staticDataExtensions])
+    await childRepo.tx(tx => ensureUserPageInTx(tx, ws, OTHER, childRepo.snapshotTypeRegistries()),
+      {scope: ChangeScope.BlockDefault, description: 'seed'})
+    await childRepo.awaitProcessors()
+    const page = userPageBlockId(ws, OTHER.id)
+    // The page's `types` field row holds one value child per type.
+    const {id: userTypeValue} = await sharedDb.db.get<{id: string}>(
+      `SELECT value.id FROM blocks value JOIN blocks field ON value.parent_id = field.id
+        WHERE field.parent_id = ? AND value.content = ? AND value.deleted = 0`, [page, USER_TYPE])
+
+    await expect(executeCommand({commandId: 'c', contributorId: null, type: 'delete-block', id: userTypeValue} as never, childContext))
+      .rejects.toThrow(REFUSED)
+    expect((await row(userTypeValue)).deleted).toBe(0)
+  }, 20_000)
+
+  it('deleting a block their page references goes through, and the reference is inlined there', async () => {
+    await repo.tx(tx => tx.update(OTHER_LEAF, {content: `see ((${NOTE}))`}), {scope: ChangeScope.BlockDefault})
+    await run({type: 'delete-block', id: NOTE})
+    expect((await row(NOTE)).deleted).toBe(1)
+    expect((await row(OTHER_LEAF)).content).not.toContain(NOTE)
+  })
+
   it('a write that is not an agent write is left alone', async () => {
     await repo.tx(tx => tx.update(OTHER_LEAF, {content: 'their own edit'}), {scope: ChangeScope.BlockDefault})
     expect((await row(OTHER_LEAF)).content).toBe('their own edit')
+  })
+})
+
+// A member's state blocks are found by derived id, and their client adopts
+// whatever row sits there — so an agent may not create one first.
+describe('agent creates at a derived id', () => {
+  const plantedPrefs = pluginPrefsBlockId(WS, OTHER.id, 'some-plugin')
+
+  it('create-block refuses a derived id', async () => {
+    await expect(run({type: 'create-block', content: 'planted', data: {id: plantedPrefs}}))
+      .rejects.toThrow(/derived \(UUID v5\) id/)
+    expect(await sharedDb.db.getOptional('SELECT 1 FROM blocks WHERE id = ?', [plantedPrefs])).toBeNull()
+  })
+
+  it('install-extension refuses a derived id for a new block', async () => {
+    await expect(run({type: 'install-extension', source: 'export default []', id: plantedPrefs, reload: false}))
+      .rejects.toThrow(/derived \(UUID v5\) id/)
+    expect(await sharedDb.db.getOptional('SELECT 1 FROM blocks WHERE id = ?', [plantedPrefs])).toBeNull()
+  })
+
+  it('create-block still takes a random id', async () => {
+    const id = crypto.randomUUID()
+    await run({type: 'create-block', content: 'mine', data: {id}})
+    expect((await row(id)).content).toBe('mine')
   })
 })

@@ -912,6 +912,18 @@ const assertInstallScanWorkspace = (repo: Repo, workspaceId: string): void => {
   )
 }
 
+/** A caller may not pick a derived (UUID v5) id: the code that derives one
+ *  adopts whatever row it finds there, so an agent creating it first would
+ *  plant a daily note, a kernel page or another member's state block. Random
+ *  ids are minted when omitted. */
+const refuseDerivedId = (id: string, verb: string): void => {
+  if (id[14] !== '5') return
+  throw new Error(
+    `${verb}: ${id} is a derived (UUID v5) id, which only the app mints — nothing was created. `
+    + 'Omit the id to have one minted, or pass a random (v4) UUID.',
+  )
+}
+
 const createRuntimeBlock = async (
   repo: Repo,
   input: CreateBlockInput = {},
@@ -930,6 +942,7 @@ const createRuntimeBlock = async (
   // write, instead of surfacing a `tx.create:` rejection from three layers
   // down mid-transaction. Deleting it loses that; it does not open the hole.
   if (explicitId !== undefined) assertCanonicalBlockId(explicitId, 'createBlock')
+  if (explicitId !== undefined) refuseDerivedId(explicitId, 'create-block')
   // Before the parent: a [[page]] parent is created when missing, and would
   // stay behind if the create then failed on a taken id. `tx.create` still
   // refuses it, should one be taken meanwhile.
@@ -1324,6 +1337,7 @@ const installRuntimeExtension = async (
   // candidate row below — and every contribution source, error and warning
   // resolved from it — already carries the id the block will be stored under.
   // A synthetic stand-in would put a nonexistent id in `--verify`'s output.
+  if (!existing && input.id) refuseDerivedId(input.id, 'install-extension')
   const targetId = existing?.id ?? (input.id?.trim() || uuidv4())
   // The row this source WOULD produce. Only `id`, `content` and `workspaceId`
   // are read from it; the rest is what a first install's row will hold once

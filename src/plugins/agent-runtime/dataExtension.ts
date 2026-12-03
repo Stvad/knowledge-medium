@@ -1,6 +1,6 @@
 import { definitionSeedsFacet, sameTxProcessorsFacet } from '@/data/facets.js'
 import type { AppExtension } from '@/facets/facet.js'
-import { foreignUserPageGuard } from './foreignUserPageGuard.ts'
+import { FOREIGN_USER_PAGE_GUARD_PRECEDENCE, foreignUserPageGuard } from './foreignUserPageGuard.ts'
 import { agentSubtreeKeyProp } from './schema.ts'
 
 /** Data-layer ownership for agent-runtime: the `agent:subtreeKey` reconcile
@@ -9,5 +9,8 @@ import { agentSubtreeKeyProp } from './schema.ts'
  *  runtime/bridge module tree. */
 export const agentRuntimeDataExtension: AppExtension = [
   definitionSeedsFacet.of(agentSubtreeKeyProp, {source: 'agent-runtime'}),
-  sameTxProcessorsFacet.of(foreignUserPageGuard, {source: 'agent-runtime'}),
+  sameTxProcessorsFacet.of(foreignUserPageGuard, {
+    source: 'agent-runtime',
+    precedence: FOREIGN_USER_PAGE_GUARD_PRECEDENCE,
+  }),
 ]
