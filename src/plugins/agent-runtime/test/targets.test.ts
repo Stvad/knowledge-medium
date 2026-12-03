@@ -1,52 +1,27 @@
-// @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { aliasesProp } from '@/data/properties'
-import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
-import { createTestRepo } from '@/data/test/createTestRepo'
-import { Repo } from '@/data/repo'
-import { resolvePageTarget } from '../targets'
+import { describe, expect, it } from 'vitest'
+import { parseAgentTarget } from '../targets'
 
-const WS = 'ws-1'
+const ID = '3f2a9c1b-0000-4000-8000-000000000001'
 
-describe('resolvePageTarget', () => {
-  let sharedDb: TestDb
-  let repo: Repo
-
-  beforeAll(async () => { sharedDb = await createTestDb() })
-  afterAll(async () => { await sharedDb.cleanup() })
-  beforeEach(async () => {
-    await resetTestDb(sharedDb.db)
-    repo = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}, startSyncObserver: false}).repo
-    repo.setActiveWorkspaceId(WS)
+describe('parseAgentTarget', () => {
+  it('reads [[Name]] as a page name, trimmed', () => {
+    expect(parseAgentTarget('[[ Project Alpha ]]')).toEqual({kind: 'page', name: 'Project Alpha'})
   })
 
-  it('binds to a page that claims the name between the lookup and the create', async () => {
-    // A sync arrival or another tab, written raw: it lands AFTER the pre-check
-    // saw the name unclaimed. Creating a second page for it would trip the
-    // alias-uniqueness trigger and roll the whole call back; the writing tx
-    // looks the alias up again and binds to the claimant instead.
-    const handle = repo.query.aliasLookup({workspaceId: WS, alias: 'Raced Page'})
-    const load = handle.load.bind(handle)
-    let raced = false
-    handle.load = async () => {
-      const found = await load()
-      if (!raced) {
-        raced = true
-        await sharedDb.db.writeTransaction(async tx => {
-          await tx.execute(
-            `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json,
-               created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
-             VALUES ('claimant', ?, NULL, 'a0', 'Raced Page', ?, 0, 0, 0, 'u', 'u', 0)`,
-            [WS, JSON.stringify({[aliasesProp.name]: ['Raced Page']})],
-          )
-        })
-      }
-      return found
-    }
+  it('reads ((ref)) and ^ref as a block reference', () => {
+    expect(parseAgentTarget(`(( ${ID} ))`)).toEqual({kind: 'block', ref: ID})
+    expect(parseAgentTarget(`^${ID}`)).toEqual({kind: 'block', ref: ID})
+  })
 
-    const target = await resolvePageTarget(repo, 'Raced Page', 'test-verb')
+  it('leaves everything else bare for the resolver to try as id, page name, then date', () => {
+    expect(parseAgentTarget('  today ')).toEqual({kind: 'bare', text: 'today'})
+    expect(parseAgentTarget(ID)).toEqual({kind: 'bare', text: ID})
+  })
 
-    expect(raced).toBe(true)
-    expect(target).toEqual({id: 'claimant', kind: 'page', created: false})
+  it('refuses an empty target and an empty [[ ]] / (( ))', () => {
+    expect(() => parseAgentTarget('   ')).toThrow(/empty/)
+    expect(() => parseAgentTarget('[[  ]]')).toThrow(/empty/)
+    expect(() => parseAgentTarget('(( ))')).toThrow(/names no block/)
+    expect(() => parseAgentTarget('^')).toThrow(/names no block/)
   })
 })
