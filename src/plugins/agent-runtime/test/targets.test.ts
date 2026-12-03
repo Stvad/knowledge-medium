@@ -13,7 +13,7 @@ describe('parseAgentTarget', () => {
     expect(parseAgentTarget(`^${ID}`)).toEqual({kind: 'block', ref: ID})
   })
 
-  it('leaves everything else bare for the resolver to try as id, page name, then date', () => {
+  it('leaves everything else bare for the resolver to try as a UUID, page name, then date', () => {
     expect(parseAgentTarget('  today ')).toEqual({kind: 'bare', text: 'today'})
     expect(parseAgentTarget(ID)).toEqual({kind: 'bare', text: ID})
   })

@@ -7,11 +7,14 @@ import { clipLine, oneLine } from './text.ts'
 /** How an agent names a block, in the order they are tried:
  *  - `((id))` / `^id` — explicitly an id, the second as the views print one;
  *  - `[[Name]]` — explicitly a page name (exact alias);
- *  - a bare string: an existing id, a UUID, an exact alias, then a date
- *    expression (today, 2026-06-18, "next monday") naming its daily note.
+ *  - a bare string: a UUID, an exact alias, then a date expression (today,
+ *    2026-06-18, "next monday") naming its daily note.
  *
  *  Alias before date, so a page literally named "Today" wins over the date —
- *  the same answer `[[Today]]` gives in content. */
+ *  the same answer `[[Today]]` gives in content. A stored id that is not a
+ *  UUID (only sync or restore delivers one) is reached as `((id))` / `^id`:
+ *  probed on bare text, a synced row with the id `Inbox` or `today` would
+ *  capture a ref the agent read as a name. */
 export type BlockRefVia = 'id' | 'alias' | 'date' | 'verbatim'
 
 export type BlockRefResolution =
@@ -104,11 +107,13 @@ export const resolveBlockRef = async (
 ): Promise<BlockRefResolution> => {
   // Unwrapped before any exact-id probe: a synced row planted with the id `[[Inbox]]`
   // must not capture refs to the real page. Such an id is reached as `((id))`.
+  // A bare name or date is likewise read as one before any non-UUID id — see
+  // {@link BlockRefVia}.
   const {text, forced} = unwrap(ref)
   if (!text) throw new BlockRefError('A block reference is required.')
 
   const namesAllowed = accept === 'any' && workspaceId !== null
-  if (forced !== 'alias') {
+  if (forced === 'id' || (forced === undefined && UUID_RE.test(text))) {
     const idLike = await resolveIdLike(repo, text)
     if (idLike) return idLike
   }

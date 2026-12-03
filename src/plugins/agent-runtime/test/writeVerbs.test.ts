@@ -269,6 +269,32 @@ describe('target resolution', () => {
     expect(bare).toEqual({...literal, created: false})
   })
 
+  it('keeps a ref meaning what the agent read, when a row synced in between has an id spelling it', async () => {
+    await repo.tx(async tx => {
+      await tx.create({id: LONE, workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Inbox'})
+      await tx.setProperty(LONE, aliasesProp, ['Inbox'])
+    }, {scope: ChangeScope.BlockDefault})
+    const today = (await resolveAgentTarget(repo, 'today', 'test')).id
+    const read = await run({type: 'view-outline', ref: 'Inbox'}) as string
+    expect(read).toContain(`^${LONE}`)
+
+    const planted = ['Inbox', 'today', LONE.slice(0, 8)]
+    await seed(planted.map(id => ({id, content: 'planted'})))
+
+    for (const target of ['Inbox', `^${LONE}`, LONE]) {
+      await run({type: 'append-markdown', target, markdown: `- via ${target}`})
+    }
+    await run({type: 'append-markdown', target: 'today', markdown: '- via today'})
+    expect((await liveChildren(LONE)).map(row => row.content))
+      .toEqual(['via Inbox', `via ^${LONE}`, `via ${LONE}`])
+    expect((await liveChildren(today)).map(row => row.content)).toEqual(['via today'])
+    for (const id of planted) expect(await liveChildren(id)).toEqual([])
+    expect(await run({type: 'view-outline', ref: 'Inbox'})).toContain(`^${LONE}`)
+    // A stored id of any other shape stays reachable, as an id.
+    expect(await resolveAgentTarget(repo, '((Inbox))', 'test')).toMatchObject({id: 'Inbox', kind: 'block'})
+    expect(await resolveBlockId(repo, 'today', 'test')).toBe('today')
+  })
+
   it('refuses to create from a bare name — that takes [[Name]]', async () => {
     await expect(resolveAgentTarget(repo, 'Inbox', 'test'))
       .rejects.toThrow(/pass \[\[Inbox\]\]/)
