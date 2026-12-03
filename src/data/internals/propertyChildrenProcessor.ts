@@ -81,6 +81,7 @@ import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
 import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
 import { mintPropertyChildRow } from './propertyChildMint'
+import { PropertyEditRefusedError } from './propertyEditRefusal'
 
 export const MATERIALIZE_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.materializePropertyChildren'
 export const PROJECT_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.projectPropertyChildren'
@@ -1007,7 +1008,9 @@ export const upsertFieldRow = async (
  */
 export interface ReconcileOptions {
   /** The cell value the write replaced. A list write removes a member row only
-   *  while it is counted here and not in the new value, with multiplicity.
+   *  while it is counted here and not in the new value, with multiplicity. A
+   *  removed member that may sit in a pending row refuses the write
+   *  ({@link hasUnplacedPendingRow}).
    *
    *  A row outside that count was never in the cell the writer built its list
    *  from — a synced arrival, a member under a field row the cell never
@@ -1216,6 +1219,20 @@ export const pendingRowsByPosition = (
   return placed
 }
 
+/** Whether a pending row is left that no carried-forward member holds
+ *  ({@link pendingRowsByPosition}). Such a row may hold a member the write
+ *  removes and no readable row backs; which one is unknown, so deleting a row
+ *  for it would be a guess, and keeping the row brings the member back once its
+ *  name resolves. The write is refused instead. */
+const hasUnplacedPendingRow = (
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  pendingAt: ReadonlyMap<number, BlockData | undefined>,
+): boolean => {
+  const placed = new Set(pendingAt.values())
+  return values.some(row => awaitsReferenceTarget(schema, row) && !placed.has(row))
+}
+
 const reconcileMemberValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
@@ -1241,14 +1258,21 @@ const reconcileMemberValueChildren = async (
     removed.set(key, (removed.get(key) ?? 0) + 1)
   }
   for (const key of contentKeys) removed.set(key, (removed.get(key) ?? 0) - 1)
-  for (const row of surplus) {
-    // An unparseable row is keyed by its own id, so it is never counted removed.
-    // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
-    // nothing in the rows says which copy the writer saw.
+  // An unparseable or pending row is keyed by its own id, so it is never counted removed.
+  // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
+  // nothing in the rows says which copy the writer saw.
+  const removals = surplus.filter(row => {
     const {key} = keyByRow.get(row.id)!
     const left = removed.get(key) ?? 0
-    if (left <= 0) continue
-    removed.set(key, left - 1)
+    if (left > 0) removed.set(key, left - 1)
+    return left > 0
+  })
+  if ([...removed.values()].some(left => left > 0) && hasUnplacedPendingRow(schema, values, pendingAt)) {
+    throw new PropertyEditRefusedError('resolve-in-outline',
+      'A removed value may be one this device cannot read yet. Remove it in the outline.')
+  }
+  for (const row of removals) {
+    const {key} = keyByRow.get(row.id)!
     // A surplus row equal to a member we are keeping is one copy too many —
     // the match above consumed one row per member the cell asked for — and it
     // folds, relocating its user-authored sub-children under the survivor

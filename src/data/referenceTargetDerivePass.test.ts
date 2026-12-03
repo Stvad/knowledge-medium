@@ -22,6 +22,7 @@ import { aliasesProp, typesProp } from '@/data/properties'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes'
 import { REFERENCE_TARGET_STAMP_CHUNK, type Repo } from './repo'
 import { mergeBlocksInTx } from './blockMerge'
+import { PropertyEditRefusedError } from './internals/propertyEditRefusal'
 
 const WS = 'ws-derive-pass'
 /** A real fieldId is the definition block's UUID. No assertion here turns on
@@ -758,6 +759,96 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     }, {scope: ChangeScope.BlockDefault})
     await repo.awaitProcessors()
   }
+
+  // A pending row may hold the member a write removes, and which pending row
+  // stands for it is unknown, so the write is refused rather than leaving the
+  // row to bring the member back once its name resolves (or deleting a guess).
+  it.each(['setProperty', 'a raw cell write'] as const)('a list write through %s refuses to remove a member a pending row may hold', async path => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await expect(repo.tx(async tx => {
+      if (path === 'setProperty') return tx.setProperty('named-owner', schema, ['target-a'])
+      const owner = (await tx.get('named-owner'))!
+      await tx.update('named-owner', {properties: {...owner.properties, [schema.name]: ['target-a']}})
+    }, {scope: ChangeScope.BlockDefault})).rejects.toBeInstanceOf(PropertyEditRefusedError)
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
+
+  it('removing and re-adding a pending member in one tx is refused, not minted twice', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await expect(repo.tx(async tx => {
+      await tx.setProperty('named-owner', schema, ['target-a'])
+      await tx.setProperty('named-owner', schema, ['target-a', 'target-c'])
+    }, {scope: ChangeScope.BlockDefault})).rejects.toBeInstanceOf(PropertyEditRefusedError)
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
+
+  it('once its name resolves, a removed member stays removed', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+    })
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]'])
+  })
+
+  it('removing a readable member is not refused while a sibling is pending', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-c']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name C]]'])
+  })
+
+  // The cell never held the pending row's member, so it holds nothing the write removes.
+  it('removing a readable member is not refused while a pending row holds no stored member', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, []), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name C]]'])
+  })
+
+  // `target-d` has no row at all, and the pending row is held by the
+  // `target-c` the write keeps, so no row can stand for the removed member.
+  it('removing a member no row holds is not refused while the pending row holds a kept one', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a', 'target-c', 'target-d'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c', 'target-d'])
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-c']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
 
   // A cell write carries the pending member forward (the projection keeps it,
   // so every list built from the cell holds it); only what it adds is new.
