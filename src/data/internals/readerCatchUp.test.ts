@@ -5,25 +5,41 @@
  * the cases that test cannot reach, such as a write that bypasses this tab's
  * write lock.
  */
-import type { LockContext } from '@powersync/common'
+import type { DBAdapter, LockContext } from '@powersync/common'
 import { describe, expect, it } from 'vitest'
 import { makeFakeAdapter } from '@/data/test/fakePowerSyncStack'
 import { catchUpReadersAfterWrites } from './readerCatchUp'
 
+const CATCH_UP_SQL = 'SELECT 1 FROM sqlite_schema LIMIT 1'
 const CATCH_UP = [
   'read:execute:PRAGMA wal_read_latest=1',
-  'read:execute:SELECT 1 FROM sqlite_schema LIMIT 1',
+  `read:execute:${CATCH_UP_SQL}`,
   'read:execute:PRAGMA wal_read_latest=0',
 ]
 const QUERY = 'read:getOptional:SELECT 1'
 
-const pool = () => {
+/** Runs `onCatchUp` in place of the catch-up statement, before it is recorded. */
+const hookCatchUp = (adapter: DBAdapter, onCatchUp: () => void) => {
+  const readLock = adapter.readLock.bind(adapter)
+  adapter.readLock = <T>(fn: (ctx: LockContext) => Promise<T>) => readLock(ctx => {
+    const execute = ctx.execute.bind(ctx)
+    ctx.execute = async (sql, params) => {
+      if (sql === CATCH_UP_SQL) onCatchUp()
+      return execute(sql, params)
+    }
+    return fn(ctx)
+  })
+}
+
+const pool = (options: {onCatchUp?: () => void} = {}) => {
   const writer = makeFakeAdapter()
-  const reader = makeFakeAdapter()
-  catchUpReadersAfterWrites({writer: writer.adapter, additionalReaders: [reader.adapter]})
-  const read = () => reader.adapter.readLock(ctx => ctx.getOptional('SELECT 1'))
+  const readers = [makeFakeAdapter(), makeFakeAdapter()]
+  if (options.onCatchUp) hookCatchUp(readers[0].adapter, options.onCatchUp)
+  catchUpReadersAfterWrites({writer: writer.adapter, additionalReaders: readers.map(r => r.adapter)})
+  const read = (index = 0) => readers[index].adapter.readLock(ctx => ctx.getOptional('SELECT 1'))
   const write = () => writer.adapter.writeLock(ctx => ctx.execute('INSERT 1'))
-  return {writer, reader, read, write}
+  const tableChange = () => writer.adapter.iterateListeners(l => l.tablesUpdated?.({tables: ['blocks']}))
+  return {reader: readers[0], other: readers[1], read, write, tableChange}
 }
 
 describe('catchUpReadersAfterWrites', () => {
@@ -41,32 +57,42 @@ describe('catchUpReadersAfterWrites', () => {
     expect(reader.sql).toEqual([...CATCH_UP, QUERY, QUERY])
   })
 
+  it('catches each reader up on its own', async () => {
+    const {other, read, write} = pool()
+    await write()
+    await read(0)
+    await read(1)
+    expect(other.sql).toEqual([...CATCH_UP, QUERY])
+  })
+
   it('counts a write it only hears about as a table change', async () => {
-    const {writer, reader, read} = pool()
-    writer.adapter.iterateListeners(listener => listener.tablesUpdated?.({tables: ['blocks']}))
+    const {reader, read, tableChange} = pool()
+    tableChange()
     await read()
     expect(reader.sql).toEqual([...CATCH_UP, QUERY])
   })
 
+  it('catches up again for a write that lands during a catch-up', async () => {
+    let landed = false
+    const {reader, read, write, tableChange} = pool({onCatchUp: () => {
+      if (landed) return
+      landed = true
+      tableChange()
+    }})
+    await write()
+    await read()
+    await read()
+    expect(reader.sql).toEqual([...CATCH_UP, QUERY, ...CATCH_UP, QUERY])
+  })
+
   it('tries again on the next read when a catch-up fails', async () => {
-    const writer = makeFakeAdapter()
-    const reader = makeFakeAdapter()
-    let failNextCatchUp = true
-    const readLock = reader.adapter.readLock.bind(reader.adapter)
-    reader.adapter.readLock = <T>(fn: (ctx: LockContext) => Promise<T>) => readLock(ctx => {
-      const execute = ctx.execute.bind(ctx)
-      ctx.execute = async (sql, params) => {
-        if (sql.startsWith('SELECT 1 FROM sqlite_schema') && failNextCatchUp) {
-          failNextCatchUp = false
-          throw new Error('catch-up failed')
-        }
-        return execute(sql, params)
-      }
-      return fn(ctx)
-    })
-    catchUpReadersAfterWrites({writer: writer.adapter, additionalReaders: [reader.adapter]})
-    await writer.adapter.writeLock(ctx => ctx.execute('INSERT 1'))
-    const read = () => reader.adapter.readLock(ctx => ctx.getOptional('SELECT 1'))
+    let failed = false
+    const {reader, read, write} = pool({onCatchUp: () => {
+      if (failed) return
+      failed = true
+      throw new Error('catch-up failed')
+    }})
+    await write()
     await expect(read()).rejects.toThrow('catch-up failed')
     await read()
     expect(reader.sql).toEqual([CATCH_UP[0], CATCH_UP[2], ...CATCH_UP, QUERY])

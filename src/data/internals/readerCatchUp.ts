@@ -17,7 +17,8 @@ export interface ConnectionPool {
  * So a reader's first read after a write first catches up: one read of the
  * schema with `PRAGMA wal_read_latest` on, which scans the log for commits the
  * reader has not heard about. The pragma is not left on, because then every
- * read would also rescan every page an in-flight transaction has written. The
+ * read would also rescan every page an in-flight transaction has written; a
+ * catch-up that overlaps such a transaction pays that scan, once. The
  * catch-up is its own statement rather than the caller's, because a statement
  * that touches no table takes no read lock and so moves no view.
  *
