@@ -61,6 +61,7 @@ import { keyAtStart, keysBetween } from '@/data/orderKey'
 import {
   awaitsReferenceTarget,
   childContentsToEncodedPropertyValue,
+  encodedPropertyValueToChildContents,
   scalarValueRow,
   scalarDuplicates,
   valueChildContentToEncoded,
@@ -70,6 +71,7 @@ import {
   isFieldValueChild,
   isPropertyFieldInstance,
   memberKeysFor,
+  type MemberKey,
   propertiesEqual,
   propertyCellValueRejection,
   propertyFieldContent,
@@ -522,6 +524,10 @@ export interface MaterializeOptions {
    *  cell backfill has no such contract and would resurrect what the user
    *  reaped — declined there. */
   revive?: RevivalContext
+  /** The row's bag before the write being materialized, which tells a list
+   *  member the write carries forward from one it adds
+   *  ({@link ReconcileOptions.storedBefore}). */
+  before?: Readonly<Record<string, unknown>>
   /** This call did not observe user intent for these names, so it may only ADD
    *  rows: never remove one, never rewrite one's content. The cell→children
    *  twin of the projection's `'additive'` mode, and for the same reason — an
@@ -783,7 +789,10 @@ export const materializePropertyChildrenForExistingRow = async (
     const fieldRow = await upsertFieldRow(
       tx, row, schema.fieldId, fieldRows, opts.additive,
     )
-    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded, opts.additive)
+    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded, {
+      additive: opts.additive,
+      storedBefore: opts.before && storedPropertyValue(opts.before, name),
+    })
   }
 }
 
@@ -833,7 +842,7 @@ const materializeChangedRows = async (
     // reclaims nested machinery at any depth, so the old interior/prospective
     // carve-outs are deleted.
     await materializePropertyChildrenForExistingRow(tx, row.after, lookups,
-      changedPropertyNames(row.before?.properties ?? {}, row.after.properties))
+      changedPropertyNames(row.before?.properties ?? {}, row.after.properties), {before: row.before?.properties})
   }
   for (const id of revived) {
     const row = await tx.get(id)
@@ -966,6 +975,15 @@ export const upsertFieldRow = async (
   return {id, workspaceId: owner.workspaceId}
 }
 
+export interface ReconcileOptions {
+  /** See {@link MaterializeOptions.additive}. */
+  additive?: boolean
+  /** The owner's value for this property before the write, for a list's
+   *  members held by rows awaiting their reference target
+   *  ({@link membersHeldByPendingRows}). */
+  storedBefore?: unknown
+}
+
 /**
  * Reconcile ONE field row's value children to `contents` — the content of each
  * value child, in sibling order, as {@link Tx.propertyValueChildContents}
@@ -996,8 +1014,7 @@ export const reconcileFieldValueChildren = async (
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   encoded: unknown,
-  /** See {@link MaterializeOptions.additive}. */
-  additive = false,
+  {additive = false, storedBefore}: ReconcileOptions = {},
 ): Promise<void> => {
   // Takes the ENCODED VALUE, not the contents, so the grain cannot be decided
   // by a caller: a scalar has exactly one content here by construction, which
@@ -1011,7 +1028,7 @@ export const reconcileFieldValueChildren = async (
     await reconcileSingleValueChild(tx, fieldRow, schema, values, contents[0]!, additive)
     return
   }
-  await reconcileMemberValueChildren(tx, fieldRow, schema, values, contents.map(row => row.content), additive)
+  await reconcileMemberValueChildren(tx, fieldRow, schema, values, contents.map(row => row.content), {additive, storedBefore})
 }
 
 /** Mint one value child. `valueKey` is `content`'s `MemberKeys.content`, and
@@ -1128,15 +1145,59 @@ export const matchMemberValueChildren = (
   return {kept, surplus, contentKeys, keyByRow}
 }
 
+/** Member key → copies of `storedBefore` that no readable row backs, while
+ *  one of `values` awaits its reference target ({@link awaitsReferenceTarget}).
+ *  Such a row is a member this device cannot read yet, so a stored member with
+ *  no readable row may be the one it holds, and a write that carries that
+ *  member forward adds nothing: a second row for it would list it twice once
+ *  the name resolves. A stored member that NO row holds is not minted either —
+ *  the rows dropped it, and the projection drops it once nothing is pending. */
+const membersHeldByPendingRows = (
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  keyByRow: ReadonlyMap<string, MemberKey>,
+  storedBefore: unknown,
+): Map<string, number> => {
+  const held = new Map<string, number>()
+  if (!values.some(row => awaitsReferenceTarget(schema, row))) return held
+  let stored: string[]
+  try {
+    stored = encodedPropertyValueToChildContents(schema, storedBefore)
+  } catch {
+    // An absent key, or a stored value the codec refuses, names no member to hold.
+    return held
+  }
+  const keys = memberKeysFor(schema)
+  for (const content of stored) {
+    const key = keys.content(content)
+    held.set(key, (held.get(key) ?? 0) + 1)
+  }
+  for (const {key} of keyByRow.values()) {
+    const count = held.get(key)
+    if (count !== undefined) held.set(key, count - 1)
+  }
+  return held
+}
+
 const reconcileMemberValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   values: readonly BlockData[],
   contents: readonly string[],
-  additive: boolean,
+  {additive, storedBefore}: {additive: boolean; storedBefore: unknown},
 ): Promise<void> => {
   const {kept, surplus, contentKeys, keyByRow} = matchMemberValueChildren(schema, values, contents)
+  const held = membersHeldByPendingRows(schema, values, keyByRow, storedBefore)
+  // A member with no row of its own gets one unless a pending row may hold it.
+  // First occurrences take the hold, so `[c, c]` over one held `c` mints one.
+  const minted = contentKeys.map((key, i) => {
+    if (kept[i] !== undefined) return false
+    const count = held.get(key) ?? 0
+    if (count <= 0) return true
+    held.set(key, count - 1)
+    return false
+  })
   // `additive` governs EVERY removal, folding included: a fold takes a row
   // away, and multiplicity is part of a list's value, so a repeated member that
   // arrived unobserved has to survive one too.
@@ -1173,7 +1234,8 @@ const reconcileMemberValueChildren = async (
   // tie to one slot and topping up with fresh keys gives every member a key of
   // its own.
   const freed = [...new Set(kept.filter(k => k !== undefined).map(k => k.orderKey))]
-  const created = contents.length - freed.length
+  // A held member takes no slot: its pending row keeps the one it has.
+  const created = kept.filter(k => k !== undefined).length + minted.filter(Boolean).length - freed.length
   // After every existing value row, so a fresh slot never lands on one already
   // taken. The generator REFUSES an anchor it cannot parse, and `tx.create`
   // validates no order key — so one hand-written or imported sibling under this
@@ -1189,12 +1251,14 @@ const reconcileMemberValueChildren = async (
   // two devices adding an equal member mint one row — and its occurrence
   // among equal members, so `[2, 2]` is two slots.
   const occurrences = new Map<string, number>()
+  let slot = 0
   for (let i = 0; i < contents.length; i++) {
-    const orderKey = slots[i]!
     const existing = kept[i]
     const memberKey = contentKeys[i]!
     const occurrence = occurrences.get(memberKey) ?? 0
     occurrences.set(memberKey, occurrence + 1)
+    if (!existing && !minted[i]) continue
+    const orderKey = slots[slot++]!
     if (!existing) {
       await createValueChild(tx, fieldRow, {content: contents[i]!}, orderKey, {valueKey: memberKey, occurrence})
       continue

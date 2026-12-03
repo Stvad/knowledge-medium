@@ -550,11 +550,13 @@ export class TxImpl implements Tx {
   private async writePropertyBagChildren(
     row: BlockData,
     schemas: PropertyBagWrites,
+    /** The row before this write; absent for a row the write creates. */
+    before?: BlockData,
   ): Promise<void> {
     if (schemas === null || schemas.size === 0) return
     await materializePropertyChildrenForExistingRow(
       this.propertyChildTx, row, {resolveNameSchema: name => schemas.get(name)}, [...schemas.keys()],
-      this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory} : {},
+      {before: before?.properties, ...this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory} : {}},
     )
   }
 
@@ -1011,7 +1013,7 @@ export class TxImpl implements Tx {
     )
     this.pinWorkspace(before.workspaceId)
     this.record(id, before, after)
-    await this.writePropertyBagChildren(after, propertyWrites)
+    await this.writePropertyBagChildren(after, propertyWrites, before)
   }
 
   /** See the `Tx.stampReferenceTarget` contract for the why. Impl notes: the
@@ -1878,7 +1880,9 @@ export class TxImpl implements Tx {
     const fieldRow = await upsertFieldRow(
       this.propertyChildTx, parent, schema.fieldId, fieldRows.map(parseBlockRow),
     )
-    await reconcileFieldValueChildren(this.propertyChildTx, fieldRow, schema, encoded)
+    await reconcileFieldValueChildren(this.propertyChildTx, fieldRow, schema, encoded, {
+      storedBefore: storedPropertyValue(parent.properties, schema.name),
+    })
   }
 
   private async requireParentInWorkspace(
