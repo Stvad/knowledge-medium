@@ -59,19 +59,19 @@ export const convertEmptyChildBlockToProperty = async (
   // arrives from another tab) after it would be deleted along with the block,
   // so the delete re-decides inside its own tx.
   const data = await canConvertEmptyChildBlockToProperty(block, repo)
-  const parentId = data?.parentId
-  if (!parentId) return false
+  if (!data) return false
 
-  let deleted = false
+  // The parent as the deleting tx read it: the block may have moved since the early check.
+  let parentId: string | null = null
   await repo.tx(async tx => {
     // Reaping an empty scaffold block the user never saw — not a user-initiated
     // delete of their content, so the UI deletion guards don't apply.
     const current = await tx.get(block.id)
     if (!current || current.deleted || !isEmptyScaffold(current, await tx.hasChildren(block.id))) return
     await deleteSubtreeAnnouncedInTx(tx, block.id)
-    deleted = true
+    parentId = current.parentId
   }, {scope: ChangeScope.BlockDefault, description: `convert empty block ${block.id} to a property`})
-  if (!deleted) return false
+  if (!parentId) return false
 
   // After the delete, so a refused conversion leaves the parent untouched.
   await repo.block(parentId).set(showPropertiesProp, true)
