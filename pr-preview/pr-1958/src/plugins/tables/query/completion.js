@@ -1,1 +1,1 @@
-export{ls as blockQueryCompletion,us as queryCompletionExtension,ds as queryTriggerAt}from"../../../../chunks/app-uS6bU-ej.js";
+export{ls as blockQueryCompletion,us as queryCompletionExtension,ds as queryTriggerAt}from"../../../../chunks/app-BtlWP71Z.js";

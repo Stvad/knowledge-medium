@@ -1,1 +1,1 @@
-export{IX as appRuntimeUpdateEvent,LX as refreshAppRuntime}from"../../chunks/app-uS6bU-ej.js";
+export{WX as appRuntimeUpdateEvent,GX as refreshAppRuntime}from"../../chunks/app-BtlWP71Z.js";

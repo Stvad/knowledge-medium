@@ -1,1 +1,1 @@
-"use client";export{NG as Collapsible,PG as CollapsibleContent,FG as CollapsibleTrigger}from"../../../chunks/app-uS6bU-ej.js";
+"use client";export{VG as Collapsible,HG as CollapsibleContent,UG as CollapsibleTrigger}from"../../../chunks/app-BtlWP71Z.js";
