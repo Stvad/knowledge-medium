@@ -1,1 +1,1 @@
-export{l6 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,u6 as backlinksCountForBlockQuery}from"../../../../chunks/app-DTyqgCkX.js";
+export{f6 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,p6 as backlinksCountForBlockQuery}from"../../../../chunks/app-DErZEDer.js";

@@ -1,1 +1,1 @@
-export{qL as kernelPageDeletionGuard}from"../../chunks/app-DTyqgCkX.js";
+export{XL as kernelPageDeletionGuard}from"../../chunks/app-DErZEDer.js";

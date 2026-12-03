@@ -1,1 +1,1 @@
-export{Hj as OPEN_RECENTS_ACTION_ID,Aj as openRecentsAction,jj as recentsHeaderItem,Mj as recentsPlugin}from"../../../chunks/app-DTyqgCkX.js";
+export{Uj as OPEN_RECENTS_ACTION_ID,jj as openRecentsAction,Mj as recentsHeaderItem,Nj as recentsPlugin}from"../../../chunks/app-DErZEDer.js";

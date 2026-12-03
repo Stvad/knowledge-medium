@@ -1,1 +1,1 @@
-export{AX as PropertyShapeButton,jX as PropertyShapeGlyph}from"../../../chunks/app-DTyqgCkX.js";
+export{NX as PropertyShapeButton,PX as PropertyShapeGlyph}from"../../../chunks/app-DErZEDer.js";

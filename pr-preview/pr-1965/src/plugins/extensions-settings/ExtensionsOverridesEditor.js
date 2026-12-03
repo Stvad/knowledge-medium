@@ -1,1 +1,1 @@
-export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-DTyqgCkX.js";
+export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-DErZEDer.js";

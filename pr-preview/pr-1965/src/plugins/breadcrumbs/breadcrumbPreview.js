@@ -1,1 +1,1 @@
-export{lk as getBreadcrumbContentPreview}from"../../../chunks/app-DTyqgCkX.js";
+export{uk as getBreadcrumbContentPreview}from"../../../chunks/app-DErZEDer.js";
