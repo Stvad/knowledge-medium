@@ -1,0 +1,1 @@
+export{lmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-FQusuwCG.js";
