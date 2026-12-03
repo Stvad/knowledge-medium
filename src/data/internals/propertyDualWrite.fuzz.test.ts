@@ -1189,6 +1189,8 @@ const stats = {
   rejected: 0,
   intentChecked: 0,
   orderBlind: 0,
+  /** Intent checks a list write met by keeping members its cell never showed. */
+  unseenMembersKept: 0,
   rematerialized: 0,
   dupObserved: 0,
   projectedPresent: 0,
@@ -1204,7 +1206,7 @@ const bump = (counts: Map<string, number>, key: string): void => {
 }
 const resetStats = (): void => {
   for (const counts of [stats.applied, stats.skipped, stats.raw, stats.undoRedo]) counts.clear()
-  stats.cases = stats.committed = stats.rejected = stats.intentChecked = stats.orderBlind = 0
+  stats.cases = stats.committed = stats.rejected = stats.intentChecked = stats.orderBlind = stats.unseenMembersKept = 0
   stats.rematerialized = stats.dupObserved = stats.projectedPresent = stats.restoredKeysChecked = 0
   stats.liveFieldRowsAtRevival = stats.restoredValuesChecked = stats.sameTxRevivals = 0
 }
@@ -1270,6 +1272,34 @@ const checkState = async (
   expect(await writeCount(), `${label}: Q — re-running MATERIALIZE/PROJECT must write nothing`).toBe(writesBefore)
 }
 
+/** `a` less `b`, member by member with multiplicity; a non-list reads as no
+ *  members. */
+const membersMinus = (a: unknown, b: unknown): string[] => {
+  const left = (Array.isArray(a) ? a : []).map(member => JSON.stringify(member))
+  for (const member of Array.isArray(b) ? b : []) {
+    const at = left.indexOf(JSON.stringify(member))
+    if (at >= 0) left.splice(at, 1)
+  }
+  return left
+}
+
+/** A list write removes only members the cell it replaced held, so a member
+ *  row the cell never showed survives it and folds into the cell
+ *  (`ReconcileOptions.previous`). The cell then holds every member written,
+ *  plus only members its rows held at tx start that its tx-start cell did not. */
+const keepsOnlyUnseenMembers = (actual: unknown, written: unknown, unseen: readonly string[]): boolean => {
+  if (!Array.isArray(actual) || !Array.isArray(written)) return false
+  if (membersMinus(written, actual).length > 0) return false
+  const extra = membersMinus(actual, written)
+  const pool = [...unseen]
+  return extra.every(member => {
+    const at = pool.indexOf(member)
+    if (at < 0) return false
+    pool.splice(at, 1)
+    return true
+  })
+}
+
 /** I — the cell ends where the tx's cell writes put it. */
 const checkIntent = (
   log: TxLog,
@@ -1331,14 +1361,19 @@ const checkIntent = (
       if (log.childPairs.has(pairKey(ownerId, lookups.resolveNameSchema(name)!.fieldId))) continue
       const blind = orderBlind(evs)
       stats.intentChecked++
+      const kind = KIND_BY_FIELD.get(lookups.resolveNameSchema(name)!.fieldId)!
+      const unseen = membersMinus(projectFromChildren(start, ownerId, kind), startBags.get(ownerId)?.[name])
       if (blind) {
         stats.orderBlind++
         const candidates = [startBags.get(ownerId)?.[name], ...evs.map(ev => ev.value)]
-        if (!candidates.some(c => sameValue(c, actual))) {
+        if (!candidates.some(c => sameValue(c, actual) || keepsOnlyUnseenMembers(actual, c, unseen))) {
           expect.fail(`${label}: I — ${ownerId}.${name} = ${JSON.stringify(actual)}, none of the values written in this tx`)
         }
       } else if (!sameValue(actual, evs.at(-1)!.value)) {
-        expect.fail(`${label}: I — ${ownerId}.${name} = ${JSON.stringify(actual)}, last write was ${JSON.stringify(evs.at(-1)!.value)}`)
+        if (!keepsOnlyUnseenMembers(actual, evs.at(-1)!.value, unseen)) {
+          expect.fail(`${label}: I — ${ownerId}.${name} = ${JSON.stringify(actual)}, last write was ${JSON.stringify(evs.at(-1)!.value)}`)
+        }
+        stats.unseenMembersKept++
       }
     }
   }
@@ -1617,6 +1652,7 @@ describe('properties-as-blocks dual representation under mixed writer sequences'
     // this suite does.
     if (stats.cases < 5000) return
     expect(stats.orderBlind, 'I order-blind carve-out reached').toBeGreaterThan(0)
+    expect(stats.unseenMembersKept, 'I unseen-member carve-out reached').toBeGreaterThan(0)
     expect(stats.liveFieldRowsAtRevival, 'I saw a field row live at its owner\'s revival').toBeGreaterThan(0)
     expect(stats.restoredValuesChecked, `I checked a restored owner's present value — ${summary}`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
