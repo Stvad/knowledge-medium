@@ -1,0 +1,1 @@
+export{RD as SpatialNavigationShellDecorator}from"../../../chunks/app-CDtZM6Kt.js";

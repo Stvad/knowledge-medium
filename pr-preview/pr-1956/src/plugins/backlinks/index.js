@@ -1,0 +1,1 @@
+export{Wx as backlinksPlugin}from"../../../chunks/app-CDtZM6Kt.js";

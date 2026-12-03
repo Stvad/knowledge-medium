@@ -1,0 +1,1 @@
+export{ei as perfMonitorPlugin}from"../../../chunks/app-CDtZM6Kt.js";
