@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   Dialog,
   DialogContent,
@@ -76,8 +77,13 @@ export const ConsentDialog = ({
 
   return (
     <Dialog open onOpenChange={next => { if (!next) onCancel() }}>
-      {/* An outside tap is no choice: only Cancel, Escape or the corner close decline. */}
-      <DialogContent hideOverlay={hideOverlay} className={contentClassName} onInteractOutside={event => event.preventDefault()}>
+      {/* An outside tap is no choice: only Cancel, Escape or the corner close decline.
+          The dialog fits the viewport and scrolls, so the confirm is reachable on a short screen. */}
+      <DialogContent
+        hideOverlay={hideOverlay}
+        className={cn('max-h-[calc(100dvh-2rem)] overflow-y-auto', contentClassName)}
+        onInteractOutside={event => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

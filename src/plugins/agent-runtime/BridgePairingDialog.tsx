@@ -27,7 +27,7 @@ export function BridgePairingDialog({
 }: DialogContextProps<boolean> & BridgePairingDialogProps) {
   return (
     <ConsentDialog
-      contentClassName="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] overflow-y-auto"
+      contentClassName="w-[calc(100vw-2rem)]"
       title="Connect to local agent bridge?"
       description={<>
         A link is asking to connect this app to a local agent runtime
