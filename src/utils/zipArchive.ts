@@ -2,11 +2,8 @@
  * The recovery backup's archive format: a STORED (uncompressed) zip, written
  * streaming, and read back through its central directory.
  *
- * ZIP64 is written whenever a value outgrows its 32-bit field, so an archive
- * past 4 GiB is a valid zip rather than one whose sizes and offsets wrapped.
- * The reader accepts both, plus the archives earlier versions wrote through
- * fflate's streaming `Zip` (same framing, never ZIP64) and deflated members from
- * an unzip/rezip round trip.
+ * ZIP64 is written whenever a value outgrows its 32-bit field. The reader takes
+ * archives with or without ZIP64, stored or deflated (an unzip/rezip round trip).
  */
 
 import { crc32 } from '@/utils/crc32.js'
@@ -54,10 +51,14 @@ const FLAGS = 0x0008 | 0x0800
 const METHOD_STORED = 0
 const METHOD_DEFLATE = 8
 
-const damagedArchive = (detail: string): Error => new Error(
-  `The selected archive is damaged — ${detail}. ` +
-  'Re-download the backup, or extract it and select the files inside.',
-)
+const RECOVERY_ADVICE = 'Re-download the backup, or extract it and select the files inside.'
+
+export const damagedArchive = (detail: string): Error =>
+  new Error(`The selected archive is damaged — ${detail}. ${RECOVERY_ADVICE}`)
+
+const needsZip64 = (value: number): boolean => value >= ZIP64_SENTINEL_32
+/** The 32-bit slot for `value`: itself, or the sentinel that sends a reader to the ZIP64 record. */
+const slot32 = (value: number): number => needsZip64(value) ? ZIP64_SENTINEL_32 : value
 
 /** A little-endian record: `fixed` bytes laid out by `fill`, then `tail` verbatim. */
 const record = (fixed: number, fill: (view: DataView) => void, ...tail: Uint8Array[]): Uint8Array => {
@@ -113,7 +114,8 @@ export const writeStoredZip = async (
   for (const {name, file} of sources) {
     const nameBytes = encoder.encode(name)
     const localHeaderOffset = offset
-    const zip64 = file.size >= ZIP64_SENTINEL_32
+    const zip64 = needsZip64(file.size)
+    const extra = zip64 ? [zip64Extra([0, 0])] : []
     await emit(record(LOCAL_HEADER_SIZE, view => {
       view.setUint32(0, LOCAL_FILE_SIGNATURE, true)
       view.setUint16(4, zip64 ? VERSION_ZIP64 : VERSION_DEFAULT, true)
@@ -126,23 +128,27 @@ export const writeStoredZip = async (
       view.setUint32(18, zip64 ? ZIP64_SENTINEL_32 : 0, true)
       view.setUint32(22, zip64 ? ZIP64_SENTINEL_32 : 0, true)
       view.setUint16(26, nameBytes.length, true)
-      view.setUint16(28, zip64 ? 20 : 0, true)
-    }, nameBytes, ...(zip64 ? [zip64Extra([0, 0])] : [])))
+      view.setUint16(28, extra.reduce((n, part) => n + part.length, 0), true)
+    }, nameBytes, ...extra))
 
     let crc = 0
     let size = 0
     const reader = file.stream().getReader()
-    for (;;) {
-      const {done, value} = await reader.read()
-      if (done) break
-      crc = crc32(value, crc)
-      size += value.length
-      await emit(value)
+    try {
+      for (;;) {
+        const {done, value} = await reader.read()
+        if (done) break
+        crc = crc32(value, crc)
+        size += value.length
+        await emit(value)
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
     }
     if (size !== file.size) {
       throw new Error(
-        `"${name}" changed size while the backup was being written ` +
-        `(${file.size} bytes expected, ${size} read). Try again.`,
+        `"${name}" changed while the backup was being written ` +
+        `(${file.size} bytes expected, ${size} read). Close any other tabs of this app and try again.`,
       )
     }
 
@@ -162,12 +168,11 @@ export const writeStoredZip = async (
 
   const directoryOffset = offset
   for (const member of members) {
-    const sizeEscaped = member.size >= ZIP64_SENTINEL_32
-    const offsetEscaped = member.localHeaderOffset >= ZIP64_SENTINEL_32
     const escaped = [
-      ...(sizeEscaped ? [member.size, member.size] : []),
-      ...(offsetEscaped ? [member.localHeaderOffset] : []),
+      ...(needsZip64(member.size) ? [member.size, member.size] : []),
+      ...(needsZip64(member.localHeaderOffset) ? [member.localHeaderOffset] : []),
     ]
+    const extra = escaped.length > 0 ? [zip64Extra(escaped)] : []
     const version = escaped.length > 0 ? VERSION_ZIP64 : VERSION_DEFAULT
     await emit(record(CENTRAL_FILE_HEADER_SIZE, view => {
       view.setUint32(0, CENTRAL_FILE_SIGNATURE, true)
@@ -178,20 +183,21 @@ export const writeStoredZip = async (
       view.setUint16(12, time, true)
       view.setUint16(14, date, true)
       view.setUint32(16, member.crc, true)
-      view.setUint32(20, sizeEscaped ? ZIP64_SENTINEL_32 : member.size, true)
-      view.setUint32(24, sizeEscaped ? ZIP64_SENTINEL_32 : member.size, true)
+      view.setUint32(20, slot32(member.size), true)
+      view.setUint32(24, slot32(member.size), true)
       view.setUint16(28, member.name.length, true)
-      view.setUint16(30, escaped.length > 0 ? 4 + 8 * escaped.length : 0, true)
-      view.setUint32(42, offsetEscaped ? ZIP64_SENTINEL_32 : member.localHeaderOffset, true)
-    }, member.name, ...(escaped.length > 0 ? [zip64Extra(escaped)] : [])))
+      view.setUint16(30, extra.reduce((n, part) => n + part.length, 0), true)
+      view.setUint32(42, slot32(member.localHeaderOffset), true)
+    }, member.name, ...extra))
   }
 
   const directorySize = offset - directoryOffset
   const count = members.length
-  if (count >= ZIP64_SENTINEL_16 || directorySize >= ZIP64_SENTINEL_32 || directoryOffset >= ZIP64_SENTINEL_32) {
+  if (count >= ZIP64_SENTINEL_16 || needsZip64(directorySize) || needsZip64(directoryOffset)) {
     const zip64RecordOffset = offset
     await emit(record(ZIP64_EOCD_SIZE, view => {
       view.setUint32(0, ZIP64_EOCD_SIGNATURE, true)
+      // The record's length after this 12-byte lead-in.
       view.setBigUint64(4, BigInt(ZIP64_EOCD_SIZE - 12), true)
       view.setUint16(12, VERSION_ZIP64, true)
       view.setUint16(14, VERSION_ZIP64, true)
@@ -210,8 +216,8 @@ export const writeStoredZip = async (
     view.setUint32(0, EOCD_SIGNATURE, true)
     view.setUint16(8, Math.min(count, ZIP64_SENTINEL_16), true)
     view.setUint16(10, Math.min(count, ZIP64_SENTINEL_16), true)
-    view.setUint32(12, Math.min(directorySize, ZIP64_SENTINEL_32), true)
-    view.setUint32(16, Math.min(directoryOffset, ZIP64_SENTINEL_32), true)
+    view.setUint32(12, slot32(directorySize), true)
+    view.setUint32(16, slot32(directoryOffset), true)
   }))
 }
 
@@ -253,7 +259,9 @@ const locateDirectory = async (
   const recordOffset = readUint64(tail, locatorAt + 8)
   const zip64 = new DataView(await archive.slice(recordOffset, recordOffset + ZIP64_EOCD_SIZE).arrayBuffer())
   if (zip64.byteLength < ZIP64_EOCD_SIZE || zip64.getUint32(0, true) !== ZIP64_EOCD_SIGNATURE) return null
-  // The record's own size field covers any extensible data after its fixed part.
+  // Defence in depth, unpinned by tests: the two adjacency checks below each
+  // reject a stray locator on their own. The record's size field covers any
+  // extensible data after its fixed part.
   if (recordOffset + 12 + readUint64(zip64, 4) !== tailStart + locatorAt) return null
   const location = {
     count: readUint64(zip64, 32),
@@ -293,19 +301,16 @@ export const zipCentralDirectory = async (archive: Blob): Promise<ZipDirectoryEn
     const directory = await archive.slice(location.offset, location.offset + location.size).arrayBuffer()
     return parseCentralDirectory(new DataView(directory), location.count)
   }
-  // What earlier versions wrote past 4 GiB: fflate's writer emitted no ZIP64 and
-  // wrapped the directory's offsets modulo 2^32, so the archive is malformed at
-  // the source rather than cut short in transit.
+  // Past 4 GiB a missing directory has a second cause the bytes cannot tell
+  // apart from a cut download: a pre-ZIP64 writer whose offsets wrapped.
   if (archive.size > ZIP64_SENTINEL_32) {
     throw new Error(
-      'This backup is larger than 4 GB and was written by an earlier version of the app, whose ' +
-      'archive format could not describe that size, so it cannot be restored.',
+      'The selected archive\'s file directory could not be found. Either the download was cut short ' +
+      '(re-download it, or capture the backup again), or it is a backup over 4 GB written by an earlier ' +
+      'version of the app, which this app cannot read. Keep the file either way.',
     )
   }
-  throw new Error(
-    'The selected archive is truncated — its file directory is missing. ' +
-    'Re-download the backup, or extract it and select the files inside.',
-  )
+  throw new Error(`The selected archive is truncated — its file directory is missing. ${RECOVERY_ADVICE}`)
 }
 
 /**
@@ -318,7 +323,7 @@ const zip64Values = (directory: DataView, start: number, length: number): (() =>
     const size = directory.getUint16(at + 2, true)
     if (id === ZIP64_EXTRA_ID) {
       let next = at + 4
-      const end = next + size
+      const end = Math.min(next + size, start + length)
       return () => {
         if (next + 8 > end) throw damagedArchive('a file record is missing its 64-bit size')
         const value = readUint64(directory, next)
@@ -348,13 +353,15 @@ const parseCentralDirectory = (directory: DataView, count: number): ZipDirectory
   while (at < directory.byteLength) {
     if (at + CENTRAL_FILE_HEADER_SIZE > directory.byteLength
       || directory.getUint32(at, true) !== CENTRAL_FILE_SIGNATURE) {
-      throw new Error('The selected archive\'s file directory is damaged — re-download the backup.')
+      throw damagedArchive('its file directory is damaged')
     }
     const nameLength = directory.getUint16(at + 28, true)
     const extraLength = directory.getUint16(at + 30, true)
     const recordEnd = at + CENTRAL_FILE_HEADER_SIZE + nameLength + extraLength + directory.getUint16(at + 32, true)
+    // Defence in depth, unpinned by tests: an overrunning record otherwise
+    // fails as a raw RangeError, or a short comment.
     if (recordEnd > directory.byteLength) {
-      throw new Error('The selected archive\'s file directory is damaged — re-download the backup.')
+      throw damagedArchive('its file directory is damaged')
     }
 
     let storedSize = directory.getUint32(at + 20, true)

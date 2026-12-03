@@ -498,8 +498,8 @@ describe('importRawSqliteDb', () => {
   })
 
   it('refuses a truncated archive instead of restoring the members that survived', async () => {
-    // fflate's streaming reader does not notice: it reports whatever local
-    // headers arrived. Cut here it hands back `x.db` alone, complete and
+    // A reader that trusts local headers does not notice: it reports whatever
+    // arrived. Cut here it hands back `x.db` alone, complete and
     // convincing, and the sidecar simply is not there — the silent-subset
     // restore this whole path exists to prevent.
     const archive = zipSync({
@@ -533,8 +533,7 @@ describe('importRawSqliteDb', () => {
   })
 
   it('restores a member whose own bytes contain a zip signature', async () => {
-    // The framing this app writes (and fflate's streaming `Zip` wrote before
-    // it) sets the data-descriptor flag and leaves the local header sizes at zero, so a
+    // The framing this app writes sets the data-descriptor flag and leaves the local header sizes at zero, so a
     // reader that scans the payload for the next signature stops early — a
     // database containing PK\x07\x08 ends there, and a sidecar containing
     // PK\x01\x02 does too. Reading by ADDRESS from the central directory makes
@@ -715,10 +714,7 @@ describe('importRawSqliteDb', () => {
     expect([...opfs.bytes('kmp-v6-user-1.db-wa0')]).toEqual([7])
   })
 
-  it('names an archive an earlier version wrote past 4 GiB, before touching OPFS', async () => {
-    // Earlier versions wrote through fflate, which emits no ZIP64: past 4 GiB it
-    // wrapped the directory offsets modulo 2^32, so such an archive is malformed
-    // at the source, and is named rather than reported as truncated.
+  it('refuses an archive past 4 GiB with no directory, naming both causes, before touching OPFS', async () => {
     const opfs = installFakeOpfs()
     const huge = {
       size: 0x100000000 + 1,
@@ -727,7 +723,7 @@ describe('importRawSqliteDb', () => {
     } as unknown as File
 
     await expect(importRawSqliteDb(fakeRepo(), [huge], writeAheadSupported))
-      .rejects.toThrow(/written by an earlier version/)
+      .rejects.toThrow(/cut short.*earlier version/)
     expect([...opfs.names()]).toEqual([])
   })
 
@@ -955,7 +951,7 @@ const sliceInto = (bytes: Uint8Array, size: number): Array<Uint8Array<ArrayBuffe
  */
 const installFakeOpfs = (
   initial: Record<string, Uint8Array> = {},
-  {failWriteTo, failRemoveOf}: {failWriteTo?: string; failRemoveOf?: string} = {},
+  {failWriteTo, failRemoveOf}: {failWriteTo?: string | RegExp; failRemoveOf?: string} = {},
 ) => {
   const files = new Map(Object.entries(initial).map(([n, b]) => [n, b] as const))
   const writes: string[] = []
@@ -974,7 +970,8 @@ const installFakeOpfs = (
           const chunks: Uint8Array[] = []
           const stream = new WritableStream<Uint8Array>({
             write: chunk => {
-              if (name === failWriteTo) throw new DOMException('no space', 'QuotaExceededError')
+              const fails = typeof failWriteTo === 'string' ? name === failWriteTo : failWriteTo?.test(name)
+              if (fails) throw new DOMException('no space', 'QuotaExceededError')
               chunks.push(new Uint8Array(chunk))
             },
             close: () => {
@@ -1122,6 +1119,16 @@ describe('getRawSqliteDbBackup', () => {
     ])
     expect(unzipped['kmp-v6-user-1.db']).toEqual(dbBytes)
     expect(unzipped['kmp-v6-user-1.db-journal']).toEqual(journalBytes)
+  })
+
+  it('removes the partial archive when writing it fails', async () => {
+    const opfs = installFakeOpfs({
+      'kmp-v6-user-1.db': concatChunks([SQLITE_HEADER_BYTES, new Uint8Array([1])]),
+      'kmp-v6-user-1.db-wa0': new Uint8Array([2]),
+    }, {failWriteTo: /recovery-zip-/})
+
+    await expect(getRawSqliteDbBackup('user-1')).rejects.toThrow(/no space/)
+    expect([...opfs.names()].sort()).toEqual(['kmp-v6-user-1.db', 'kmp-v6-user-1.db-wa0'])
   })
 
   it('throws only when the .db AND every sibling are empty', async () => {

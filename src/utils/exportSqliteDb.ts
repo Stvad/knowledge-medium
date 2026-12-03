@@ -25,6 +25,7 @@ import { checkpointResultPages } from '@/data/writeAheadLog.js'
 import { untilStopped } from '@/utils/untilStopped.js'
 import { crc32 } from '@/utils/crc32.js'
 import {
+  damagedArchive,
   readZipMember,
   writeStoredZip,
   zipCentralDirectory,
@@ -616,13 +617,6 @@ const stageZipMember = async (
   entry: ZipDirectoryEntry,
   stagingName: string,
 ): Promise<void> => {
-  const refuse = (detail: string): never => {
-    throw new Error(
-      `The selected archive is damaged — ${detail}. ` +
-      'Re-download the backup, or extract it and select the files inside.',
-    )
-  }
-
   const content = await readZipMember(archive, entry)
   let crc = 0
   let written = 0
@@ -638,10 +632,10 @@ const stageZipMember = async (
     abort: reason => writable.abort?.(reason),
   }))
   if (written !== entry.size) {
-    refuse(`"${entry.name}" should hold ${entry.size} bytes but ${written} could be read`)
+    throw damagedArchive(`"${entry.name}" should hold ${entry.size} bytes but ${written} could be read`)
   }
   if (crc !== entry.crc) {
-    refuse(`the contents of "${entry.name}" do not match its checksum`)
+    throw damagedArchive(`the contents of "${entry.name}" do not match its checksum`)
   }
 }
 

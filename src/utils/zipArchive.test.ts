@@ -85,8 +85,6 @@ const repeatedSource = (size: number) => {
   }
 }
 
-const bytesSource = (bytes: Uint8Array<ArrayBuffer>) => ({size: bytes.length, stream: () => new Blob([bytes]).stream()})
-
 const streamCrc = async (stream: ReadableStream<Uint8Array>): Promise<{crc: number; size: number}> => {
   let crc = 0
   let size = 0
@@ -116,7 +114,7 @@ const roundTripPastFourGib = async (largeSize: number) => {
   const sidecar = Uint8Array.from({length: 300}, (_, i) => i * 7)
   const archive = await writeToSparseBlob([
     {name: 'x.db', file: large},
-    {name: 'x.db-wa0', file: bytesSource(sidecar)},
+    {name: 'x.db-wa0', file: new Blob([sidecar])},
   ])
   expect(archive.size).toBeGreaterThan(FOUR_GIB)
 
@@ -134,9 +132,11 @@ const roundTripPastFourGib = async (largeSize: number) => {
 describe('writeStoredZip past 4 GiB', {timeout: 60_000}, () => {
   it('round-trips a member whose size is exactly the 32-bit sentinel', async () => {
     // 0xffffffff itself must be escaped: in a 32-bit size field it MEANS "see
-    // the ZIP64 record". The sidecar after it starts past 4 GiB as well.
+    // the ZIP64 record". The sidecar starts right after a local header with the
+    // 20-byte ZIP64 extra and a data descriptor with 8-byte sizes (24 bytes),
+    // which is what lets a tool that reads local headers find it.
     const directory = await roundTripPastFourGib(0xffffffff)
-    expect(directory[1].localHeaderOffset).toBeGreaterThan(FOUR_GIB)
+    expect(directory[1].localHeaderOffset).toBe(30 + 'x.db'.length + 20 + 0xffffffff + 24)
   })
 
   it('round-trips a member whose header lands exactly on the 32-bit sentinel', async () => {
@@ -155,15 +155,15 @@ describe('writeStoredZip', () => {
     const parts: Uint8Array[] = []
     const growing = {size: 2, stream: () => new Blob([new Uint8Array(3)]).stream()}
     await expect(writeStoredZip([{name: 'x.db', file: growing}], async chunk => void parts.push(chunk)))
-      .rejects.toThrow(/changed size while the backup was being written/)
+      .rejects.toThrow(/changed while the backup was being written/)
   })
 })
 
 describe('zipCentralDirectory', () => {
-  it('names an archive an earlier version wrote past 4 GiB, whose offsets wrapped', async () => {
-    // fflate's writer, which earlier versions used, emitted no ZIP64: past 4 GiB
-    // it recorded the directory offset modulo 2^32. Rebuilt here from a small
-    // fflate archive with 4 GiB of filler spliced in before its directory.
+  it('refuses an archive an earlier version wrote past 4 GiB, whose offsets wrapped', async () => {
+    // fflate's writer, which earlier versions used, emits no ZIP64: past 4 GiB it
+    // records the directory offset modulo 2^32. Rebuilt here from a small fflate
+    // archive with 4 GiB of filler spliced in before its directory.
     const parts: Array<Uint8Array<ArrayBuffer>> = []
     const zip = new Zip((err, chunk) => {
       if (err) throw err
