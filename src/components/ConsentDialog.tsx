@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,13 +15,17 @@ const ARM_DELAY_MS = 500
 /** Slack for subpixel rounding when deciding the reviewed box is scrolled to its end. */
 const END_SLACK_PX = 2
 
-/** Characters that change or hide what a reader sees: C0/C1 controls (newline and tab
- *  excepted), bidi embeddings/overrides/isolates, zero-width and other format characters. */
-const HIDDEN_CHARACTERS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]/g
+/** Characters that hide or reorder what a reader sees: controls (newline and tab are
+ *  kept by the replacer), format characters (bidi controls, zero-width, tags), surrogates,
+ *  private-use and unassigned code points, line/paragraph separators, and the invisible
+ *  fillers and variation selectors that no general category covers. */
+// eslint-disable-next-line no-misleading-character-class -- variation selectors are matched on their own, deliberately
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u034F\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu
 
 export const revealHiddenCharacters = (text: string): string =>
-  text.replace(HIDDEN_CHARACTERS, char =>
-    `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`)
+  text.replace(HIDDEN_CHARACTERS, char => char === '\n' || char === '\t'
+    ? char
+    : `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`)
 
 const sizeSummary = (text: string): string => {
   const lines = text.split('\n').length
@@ -60,19 +64,15 @@ export const ConsentDialog = ({
 }: ConsentDialogProps) => {
   const [delayPassed, setDelayPassed] = useState(false)
   const [reviewedToEnd, setReviewedToEnd] = useState(reviewed === undefined)
-  const reviewedBox = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const timer = setTimeout(() => setDelayPassed(true), ARM_DELAY_MS)
     return () => clearTimeout(timer)
   }, [])
 
-  const checkReviewedToEnd = () => {
-    const box = reviewedBox.current
+  const checkReviewedToEnd = useCallback((box: HTMLElement | null) => {
     if (box && box.scrollTop + box.clientHeight >= box.scrollHeight - END_SLACK_PX) setReviewedToEnd(true)
-  }
-  // A text short enough to fit has been seen whole without scrolling.
-  useEffect(checkReviewedToEnd, [])
+  }, [])
 
   return (
     <Dialog open onOpenChange={next => { if (!next) onCancel() }}>
@@ -85,9 +85,11 @@ export const ConsentDialog = ({
         {reviewed !== undefined && (
           <div className="min-w-0 space-y-1">
             <div
-              ref={reviewedBox}
+              // Checked as the box attaches (the dialog portal mounts after this component's
+              // effects): a text short enough to fit has been seen whole without scrolling.
+              ref={checkReviewedToEnd}
               data-testid="consent-reviewed"
-              onScroll={checkReviewedToEnd}
+              onScroll={event => checkReviewedToEnd(event.currentTarget)}
               className="max-h-[50vh] overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs"
             >
               {revealHiddenCharacters(reviewed)}
