@@ -1,1 +1,1 @@
-export{wG as isFocalRender,TG as useIsFocalRender}from"../../chunks/app-DzQB_FkK.js";
+export{wG as isFocalRender,TG as useIsFocalRender}from"../../chunks/app-DCX70F1j.js";

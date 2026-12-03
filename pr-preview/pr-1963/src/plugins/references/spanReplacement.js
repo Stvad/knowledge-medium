@@ -1,1 +1,1 @@
-export{R$ as preferredSpanReplacement}from"../../../chunks/app-DzQB_FkK.js";
+export{R$ as preferredSpanReplacement}from"../../../chunks/app-DCX70F1j.js";

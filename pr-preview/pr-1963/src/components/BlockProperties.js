@@ -1,1 +1,1 @@
-export{LG as BlockProperties}from"../../chunks/app-DzQB_FkK.js";
+export{LG as BlockProperties}from"../../chunks/app-DCX70F1j.js";

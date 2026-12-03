@@ -1,1 +1,1 @@
-export{Zy as buildBlockView,Qy as renderBlockView}from"../../../../chunks/app-DzQB_FkK.js";
+export{Zy as buildBlockView,Qy as renderBlockView}from"../../../../chunks/app-DCX70F1j.js";

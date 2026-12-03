@@ -1,1 +1,1 @@
-export{Tk as LeftSidebarHeaderItem}from"../../../chunks/app-DzQB_FkK.js";
+export{Tk as LeftSidebarHeaderItem}from"../../../chunks/app-DCX70F1j.js";
