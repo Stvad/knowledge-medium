@@ -1,0 +1,1 @@
+export{Ox as blockInfoPlugin}from"../../../chunks/app-Ddw_qjgi.js";

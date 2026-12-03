@@ -1,0 +1,1 @@
+export{Hr as extensionsDataExtension}from"../../../chunks/app-Ddw_qjgi.js";

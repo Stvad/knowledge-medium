@@ -1,0 +1,1 @@
+export{hc as propertyRowsPlugin}from"../../../chunks/app-Ddw_qjgi.js";

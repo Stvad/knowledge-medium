@@ -1,0 +1,1 @@
+export{YS as remarkWikilinks}from"../../../../../chunks/app-Ddw_qjgi.js";

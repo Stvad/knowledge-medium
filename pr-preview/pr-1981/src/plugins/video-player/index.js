@@ -1,0 +1,1 @@
+export{vE as videoPlayerPlugin}from"../../../chunks/app-Ddw_qjgi.js";

@@ -1,0 +1,1 @@
+export{i$ as REFERENCES_TARGET_INVALIDATION_CHANNEL,a$ as referencesInvalidationRule}from"../../../chunks/app-Ddw_qjgi.js";

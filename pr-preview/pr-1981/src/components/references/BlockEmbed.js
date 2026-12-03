@@ -1,0 +1,1 @@
+export{LI as BlockEmbed}from"../../../chunks/app-Ddw_qjgi.js";

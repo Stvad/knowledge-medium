@@ -1,0 +1,1 @@
+export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-Ddw_qjgi.js";

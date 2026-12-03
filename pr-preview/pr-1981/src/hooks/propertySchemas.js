@@ -1,0 +1,1 @@
+export{OX as usePropertySchemas}from"../../chunks/app-Ddw_qjgi.js";

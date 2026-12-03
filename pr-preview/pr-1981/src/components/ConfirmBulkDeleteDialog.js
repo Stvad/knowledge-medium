@@ -1,0 +1,1 @@
+export{IV as ConfirmBulkDeleteDialog}from"../../chunks/app-Ddw_qjgi.js";

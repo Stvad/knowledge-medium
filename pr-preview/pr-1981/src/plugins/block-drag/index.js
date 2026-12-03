@@ -1,0 +1,1 @@
+export{wC as blockDragPlugin}from"../../../chunks/app-Ddw_qjgi.js";

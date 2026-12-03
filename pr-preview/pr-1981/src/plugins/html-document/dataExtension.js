@@ -1,0 +1,1 @@
+export{Q$ as htmlDocumentDataExtension}from"../../../chunks/app-Ddw_qjgi.js";

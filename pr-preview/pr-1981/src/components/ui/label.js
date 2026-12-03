@@ -1,0 +1,1 @@
+export{GM as Label}from"../../../chunks/app-Ddw_qjgi.js";
