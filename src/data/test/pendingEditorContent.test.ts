@@ -126,7 +126,7 @@ describe('pending editor text across the page going away', () => {
       expect(journaled()).toEqual([pendingText('stored typed')])
     })
 
-    it('sets aside text a deleted block refuses, and hands it to the caller to drop', async () => {
+    it('keeps text a deleted block refuses, and hands it to the caller to drop', async () => {
       const refused = await writeJournaled(pendingText('stored typed'), () =>
         Promise.reject(new DeletedConflictError('b')))
       expect(refused && withoutTimestamp(refused)).toEqual(pendingText('stored typed'))
@@ -150,18 +150,23 @@ describe('pending editor text across the page going away', () => {
   })
 
   describe('the journal', () => {
-    it('keeps each block\'s entry apart, so dropping one leaves the others', () => {
-      journalEditorText(pendingText('b typed'))
+    it('keeps each write\'s entry apart, so dropping one leaves the others', () => {
+      const first = journalEditorText(pendingText('b typed'))
       journalEditorText(pendingText('c typed', ['stored'], 'c'))
-      dropJournaledEditorText(pendingText('b typed'))
-      expect(journaled()).toEqual([pendingText('c typed', ['stored'], 'c')])
+      journalEditorText(pendingText('b typed more'))
+      dropJournaledEditorText(first)
+      expect(journaled()).toEqual([pendingText('c typed', ['stored'], 'c'), pendingText('b typed more')])
     })
 
-    it('keeps newer text for a block when an older entry for it is dropped', () => {
-      journalEditorText(pendingText('stored typed'))
-      journalEditorText(pendingText('stored typed more'))
-      dropJournaledEditorText(pendingText('stored typed'))
-      expect(journaled()).toEqual([pendingText('stored typed more')])
+    it('drops only the write that completed when overlapping writes repeat a text', async () => {
+      const settles: Array<() => void> = []
+      const deferred = () => new Promise<void>(resolve => { settles.push(resolve) })
+      const first = writeJournaled(pendingText('A'), deferred)
+      void writeJournaled(pendingText('B', ['stored', 'A']), deferred)
+      void writeJournaled(pendingText('A', ['stored', 'B']), deferred)
+      settles[0]()
+      await first
+      expect(journaled()).toEqual([pendingText('B', ['stored', 'A']), pendingText('A', ['stored', 'B'])])
     })
   })
 
@@ -224,11 +229,38 @@ describe('pending editor text across the page going away', () => {
       expect(journaled()).toEqual([])
     })
 
-    it('never writes text it has handed back, even with leave to write', async () => {
-      journalEditorText(pendingText('stored typed'))
-      expect(await replay(false)).toEqual([pendingText('stored typed')])
-      expect(await replay(true)).toEqual([pendingText('stored typed')])
-      expect(await content('b')).toBe('stored')
+    it('drops an entry a later entry for its block was typed over', async () => {
+      journalEditorText(pendingText('A'))
+      journalEditorText(pendingText('B', ['stored', 'A']))
+      journalEditorText(pendingText('A again', ['stored', 'B']))
+      expect(await replay(false)).toEqual([pendingText('A again', ['stored', 'B'])])
+      expect(journaled()).toEqual([pendingText('A again', ['stored', 'B'])])
+    })
+
+    it('orders entries by when they were journaled, not by how storage lists them', async () => {
+      journalEditorText(pendingText('B', ['stored', 'A']), 2)
+      journalEditorText(pendingText('A'), 1)
+      expect(await replay(false)).toEqual([pendingText('B', ['stored', 'A'])])
+    })
+
+    it('orders entries journaled in the same millisecond by when they were journaled', async () => {
+      const store = (entry: PendingEditorText, id: string, seq: number) =>
+        localStorage.setItem(`km:pending-editor-text:${id}`, JSON.stringify({...entry, id, journaledAt: 1, seq}))
+      store(pendingText('B', ['stored', 'A']), 'later', 2)
+      store(pendingText('A'), 'earlier', 1)
+      expect(await replay(false)).toEqual([pendingText('B', ['stored', 'A'])])
+    })
+
+    it('keeps an earlier entry that a later one for its block was not typed over', async () => {
+      journalEditorText(pendingText('this tab'))
+      journalEditorText(pendingText('other tab'))
+      expect((await replay(false)).map(entry => entry.content)).toEqual(['this tab', 'other tab'])
+    })
+
+    it('keeps an entry that only another block\'s later entry shares text with', async () => {
+      journalEditorText(pendingText('same words'))
+      journalEditorText(pendingText('c typed', ['same words'], 'c'))
+      expect((await replay(false)).map(entry => entry.blockId)).toEqual(['b', 'c'])
     })
 
     it('hands back text whose block was deleted', async () => {

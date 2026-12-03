@@ -6,18 +6,18 @@
  *  starts, and drops the entry once the text is stored: whatever a dead page
  *  left journaled is text it may not have stored.
  *
- *  Each entry has its own key, so no tab ever rewrites another tab's entry:
- *  saving or dropping one block's text touches only that block's key. Text
- *  handed to the user is set aside under a key of its own, so later writes to
- *  the same block never replace it before the user handles it.
+ *  Every write gets an entry of its own, under its own key, that nothing but its
+ *  own completion or the user's handling of it removes. No write, tab or
+ *  replay ever rewrites or moves another's entry.
  *
- *  Replay drops an entry its block already holds. With `autoWrite` it writes an
- *  entry over one of the contents it was typed on; the caller grants that only
- *  when no other device can have changed the block since, because a load can
- *  run before sync brings newer text, and writing then would upload the old text
- *  over it. Every other entry goes to the caller to show the user, and stays
- *  journaled until the caller drops it, so text is lost only when the user lets
- *  it go. */
+ *  Replay drops an entry its block already holds, and one a later entry for its
+ *  block was typed over (the later one carries its text). With `autoWrite` it
+ *  writes an entry over one of the contents it was typed on; the caller grants
+ *  that only when no other device can have changed the block since, because a
+ *  load can run before sync brings newer text, and writing then would upload
+ *  the old text over it. Every other entry goes to the caller to show the user,
+ *  and stays journaled until the caller drops it, so text is lost only when the
+ *  user lets it go. */
 import { clientLocalSettings } from '@/utils/ClientLocalSettings'
 import { ChangeScope, DeletedConflictError } from './api'
 import type { Repo } from './repo'
@@ -36,31 +36,27 @@ export interface PendingEditorText {
 }
 
 export interface JournaledEditorText extends PendingEditorText {
+  id: string
+  /** When it was journaled, and its order among entries journaled in the same
+   *  millisecond on this page. */
   journaledAt: number
-  /** Set once the text is handed to the user: it is theirs to copy or let go,
-   *  never written back. */
-  setAsideId?: string
+  seq: number
 }
 
 const KEY_PREFIX = 'km:pending-editor-text:'
 
-type EntryIdentity = Pick<JournaledEditorText, 'userId' | 'workspaceId' | 'blockId' | 'setAsideId'>
-
-const keyOf = (entry: EntryIdentity): string => KEY_PREFIX + JSON.stringify(
-  entry.setAsideId === undefined
-    ? [entry.userId, entry.workspaceId, entry.blockId]
-    : [entry.userId, entry.workspaceId, entry.blockId, entry.setAsideId],
-)
+const keyOf = (entry: Pick<JournaledEditorText, 'id'>): string => KEY_PREFIX + entry.id
 
 const isEntry = (value: unknown): value is JournaledEditorText => {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Record<string, unknown>
-  return typeof entry.blockId === 'string' &&
+  return typeof entry.id === 'string' &&
+    typeof entry.blockId === 'string' &&
     typeof entry.workspaceId === 'string' &&
     typeof entry.userId === 'string' &&
     typeof entry.content === 'string' &&
     typeof entry.journaledAt === 'number' &&
-    (entry.setAsideId === undefined || typeof entry.setAsideId === 'string') &&
+    typeof entry.seq === 'number' &&
     Array.isArray(entry.bases) &&
     entry.bases.every(base => typeof base === 'string')
 }
@@ -70,38 +66,29 @@ const readEntry = (key: string): JournaledEditorText | null => {
   return isEntry(value) && keyOf(value) === key ? value : null
 }
 
+/** Oldest first. */
 export const readPendingEditorJournal = (): JournaledEditorText[] =>
   clientLocalSettings.keys()
     .filter(key => key.startsWith(KEY_PREFIX))
     .flatMap(key => readEntry(key) ?? [])
+    .sort((a, b) => a.journaledAt - b.journaledAt || a.seq - b.seq)
 
-/** The newest text for a block replaces an older one. */
+let lastSeq = 0
+
 export const journalEditorText = (entry: PendingEditorText, now = Date.now()): JournaledEditorText => {
-  const journaled: JournaledEditorText = {...entry, journaledAt: now}
+  lastSeq += 1
+  const journaled: JournaledEditorText = {...entry, id: crypto.randomUUID(), journaledAt: now, seq: lastSeq}
   clientLocalSettings.set(keyOf(journaled), journaled)
   return journaled
 }
 
-/** Drops `entry` unless its key has since been given newer text. */
-export const dropJournaledEditorText = (entry: EntryIdentity & Pick<PendingEditorText, 'content'>): void => {
-  const key = keyOf(entry)
-  if (readEntry(key)?.content === entry.content) clientLocalSettings.remove(key)
-}
-
-/** Move `entry` to a key of its own before it is handed to the user. Written
- *  before the old key goes, so a page dying in between keeps both. */
-const setAside = (entry: JournaledEditorText): JournaledEditorText => {
-  if (entry.setAsideId !== undefined) return entry
-  const setAsideEntry = {...entry, setAsideId: crypto.randomUUID()}
-  clientLocalSettings.set(keyOf(setAsideEntry), setAsideEntry)
-  dropJournaledEditorText(entry)
-  return setAsideEntry
-}
+export const dropJournaledEditorText = (entry: Pick<JournaledEditorText, 'id'>): void =>
+  clientLocalSettings.remove(keyOf(entry))
 
 /** Store `entry.content` through `write`, journaled until it is stored.
  *  Resolves `null` once stored; text a deleted block refuses resolves to its
- *  set-aside entry, for the caller to show and then drop. `write` starts
- *  synchronously, so it reaches the write lock in call order. */
+ *  entry, for the caller to show and then drop. `write` starts synchronously,
+ *  so it reaches the write lock in call order. */
 export const writeJournaled = async (
   entry: PendingEditorText,
   write: () => Promise<void>,
@@ -110,34 +97,42 @@ export const writeJournaled = async (
   try {
     await write()
   } catch (err) {
-    if (err instanceof DeletedConflictError) return setAside(journaled)
+    if (err instanceof DeletedConflictError) return journaled
     throw err
   }
   dropJournaledEditorText(journaled)
   return null
 }
 
+const sameBlock = (a: JournaledEditorText, b: JournaledEditorText): boolean =>
+  a.blockId === b.blockId && a.workspaceId === b.workspaceId && a.userId === b.userId
+
 /** Settle the signed-in user's journaled text for `workspaceId`: drop what its
- *  block holds, write the rest when `autoWrite` allows and it was never set
- *  aside, and set aside and hand to `handBack` each entry it does not write (or
- *  fails to), which drops it with `dropJournaledEditorText` once the user is
- *  done with it. */
+ *  block holds or a later entry was typed over, write the rest when `autoWrite`
+ *  allows, and hand each entry it does not write (or fails to) to `handBack`,
+ *  which drops it with `dropJournaledEditorText` once the user is done with it. */
 export const replayPendingEditorJournal = async (
   repo: Repo,
   workspaceId: string,
   handBack: (entry: JournaledEditorText) => void,
   {autoWrite}: {autoWrite: boolean},
 ): Promise<void> => {
-  for (const entry of readPendingEditorJournal()) {
-    if (entry.workspaceId !== workspaceId || entry.userId !== repo.user.id) continue
+  const entries = readPendingEditorJournal()
+    .filter(entry => entry.workspaceId === workspaceId && entry.userId === repo.user.id)
+  for (const [index, entry] of entries.entries()) {
+    const supersededBy = entries.slice(index + 1)
+      .find(later => sameBlock(later, entry) && later.bases.includes(entry.content))
+    if (supersededBy) {
+      dropJournaledEditorText(entry)
+      continue
+    }
     let written = false
     try {
       written = await repo.tx(async tx => {
         const row = await tx.get(entry.blockId)
         if (!row || row.deleted || row.workspaceId !== workspaceId) return false
         if (row.content === entry.content) return true
-        const writable = autoWrite && entry.setAsideId === undefined
-        if (!writable || !entry.bases.includes(row.content)) return false
+        if (!autoWrite || !entry.bases.includes(row.content)) return false
         await tx.update(entry.blockId, {content: entry.content})
         return true
       }, {
@@ -150,6 +145,6 @@ export const replayPendingEditorJournal = async (
       console.warn('[pending-editor-journal] could not replay an entry:', err)
     }
     if (written) dropJournaledEditorText(entry)
-    else handBack(setAside(entry))
+    else handBack(entry)
   }
 }
