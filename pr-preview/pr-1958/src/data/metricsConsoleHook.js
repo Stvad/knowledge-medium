@@ -1,0 +1,1 @@
+export{EB as ensureMetricsConsoleHook}from"../../chunks/app-D_PUJs84.js";

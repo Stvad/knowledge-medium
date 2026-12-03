@@ -1,0 +1,1 @@
+export{J4 as COMMENTS_PAGE_ALIAS,Y4 as commentsPageBlockId,X4 as commentsPageSpec,Z4 as getOrCreateCommentsPage}from"../../../chunks/app-D_PUJs84.js";

@@ -1,0 +1,1 @@
+export{q3 as RAW_CHARACTER_COUNT_PROFILE_ID,J3 as WORDS_COUNT_PROFILE_ID,Y3 as charExcludeProp,X3 as charLimitProp,Z3 as charProfileProp,Q3 as charScopeProp}from"../../../chunks/app-D_PUJs84.js";

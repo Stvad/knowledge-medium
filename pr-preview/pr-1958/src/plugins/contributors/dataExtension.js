@@ -1,0 +1,1 @@
+export{v3 as contributorsDataExtension}from"../../../chunks/app-D_PUJs84.js";

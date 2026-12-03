@@ -1,0 +1,1 @@
+export{E8 as aliasDataExtension}from"../../../chunks/app-D_PUJs84.js";

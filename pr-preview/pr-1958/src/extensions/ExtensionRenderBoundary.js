@@ -1,0 +1,1 @@
+export{yW as ExtensionRenderBoundary}from"../../chunks/app-D_PUJs84.js";

@@ -1,0 +1,1 @@
+export{AQ as tablesDataExtension}from"../../../chunks/app-D_PUJs84.js";

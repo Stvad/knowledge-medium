@@ -1,0 +1,1 @@
+export{PX as propertyShapeLabel}from"../../../chunks/app-D_PUJs84.js";

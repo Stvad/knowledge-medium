@@ -1,0 +1,1 @@
+export{Brt as NAMES_IN_A_SENTENCE,Vrt as describeNames,Hrt as firstFew}from"../../chunks/app-D_PUJs84.js";

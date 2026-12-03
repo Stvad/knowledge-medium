@@ -1,0 +1,1 @@
+export{Dpt as getOrCreateTypesPage,Opt as typesPageBlockId,kpt as typesPageSpec}from"../../chunks/app-D_PUJs84.js";

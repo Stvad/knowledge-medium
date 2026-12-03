@@ -1,0 +1,1 @@
+export{vE as videoPlayerPlugin}from"../../../chunks/app-D_PUJs84.js";

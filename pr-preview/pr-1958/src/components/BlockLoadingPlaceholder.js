@@ -1,0 +1,1 @@
+export{Mz as BlockLoadingPlaceholder}from"../../chunks/app-D_PUJs84.js";

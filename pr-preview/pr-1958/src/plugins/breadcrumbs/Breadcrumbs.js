@@ -1,0 +1,1 @@
+export{uk as Breadcrumbs}from"../../../chunks/app-D_PUJs84.js";

@@ -1,0 +1,1 @@
+export{$r as openExtensionsSettingsAction}from"../../../chunks/app-D_PUJs84.js";

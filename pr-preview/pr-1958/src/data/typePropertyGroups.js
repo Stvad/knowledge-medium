@@ -1,0 +1,1 @@
+export{uK as typePropertyGroups}from"../../chunks/app-D_PUJs84.js";

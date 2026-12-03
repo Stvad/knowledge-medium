@@ -1,0 +1,1 @@
+export{l5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-D_PUJs84.js";

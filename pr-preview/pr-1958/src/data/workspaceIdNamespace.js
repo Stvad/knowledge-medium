@@ -1,0 +1,1 @@
+export{Fpt as DerivedIdNamespaceUnavailableError,Ipt as derivedIdNamespaceInTx,Lpt as resolveDerivedIdNamespace}from"../../chunks/app-D_PUJs84.js";

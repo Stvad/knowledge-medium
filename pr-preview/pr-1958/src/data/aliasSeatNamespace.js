@@ -1,0 +1,1 @@
+export{Npt as aliasSeatNamespacesInTx,Ppt as resolveAliasSeatNamespaces}from"../../chunks/app-D_PUJs84.js";

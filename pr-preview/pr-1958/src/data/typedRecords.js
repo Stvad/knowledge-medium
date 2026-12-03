@@ -1,0 +1,1 @@
+export{x4 as adoptTypedBlock,S4 as createTypedChild,Wmt as derivedBlockId,C4 as getOrCreateTypedChild}from"../../chunks/app-D_PUJs84.js";

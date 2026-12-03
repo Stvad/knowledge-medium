@@ -1,0 +1,1 @@
+export{AX as usePropertySchemas}from"../../chunks/app-D_PUJs84.js";

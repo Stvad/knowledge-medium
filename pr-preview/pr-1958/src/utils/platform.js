@@ -1,0 +1,1 @@
+export{pY as isIOS,mY as isMacPlatform}from"../../chunks/app-D_PUJs84.js";

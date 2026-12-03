@@ -1,0 +1,1 @@
+export{VW as BLOCK_TITLE_TEXT_CLASS,HW as useBlockTitleTextClass}from"../../../chunks/app-D_PUJs84.js";

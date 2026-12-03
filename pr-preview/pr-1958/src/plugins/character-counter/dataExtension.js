@@ -1,0 +1,1 @@
+export{z3 as characterCounterDataExtension}from"../../../chunks/app-D_PUJs84.js";
