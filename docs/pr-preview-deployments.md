@@ -199,8 +199,8 @@ meanwhile is kept. It runs:
 - on **`workflow_dispatch`** from `master`. The optional `pr_number` input also
   removes that PR's preview while the PR is still open.
 
-A close or a dispatch with `pr_number` also deletes that PR's preview-link
-comment. Once the sweep is done, including its push if it removed anything,
+A same-repository close or a dispatch with `pr_number` also deletes that PR's
+preview-link comment. Once the sweep is done, including its push if it removed anything,
 every run rewrites the preview comments of each idle open PR in place, to say
 the preview expired and link the redeploy steps below. The steps live here
 rather than in the comment because they depend on the PR's base and head

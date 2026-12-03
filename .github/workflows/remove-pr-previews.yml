@@ -4,10 +4,9 @@ name: Remove PR previews
 # or that is open but has had no activity for PR_PREVIEW_IDLE_DAYS days (a
 # repository variable, 30 when unset), for fork and same-repository PRs alike
 # (scripts/sweep-pr-previews.ts). A close removes a same-repository PR's preview
-# at once; the daily sweep catches what a close skips (fork PRs, whose token is
-# read-only, and PRs closed with a merge conflict, for which `pull_request` does
-# not run) and is what expires idle previews. The close is `pull_request`, not
-# `pull_request_target`, which GitHub blocks on public repositories by default.
+# at once. The daily sweep covers what a close cannot (fork PRs, and PRs closed
+# with a merge conflict, for which `pull_request` does not run) and expires idle
+# previews. Not `pull_request_target`: GitHub blocks it on public repositories.
 
 on:
   pull_request:
@@ -26,6 +25,7 @@ cache-mode: none
 
 jobs:
   remove:
+    # A fork PR's token is read-only; the daily sweep removes its preview.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency:
