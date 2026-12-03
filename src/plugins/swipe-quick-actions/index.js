@@ -1,1 +1,1 @@
-export{nI as SWIPE_QUICK_ACTIONS_GESTURE_ID,SI as SWIPE_RIGHT_BLOCK_ACTION_ID,tI as SwipeActionMenu,wI as quickActionItemsFacet,XF as swipeQuickActionsPlugin}from"../../../chunks/app-TC2bkrFW.js";
+export{nI as SWIPE_QUICK_ACTIONS_GESTURE_ID,SI as SWIPE_RIGHT_BLOCK_ACTION_ID,tI as SwipeActionMenu,wI as quickActionItemsFacet,XF as swipeQuickActionsPlugin}from"../../../chunks/app-DO1V8xhQ.js";
