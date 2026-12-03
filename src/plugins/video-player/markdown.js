@@ -1,1 +1,1 @@
-export{yE as videoPlayerMarkdownExtension}from"../../../chunks/app-DSprsoSj.js";
+export{yE as videoPlayerMarkdownExtension}from"../../../chunks/app-BXMapomu.js";

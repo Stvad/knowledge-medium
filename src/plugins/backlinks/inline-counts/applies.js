@@ -1,1 +1,1 @@
-export{Zx as inlineBacklinksApplies}from"../../../../chunks/app-DSprsoSj.js";
+export{Zx as inlineBacklinksApplies}from"../../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{Jv as lintExtensionSource}from"../../../chunks/app-DSprsoSj.js";
+export{Jv as lintExtensionSource}from"../../../chunks/app-BXMapomu.js";

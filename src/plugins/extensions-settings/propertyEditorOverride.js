@@ -1,1 +1,1 @@
-export{Ur as extensionsOverridesUi}from"../../../chunks/app-DSprsoSj.js";
+export{Ur as extensionsOverridesUi}from"../../../chunks/app-BXMapomu.js";

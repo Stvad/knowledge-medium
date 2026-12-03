@@ -1,1 +1,1 @@
-export{Hr as extensionsDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{Hr as extensionsDataExtension}from"../../../chunks/app-BXMapomu.js";

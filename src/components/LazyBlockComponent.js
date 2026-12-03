@@ -1,1 +1,1 @@
-export{Cz as LazyBlockComponent}from"../../chunks/app-DSprsoSj.js";
+export{Cz as LazyBlockComponent}from"../../chunks/app-BXMapomu.js";

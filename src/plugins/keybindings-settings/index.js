@@ -1,1 +1,1 @@
-export{fF as keybindingOverridesProp,pF as keybindingsPrefsType,Nr as keybindingsSettingsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{fF as keybindingOverridesProp,pF as keybindingsPrefsType,Nr as keybindingsSettingsPlugin}from"../../../chunks/app-BXMapomu.js";

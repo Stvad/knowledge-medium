@@ -1,1 +1,1 @@
-export{jz as BlockLoadingPlaceholder}from"../../chunks/app-DSprsoSj.js";
+export{jz as BlockLoadingPlaceholder}from"../../chunks/app-BXMapomu.js";

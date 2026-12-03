@@ -1,1 +1,1 @@
-export{Cn as useFrameThemeCss}from"../../../chunks/app-DSprsoSj.js";
+export{Cn as useFrameThemeCss}from"../../../chunks/app-BXMapomu.js";

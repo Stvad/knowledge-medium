@@ -1,1 +1,1 @@
-export{zW as BLOCK_TITLE_TEXT_CLASS,BW as useBlockTitleTextClass}from"../../../chunks/app-DSprsoSj.js";
+export{zW as BLOCK_TITLE_TEXT_CLASS,BW as useBlockTitleTextClass}from"../../../chunks/app-BXMapomu.js";

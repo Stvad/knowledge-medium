@@ -1,1 +1,1 @@
-import"../chunks/app-DSprsoSj.js";
+import"../chunks/app-BXMapomu.js";

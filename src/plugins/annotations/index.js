@@ -1,1 +1,1 @@
-export{jm as annotationsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{jm as annotationsPlugin}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{PC as useIsReadOnly}from"../../chunks/app-DSprsoSj.js";
+export{PC as useIsReadOnly}from"../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{I0 as dailyNotesDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{I0 as dailyNotesDataExtension}from"../../../chunks/app-BXMapomu.js";

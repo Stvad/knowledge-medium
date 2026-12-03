@@ -1,1 +1,1 @@
-export{pR as ClientLocalSettings,mR as clientLocalSettings}from"../../chunks/app-DSprsoSj.js";
+export{pR as ClientLocalSettings,mR as clientLocalSettings}from"../../chunks/app-BXMapomu.js";

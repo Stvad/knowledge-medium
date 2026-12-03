@@ -1,1 +1,1 @@
-export{VY as BackgroundSubtreeContext,HY as BackgroundSubtreeProvider,UY as useIsBackgroundSubtree}from"../../chunks/app-DSprsoSj.js";
+export{VY as BackgroundSubtreeContext,HY as BackgroundSubtreeProvider,UY as useIsBackgroundSubtree}from"../../chunks/app-BXMapomu.js";

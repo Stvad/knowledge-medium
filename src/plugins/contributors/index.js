@@ -1,1 +1,1 @@
-export{v_ as contributorsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{v_ as contributorsPlugin}from"../../../chunks/app-BXMapomu.js";

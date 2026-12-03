@@ -1,1 +1,1 @@
-export{mu as parsePropertiesJson}from"../../../chunks/app-DSprsoSj.js";
+export{mu as parsePropertiesJson}from"../../../chunks/app-BXMapomu.js";

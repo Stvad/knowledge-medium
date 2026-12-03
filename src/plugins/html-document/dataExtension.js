@@ -1,1 +1,1 @@
-export{Q$ as htmlDocumentDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{Q$ as htmlDocumentDataExtension}from"../../../chunks/app-BXMapomu.js";

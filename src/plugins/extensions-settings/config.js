@@ -1,1 +1,1 @@
-export{wv as extensionsOverridesPresetCore,Tv as extensionsOverridesProp,Ev as extensionsPrefsType,Dv as overridesCodec}from"../../../chunks/app-DSprsoSj.js";
+export{wv as extensionsOverridesPresetCore,Tv as extensionsOverridesProp,Ev as extensionsPrefsType,Dv as overridesCodec}from"../../../chunks/app-BXMapomu.js";

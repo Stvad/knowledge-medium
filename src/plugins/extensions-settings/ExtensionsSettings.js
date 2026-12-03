@@ -1,1 +1,1 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-DSprsoSj.js";
+export{Jr as ExtensionsSettings}from"../../../chunks/app-BXMapomu.js";

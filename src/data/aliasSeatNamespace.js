@@ -1,1 +1,1 @@
-export{Opt as aliasSeatNamespacesInTx,kpt as resolveAliasSeatNamespaces}from"../../chunks/app-DSprsoSj.js";
+export{kpt as aliasSeatNamespacesInTx,Apt as resolveAliasSeatNamespaces}from"../../chunks/app-BXMapomu.js";

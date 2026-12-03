@@ -1,1 +1,1 @@
-export{Ux as useGroupedBacklinksConfig}from"../../../chunks/app-DSprsoSj.js";
+export{Ux as useGroupedBacklinksConfig}from"../../../chunks/app-BXMapomu.js";

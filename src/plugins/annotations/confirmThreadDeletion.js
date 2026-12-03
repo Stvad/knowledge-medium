@@ -1,1 +1,1 @@
-export{mg as confirmThreadDeletion}from"../../../chunks/app-DSprsoSj.js";
+export{mg as confirmThreadDeletion}from"../../../chunks/app-BXMapomu.js";

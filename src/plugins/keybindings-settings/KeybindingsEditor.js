@@ -1,1 +1,1 @@
-export{Ir as KeybindingsEditor}from"../../../chunks/app-DSprsoSj.js";
+export{Ir as KeybindingsEditor}from"../../../chunks/app-BXMapomu.js";

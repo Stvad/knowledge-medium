@@ -1,1 +1,1 @@
-export{Pr as keybindingsSettingsDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{Pr as keybindingsSettingsDataExtension}from"../../../chunks/app-BXMapomu.js";

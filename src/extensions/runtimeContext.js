@@ -1,1 +1,1 @@
-export{PX as AppRuntimeContextProvider,FX as useAppRuntime}from"../../chunks/app-DSprsoSj.js";
+export{PX as AppRuntimeContextProvider,FX as useAppRuntime}from"../../chunks/app-BXMapomu.js";

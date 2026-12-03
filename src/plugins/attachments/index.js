@@ -1,1 +1,1 @@
-export{pw as attachmentsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{pw as attachmentsPlugin}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{hL as editorAutocompleteExtension}from"../../chunks/app-DSprsoSj.js";
+export{hL as editorAutocompleteExtension}from"../../chunks/app-BXMapomu.js";

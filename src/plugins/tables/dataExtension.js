@@ -1,1 +1,1 @@
-export{OQ as tablesDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{OQ as tablesDataExtension}from"../../../chunks/app-BXMapomu.js";

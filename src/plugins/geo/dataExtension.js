@@ -1,1 +1,1 @@
-export{D1 as geoDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{D1 as geoDataExtension}from"../../../chunks/app-BXMapomu.js";

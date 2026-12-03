@@ -1,1 +1,1 @@
-export{vE as videoPlayerPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{vE as videoPlayerPlugin}from"../../../chunks/app-BXMapomu.js";

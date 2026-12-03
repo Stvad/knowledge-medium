@@ -1,1 +1,1 @@
-export{sq as blockLinkClickIntent,cq as formatLinkClickGesture,lq as linkClickActions,uq as nativeLinkClickGesture}from"../../chunks/app-DSprsoSj.js";
+export{sq as blockLinkClickIntent,cq as formatLinkClickGesture,lq as linkClickActions,uq as nativeLinkClickGesture}from"../../chunks/app-BXMapomu.js";

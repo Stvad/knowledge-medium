@@ -1,1 +1,1 @@
-export{w8 as aliasDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{w8 as aliasDataExtension}from"../../../chunks/app-BXMapomu.js";

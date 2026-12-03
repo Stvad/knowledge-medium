@@ -1,1 +1,1 @@
-export{Gn as ProfilePropertyEditor,Kn as charProfileEditorOverride}from"../../../chunks/app-DSprsoSj.js";
+export{Gn as ProfilePropertyEditor,Kn as charProfileEditorOverride}from"../../../chunks/app-BXMapomu.js";

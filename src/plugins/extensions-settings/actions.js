@@ -1,1 +1,1 @@
-export{$r as openExtensionsSettingsAction}from"../../../chunks/app-DSprsoSj.js";
+export{$r as openExtensionsSettingsAction}from"../../../chunks/app-BXMapomu.js";

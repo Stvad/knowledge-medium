@@ -1,1 +1,1 @@
-export{PL as appUpdatePromptExtension}from"../../../chunks/app-DSprsoSj.js";
+export{PL as appUpdatePromptExtension}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{B9 as applySyncInvalidation}from"../../../../chunks/app-DSprsoSj.js";
+export{B9 as applySyncInvalidation}from"../../../../chunks/app-BXMapomu.js";

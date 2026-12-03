@@ -1,1 +1,1 @@
-export{uS as LazyBlockEntry}from"../../../chunks/app-DSprsoSj.js";
+export{uS as LazyBlockEntry}from"../../../chunks/app-BXMapomu.js";

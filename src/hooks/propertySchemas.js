@@ -1,1 +1,1 @@
-export{OX as usePropertySchemas}from"../../chunks/app-DSprsoSj.js";
+export{OX as usePropertySchemas}from"../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{hc as propertyRowsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{hc as propertyRowsPlugin}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{wG as isFocalRender,TG as useIsFocalRender}from"../../chunks/app-DSprsoSj.js";
+export{wG as isFocalRender,TG as useIsFocalRender}from"../../chunks/app-BXMapomu.js";

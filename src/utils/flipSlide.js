@@ -1,1 +1,1 @@
-export{MB as withRowSlide}from"../../chunks/app-DSprsoSj.js";
+export{MB as withRowSlide}from"../../chunks/app-BXMapomu.js";

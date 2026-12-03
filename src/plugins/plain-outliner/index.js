@@ -1,1 +1,1 @@
-export{fk as plainOutlinerPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{fk as plainOutlinerPlugin}from"../../../chunks/app-BXMapomu.js";

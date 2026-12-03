@@ -1,1 +1,1 @@
-export{qI as chipStyle}from"../../../chunks/app-DSprsoSj.js";
+export{qI as chipStyle}from"../../../chunks/app-BXMapomu.js";

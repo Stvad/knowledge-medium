@@ -1,1 +1,1 @@
-export{Wx as backlinksPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{Wx as backlinksPlugin}from"../../../chunks/app-BXMapomu.js";

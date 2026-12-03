@@ -1,1 +1,1 @@
-export{lF as openKeybindingsSettingsAction}from"../../../chunks/app-DSprsoSj.js";
+export{lF as openKeybindingsSettingsAction}from"../../../chunks/app-BXMapomu.js";

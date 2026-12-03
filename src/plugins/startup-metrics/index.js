@@ -1,1 +1,1 @@
-export{La as startupMetricsPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{La as startupMetricsPlugin}from"../../../chunks/app-BXMapomu.js";

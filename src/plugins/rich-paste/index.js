@@ -1,1 +1,1 @@
-export{lw as richPastePlugin}from"../../../chunks/app-DSprsoSj.js";
+export{lw as richPastePlugin}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-DSprsoSj.js";
+export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-BXMapomu.js";

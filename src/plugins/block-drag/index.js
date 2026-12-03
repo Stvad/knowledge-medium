@@ -1,1 +1,1 @@
-export{wC as blockDragPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{wC as blockDragPlugin}from"../../../chunks/app-BXMapomu.js";

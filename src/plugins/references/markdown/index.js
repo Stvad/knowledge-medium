@@ -1,1 +1,1 @@
-export{GS as referencesMarkdownExtension}from"../../../../chunks/app-DSprsoSj.js";
+export{GS as referencesMarkdownExtension}from"../../../../chunks/app-BXMapomu.js";

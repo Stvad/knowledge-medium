@@ -1,1 +1,1 @@
-export{KZ as DbForensics,qZ as dbForensics}from"../../chunks/app-DSprsoSj.js";
+export{KZ as DbForensics,qZ as dbForensics}from"../../chunks/app-BXMapomu.js";

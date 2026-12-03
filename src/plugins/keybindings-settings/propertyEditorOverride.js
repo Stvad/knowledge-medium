@@ -1,1 +1,1 @@
-export{Fr as keybindingsOverridesUi}from"../../../chunks/app-DSprsoSj.js";
+export{Fr as keybindingsOverridesUi}from"../../../chunks/app-BXMapomu.js";

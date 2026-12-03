@@ -1,1 +1,1 @@
-export{ant as Block,ont as requireLoadedBlock}from"../../chunks/app-DSprsoSj.js";
+export{ant as Block,ont as requireLoadedBlock}from"../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{ei as perfMonitorPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{ei as perfMonitorPlugin}from"../../../chunks/app-BXMapomu.js";

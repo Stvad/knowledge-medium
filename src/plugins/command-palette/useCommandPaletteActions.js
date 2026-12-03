@@ -1,1 +1,1 @@
-export{TF as useCommandPaletteActions}from"../../../chunks/app-DSprsoSj.js";
+export{TF as useCommandPaletteActions}from"../../../chunks/app-BXMapomu.js";

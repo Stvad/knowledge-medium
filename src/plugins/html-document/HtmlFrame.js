@@ -1,1 +1,1 @@
-export{Sn as HtmlFrame}from"../../../chunks/app-DSprsoSj.js";
+export{Sn as HtmlFrame}from"../../../chunks/app-BXMapomu.js";

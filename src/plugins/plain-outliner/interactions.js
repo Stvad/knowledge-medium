@@ -1,1 +1,1 @@
-export{hk as blockEditingContentRenderer}from"../../../chunks/app-DSprsoSj.js";
+export{hk as blockEditingContentRenderer}from"../../../chunks/app-BXMapomu.js";

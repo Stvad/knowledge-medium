@@ -1,1 +1,1 @@
-export{s0 as matchCharTrigger}from"../../chunks/app-DSprsoSj.js";
+export{s0 as matchCharTrigger}from"../../chunks/app-BXMapomu.js";

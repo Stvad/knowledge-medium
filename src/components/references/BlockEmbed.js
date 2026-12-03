@@ -1,1 +1,1 @@
-export{LI as BlockEmbed}from"../../../chunks/app-DSprsoSj.js";
+export{LI as BlockEmbed}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{iR as dispatchPointerAction,aR as setPointerActionDispatcher}from"../../chunks/app-DSprsoSj.js";
+export{iR as dispatchPointerAction,aR as setPointerActionDispatcher}from"../../chunks/app-BXMapomu.js";

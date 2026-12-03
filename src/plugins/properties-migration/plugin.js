@@ -1,1 +1,1 @@
-export{Vc as propertiesMigrationPlugin}from"../../../chunks/app-DSprsoSj.js";
+export{Vc as propertiesMigrationPlugin}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{L3 as characterCounterDataExtension}from"../../../chunks/app-DSprsoSj.js";
+export{L3 as characterCounterDataExtension}from"../../../chunks/app-BXMapomu.js";

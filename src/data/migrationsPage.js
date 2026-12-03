@@ -1,1 +1,1 @@
-export{uft as MIGRATIONS_PAGE_ALIAS,dft as getOrCreateMigrationsPage,fft as migrationsPageBlockId,pft as migrationsPageSpec}from"../../chunks/app-DSprsoSj.js";
+export{dft as MIGRATIONS_PAGE_ALIAS,fft as getOrCreateMigrationsPage,pft as migrationsPageBlockId,mft as migrationsPageSpec}from"../../chunks/app-BXMapomu.js";

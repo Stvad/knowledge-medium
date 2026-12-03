@@ -1,1 +1,1 @@
-export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-DSprsoSj.js";
+export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-BXMapomu.js";

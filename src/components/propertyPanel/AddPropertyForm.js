@@ -1,1 +1,1 @@
-export{mK as AddPropertyForm}from"../../../chunks/app-DSprsoSj.js";
+export{mK as AddPropertyForm}from"../../../chunks/app-BXMapomu.js";

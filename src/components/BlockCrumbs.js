@@ -1,1 +1,1 @@
-export{pM as BlockCrumbs}from"../../chunks/app-DSprsoSj.js";
+export{pM as BlockCrumbs}from"../../chunks/app-BXMapomu.js";

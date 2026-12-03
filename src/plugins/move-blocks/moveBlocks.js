@@ -1,1 +1,1 @@
-export{GC as moveBlocksTo}from"../../../chunks/app-DSprsoSj.js";
+export{GC as moveBlocksTo}from"../../../chunks/app-BXMapomu.js";

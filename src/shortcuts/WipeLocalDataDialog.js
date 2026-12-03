@@ -1,1 +1,1 @@
-export{wB as WipeLocalDataDialog}from"../../chunks/app-DSprsoSj.js";
+export{wB as WipeLocalDataDialog}from"../../chunks/app-BXMapomu.js";

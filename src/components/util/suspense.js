@@ -1,1 +1,1 @@
-export{hZ as SuspenseFallback}from"../../../chunks/app-DSprsoSj.js";
+export{hZ as SuspenseFallback}from"../../../chunks/app-BXMapomu.js";

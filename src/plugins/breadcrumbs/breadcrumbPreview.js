@@ -1,1 +1,1 @@
-export{lk as getBreadcrumbContentPreview}from"../../../chunks/app-DSprsoSj.js";
+export{lk as getBreadcrumbContentPreview}from"../../../chunks/app-BXMapomu.js";

@@ -1,1 +1,1 @@
-export{xz as BlockChildren,Sz as BlockComponent}from"../../chunks/app-DSprsoSj.js";
+export{xz as BlockChildren,Sz as BlockComponent}from"../../chunks/app-BXMapomu.js";

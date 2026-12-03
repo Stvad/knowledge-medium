@@ -1,1 +1,1 @@
-export{rn as staticAppExtensions}from"../../chunks/app-DSprsoSj.js";
+export{rn as staticAppExtensions}from"../../chunks/app-BXMapomu.js";

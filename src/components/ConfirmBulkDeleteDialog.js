@@ -1,1 +1,1 @@
-export{IV as ConfirmBulkDeleteDialog}from"../../chunks/app-DSprsoSj.js";
+export{IV as ConfirmBulkDeleteDialog}from"../../chunks/app-BXMapomu.js";

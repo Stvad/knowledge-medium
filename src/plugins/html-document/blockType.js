@@ -1,1 +1,1 @@
-export{$$ as htmlDocumentTypeSeed}from"../../../chunks/app-DSprsoSj.js";
+export{$$ as htmlDocumentTypeSeed}from"../../../chunks/app-BXMapomu.js";
