@@ -1,1 +1,1 @@
-export{uF as keybindingOverridesProp,dF as keybindingsPrefsType,Nr as keybindingsSettingsPlugin}from"../../../chunks/app-BcUODUvC.js";
+export{uF as keybindingOverridesProp,dF as keybindingsPrefsType,Nr as keybindingsSettingsPlugin}from"../../../chunks/app-BjHtFqZE.js";

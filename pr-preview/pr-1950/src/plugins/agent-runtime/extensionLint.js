@@ -1,1 +1,1 @@
-export{Kv as lintExtensionSource}from"../../../chunks/app-BcUODUvC.js";
+export{Kv as lintExtensionSource}from"../../../chunks/app-BjHtFqZE.js";

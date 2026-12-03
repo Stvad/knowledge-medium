@@ -1,1 +1,1 @@
-export{ML as appUpdatePromptExtension}from"../../../chunks/app-BcUODUvC.js";
+export{ML as appUpdatePromptExtension}from"../../../chunks/app-BjHtFqZE.js";

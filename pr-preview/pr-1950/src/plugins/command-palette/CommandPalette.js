@@ -1,1 +1,1 @@
-export{SF as CommandPalette}from"../../../chunks/app-BcUODUvC.js";
+export{SF as CommandPalette}from"../../../chunks/app-BjHtFqZE.js";

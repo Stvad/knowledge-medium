@@ -1,1 +1,1 @@
-export{Jz as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,Yz as openExtensionsSettings}from"../../chunks/app-BcUODUvC.js";
+export{Jz as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,Yz as openExtensionsSettings}from"../../chunks/app-BjHtFqZE.js";

@@ -1,1 +1,1 @@
-export{RF as CommandPaletteHeaderItem}from"../../../chunks/app-BcUODUvC.js";
+export{RF as CommandPaletteHeaderItem}from"../../../chunks/app-BjHtFqZE.js";
