@@ -1,1 +1,1 @@
-export{PB as exampleExtensions,FB as insertExampleExtensionsUnder}from"../../chunks/app-CUG_Fb0j.js";
+export{PB as exampleExtensions,FB as insertExampleExtensionsUnder}from"../../chunks/app-x19EEuS0.js";

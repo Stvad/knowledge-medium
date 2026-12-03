@@ -1,1 +1,1 @@
-export{xD as COLEMAK_KEYBINDINGS_PLUGIN_ID,SD as colemakKeybindingsPlugin,CD as colemakMovementKeybindingOverrides}from"../../../chunks/app-CUG_Fb0j.js";
+export{xD as COLEMAK_KEYBINDINGS_PLUGIN_ID,SD as colemakKeybindingsPlugin,CD as colemakMovementKeybindingOverrides}from"../../../chunks/app-x19EEuS0.js";
