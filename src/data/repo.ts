@@ -861,10 +861,10 @@ export class Repo {
   /** Per-query-name resolve timings. The dispatcher records each
    *  `loader(ctx)` invocation here keyed by the query's full name. */
   readonly queryMetrics = new QueryMetrics()
-  /** Counters for `reprojectRefTypedProperties`. Each call to the
-   *  reprojection path increments these — useful when investigating
-   *  bootstrap-time write-tx amplification triggered by user/plugin
-   *  schema changes. Surfaced through `repo.metrics().reprojection`. */
+  /** Counters for `reprojectRefTypedProperties`, surfaced through
+   *  `repo.metrics().reprojection`. `blocksUpdated` counts rows handed to the
+   *  references parse that no longer lack a projection afterwards; `msTotal`
+   *  includes that parse. */
   private readonly reprojectionMetrics = {
     calls: 0,
     schemasReprojected: 0,
@@ -2921,8 +2921,9 @@ export class Repo {
     // its marker unset) so it re-runs when that workspace is next opened
     // (`scheduleWorkspaceRefBackfill` on bootstrap). This mirrors the
     // seed-materialization access gate. A switch DURING the scan is still handled
-    // by the scheduled-snapshot fallback below and by `repo.tx`'s readiness gate,
-    // which cancels the parse's tx parked across an active-workspace flip.
+    // by the scheduled-snapshot fallback below and by the tx engine's
+    // writable-workspace guard, which refuses the parse's write to a workspace
+    // that is no longer active (the pass then logs and leaves markers unset).
     if (this.client.activeWorkspaceId !== workspaceId) return
     // With References off nothing derives the column, so there is nothing to
     // hand rows to: skip, markers unset, and the next open retries.
@@ -2936,7 +2937,7 @@ export class Repo {
       // map only while still on this scan's workspace, else the scheduled
       // snapshot, so a cross-workspace switch can't decide ref-ness for the
       // captured workspace's blocks). Used only to tell "absent everywhere"
-      // from a present redefine in the gate below. The per-block projection
+      // from a present redefine in the gate below. The lacking-check
       // later takes a *fresh* `liveSchemas` snapshot (after the SELECT), so it
       // still reconciles against a redefine that lands while the scan is in
       // flight (see the `does not let an older … reprojection re-add` test).
@@ -2999,26 +3000,16 @@ export class Repo {
         [workspaceId, ...namesToScan],
       )
       this.reprojectionMetrics.rowsScanned += rows.length
-      // Note: we do NOT bail when `this._propertySchemas !== propertySchemas`.
-      // On cold start `AppRuntimeProvider` calls `setFacetRuntime` twice
-      // (kernel+static, then async with dynamic extensions); a same-context
-      // reload calls it once (only the async swap — the sync base commit is
-      // gated to cold starts). On cold start that follow-up setFacetRuntime
-      // lands while reprojection-1 is mid-SELECT, so bailing here meant
-      // reprojection-1 never wrote markers and the same 1.4 s scan repeated
-      // on every reload; on a single-swap reload there's no racing follow-up
-      // to bail against anyway. Dynamic extensions are additive
-      // (no codec redefinitions), so reprojection-1's snapshot is still
-      // correct against the current state; per-block tx.get reads live
-      // references and the JSON.stringify diff skips writes when nothing
-      // changed. If a real codec redefinition ever races a reprojection,
-      // the rebuild step's follow-up reprojection corrects it.
-      // Even when `rows.length === 0` we still want to record the
-      // markers below so the next cold start short-circuits — for many
-      // plugin-contributed ref schemas there's simply no legacy data,
-      // and we should stamp them as "caught up" the first time.
+      // Not bailing when `this._propertySchemas !== propertySchemas` is
+      // deliberate: a cold start's second `setFacetRuntime` (dynamic
+      // extensions) lands mid-SELECT, and bailing would leave the markers
+      // unwritten so every reload rescans. Dynamic extensions are additive,
+      // so the scheduled snapshot stays valid; a real codec redefinition
+      // racing this pass is corrected by the rebuild step's own follow-up
+      // reprojection. Markers are recorded even for zero rows, so the next
+      // open short-circuits.
 
-      // Fresh live snapshot for the per-block projection — re-read here (after
+      // Fresh live snapshot for the lacking-check — re-read here (after
       // the SELECT) rather than reusing `liveSchemasAtGate`, so a redefine that
       // landed while the scan was in flight is reconciled. Project against the
       // live registry only while still on the scan's workspace; after a
@@ -3029,42 +3020,55 @@ export class Repo {
         ? this._propertySchemas
         : propertySchemas
 
-      // The schema each scanned name projects against, overlaid on the live
-      // registry so the parse below derives with exactly the map this decision
-      // used (`latestRefProjectionSchema` may keep a scheduled schema the live
-      // registry no longer has).
+      // The live registry plus each scanned name's REF schema, so the parse
+      // below derives with exactly the map this decision used
+      // (`latestRefProjectionSchema` may keep a scheduled schema the live
+      // registry no longer has). Only ref schemas are overlaid: a scheduled
+      // non-ref schema for a name the live registry lacks would make the parse
+      // read that name as present, and drop its refs instead of retaining them.
       const projectionSchemas = new Map(liveSchemas)
       for (const name of namesToScan) {
         const schema = latestRefProjectionSchema(propertySchemas, liveSchemas, name)
-        if (schema !== undefined) projectionSchemas.set(name, schema)
+        if (refCodecKind(schema) !== undefined) projectionSchemas.set(name, schema!)
       }
       // Only rows whose stored column LACKS a projected reference are handed
       // on; the parse decides the column's whole value, so this pass never
       // writes it with a rule of its own.
-      const lacking: string[] = []
-      for (const row of rows) {
+      const lacksProjection = (row: BlockRow): boolean => {
         const block = parseBlockRow(row)
         const stored = new Set(block.references.map(derivedRefKey))
-        const lacks = namesToScan.some(name =>
+        return namesToScan.some(name =>
           projectedRefsForField(block, projectionSchemas.get(name), name)
             .some(ref => !stored.has(derivedRefKey(ref))))
-        if (lacks) lacking.push(block.id)
       }
+      const lacking = rows.filter(lacksProjection).map(row => row.id)
       if (lacking.length > 0) {
         await rederive.rederive({repo: this, workspaceId, blockIds: lacking, propertySchemas: projectionSchemas})
-        blocksUpdated = lacking.length
+        // The markers below claim these rows are done, and the parse can leave
+        // one as it was (its stale-plan guard skips a row that moved after the
+        // read; a failing chunk rolls back). Re-check the rows themselves.
+        const after = await this.db.getAll<BlockRow>(
+          `SELECT ${buildQualifiedBlockColumnsSql('b')} FROM json_each(?) j
+             JOIN blocks b ON b.id = j.value WHERE b.deleted = 0`,
+          [JSON.stringify(lacking)],
+        )
+        const stillLacking = after.filter(lacksProjection).length
+        blocksUpdated = lacking.length - stillLacking
+        if (stillLacking > 0) {
+          console.warn(
+            `[reprojection] ${stillLacking} row(s) in workspace ${workspaceId} still lack a `
+            + 'ref-typed property reference; markers left unset so the next open retries',
+          )
+          return
+        }
       }
 
       // Record markers for names that are now ref-typed; clear markers
       // for names that have transitioned to non-ref (cleanup case) so a
-      // future re-add as ref triggers a fresh scan. Doing this after
-      // the per-workspace tx loop means a partial failure leaves some
-      // names un-marked → next start retries them, which is the
-      // conservative behavior we want.
+      // future re-add as ref triggers a fresh scan. After the rederive, so a
+      // pass that throws leaves its names un-marked and the next open retries.
       for (const name of namesToScan) {
-        const schema = latestRefProjectionSchema(propertySchemas, liveSchemas, name)
-        const kind = refCodecKind(schema)
-        if (kind === undefined) {
+        if (refCodecKind(projectionSchemas.get(name)) === undefined) {
           await this.reprojectionMarkers.clear(reprojectionMarkerKey(workspaceId, name))
         } else {
           await this.reprojectionMarkers.set(reprojectionMarkerKey(workspaceId, name))

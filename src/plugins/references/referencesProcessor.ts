@@ -564,10 +564,14 @@ export const parseReferencesRederive: ReferencesRederive = {
         [workspaceId, ...ids],
       )
       const blocks = rows.map(parseBlockRow)
+      // One failing chunk must not stop the rest; the caller re-checks every
+      // row it handed over, so a row this leaves unwritten is not lost.
       await deriveSourceReferences(
         {db: repo.db, repo, propertySchemas},
         blocks.map(block => ({after: block, before: block})),
-      )
+      ).catch(err => {
+        console.error(`[references] re-derive of ${ids.length} block(s) failed: ${err instanceof Error ? err.message : String(err)}`)
+      })
     }
   },
 }
