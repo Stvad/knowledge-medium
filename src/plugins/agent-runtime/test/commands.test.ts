@@ -1923,7 +1923,7 @@ describe('agent runtime commands', () => {
 // the target.
 describe('mutating bridge commands rely on the transaction workspace guard', () => {
   const BG = 'ws-bg'
-  const BG_ROOT = 'b9000000-0000-4000-8000-000000000001'
+  const BG_ROOT = 'bg-root'
 
   const seedBackground = async (): Promise<void> => {
     await env.repo.tx(async tx => {

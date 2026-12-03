@@ -173,6 +173,11 @@ describe('resolveBlockRef', () => {
     await expect(resolveBlockRef(repo, `[[${PAGE}]]`, {workspaceId: WS})).rejects.toThrow(/No block matches/)
   })
 
+  it('reads a bare UUID as that id, even beside a page named with it', async () => {
+    await create({id: uuid('a1b2c3d7', 7), content: 'named like an id', properties: {alias: [PAGE]}})
+    expect(await resolveBlockRef(repo, PAGE, {workspaceId: WS})).toEqual({id: PAGE, via: 'id'})
+  })
+
   it('keeps a non-canonical UUID exactly as given', async () => {
     const mixedCase = 'ABCDEF12-0000-4000-8000-000000000001'
     expect(await resolveBlockRef(repo, mixedCase, {workspaceId: WS})).toEqual({id: mixedCase, via: 'id'})
@@ -940,7 +945,7 @@ describe('structural edge cases', () => {
     const hostile = 'deadbeef-\nforged\u202E'
     await create({id: hostile, content: 'odd'})
     await executeCommand({commandId: 'd', type: 'delete-block', id: hostile}, context)
-    const message = await view({type: 'view-outline', ref: `^${hostile}`}).then(() => '', (error: Error) => error.message)
+    const message = await view({type: 'view-outline', ref: hostile}).then(() => '', (error: Error) => error.message)
     expect(message).toContain('is deleted')
     expect(message).not.toMatch(/[\n\u202E]/u)
   })
@@ -1135,10 +1140,10 @@ describe('structural edge cases', () => {
     const properties: Record<string, unknown> = {}
     for (let i = 0; i < 60; i++) properties[`field-${i}`] = i
     await create({id: longId, content: 'odd id', properties})
-    const text = await view<string>({type: 'view-block', ref: `^${longId}`})
+    const text = await view<string>({type: 'view-block', ref: longId})
     expect(text).not.toContain('x'.repeat(100))
     expect(text).toContain("[this block's id from format")
-    const json = await view<BlockView>({type: 'view-block', ref: `^${longId}`, format: 'json'})
+    const json = await view<BlockView>({type: 'view-block', ref: longId, format: 'json'})
     expect(json.id).toBe(longId)
   })
 

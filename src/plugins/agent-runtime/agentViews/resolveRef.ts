@@ -7,14 +7,14 @@ import { clipLine, oneLine } from './text.ts'
 /** How an agent names a block, in the order they are tried:
  *  - `((id))` / `^id` — explicitly an id, the second as the views print one;
  *  - `[[Name]]` — explicitly a page name (exact alias);
- *  - a bare string: a UUID, an exact alias, then a date expression (today,
- *    2026-06-18, "next monday") naming its daily note.
+ *  - a bare string: an existing id, a UUID, an exact alias, then a date
+ *    expression (today, 2026-06-18, "next monday") naming its daily note.
  *
  *  Alias before date, so a page literally named "Today" wins over the date —
- *  the same answer `[[Today]]` gives in content. A stored id that is not a
- *  UUID (only sync or restore delivers one) is reached as `((id))` / `^id`:
- *  probed on bare text, a synced row with the id `Inbox` or `today` would
- *  capture a ref the agent read as a name. */
+ *  the same answer `[[Today]]` gives in content. A bare string that is both a
+ *  stored id other than a UUID (only sync or restore delivers one) and a name
+ *  or date is refused as ambiguous: whichever reading won, a synced row could
+ *  redirect a ref that was read as the other one. */
 export type BlockRefVia = 'id' | 'alias' | 'date' | 'verbatim'
 
 export type BlockRefResolution =
@@ -98,6 +98,15 @@ const notFound = async (
   return new BlockRefError(`No block matches "${oneLine(ref)}" (tried: id, page name, date).${hint}`)
 }
 
+const ambiguous = (ref: string, text: string, named: BlockRefResolution): BlockRefError => {
+  const other = named.via === 'date'
+    ? {is: `the date ${named.iso}`, pass: `${named.iso} for that day's note`}
+    : {is: 'a page name', pass: `[[${oneLine(text)}]] for the page`}
+  return new BlockRefError(
+    `"${oneLine(ref)}" is both a block's id and ${other.is}. Pass ((${oneLine(text)})) for the block with that id, or ${other.pass}.`,
+  )
+}
+
 /** Resolve an agent-supplied block reference to a block id. See
  *  {@link BlockRefVia} for the accepted forms and their order. */
 export const resolveBlockRef = async (
@@ -107,19 +116,24 @@ export const resolveBlockRef = async (
 ): Promise<BlockRefResolution> => {
   // Unwrapped before any exact-id probe: a synced row planted with the id `[[Inbox]]`
   // must not capture refs to the real page. Such an id is reached as `((id))`.
-  // A bare name or date is likewise read as one before any non-UUID id — see
-  // {@link BlockRefVia}.
   const {text, forced} = unwrap(ref)
   if (!text) throw new BlockRefError('A block reference is required.')
 
-  const namesAllowed = accept === 'any' && workspaceId !== null
-  if (forced === 'id' || (forced === undefined && UUID_RE.test(text))) {
+  // The workspace names and dates resolve in; null where they are not accepted.
+  const nameWorkspace = accept === 'any' ? workspaceId : null
+  const readAsName = async (inWorkspace: string) =>
+    await resolveName(repo, text, inWorkspace) ?? (forced === undefined ? resolveDate(text, inWorkspace) : null)
+  if (forced !== 'alias') {
     const idLike = await resolveIdLike(repo, text)
-    if (idLike) return idLike
+    if (idLike) {
+      if (forced === 'id' || nameWorkspace === null || UUID_RE.test(text)) return idLike
+      const named = await readAsName(nameWorkspace)
+      if (named) throw ambiguous(ref, text, named)
+      return idLike
+    }
   }
-  if (namesAllowed && forced !== 'id') {
-    const named = await resolveName(repo, text, workspaceId)
-      ?? (forced === undefined ? resolveDate(text, workspaceId) : null)
+  if (nameWorkspace !== null && forced !== 'id') {
+    const named = await readAsName(nameWorkspace)
     if (named) return named
   }
 
