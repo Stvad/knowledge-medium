@@ -11,12 +11,8 @@ import {useArmedAfterDelay} from '@/hooks/useArmedAfterDelay.js'
 import {openDialog, type DialogContextProps} from '@/utils/dialogs.js'
 import type {ConfirmSharedContent} from './appIntents.ts'
 
-/** Long enough to judge what is being added, short enough to keep the dialog on screen. */
-const PREVIEW_CHARS = 600
-
 const ConfirmSharedContentDialog = ({resolve, cancel, content}: DialogContextProps<true> & {content: string}) => {
   const armed = useArmedAfterDelay()
-  const preview = content.length > PREVIEW_CHARS ? `${content.slice(0, PREVIEW_CHARS)}…` : content
   return (
     <Dialog open onOpenChange={next => { if (!next) cancel() }}>
       <DialogContent className="max-w-md">
@@ -26,8 +22,9 @@ const ConfirmSharedContentDialog = ({resolve, cancel, content}: DialogContextPro
         <DialogDescription>
           This page was opened with content to add. Add it only if you shared it yourself.
         </DialogDescription>
+        {/* All of it, scrolling: what is added must be exactly what was shown. */}
         <div className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-sm">
-          {preview}
+          {content}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={cancel}>Discard</Button>
