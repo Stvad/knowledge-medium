@@ -1,1 +1,1 @@
-export{Kot as PENDING_UPLOAD_IDS_SQL}from"../../chunks/app-CsBgQyI8.js";
+export{Kot as PENDING_UPLOAD_IDS_SQL}from"../../chunks/app-tdaEfsk7.js";

@@ -1,1 +1,1 @@
-export{iA as createEncryptedWorkspace}from"../../../../chunks/app-CsBgQyI8.js";
+export{iA as createEncryptedWorkspace}from"../../../../chunks/app-tdaEfsk7.js";
