@@ -1,1 +1,0 @@
-export{$r as openExtensionsSettingsAction}from"../../../chunks/app-CN0jFgJ9.js";
