@@ -1,1 +1,1 @@
-export{d as holdScreenWakeLock}from"../../chunks/app-D_PUJs84.js";
+export{d as holdScreenWakeLock}from"../../chunks/app-uS6bU-ej.js";

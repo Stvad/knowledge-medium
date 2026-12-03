@@ -1,1 +1,1 @@
-export{JB as formatActionKeyHint,YB as getActionKeyHint,XB as keyHintsByActionId,ZB as shortcutTitle,QB as useActionKeyHint,$B as useActionKeyHints}from"../../chunks/app-D_PUJs84.js";
+export{KB as formatActionKeyHint,qB as getActionKeyHint,JB as keyHintsByActionId,YB as shortcutTitle,XB as useActionKeyHint,ZB as useActionKeyHints}from"../../chunks/app-uS6bU-ej.js";

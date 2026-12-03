@@ -1,1 +1,1 @@
-export{VF as commandPaletteToggle}from"../../../chunks/app-D_PUJs84.js";
+export{VF as commandPaletteToggle}from"../../../chunks/app-uS6bU-ej.js";
