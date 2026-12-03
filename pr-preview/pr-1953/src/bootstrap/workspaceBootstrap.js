@@ -1,1 +1,1 @@
-export{kt as bootstrapWorkspace}from"../../chunks/app-D_tCOp8Q.js";
+export{kt as bootstrapWorkspace}from"../../chunks/app-DODsZR8W.js";

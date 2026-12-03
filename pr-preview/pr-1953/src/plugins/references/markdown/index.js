@@ -1,1 +1,1 @@
-export{GS as referencesMarkdownExtension}from"../../../../chunks/app-D_tCOp8Q.js";
+export{GS as referencesMarkdownExtension}from"../../../../chunks/app-DODsZR8W.js";
