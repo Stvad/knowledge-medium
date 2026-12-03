@@ -169,6 +169,8 @@ describe('resolveBlockRef', () => {
     for (const id of planted) {
       expect(await resolveBlockRef(repo, `((${id}))`, {workspaceId: WS})).toEqual({id, via: 'id'})
     }
+    // A [[…]] is a page name even when the name spells a live block's id.
+    await expect(resolveBlockRef(repo, `[[${PAGE}]]`, {workspaceId: WS})).rejects.toThrow(/No block matches/)
   })
 
   it('keeps a non-canonical UUID exactly as given', async () => {
