@@ -10,6 +10,7 @@ import {makeMaterializeFixture, MATERIALIZE_USER_ID, MATERIALIZE_WORKSPACE_ID} f
 import {runVariantSamples, validateVariantOptions, variantInfoOf, type VariantOptions} from './materialize-variants'
 import type {MaterializeMode} from './materialize-benchmark-core'
 import type {PowerSyncDb} from '@/data/internals/commitPipeline'
+import {pageCacheKb, TOTAL_PAGE_CACHE_KB} from '@/data/pageCacheBudget'
 
 export type BrowserVfs = 'coop-sync' | 'write-ahead'
 
@@ -17,9 +18,9 @@ export type BrowserVfs = 'coop-sync' | 'write-ahead'
  *  connections and the total page cache is split across them (src/data/repoProvider.ts). */
 const READERS_WRITE_AHEAD = 1
 
-export async function openBrowserTestDb(vfs: BrowserVfs = 'coop-sync', totalCacheKb = 262144) {
+export async function openBrowserTestDb(vfs: BrowserVfs = 'coop-sync', totalCacheKb = TOTAL_PAGE_CACHE_KB) {
   const writeAhead = vfs === 'write-ahead'
-  const connections = writeAhead ? 1 + READERS_WRITE_AHEAD : 1
+  const cacheKb = pageCacheKb(writeAhead ? READERS_WRITE_AHEAD : 0, totalCacheKb)
   const schema = new Schema({})
   schema.withRawTables({blocks_synced: blockSchema.BLOCKS_SYNCED_RAW_TABLE})
   const db = new PowerSyncDatabase({
@@ -28,12 +29,13 @@ export async function openBrowserTestDb(vfs: BrowserVfs = 'coop-sync', totalCach
       dbFilename: 'synthetic-materialize-benchmark.db',
       vfs: writeAhead ? WASQLiteVFS.OPFSWriteAheadVFS : WASQLiteVFS.OPFSCoopSyncVFS,
       ...(writeAhead ? {additionalReaders: READERS_WRITE_AHEAD} : {}),
-      cacheSizeKb: Math.floor(totalCacheKb / connections),
+      cacheSizeKb: writeAhead ? cacheKb.reader : cacheKb.writer,
       enableMultiTabs: false,
     },
   })
   console.info('waiting for SQLite')
   await db.waitForReady()
+  if (writeAhead) await db.execute(`PRAGMA cache_size = -${cacheKb.writer}`)
   console.info('initializing synthetic schema')
   for (const sql of [
     blockSchema.CREATE_BLOCKS_TABLE_SQL,

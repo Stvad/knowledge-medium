@@ -47,3 +47,29 @@ export async function readAfterWrite(workers: number, iterations: number): Promi
 export async function usesWriteAheadVfs(): Promise<boolean> {
   return (await activeDb().writeLock(tx => tx.getOptional('PRAGMA wal_read_latest'))) !== null
 }
+
+/** `PRAGMA cache_size` on the writer and on a reader. The read is sent while a
+ *  write lock is held, so the pool has only a reader to give it. */
+export async function cacheSizeByConnection(): Promise<{writer: number, reader: number}> {
+  const db = activeDb()
+  const cacheSize = async (tx: {get: <T>(sql: string) => Promise<T>}) =>
+    (await tx.get<{cache_size: number}>('PRAGMA cache_size')).cache_size
+  let entered!: () => void
+  const writerHeld = new Promise<void>(resolve => { entered = resolve })
+  let release!: () => void
+  const released = new Promise<void>(resolve => { release = resolve })
+  const writer = db.writeLock(async tx => {
+    const size = await cacheSize(tx)
+    entered()
+    await released
+    return size
+  })
+  await writerHeld
+  let reader: number
+  try {
+    reader = await db.readLock(cacheSize)
+  } finally {
+    release()
+  }
+  return {writer: await writer, reader}
+}
