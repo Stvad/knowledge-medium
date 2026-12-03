@@ -1,1 +1,1 @@
-export{Mnt as loadTypeIdsByBlock}from"../../chunks/app-Davg8Y_w.js";
+export{Mnt as loadTypeIdsByBlock}from"../../chunks/app-Bliqq6Mm.js";
