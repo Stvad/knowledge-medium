@@ -1,0 +1,1 @@
+export{PL as appUpdatePromptExtension}from"../../../chunks/app-D5s-aUQ5.js";

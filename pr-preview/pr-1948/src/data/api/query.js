@@ -1,0 +1,1 @@
+export{gvt as defineQuery}from"../../../chunks/app-D5s-aUQ5.js";

@@ -1,0 +1,1 @@
+export{k_ as agentDispatchCompanionPlugin}from"../../../chunks/app-D5s-aUQ5.js";

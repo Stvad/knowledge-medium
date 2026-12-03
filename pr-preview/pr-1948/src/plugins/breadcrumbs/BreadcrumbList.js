@@ -1,0 +1,1 @@
+export{dk as BreadcrumbList}from"../../../chunks/app-D5s-aUQ5.js";

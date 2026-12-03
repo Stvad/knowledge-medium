@@ -1,0 +1,1 @@
+export{IX as appRuntimeUpdateEvent,LX as refreshAppRuntime}from"../../chunks/app-D5s-aUQ5.js";

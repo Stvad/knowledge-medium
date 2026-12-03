@@ -1,0 +1,1 @@
+export{_o as tablesPlugin}from"../../../chunks/app-D5s-aUQ5.js";

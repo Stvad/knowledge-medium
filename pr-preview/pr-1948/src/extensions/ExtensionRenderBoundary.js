@@ -1,0 +1,1 @@
+export{_W as ExtensionRenderBoundary}from"../../chunks/app-D5s-aUQ5.js";

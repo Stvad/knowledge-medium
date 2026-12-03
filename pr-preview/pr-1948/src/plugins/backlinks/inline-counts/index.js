@@ -1,0 +1,1 @@
+export{Gx as inlineBacklinkCountsExtension}from"../../../../chunks/app-D5s-aUQ5.js";

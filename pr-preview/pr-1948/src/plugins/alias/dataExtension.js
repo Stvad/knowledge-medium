@@ -1,0 +1,1 @@
+export{w8 as aliasDataExtension}from"../../../chunks/app-D5s-aUQ5.js";

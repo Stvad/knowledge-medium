@@ -1,0 +1,1 @@
+export{LD as spatialNavigationShellDecorator}from"../../../chunks/app-D5s-aUQ5.js";

@@ -1,0 +1,1 @@
+export{TH as __resetDialogsForTests,EH as getDialogQueue,DH as isDialogOpenForWorkspace,OH as openDialog,kH as subscribeDialogs}from"../../chunks/app-D5s-aUQ5.js";

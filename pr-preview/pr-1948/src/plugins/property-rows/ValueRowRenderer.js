@@ -1,0 +1,1 @@
+export{gc as propertyReadContentContribution}from"../../../chunks/app-D5s-aUQ5.js";

@@ -1,0 +1,1 @@
+export{iL as BlockPasteShellDecorator,aL as blockPasteShellDecorator}from"../../chunks/app-D5s-aUQ5.js";

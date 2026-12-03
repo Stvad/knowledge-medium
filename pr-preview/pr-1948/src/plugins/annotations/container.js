@@ -1,0 +1,1 @@
+export{K4 as COMMENTS_PAGE_ALIAS,q4 as commentsPageBlockId,J4 as commentsPageSpec,Y4 as getOrCreateCommentsPage}from"../../../chunks/app-D5s-aUQ5.js";

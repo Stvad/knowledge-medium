@@ -1,0 +1,1 @@
+export{Xz as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,Zz as openExtensionsSettings}from"../../chunks/app-D5s-aUQ5.js";

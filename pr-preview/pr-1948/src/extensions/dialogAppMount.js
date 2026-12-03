@@ -1,0 +1,1 @@
+export{SB as DialogHost,CB as dialogAppMountExtension}from"../../chunks/app-D5s-aUQ5.js";

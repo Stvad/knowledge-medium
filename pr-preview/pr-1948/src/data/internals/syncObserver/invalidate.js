@@ -1,0 +1,1 @@
+export{B9 as applySyncInvalidation}from"../../../../chunks/app-D5s-aUQ5.js";

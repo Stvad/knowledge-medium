@@ -1,0 +1,1 @@
+export{fk as plainOutlinerPlugin}from"../../../chunks/app-D5s-aUQ5.js";

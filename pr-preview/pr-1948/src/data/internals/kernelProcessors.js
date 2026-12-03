@@ -1,0 +1,1 @@
+export{art as KERNEL_PROCESSORS}from"../../../chunks/app-D5s-aUQ5.js";

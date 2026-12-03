@@ -1,0 +1,1 @@
+export{sB as CLOSE_CURRENT_PANEL_ACTION_ID,cB as CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID,lB as EDIT_MODE_CM_ACTION_PREFIX,uB as OPEN_PREFERENCES_ACTION_ID,dB as RELOAD_IN_SAFE_MODE_ACTION_ID,fB as TOGGLE_MAXIMIZE_PANEL_ACTION_ID,pB as defaultActionContextsExtension,mB as defaultActionsExtension,hB as getDefaultActionGroups,gB as getDefaultActions}from"../../chunks/app-D5s-aUQ5.js";

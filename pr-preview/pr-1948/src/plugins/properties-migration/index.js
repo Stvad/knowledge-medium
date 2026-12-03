@@ -1,0 +1,1 @@
+export{Gc as migratePropertiesToBlocksAction,Vc as propertiesMigrationPlugin}from"../../../chunks/app-D5s-aUQ5.js";

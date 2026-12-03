@@ -1,0 +1,1 @@
+export{nR as gestureBindingDescriptor,rR as matchesGestureEvent}from"../../chunks/app-D5s-aUQ5.js";

@@ -1,0 +1,1 @@
+export{tI as SwipeActionMenu}from"../../../chunks/app-D5s-aUQ5.js";

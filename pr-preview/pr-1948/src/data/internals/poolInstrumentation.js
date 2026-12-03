@@ -1,0 +1,1 @@
+export{X5 as instrumentAdapter}from"../../../chunks/app-D5s-aUQ5.js";

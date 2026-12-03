@@ -1,0 +1,1 @@
+export{bR as dynamicExtensionsExtension,xR as isExtensionContribution}from"../../chunks/app-D5s-aUQ5.js";

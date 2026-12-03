@@ -1,0 +1,1 @@
+export{d2 as annotationsDataExtension}from"../../../chunks/app-D5s-aUQ5.js";

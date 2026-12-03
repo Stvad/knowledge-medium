@@ -1,0 +1,1 @@
+export{ir as addWordCounterAction,ar as counterActions}from"../../../chunks/app-D5s-aUQ5.js";
