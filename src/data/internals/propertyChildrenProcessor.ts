@@ -1041,8 +1041,20 @@ export const reconcileFieldValueChildren = async (
   // Defence in depth: no additive caller passes a `previous`.
   const held = additive || previous === undefined || propertyCellValueRejection(schema, previous)
     ? [] : encodedPropertyValueToChildContents(schema, previous)
-  await reconcileMemberValueChildren(tx, fieldRow, schema, values, contents.map(row => row.content), held)
+  const members = contents.map(row => row.content)
+  let reconciled = reconciledLists.get(tx.meta)
+  if (!reconciled) reconciledLists.set(tx.meta, reconciled = new Map())
+  const holdsFrom = reconciled.get(fieldRow.id) ?? held
+  await reconcileMemberValueChildren(tx, fieldRow, schema, values, members, {held, holdsFrom})
+  reconciled.set(fieldRow.id, members)
 }
+
+// Per writing transaction: field row → the member contents its value rows were
+// last reconciled to. A later reconcile in the same tx (the deferred pass after
+// an eager write, or a second write) holds pending members against THAT list,
+// not `previous`: rows it minted are already counted, so a copy the first write
+// added is not read as a stored member a pending row lacks.
+const reconciledLists = new WeakMap<Tx['meta'], Map<string, readonly string[]>>()
 
 /** Mint one value child. `valueKey` is `content`'s `MemberKeys.content`, and
  *  `occurrence` counts the equal values before it — what its id derives from. */
@@ -1158,16 +1170,69 @@ export const matchMemberValueChildren = (
   return {kept, surplus, contentKeys, keyByRow}
 }
 
+/** Desired position → the pending row placed there, for each member a value row
+ *  awaiting its reference target ({@link awaitsReferenceTarget}) may hold. Such
+ *  a row is a member this device cannot read yet, so a member of `stored` (the
+ *  list's contents before the write) that no readable row backs may be the one it holds, and a write that carries
+ *  it forward adds nothing: a second row for it would list it twice once the
+ *  name resolves. The write's ADDED copies are minted as usual. The LAST
+ *  unmatched copies of a member take the hold: the matcher gives readable rows
+ *  the first ones, so a reconcile after the one that minted a copy pairs the
+ *  same rows with the same positions.
+ *
+ *  Which pending row holds which member is unknown, so they pair in order,
+ *  pending rows in sibling order to held members in list order: a wrong pair
+ *  only swaps two pending rows' positions. A held member with no pending row
+ *  left (`undefined`) gets no row — the rows dropped it, and the projection
+ *  drops it once nothing is pending. */
+export const pendingRowsByPosition = (
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  {kept, contentKeys, keyByRow}: ReturnType<typeof matchMemberValueChildren>,
+  stored: readonly string[],
+): Map<number, BlockData | undefined> => {
+  const placed = new Map<number, BlockData | undefined>()
+  const pending = values.filter(row => awaitsReferenceTarget(schema, row))
+  if (pending.length === 0) return placed
+  const keys = memberKeysFor(schema)
+  const held = new Map<string, number>()
+  for (const content of stored) {
+    const key = keys.content(content)
+    held.set(key, (held.get(key) ?? 0) + 1)
+  }
+  for (const {key} of keyByRow.values()) {
+    const count = held.get(key)
+    if (count !== undefined) held.set(key, count - 1)
+  }
+  const heldAt: number[] = []
+  for (let i = contentKeys.length - 1; i >= 0; i--) {
+    const key = contentKeys[i]!
+    const count = held.get(key) ?? 0
+    if (kept[i] !== undefined || count <= 0) continue
+    held.set(key, count - 1)
+    heldAt.unshift(i)
+  }
+  for (const i of heldAt) placed.set(i, pending.shift())
+  return placed
+}
+
 const reconcileMemberValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   values: readonly BlockData[],
   contents: readonly string[],
-  /** The contents of the members {@link ReconcileOptions.previous} held. */
-  held: readonly string[],
+  {held, holdsFrom}: {
+    /** The contents of the members {@link ReconcileOptions.previous} held. */
+    held: readonly string[]
+    /** What pending rows are held against ({@link pendingRowsByPosition}): the
+     *  list the rows were last reconciled to in this tx, else `held`. */
+    holdsFrom: readonly string[]
+  },
 ): Promise<void> => {
-  const {kept, surplus, contentKeys, keyByRow} = matchMemberValueChildren(schema, values, contents)
+  const match = matchMemberValueChildren(schema, values, contents)
+  const {kept, surplus, contentKeys, keyByRow} = match
+  const pendingAt = pendingRowsByPosition(schema, values, match, holdsFrom)
   // Per member key: copies the previous cell held beyond those the new value keeps.
   const removed = new Map<string, number>()
   const keys = memberKeysFor(schema)
@@ -1205,8 +1270,13 @@ const reconcileMemberValueChildren = async (
   // a reorder completes and then projects back in the old order. Collapsing the
   // tie to one slot and topping up with fresh keys gives every member a key of
   // its own.
-  const freed = [...new Set(kept.filter(k => k !== undefined).map(k => k.orderKey))]
-  const created = contents.length - freed.length
+  //
+  // A pending row placed at a member takes that member's slot like a matched
+  // row, so a reorder around it holds once its name resolves.
+  const rows = kept.map((row, i) => row ?? pendingAt.get(i))
+  const freed = [...new Set(rows.filter(row => row !== undefined).map(row => row.orderKey))]
+  const rowless = [...pendingAt.values()].filter(row => row === undefined).length
+  const created = contents.length - rowless - freed.length
   // After every existing value row, so a fresh slot never lands on one already
   // taken. The generator REFUSES an anchor it cannot parse, and `tx.create`
   // validates no order key — so one hand-written or imported sibling under this
@@ -1222,19 +1292,22 @@ const reconcileMemberValueChildren = async (
   // two devices adding an equal member mint one row — and its occurrence
   // among equal members, so `[2, 2]` is two slots.
   const occurrences = new Map<string, number>()
+  let slot = 0
   for (let i = 0; i < contents.length; i++) {
-    const orderKey = slots[i]!
-    const existing = kept[i]
+    const existing = rows[i]
     const memberKey = contentKeys[i]!
     const occurrence = occurrences.get(memberKey) ?? 0
     occurrences.set(memberKey, occurrence + 1)
+    if (!existing && pendingAt.has(i)) continue
+    const orderKey = slots[slot++]!
     if (!existing) {
       await createValueChild(tx, fieldRow, {content: contents[i]!}, orderKey, {valueKey: memberKey, occurrence})
       continue
     }
     // Content is deliberately NOT rewritten to the canonical spelling: the row
-    // matched BY VALUE, so its text already projects to what the cell asks for,
-    // and rewriting it would edit text a person chose for no gain.
+    // matched BY VALUE (or holds a value this device cannot read yet), so its
+    // text already projects to what the cell asks for, and rewriting it would
+    // edit text a person chose for no gain.
     if (existing.orderKey !== orderKey) {
       await tx.move(existing.id, {parentId: fieldRow.id, orderKey})
     }
