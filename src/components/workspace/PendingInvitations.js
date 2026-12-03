@@ -1,1 +1,1 @@
-export{KA as PendingInvitations}from"../../../chunks/app-BXMapomu.js";
+export{KA as PendingInvitations}from"../../../chunks/app-CUG_Fb0j.js";

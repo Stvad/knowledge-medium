@@ -1,1 +1,1 @@
-export{Sv as extensionApiCatalog,Cv as extensionApiRuntimeExports}from"../../chunks/app-BXMapomu.js";
+export{Sv as extensionApiCatalog,Cv as extensionApiRuntimeExports}from"../../chunks/app-CUG_Fb0j.js";

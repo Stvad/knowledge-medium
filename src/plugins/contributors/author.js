@@ -1,1 +1,1 @@
-export{fy as authorIdOf}from"../../../chunks/app-BXMapomu.js";
+export{fy as authorIdOf}from"../../../chunks/app-CUG_Fb0j.js";

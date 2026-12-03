@@ -1,1 +1,1 @@
-export{s5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-BXMapomu.js";
+export{s5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CUG_Fb0j.js";

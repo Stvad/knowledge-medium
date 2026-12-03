@@ -1,1 +1,1 @@
-export{$P as EXTENSIONS_PAGE_TITLE,eF as TUTORIAL_DEFAULT_TITLE,tF as TUTORIAL_VIM_TITLE,XE as onboardingPlugin,QP as seedTutorial}from"../../../chunks/app-BXMapomu.js";
+export{$P as EXTENSIONS_PAGE_TITLE,eF as TUTORIAL_DEFAULT_TITLE,tF as TUTORIAL_VIM_TITLE,XE as onboardingPlugin,QP as seedTutorial}from"../../../chunks/app-CUG_Fb0j.js";

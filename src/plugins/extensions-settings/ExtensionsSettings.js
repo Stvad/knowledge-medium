@@ -1,1 +1,1 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-BXMapomu.js";
+export{Jr as ExtensionsSettings}from"../../../chunks/app-CUG_Fb0j.js";

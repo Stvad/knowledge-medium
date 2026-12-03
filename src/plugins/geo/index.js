@@ -1,1 +1,1 @@
-export{MS as geoPlugin}from"../../../chunks/app-BXMapomu.js";
+export{MS as geoPlugin}from"../../../chunks/app-CUG_Fb0j.js";

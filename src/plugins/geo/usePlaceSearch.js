@@ -1,1 +1,1 @@
-export{FS as usePlaceSearch}from"../../../chunks/app-BXMapomu.js";
+export{FS as usePlaceSearch}from"../../../chunks/app-CUG_Fb0j.js";

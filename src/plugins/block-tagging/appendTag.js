@@ -1,1 +1,1 @@
-export{Qf as appendTagToBlocks,$f as appendTagToContent}from"../../../chunks/app-BXMapomu.js";
+export{Qf as appendTagToBlocks,$f as appendTagToContent}from"../../../chunks/app-CUG_Fb0j.js";

@@ -1,1 +1,1 @@
-export{cW as BlockReadText}from"../../../chunks/app-BXMapomu.js";
+export{cW as BlockReadText}from"../../../chunks/app-CUG_Fb0j.js";

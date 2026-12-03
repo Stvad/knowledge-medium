@@ -1,1 +1,1 @@
-export{nx as DATA_MODEL_GUIDE,rx as dataModelGuide}from"../../../chunks/app-BXMapomu.js";
+export{nx as DATA_MODEL_GUIDE,rx as dataModelGuide}from"../../../chunks/app-CUG_Fb0j.js";

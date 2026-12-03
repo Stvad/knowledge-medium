@@ -1,1 +1,1 @@
-export{pQ as staticDataExtensions}from"../../chunks/app-BXMapomu.js";
+export{pQ as staticDataExtensions}from"../../chunks/app-CUG_Fb0j.js";

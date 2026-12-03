@@ -1,1 +1,1 @@
-export{_o as tablesPlugin}from"../../../chunks/app-BXMapomu.js";
+export{_o as tablesPlugin}from"../../../chunks/app-CUG_Fb0j.js";

@@ -1,1 +1,1 @@
-export{hL as editorAutocompleteExtension}from"../../chunks/app-BXMapomu.js";
+export{hL as editorAutocompleteExtension}from"../../chunks/app-CUG_Fb0j.js";

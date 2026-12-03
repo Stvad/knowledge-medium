@@ -1,1 +1,1 @@
-export{Ept as getOrCreatePropertiesPage,Dpt as propertiesPageBlockId,Opt as propertiesPageSpec}from"../../chunks/app-BXMapomu.js";
+export{Ept as getOrCreatePropertiesPage,Dpt as propertiesPageBlockId,Opt as propertiesPageSpec}from"../../chunks/app-CUG_Fb0j.js";

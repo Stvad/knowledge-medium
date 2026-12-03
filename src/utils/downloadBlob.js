@@ -1,1 +1,1 @@
-export{IW as downloadBlob}from"../../chunks/app-BXMapomu.js";
+export{IW as downloadBlob}from"../../chunks/app-CUG_Fb0j.js";

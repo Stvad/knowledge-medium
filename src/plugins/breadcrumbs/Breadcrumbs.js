@@ -1,1 +1,1 @@
-export{uk as Breadcrumbs}from"../../../chunks/app-BXMapomu.js";
+export{uk as Breadcrumbs}from"../../../chunks/app-CUG_Fb0j.js";

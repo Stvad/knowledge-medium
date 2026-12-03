@@ -1,1 +1,1 @@
-export{IX as appRuntimeUpdateEvent,LX as refreshAppRuntime}from"../../chunks/app-BXMapomu.js";
+export{IX as appRuntimeUpdateEvent,LX as refreshAppRuntime}from"../../chunks/app-CUG_Fb0j.js";

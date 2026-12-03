@@ -1,1 +1,1 @@
-export{Cpt as getOrCreateTypesPage,wpt as typesPageBlockId,Tpt as typesPageSpec}from"../../chunks/app-BXMapomu.js";
+export{Cpt as getOrCreateTypesPage,wpt as typesPageBlockId,Tpt as typesPageSpec}from"../../chunks/app-CUG_Fb0j.js";

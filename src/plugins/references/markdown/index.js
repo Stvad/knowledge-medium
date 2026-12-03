@@ -1,1 +1,1 @@
-export{GS as referencesMarkdownExtension}from"../../../../chunks/app-BXMapomu.js";
+export{GS as referencesMarkdownExtension}from"../../../../chunks/app-CUG_Fb0j.js";

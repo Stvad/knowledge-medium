@@ -1,1 +1,1 @@
-export{Ax as updateIndicatorPlugin}from"../../../chunks/app-BXMapomu.js";
+export{Ax as updateIndicatorPlugin}from"../../../chunks/app-CUG_Fb0j.js";

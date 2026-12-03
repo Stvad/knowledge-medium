@@ -1,1 +1,1 @@
-export{rD as onboardingLanding}from"../../../chunks/app-BXMapomu.js";
+export{rD as onboardingLanding}from"../../../chunks/app-CUG_Fb0j.js";

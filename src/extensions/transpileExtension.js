@@ -1,1 +1,1 @@
-export{JR as EXTENSION_BABEL_PRESETS,YR as extensionSourceFilename,XR as transpileExtension}from"../../chunks/app-BXMapomu.js";
+export{JR as EXTENSION_BABEL_PRESETS,YR as extensionSourceFilename,XR as transpileExtension}from"../../chunks/app-CUG_Fb0j.js";

@@ -1,1 +1,1 @@
-export{oa as interactionMetricsPlugin}from"../../../chunks/app-BXMapomu.js";
+export{oa as interactionMetricsPlugin}from"../../../chunks/app-CUG_Fb0j.js";

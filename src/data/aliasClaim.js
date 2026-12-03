@@ -1,1 +1,1 @@
-export{rrt as assertAliasClaimable,irt as claimedAliases}from"../../chunks/app-BXMapomu.js";
+export{rrt as assertAliasClaimable,irt as claimedAliases}from"../../chunks/app-CUG_Fb0j.js";

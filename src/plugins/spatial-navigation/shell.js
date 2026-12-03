@@ -1,1 +1,1 @@
-export{LD as spatialNavigationShellDecorator}from"../../../chunks/app-BXMapomu.js";
+export{LD as spatialNavigationShellDecorator}from"../../../chunks/app-CUG_Fb0j.js";

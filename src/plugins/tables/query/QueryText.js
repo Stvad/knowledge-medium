@@ -1,1 +1,1 @@
-export{Zs as QueryText}from"../../../../chunks/app-BXMapomu.js";
+export{Zs as QueryText}from"../../../../chunks/app-CUG_Fb0j.js";

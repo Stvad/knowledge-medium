@@ -1,1 +1,1 @@
-export{kS as useBacklinks}from"../../../chunks/app-BXMapomu.js";
+export{kS as useBacklinks}from"../../../chunks/app-CUG_Fb0j.js";

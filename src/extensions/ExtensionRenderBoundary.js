@@ -1,1 +1,1 @@
-export{_W as ExtensionRenderBoundary}from"../../chunks/app-BXMapomu.js";
+export{_W as ExtensionRenderBoundary}from"../../chunks/app-CUG_Fb0j.js";

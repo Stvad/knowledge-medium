@@ -1,1 +1,1 @@
-export{JS as Wikilink}from"../../../../../chunks/app-BXMapomu.js";
+export{JS as Wikilink}from"../../../../../chunks/app-CUG_Fb0j.js";

@@ -1,1 +1,1 @@
-export{O_ as ProfilePicture}from"../../../chunks/app-BXMapomu.js";
+export{O_ as ProfilePicture}from"../../../chunks/app-CUG_Fb0j.js";

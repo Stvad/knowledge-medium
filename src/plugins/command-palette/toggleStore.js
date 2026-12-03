@@ -1,1 +1,1 @@
-export{VF as commandPaletteToggle}from"../../../chunks/app-BXMapomu.js";
+export{VF as commandPaletteToggle}from"../../../chunks/app-CUG_Fb0j.js";

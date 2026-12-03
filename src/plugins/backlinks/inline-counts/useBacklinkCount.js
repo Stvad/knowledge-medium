@@ -1,1 +1,1 @@
-export{Xx as useBacklinkCount}from"../../../../chunks/app-BXMapomu.js";
+export{Xx as useBacklinkCount}from"../../../../chunks/app-CUG_Fb0j.js";

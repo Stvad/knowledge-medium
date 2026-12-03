@@ -1,1 +1,1 @@
-export{Ox as blockInfoPlugin}from"../../../chunks/app-BXMapomu.js";
+export{Ox as blockInfoPlugin}from"../../../chunks/app-CUG_Fb0j.js";

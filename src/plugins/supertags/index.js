@@ -1,1 +1,1 @@
-export{in as supertagsPlugin}from"../../../chunks/app-BXMapomu.js";
+export{in as supertagsPlugin}from"../../../chunks/app-CUG_Fb0j.js";

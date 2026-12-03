@@ -1,1 +1,1 @@
-export{g3 as contributorsDataExtension}from"../../../chunks/app-BXMapomu.js";
+export{g3 as contributorsDataExtension}from"../../../chunks/app-CUG_Fb0j.js";

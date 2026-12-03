@@ -1,1 +1,1 @@
-export{mZ as BootFallback}from"../../../chunks/app-BXMapomu.js";
+export{mZ as BootFallback}from"../../../chunks/app-CUG_Fb0j.js";

@@ -1,1 +1,1 @@
-export{QC as BlockSearchPicker}from"../../chunks/app-BXMapomu.js";
+export{QC as BlockSearchPicker}from"../../chunks/app-CUG_Fb0j.js";

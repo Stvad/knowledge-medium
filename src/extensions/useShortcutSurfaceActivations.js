@@ -1,1 +1,1 @@
-export{CU as useShortcutSurfaceActivations}from"../../chunks/app-BXMapomu.js";
+export{CU as useShortcutSurfaceActivations}from"../../chunks/app-CUG_Fb0j.js";

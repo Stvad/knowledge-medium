@@ -1,1 +1,1 @@
-export{np as BlockTagsConfigEditor}from"../../../chunks/app-BXMapomu.js";
+export{np as BlockTagsConfigEditor}from"../../../chunks/app-CUG_Fb0j.js";

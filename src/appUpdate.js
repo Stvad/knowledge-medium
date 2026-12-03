@@ -1,1 +1,1 @@
-export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-BXMapomu.js";
+export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-CUG_Fb0j.js";

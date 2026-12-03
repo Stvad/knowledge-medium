@@ -1,1 +1,1 @@
-export{IB as insertDrawnBlock}from"../../chunks/app-BXMapomu.js";
+export{IB as insertDrawnBlock}from"../../chunks/app-CUG_Fb0j.js";

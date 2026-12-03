@@ -1,1 +1,1 @@
-export{jm as annotationsPlugin}from"../../../chunks/app-BXMapomu.js";
+export{jm as annotationsPlugin}from"../../../chunks/app-CUG_Fb0j.js";
