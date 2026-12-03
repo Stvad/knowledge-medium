@@ -5033,6 +5033,19 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
 
       expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'a', 'new'])
     })
+
+    it('a write over a cell value that does not decode replaces it', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await sharedDb.db.writeTransaction(tx => tx.execute(
+        'UPDATE blocks SET properties_json = ? WHERE id = ?', [JSON.stringify({tags: 'not a list'}), 'p'],
+      ))
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a'])
+      expect((await bagOf('p')).tags).toEqual(['a'])
+    })
   })
 
   describe('a caller that did not observe intent may not reap a member', () => {
