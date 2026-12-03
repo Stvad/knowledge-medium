@@ -958,7 +958,8 @@ export const reconcileFieldValueChildren = async (
   const members = contents.map(row => row.content)
   // `additive` governs EVERY removal, folding included: a fold takes a row
   // away, and multiplicity is part of a list's value, so a repeated member that
-  // arrived unobserved has to survive one too.
+  // arrived unobserved has to survive one too. Defence in depth: no additive
+  // caller passes a `previous` that holds more than the value it writes.
   const removed = additive ? new Map<string, number>() : removedMembers(schema, previous, members)
   await reconcileMemberValueChildren(tx, fieldRow, schema, values, members, removed)
 }

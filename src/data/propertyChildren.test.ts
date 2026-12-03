@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ChangeScope, CodecError, codecs, defineProperty, defineSameTxProcessor, propertyValue, type AnyPropertySchema, type BlockData, type PropertySchema, type Tx } from '@/data/api'
 import { keyAtStart, keysBetween } from './orderKey'
 import { propertyFieldContent } from './propertyChildren'
-import { keepsStoredValue } from './internals/propertyChildrenProcessor'
+import { keepsStoredValue, reconcileFieldValueChildren } from './internals/propertyChildrenProcessor'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { contentReferencePrefillsFacet, projectedPropertyDefinitionsFacet, sameTxProcessorsFacet } from '@/data/facets'
@@ -5078,6 +5078,18 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
 
       expect(await liveContents(field.id)).toEqual(['a', 'arrived'])
       expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
+    })
+
+    it('an additive reconcile removes nothing, whatever the previous value held', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+
+      await repo.tx(tx => reconcileFieldValueChildren(tx, {id: field.id, workspaceId: WS}, tagsSchema, ['a'], ['a', 'b'], true),
+        {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'b'])
     })
 
     it('a write over a cell value that does not decode replaces it', async () => {
