@@ -1,0 +1,1 @@
+export{$f as blockTagsConfigUi}from"../../../chunks/app-BcUODUvC.js";

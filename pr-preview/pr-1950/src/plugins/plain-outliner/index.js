@@ -1,0 +1,1 @@
+export{uk as plainOutlinerPlugin}from"../../../chunks/app-BcUODUvC.js";

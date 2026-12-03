@@ -1,0 +1,1 @@
+export{Cv as extensionsOverridesProp,wv as extensionsPrefsType,Vr as extensionsSettingsPlugin}from"../../../chunks/app-BcUODUvC.js";

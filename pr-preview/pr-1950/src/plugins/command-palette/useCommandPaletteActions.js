@@ -1,0 +1,1 @@
+export{CF as useCommandPaletteActions}from"../../../chunks/app-BcUODUvC.js";

@@ -1,0 +1,1 @@
+export{WI as TypeChip}from"../../../chunks/app-BcUODUvC.js";

@@ -1,0 +1,1 @@
+export{FS as geoContentDecoratorContribution}from"../../../chunks/app-BcUODUvC.js";

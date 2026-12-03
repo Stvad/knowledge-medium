@@ -1,0 +1,1 @@
+export{gm as getExtraRoamProps}from"../../../chunks/app-BcUODUvC.js";

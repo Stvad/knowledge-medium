@@ -1,0 +1,1 @@
+export{UM as Label}from"../../../chunks/app-BcUODUvC.js";

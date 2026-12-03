@@ -1,0 +1,1 @@
+export{GB as formatActionKeyHint,KB as getActionKeyHint,qB as keyHintsByActionId,JB as shortcutTitle,YB as useActionKeyHint,XB as useActionKeyHints}from"../../chunks/app-BcUODUvC.js";

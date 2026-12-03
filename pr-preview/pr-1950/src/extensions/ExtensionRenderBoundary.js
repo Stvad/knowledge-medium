@@ -1,0 +1,1 @@
+export{hW as ExtensionRenderBoundary}from"../../chunks/app-BcUODUvC.js";

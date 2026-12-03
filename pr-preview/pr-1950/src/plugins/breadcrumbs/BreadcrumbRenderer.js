@@ -1,0 +1,1 @@
+export{ok as BreadcrumbRenderer}from"../../../chunks/app-BcUODUvC.js";

@@ -1,0 +1,1 @@
+export{zI as kernelPropertyUiExtension,BI as typesPropertyUi,VI as typesPropertyUiExtension}from"../../../chunks/app-BcUODUvC.js";

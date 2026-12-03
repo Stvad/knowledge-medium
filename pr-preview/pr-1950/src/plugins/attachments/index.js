@@ -1,0 +1,1 @@
+export{dw as attachmentsPlugin}from"../../../chunks/app-BcUODUvC.js";

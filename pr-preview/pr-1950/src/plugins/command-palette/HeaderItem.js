@@ -1,0 +1,1 @@
+export{RF as CommandPaletteHeaderItem}from"../../../chunks/app-BcUODUvC.js";

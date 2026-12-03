@@ -1,0 +1,1 @@
+export{uy as authorIdOf}from"../../../chunks/app-BcUODUvC.js";

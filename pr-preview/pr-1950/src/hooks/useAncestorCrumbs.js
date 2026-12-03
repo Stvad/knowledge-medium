@@ -1,0 +1,1 @@
+export{fM as useAncestorCrumbs}from"../../chunks/app-BcUODUvC.js";

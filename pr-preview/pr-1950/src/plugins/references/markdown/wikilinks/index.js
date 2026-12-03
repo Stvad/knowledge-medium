@@ -1,0 +1,1 @@
+export{GS as wikilinkMarkdownExtension}from"../../../../../chunks/app-BcUODUvC.js";

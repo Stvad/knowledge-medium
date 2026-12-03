@@ -1,0 +1,1 @@
+export{UL as appUpdate,WL as useAppUpdateAvailable}from"../chunks/app-BcUODUvC.js";

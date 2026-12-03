@@ -1,0 +1,1 @@
+export{nP as CompactReferenceLink}from"../../../chunks/app-BcUODUvC.js";

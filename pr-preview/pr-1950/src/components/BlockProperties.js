@@ -1,0 +1,1 @@
+export{FG as BlockProperties}from"../../chunks/app-BcUODUvC.js";

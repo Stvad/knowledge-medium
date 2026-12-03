@@ -1,0 +1,1 @@
+export{KS as Wikilink}from"../../../../../chunks/app-BcUODUvC.js";

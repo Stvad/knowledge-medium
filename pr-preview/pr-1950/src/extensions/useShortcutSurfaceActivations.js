@@ -1,0 +1,1 @@
+export{xU as useShortcutSurfaceActivations}from"../../chunks/app-BcUODUvC.js";

@@ -1,0 +1,1 @@
+export{MC as useIsReadOnly}from"../../chunks/app-BcUODUvC.js";

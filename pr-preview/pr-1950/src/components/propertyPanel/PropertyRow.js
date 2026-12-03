@@ -1,0 +1,1 @@
+export{VG as PropertyRow,HG as PropertyValueCell}from"../../../chunks/app-BcUODUvC.js";

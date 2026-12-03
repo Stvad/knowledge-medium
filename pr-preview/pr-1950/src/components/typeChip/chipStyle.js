@@ -1,0 +1,1 @@
+export{GI as chipStyle}from"../../../chunks/app-BcUODUvC.js";

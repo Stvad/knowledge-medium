@@ -1,0 +1,1 @@
+export{oK as typePropertyGroups}from"../../chunks/app-BcUODUvC.js";

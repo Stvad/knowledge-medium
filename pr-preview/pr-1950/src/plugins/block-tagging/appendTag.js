@@ -1,0 +1,1 @@
+export{Xf as appendTagToBlocks,Zf as appendTagToContent}from"../../../chunks/app-BcUODUvC.js";
