@@ -1,1 +1,1 @@
-export{bR as dynamicExtensionsExtension,xR as isExtensionContribution}from"../../chunks/app-BtlWP71Z.js";
+export{bR as dynamicExtensionsExtension,xR as isExtensionContribution}from"../../chunks/app-CfCdHv16.js";

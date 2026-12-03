@@ -1,1 +1,1 @@
-export{PC as useIsReadOnly}from"../../chunks/app-BtlWP71Z.js";
+export{PC as useIsReadOnly}from"../../chunks/app-CfCdHv16.js";

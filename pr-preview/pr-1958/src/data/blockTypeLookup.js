@@ -1,1 +1,1 @@
-export{Bnt as loadTypeIdsByBlock}from"../../chunks/app-BtlWP71Z.js";
+export{Bnt as loadTypeIdsByBlock}from"../../chunks/app-CfCdHv16.js";

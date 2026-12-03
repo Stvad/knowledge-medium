@@ -1,1 +1,1 @@
-export{KA as PendingInvitations}from"../../../chunks/app-BtlWP71Z.js";
+export{KA as PendingInvitations}from"../../../chunks/app-CfCdHv16.js";

@@ -1,1 +1,1 @@
-export{w3 as contributorsDataExtension}from"../../../chunks/app-BtlWP71Z.js";
+export{w3 as contributorsDataExtension}from"../../../chunks/app-CfCdHv16.js";

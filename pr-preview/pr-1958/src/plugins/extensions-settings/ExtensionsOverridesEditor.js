@@ -1,1 +1,1 @@
-export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-BtlWP71Z.js";
+export{Wr as ExtensionsOverridesEditor}from"../../../chunks/app-CfCdHv16.js";
