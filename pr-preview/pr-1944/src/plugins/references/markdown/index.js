@@ -1,1 +1,0 @@
-export{GS as referencesMarkdownExtension}from"../../../../chunks/app-D8J_FiMQ.js";

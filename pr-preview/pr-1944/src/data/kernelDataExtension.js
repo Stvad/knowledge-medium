@@ -1,1 +1,0 @@
-export{lnt as kernelDataExtension}from"../../chunks/app-D8J_FiMQ.js";

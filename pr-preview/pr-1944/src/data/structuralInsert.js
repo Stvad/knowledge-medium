@@ -1,1 +1,0 @@
-export{IB as insertDrawnBlock}from"../../chunks/app-D8J_FiMQ.js";

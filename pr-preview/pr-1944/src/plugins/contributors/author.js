@@ -1,1 +1,0 @@
-export{fy as authorIdOf}from"../../../chunks/app-D8J_FiMQ.js";

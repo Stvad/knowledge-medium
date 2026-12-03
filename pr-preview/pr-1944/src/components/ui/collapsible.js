@@ -1,1 +1,0 @@
-"use client";export{NG as Collapsible,PG as CollapsibleContent,FG as CollapsibleTrigger}from"../../../chunks/app-D8J_FiMQ.js";

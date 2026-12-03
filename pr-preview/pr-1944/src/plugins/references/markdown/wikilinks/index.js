@@ -1,1 +1,0 @@
-export{qS as wikilinkMarkdownExtension}from"../../../../../chunks/app-D8J_FiMQ.js";

@@ -1,1 +1,0 @@
-export{vL as ExtensionPromptSurface,yL as extensionPromptsExtension}from"../../../chunks/app-D8J_FiMQ.js";

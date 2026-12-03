@@ -1,1 +1,0 @@
-export{JS as Wikilink}from"../../../../../chunks/app-D8J_FiMQ.js";

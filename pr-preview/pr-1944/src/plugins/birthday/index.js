@@ -1,1 +1,0 @@
-export{or as birthdayPlugin}from"../../../chunks/app-D8J_FiMQ.js";

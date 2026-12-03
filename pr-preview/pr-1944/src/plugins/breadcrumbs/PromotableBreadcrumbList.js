@@ -1,1 +1,0 @@
-export{sk as PromotableBreadcrumbList}from"../../../chunks/app-D8J_FiMQ.js";

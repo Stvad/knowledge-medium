@@ -1,1 +1,0 @@
-export{AX as PropertyShapeButton,jX as PropertyShapeGlyph}from"../../../chunks/app-D8J_FiMQ.js";

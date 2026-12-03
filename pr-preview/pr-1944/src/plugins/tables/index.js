@@ -1,1 +1,0 @@
-export{_o as tablesPlugin}from"../../../chunks/app-D8J_FiMQ.js";

@@ -1,1 +1,0 @@
-export{GL as appUpdate,KL as useAppUpdateAvailable}from"../chunks/app-D8J_FiMQ.js";

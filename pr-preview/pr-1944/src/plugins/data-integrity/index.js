@@ -1,1 +1,0 @@
-export{ql as dataIntegrityPlugin}from"../../../chunks/app-D8J_FiMQ.js";

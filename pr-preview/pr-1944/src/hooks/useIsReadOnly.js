@@ -1,1 +1,0 @@
-export{PC as useIsReadOnly}from"../../chunks/app-D8J_FiMQ.js";

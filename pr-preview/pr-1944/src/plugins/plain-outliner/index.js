@@ -1,1 +1,0 @@
-export{fk as plainOutlinerPlugin}from"../../../chunks/app-D8J_FiMQ.js";

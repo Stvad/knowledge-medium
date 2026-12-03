@@ -1,1 +1,0 @@
-export{ud as appVersion}from"../chunks/app-D8J_FiMQ.js";

@@ -1,1 +1,0 @@
-export{bR as dynamicExtensionsExtension,xR as isExtensionContribution}from"../../chunks/app-D8J_FiMQ.js";

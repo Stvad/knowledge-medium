@@ -1,1 +1,0 @@
-export{$r as openExtensionsSettingsAction}from"../../../chunks/app-D8J_FiMQ.js";

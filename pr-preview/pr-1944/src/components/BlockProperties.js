@@ -1,1 +1,0 @@
-export{LG as BlockProperties}from"../../chunks/app-D8J_FiMQ.js";

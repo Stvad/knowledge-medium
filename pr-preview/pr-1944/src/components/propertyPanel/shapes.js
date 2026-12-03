@@ -1,1 +1,0 @@
-export{MX as propertyShapeLabel}from"../../../chunks/app-D8J_FiMQ.js";

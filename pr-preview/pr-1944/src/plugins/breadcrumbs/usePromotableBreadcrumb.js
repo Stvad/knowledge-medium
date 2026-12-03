@@ -1,1 +1,0 @@
-export{ok as usePromotableBreadcrumb}from"../../../chunks/app-D8J_FiMQ.js";
