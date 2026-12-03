@@ -1,0 +1,1 @@
+export{fnt as kernelDataExtension}from"../../chunks/app-BcZvl7Ox.js";

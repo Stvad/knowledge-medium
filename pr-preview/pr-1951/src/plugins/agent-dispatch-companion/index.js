@@ -1,0 +1,1 @@
+export{k_ as agentDispatchCompanionPlugin}from"../../../chunks/app-BcZvl7Ox.js";

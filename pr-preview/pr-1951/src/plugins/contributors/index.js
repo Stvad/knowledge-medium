@@ -1,0 +1,1 @@
+export{v_ as contributorsPlugin}from"../../../chunks/app-BcZvl7Ox.js";

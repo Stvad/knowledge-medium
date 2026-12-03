@@ -1,0 +1,1 @@
+export{Ax as updateIndicatorPlugin}from"../../../chunks/app-BcZvl7Ox.js";

@@ -1,0 +1,1 @@
+export{hc as propertyRowsPlugin}from"../../../chunks/app-BcZvl7Ox.js";

@@ -1,0 +1,1 @@
+export{Opt as getOrCreateTypesPage,kpt as typesPageBlockId,Apt as typesPageSpec}from"../../chunks/app-BcZvl7Ox.js";

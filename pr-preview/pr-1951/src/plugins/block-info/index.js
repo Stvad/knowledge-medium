@@ -1,0 +1,1 @@
+export{Ox as blockInfoPlugin}from"../../../chunks/app-BcZvl7Ox.js";

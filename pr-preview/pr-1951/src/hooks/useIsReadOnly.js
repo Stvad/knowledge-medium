@@ -1,0 +1,1 @@
+export{PC as useIsReadOnly}from"../../chunks/app-BcZvl7Ox.js";

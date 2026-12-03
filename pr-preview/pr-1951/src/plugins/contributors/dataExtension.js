@@ -1,0 +1,1 @@
+export{g3 as contributorsDataExtension}from"../../../chunks/app-BcZvl7Ox.js";

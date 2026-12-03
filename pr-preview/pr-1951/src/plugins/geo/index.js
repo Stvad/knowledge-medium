@@ -1,0 +1,1 @@
+export{MS as geoPlugin}from"../../../chunks/app-BcZvl7Ox.js";

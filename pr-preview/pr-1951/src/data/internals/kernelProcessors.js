@@ -1,0 +1,1 @@
+export{lrt as KERNEL_PROCESSORS}from"../../../chunks/app-BcZvl7Ox.js";

@@ -1,0 +1,1 @@
+export{La as startupMetricsPlugin}from"../../../chunks/app-BcZvl7Ox.js";
