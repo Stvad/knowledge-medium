@@ -1,1 +1,1 @@
-export{VF as commandPaletteToggle}from"../../../chunks/app-DFmwaJf8.js";
+export{VF as commandPaletteToggle}from"../../../chunks/app-CmEAmKMV.js";

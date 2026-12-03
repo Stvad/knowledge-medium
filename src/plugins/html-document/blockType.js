@@ -1,1 +1,1 @@
-export{$$ as htmlDocumentTypeSeed}from"../../../chunks/app-DFmwaJf8.js";
+export{$$ as htmlDocumentTypeSeed}from"../../../chunks/app-CmEAmKMV.js";

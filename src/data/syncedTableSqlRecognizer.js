@@ -1,1 +1,1 @@
-export{T5 as SYNCED_TABLES,E5 as syncedWriteTarget,D5 as writeTargets}from"../../chunks/app-DFmwaJf8.js";
+export{T5 as SYNCED_TABLES,E5 as syncedWriteTarget,D5 as writeTargets}from"../../chunks/app-CmEAmKMV.js";

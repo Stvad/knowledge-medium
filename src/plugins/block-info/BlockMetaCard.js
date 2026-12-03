@@ -1,1 +1,1 @@
-export{kx as BlockMetaCard}from"../../../chunks/app-DFmwaJf8.js";
+export{kx as BlockMetaCard}from"../../../chunks/app-CmEAmKMV.js";
