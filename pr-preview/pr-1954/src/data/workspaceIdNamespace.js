@@ -1,0 +1,1 @@
+export{Npt as DerivedIdNamespaceUnavailableError,Ppt as derivedIdNamespaceInTx,Fpt as resolveDerivedIdNamespace}from"../../chunks/app-Davg8Y_w.js";

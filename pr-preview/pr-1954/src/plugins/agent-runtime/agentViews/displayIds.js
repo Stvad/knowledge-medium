@@ -1,0 +1,1 @@
+export{Db as boundDisplayId,Ob as idMark}from"../../../../chunks/app-Davg8Y_w.js";

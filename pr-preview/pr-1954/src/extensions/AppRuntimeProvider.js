@@ -1,0 +1,1 @@
+export{en as AppRuntimeProvider}from"../../chunks/app-Davg8Y_w.js";

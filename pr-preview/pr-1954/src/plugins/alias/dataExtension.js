@@ -1,0 +1,1 @@
+export{w8 as aliasDataExtension}from"../../../chunks/app-Davg8Y_w.js";

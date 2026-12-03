@@ -1,0 +1,1 @@
+export{KB as defaultActionContextConfigs}from"../../chunks/app-Davg8Y_w.js";

@@ -1,0 +1,1 @@
+export{V9 as applySyncInvalidation}from"../../../../chunks/app-Davg8Y_w.js";

@@ -1,0 +1,1 @@
+export{tI as SwipeActionMenu}from"../../../chunks/app-Davg8Y_w.js";

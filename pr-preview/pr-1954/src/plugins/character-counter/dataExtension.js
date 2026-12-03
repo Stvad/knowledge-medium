@@ -1,0 +1,1 @@
+export{L3 as characterCounterDataExtension}from"../../../chunks/app-Davg8Y_w.js";

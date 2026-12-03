@@ -1,0 +1,1 @@
+export{ort as KERNEL_PROCESSORS}from"../../../chunks/app-Davg8Y_w.js";

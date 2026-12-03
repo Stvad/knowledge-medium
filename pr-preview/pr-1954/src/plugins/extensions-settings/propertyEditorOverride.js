@@ -1,0 +1,1 @@
+export{Ur as extensionsOverridesUi}from"../../../chunks/app-Davg8Y_w.js";
