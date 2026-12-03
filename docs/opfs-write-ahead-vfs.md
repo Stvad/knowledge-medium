@@ -22,6 +22,10 @@ Before this, every read queued behind every write on PowerSync's single
 `DatabaseClient` — a documented single-connection pool. This is the main reason to
 switch; it is a client-architecture win, not a VFS micro-benchmark win.
 
+A reader's view of the log moves forward when the writer's commit broadcast reaches its
+worker, so on its own a read sent right after an awaited write can miss that write.
+`src/data/internals/readerCatchUp.ts` closes that gap for this tab's writes (#1893).
+
 ### Measurements
 
 **Reads, through the real app** (`db.getAll` of a 50-block page query, 5 trials per page
