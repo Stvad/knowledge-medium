@@ -1,1 +1,1 @@
-export{Jn as builtinCountProfiles,Yn as characterCountProfilesFacet,Xn as profileFrom,Zn as profileLabel,Qn as rawCharacterCountProfile,$n as textCountProfile,er as wordsCountProfile}from"../../../chunks/app-BWO7kX02.js";
+export{Jn as builtinCountProfiles,Yn as characterCountProfilesFacet,Xn as profileFrom,Zn as profileLabel,Qn as rawCharacterCountProfile,$n as textCountProfile,er as wordsCountProfile}from"../../../chunks/app-DNcaPtv1.js";
