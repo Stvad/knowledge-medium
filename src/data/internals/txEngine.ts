@@ -1869,7 +1869,7 @@ export class TxImpl implements Tx {
         // The written name only: other names in the rows this revives are
         // untouched by the write, and the deferred revival owns those.
         {resolveNameSchema: name => name === schema.name ? schema : undefined},
-        [schema.name], {revive: this.ctx.revivalHistory},
+        [schema.name], {revive: this.ctx.revivalHistory, before: parent.properties},
       )
       return
     }
