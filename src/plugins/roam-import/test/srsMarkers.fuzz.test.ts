@@ -15,19 +15,18 @@
  * Each case is BUILT from a known marker (`[[<daily page>]]`,
  * `[[[[interval]]:n]]`, `[[[[factor]]:n]]`, optional ` * ` review stars), a
  * known set of non-text markup tokens the residue strips (page refs — flat
- * and NESTED, `#tag`, `#[[page]]`, stars; `srsScheduleMarkerResidue`,
- * srsMarkers.ts:104-111), and a known list of plain words, shuffled together
- * with whitespace between tokens. Whether real text exists, and what it is,
+ * and NESTED, `#tag`, `#[[page]]`, stars; `srsScheduleMarkerResidue`), and
+ * a known list of plain words, shuffled together with whitespace between
+ * tokens. Whether real text exists, and what it is,
  * is therefore known without consulting the code:
  *
  * 1. The residue is exactly the plain words, in content order, single-space
  *    separated: every other token is markup the residue removes whole, and
- *    whitespace collapses (srsMarkers.ts:110). In particular a word is never
- *    eaten by the removal of a neighbouring nested ref (`removePageRefs`
- *    slices with indices from `parseRoamImportReferences`, which reports
- *    the outer AND inner span of a nested ref).
+ *    whitespace collapses. In particular a word is never eaten by the
+ *    removal of a neighbouring nested ref: the parser reports the outer AND
+ *    inner span of a nested ref, and cutting both would cut text after it.
  * 2. `isSrsScheduleMarkerOnly` holds iff there are no plain words (the
- *    marker always extracts, srsMarkers.ts:113-115).
+ *    marker always extracts).
  * 3. `findPromotedSrsScheduleInChildren` promotes the child — with the
  *    generated interval and factor — iff it has no plain words.
  *

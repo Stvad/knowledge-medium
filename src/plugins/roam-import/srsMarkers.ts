@@ -9,7 +9,7 @@ import {
 } from '@/plugins/srs-rescheduling/schema'
 import { parseLiteralDailyPageTitle } from '@/utils/relativeDate'
 import type { RoamBlock } from './types'
-import { parseRoamImportReferences } from './references'
+import { parseOutermostRoamImportReferences, parseRoamImportReferences } from './references'
 import { extractRoamTodoMarker, stripRoamTodoContent } from './todo'
 
 export interface PreparedSrsSchedule {
@@ -91,7 +91,7 @@ const removeParsedDateRefs = (content: string): string => {
 }
 
 const removePageRefs = (content: string): string => {
-  const refs = parseRoamImportReferences(content)
+  const refs = parseOutermostRoamImportReferences(content)
     .sort((a, b) => b.startIndex - a.startIndex)
 
   let out = content

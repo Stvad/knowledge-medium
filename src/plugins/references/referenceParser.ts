@@ -272,8 +272,15 @@ export function parseReferences(content: string): ParsedReference[] {
  * overlapping nested spans would corrupt slicing.
  */
 export function parseOutermostReferences(content: string): ParsedReference[] {
-  const references = parseWikilinkReferences(content)
-  const outermost: ParsedReference[] = []
+  return keepOutermostReferences(parseWikilinkReferences(content))
+}
+
+/** The outermost spans of `references`, which must be in parse order (each
+ *  outer reference before the references nested in it). */
+export function keepOutermostReferences<T extends Pick<ParsedReference, 'startIndex' | 'endIndex'>>(
+  references: readonly T[],
+): T[] {
+  const outermost: T[] = []
   let cursor = 0
   for (const ref of references) {
     if (ref.startIndex < cursor) continue
