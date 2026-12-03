@@ -619,7 +619,7 @@ describe('reads that name another workspace', () => {
     await create({id: 'b1'})
 
     await expect(executeCommand(
-      {commandId: 'r-4', type: 'backlinks', blockId: 'b1', workspaceId: OTHER},
+      {commandId: 'r-4', type: 'backlinks', blockId: '((b1))', workspaceId: OTHER},
       context,
     )).rejects.toThrow(/b1 is in workspace ws-1, not ws-other/)
   })

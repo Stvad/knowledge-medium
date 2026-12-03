@@ -11,10 +11,11 @@ import { clipLine, oneLine } from './text.ts'
  *    expression (today, 2026-06-18, "next monday") naming its daily note.
  *
  *  Alias before date, so a page literally named "Today" wins over the date —
- *  the same answer `[[Today]]` gives in content. A bare string that is both a
- *  stored id other than a UUID (only sync or restore delivers one) and a name
- *  or date is refused as ambiguous: whichever reading won, a synced row could
- *  redirect a ref that was read as the other one. */
+ *  the same answer `[[Today]]` gives in content. Where names are accepted, a
+ *  bare string that is a stored id other than a UUID (only sync or restore
+ *  delivers one) is refused, and is reached as `((id))` / `^id`: read either
+ *  way, a synced row could redirect a ref meant the other way — a planted id
+ *  `Inbox` capturing the page name, or a page name capturing an id. */
 export type BlockRefVia = 'id' | 'alias' | 'date' | 'verbatim'
 
 export type BlockRefResolution =
@@ -98,14 +99,10 @@ const notFound = async (
   return new BlockRefError(`No block matches "${oneLine(ref)}" (tried: id, page name, date).${hint}`)
 }
 
-const ambiguous = (ref: string, text: string, named: BlockRefResolution): BlockRefError => {
-  const other = named.via === 'date'
-    ? {is: `the date ${named.iso}`, pass: `${named.iso} for that day's note`}
-    : {is: 'a page name', pass: `[[${oneLine(text)}]] for the page`}
-  return new BlockRefError(
-    `"${oneLine(ref)}" is both a block's id and ${other.is}. Pass ((${oneLine(text)})) for the block with that id, or ${other.pass}.`,
-  )
-}
+const bareOddId = (id: string): BlockRefError => new BlockRefError(
+  `"${oneLine(id)}" is a block's id but not a UUID, so it could also read as a name or a date. `
+  + `Pass ((${oneLine(id)})) for that block, or [[${oneLine(id)}]] for a page.`,
+)
 
 /** Resolve an agent-supplied block reference to a block id. See
  *  {@link BlockRefVia} for the accepted forms and their order. */
@@ -121,19 +118,16 @@ export const resolveBlockRef = async (
 
   // The workspace names and dates resolve in; null where they are not accepted.
   const nameWorkspace = accept === 'any' ? workspaceId : null
-  const readAsName = async (inWorkspace: string) =>
-    await resolveName(repo, text, inWorkspace) ?? (forced === undefined ? resolveDate(text, inWorkspace) : null)
   if (forced !== 'alias') {
     const idLike = await resolveIdLike(repo, text)
     if (idLike) {
       if (forced === 'id' || nameWorkspace === null || UUID_RE.test(text)) return idLike
-      const named = await readAsName(nameWorkspace)
-      if (named) throw ambiguous(ref, text, named)
-      return idLike
+      throw bareOddId(text)
     }
   }
   if (nameWorkspace !== null && forced !== 'id') {
-    const named = await readAsName(nameWorkspace)
+    const named = await resolveName(repo, text, nameWorkspace)
+      ?? (forced === undefined ? resolveDate(text, nameWorkspace) : null)
     if (named) return named
   }
 
