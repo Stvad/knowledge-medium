@@ -1,0 +1,1 @@
+export{L3 as characterCounterDataExtension}from"../../../chunks/app-DrRpM80i.js";

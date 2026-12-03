@@ -1,0 +1,1 @@
+export{ant as Block,ont as requireLoadedBlock}from"../../chunks/app-DrRpM80i.js";

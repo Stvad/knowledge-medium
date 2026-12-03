@@ -1,0 +1,1 @@
+export{RD as SpatialNavigationShellDecorator}from"../../../chunks/app-DrRpM80i.js";

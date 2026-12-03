@@ -1,0 +1,1 @@
+export{B9 as applySyncInvalidation}from"../../../../chunks/app-DrRpM80i.js";

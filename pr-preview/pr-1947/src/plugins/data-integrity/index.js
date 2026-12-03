@@ -1,0 +1,1 @@
+export{ql as dataIntegrityPlugin}from"../../../chunks/app-DrRpM80i.js";

@@ -1,0 +1,1 @@
+export{Jr as ExtensionsSettings}from"../../../chunks/app-DrRpM80i.js";

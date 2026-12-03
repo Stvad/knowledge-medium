@@ -1,0 +1,1 @@
+export{ud as appVersion}from"../chunks/app-DrRpM80i.js";

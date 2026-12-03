@@ -1,0 +1,1 @@
+export{XS as blockrefMarkdownExtension}from"../../../../../chunks/app-DrRpM80i.js";

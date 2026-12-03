@@ -1,0 +1,1 @@
+export{iL as BlockPasteShellDecorator,aL as blockPasteShellDecorator}from"../../chunks/app-DrRpM80i.js";

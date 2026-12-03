@@ -1,0 +1,1 @@
+export{UL as checkForAppUpdate,WL as registerServiceWorker}from"../chunks/app-DrRpM80i.js";

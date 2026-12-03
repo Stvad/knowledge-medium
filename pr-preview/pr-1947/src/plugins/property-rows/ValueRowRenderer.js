@@ -1,0 +1,1 @@
+export{gc as propertyReadContentContribution}from"../../../chunks/app-DrRpM80i.js";

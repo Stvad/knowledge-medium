@@ -1,0 +1,1 @@
+export{g3 as contributorsDataExtension}from"../../../chunks/app-DrRpM80i.js";

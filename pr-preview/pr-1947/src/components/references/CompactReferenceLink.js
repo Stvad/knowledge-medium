@@ -1,0 +1,1 @@
+export{iP as CompactReferenceLink}from"../../../chunks/app-DrRpM80i.js";

@@ -1,0 +1,1 @@
+export{pw as attachmentsPlugin}from"../../../chunks/app-DrRpM80i.js";
