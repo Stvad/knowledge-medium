@@ -1,1 +1,0 @@
-export{RY as adoptOrCreatePropertySchema}from"../../chunks/app-DpwOBDSC.js";

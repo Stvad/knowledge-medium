@@ -1,1 +1,0 @@
-export{XO as BreadcrumbList}from"../../../chunks/app-DpwOBDSC.js";

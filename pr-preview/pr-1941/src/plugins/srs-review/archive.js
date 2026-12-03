@@ -1,1 +1,0 @@
-export{Md as archiveSrsCard}from"../../../chunks/app-tdaEfsk7.js";

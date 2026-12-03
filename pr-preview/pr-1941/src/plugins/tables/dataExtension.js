@@ -1,1 +1,0 @@
-export{OQ as tablesDataExtension}from"../../../chunks/app-tdaEfsk7.js";

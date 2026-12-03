@@ -1,1 +1,0 @@
-export{Sft as getOrCreatePropertiesPage,Cft as propertiesPageBlockId,wft as propertiesPageSpec}from"../../chunks/app-DpwOBDSC.js";

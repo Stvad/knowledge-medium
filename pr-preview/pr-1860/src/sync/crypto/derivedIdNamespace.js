@@ -1,1 +1,0 @@
-export{apt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DpwOBDSC.js";

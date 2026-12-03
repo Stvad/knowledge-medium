@@ -1,1 +1,0 @@
-export{d as holdScreenWakeLock}from"../../chunks/app-tdaEfsk7.js";

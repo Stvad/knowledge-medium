@@ -1,1 +1,0 @@
-export{PS as wikilinkMarkdownExtension}from"../../../../../chunks/app-DpwOBDSC.js";

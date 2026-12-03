@@ -1,1 +1,0 @@
-export{KZ as DbForensics,qZ as dbForensics}from"../../chunks/app-BpH8iV2B.js";

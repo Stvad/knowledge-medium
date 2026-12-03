@@ -1,1 +1,0 @@
-export{fk as plainOutlinerPlugin}from"../../../chunks/app-B3nQu4mW.js";

@@ -1,1 +1,0 @@
-export{ql as dataIntegrityPlugin}from"../../../chunks/app-tdaEfsk7.js";

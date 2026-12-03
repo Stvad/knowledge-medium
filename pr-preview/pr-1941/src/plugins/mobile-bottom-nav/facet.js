@@ -1,1 +1,0 @@
-export{tk as mobileBottomNavItemsFacet}from"../../../chunks/app-tdaEfsk7.js";

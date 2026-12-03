@@ -1,1 +1,0 @@
-export{Pr as keybindingsSettingsDataExtension}from"../../../chunks/app-tdaEfsk7.js";

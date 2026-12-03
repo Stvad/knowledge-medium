@@ -1,1 +1,0 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-tdaEfsk7.js";

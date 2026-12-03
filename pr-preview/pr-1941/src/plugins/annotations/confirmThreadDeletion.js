@@ -1,1 +1,0 @@
-export{mg as confirmThreadDeletion}from"../../../chunks/app-tdaEfsk7.js";

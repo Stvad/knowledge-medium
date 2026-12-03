@@ -1,1 +1,0 @@
-export{UF as SwipeActionMenu}from"../../../chunks/app-DpwOBDSC.js";

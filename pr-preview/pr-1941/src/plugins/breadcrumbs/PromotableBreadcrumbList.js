@@ -1,1 +1,0 @@
-export{sk as PromotableBreadcrumbList}from"../../../chunks/app-tdaEfsk7.js";

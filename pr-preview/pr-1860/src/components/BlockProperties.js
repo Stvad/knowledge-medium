@@ -1,1 +1,0 @@
-export{HW as BlockProperties}from"../../chunks/app-DpwOBDSC.js";

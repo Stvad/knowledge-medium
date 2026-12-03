@@ -1,1 +1,0 @@
-export{NX as adoptOrCreatePropertySchema}from"../../chunks/app-tdaEfsk7.js";

@@ -1,1 +1,0 @@
-export{KI as TypeChip}from"../../../chunks/app-BpH8iV2B.js";

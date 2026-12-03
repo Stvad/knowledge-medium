@@ -1,1 +1,0 @@
-export{tR as appUpdatePromptExtension}from"../../../chunks/app-DpwOBDSC.js";

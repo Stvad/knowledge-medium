@@ -1,1 +1,0 @@
-export{w2 as adoptTypedBlock,T2 as createTypedChild,Ppt as derivedBlockId,E2 as getOrCreateTypedChild}from"../../chunks/app-DpwOBDSC.js";

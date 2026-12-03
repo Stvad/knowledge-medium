@@ -1,1 +1,0 @@
-export{EX as floatingAnchorFromRect,DX as useAnchoredFloating}from"../../../chunks/app-tdaEfsk7.js";

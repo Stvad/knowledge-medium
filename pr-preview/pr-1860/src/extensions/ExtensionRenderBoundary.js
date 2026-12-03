@@ -1,1 +1,0 @@
-export{SU as ExtensionRenderBoundary}from"../../chunks/app-DpwOBDSC.js";

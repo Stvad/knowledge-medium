@@ -1,1 +1,0 @@
-export{qI as chipStyle}from"../../../chunks/app-B3nQu4mW.js";

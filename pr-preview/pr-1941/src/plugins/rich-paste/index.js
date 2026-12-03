@@ -1,1 +1,0 @@
-export{lw as richPastePlugin}from"../../../chunks/app-tdaEfsk7.js";

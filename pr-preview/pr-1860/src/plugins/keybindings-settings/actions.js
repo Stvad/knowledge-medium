@@ -1,1 +1,0 @@
-export{KP as openKeybindingsSettingsAction}from"../../../chunks/app-DpwOBDSC.js";

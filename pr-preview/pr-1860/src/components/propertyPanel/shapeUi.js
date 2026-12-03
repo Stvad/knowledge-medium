@@ -1,1 +1,0 @@
-export{FY as PropertyShapeButton,IY as PropertyShapeGlyph}from"../../../chunks/app-DpwOBDSC.js";

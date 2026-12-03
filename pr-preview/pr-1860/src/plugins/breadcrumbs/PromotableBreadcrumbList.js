@@ -1,1 +1,0 @@
-export{KO as PromotableBreadcrumbList}from"../../../chunks/app-DpwOBDSC.js";

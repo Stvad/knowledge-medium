@@ -1,1 +1,0 @@
-export{tvt as CHANGE_SCOPE_POLICIES,nvt as ChangeScope,rvt as isChangeScope,ivt as policyForScope,avt as scopeAllowedInReadOnly,ovt as scopeIsUndoable,svt as scopePoliciesEquivalent,cvt as scopeUploadsToServer,lvt as sourceForScope}from"../../../chunks/app-DpwOBDSC.js";

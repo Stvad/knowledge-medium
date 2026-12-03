@@ -1,1 +1,0 @@
-export{Hc as MigrationGate}from"../../../chunks/app-tdaEfsk7.js";

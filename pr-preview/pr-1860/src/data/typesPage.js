@@ -1,1 +1,0 @@
-export{yft as getOrCreateTypesPage,bft as typesPageBlockId,xft as typesPageSpec}from"../../chunks/app-DpwOBDSC.js";

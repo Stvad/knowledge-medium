@@ -1,1 +1,0 @@
-export{OX as usePropertySchemas}from"../../chunks/app-tdaEfsk7.js";

@@ -1,1 +1,0 @@
-export{MA as usePendingInvitations}from"../../chunks/app-DpwOBDSC.js";

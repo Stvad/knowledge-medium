@@ -1,1 +1,0 @@
-export{RG as MetadataRow,zG as PropertySectionLabel}from"../../../chunks/app-tdaEfsk7.js";

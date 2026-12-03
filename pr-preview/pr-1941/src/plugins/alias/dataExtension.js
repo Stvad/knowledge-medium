@@ -1,1 +1,0 @@
-export{w8 as aliasDataExtension}from"../../../chunks/app-tdaEfsk7.js";

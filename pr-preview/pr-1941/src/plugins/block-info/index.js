@@ -1,1 +1,0 @@
-export{Ox as blockInfoPlugin}from"../../../chunks/app-tdaEfsk7.js";

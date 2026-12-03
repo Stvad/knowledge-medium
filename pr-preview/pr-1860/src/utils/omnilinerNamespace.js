@@ -1,1 +1,0 @@
-export{KX as omnilinerNamespace}from"../../chunks/app-DpwOBDSC.js";
