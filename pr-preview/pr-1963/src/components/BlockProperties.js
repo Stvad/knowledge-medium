@@ -1,0 +1,1 @@
+export{LG as BlockProperties}from"../../chunks/app-DzQB_FkK.js";

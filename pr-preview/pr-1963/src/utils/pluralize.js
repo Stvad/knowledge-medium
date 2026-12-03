@@ -1,0 +1,1 @@
+export{Lrt as agree,Rrt as pluralize}from"../../chunks/app-DzQB_FkK.js";

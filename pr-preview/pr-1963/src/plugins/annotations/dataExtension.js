@@ -1,0 +1,1 @@
+export{f2 as annotationsDataExtension}from"../../../chunks/app-DzQB_FkK.js";

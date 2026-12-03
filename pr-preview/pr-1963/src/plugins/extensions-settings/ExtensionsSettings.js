@@ -1,0 +1,1 @@
+export{Jr as ExtensionsSettings}from"../../../chunks/app-DzQB_FkK.js";

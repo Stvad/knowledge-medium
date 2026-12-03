@@ -1,0 +1,1 @@
+export{KI as TypeChip}from"../../../chunks/app-DzQB_FkK.js";

@@ -1,0 +1,1 @@
+export{R3 as characterCounterDataExtension}from"../../../chunks/app-DzQB_FkK.js";

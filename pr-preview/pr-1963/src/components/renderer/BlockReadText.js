@@ -1,0 +1,1 @@
+export{cW as BlockReadText}from"../../../chunks/app-DzQB_FkK.js";

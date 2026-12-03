@@ -1,0 +1,1 @@
+export{gc as propertyReadContentContribution}from"../../../chunks/app-DzQB_FkK.js";

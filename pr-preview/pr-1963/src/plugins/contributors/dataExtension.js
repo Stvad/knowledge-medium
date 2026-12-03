@@ -1,0 +1,1 @@
+export{_3 as contributorsDataExtension}from"../../../chunks/app-DzQB_FkK.js";

@@ -1,0 +1,1 @@
+export{c5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DzQB_FkK.js";

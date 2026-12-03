@@ -1,0 +1,1 @@
+export{UG as PropertyRow,WG as PropertyValueCell}from"../../../chunks/app-DzQB_FkK.js";

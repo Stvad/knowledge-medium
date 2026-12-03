@@ -1,0 +1,1 @@
+export{fk as plainOutlinerPlugin}from"../../../chunks/app-DzQB_FkK.js";

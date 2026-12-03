@@ -1,0 +1,1 @@
+export{T8 as aliasDataExtension}from"../../../chunks/app-DzQB_FkK.js";

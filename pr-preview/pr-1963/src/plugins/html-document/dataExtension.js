@@ -1,0 +1,1 @@
+export{$$ as htmlDocumentDataExtension}from"../../../chunks/app-DzQB_FkK.js";

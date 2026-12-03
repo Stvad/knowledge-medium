@@ -1,0 +1,1 @@
+export{mM as useAncestorCrumbs}from"../../chunks/app-DzQB_FkK.js";

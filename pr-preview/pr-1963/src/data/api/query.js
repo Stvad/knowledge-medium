@@ -1,0 +1,1 @@
+export{yvt as defineQuery}from"../../../chunks/app-DzQB_FkK.js";

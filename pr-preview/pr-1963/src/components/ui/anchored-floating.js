@@ -1,0 +1,1 @@
+export{EX as floatingAnchorFromRect,DX as useAnchoredFloating}from"../../../chunks/app-DzQB_FkK.js";

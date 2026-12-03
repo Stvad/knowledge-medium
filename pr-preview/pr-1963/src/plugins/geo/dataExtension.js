@@ -1,0 +1,1 @@
+export{O1 as geoDataExtension}from"../../../chunks/app-DzQB_FkK.js";

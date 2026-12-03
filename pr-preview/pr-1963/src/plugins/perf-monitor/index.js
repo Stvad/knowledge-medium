@@ -1,0 +1,1 @@
+export{ei as perfMonitorPlugin}from"../../../chunks/app-DzQB_FkK.js";
