@@ -747,6 +747,30 @@ describe('list properties', () => {
     expect(await projection()).toEqual({[textListProperty.name]: ['first', 'second', 'first']})
   })
 
+  it('replaces a row the cell does not hold yet', async () => {
+    const repo = await setup(textListProperty)
+    await seed({id: ownerId, properties: {[textListProperty.name]: ['a']}}, field(),
+      value('value-a', 'a'), value('arrived', 'z'))
+
+    await repo.tx(tx => writePropertyText(tx, ownerId, fieldId, 'a\nnew'), options)
+
+    expect((await children('field-a')).map(row => row.content)).toEqual(['a', 'new'])
+    expect(await projection()).toEqual({[textListProperty.name]: ['a', 'new']})
+  })
+
+  it('replaces a member opened earlier in the same transaction', async () => {
+    const repo = await setup(textListProperty)
+    await seed({id: ownerId, properties: {[textListProperty.name]: ['a']}}, field(), value('value-a', 'a'))
+
+    await repo.tx(async tx => {
+      await openPropertyValue(tx, ownerId, fieldId, {initialText: 'x'})
+      await writePropertyText(tx, ownerId, fieldId, 'a\nb')
+    }, options)
+
+    expect((await children('field-a')).map(row => row.content)).toEqual(['a', 'b'])
+    expect(await projection()).toEqual({[textListProperty.name]: ['a', 'b']})
+  })
+
   it.each([false, true])('pastes the visible lagging member and keeps its note (offline copy: %s)', async copy => {
     const repo = await setup(textListProperty)
     await seed({id: ownerId, properties: {[textListProperty.name]: ['first']}}, field(),
