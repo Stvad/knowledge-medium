@@ -76,7 +76,7 @@ its children. This is how B could meet the bar, so it was sized against the code
 | "Normal behaviour" for the owner | by construction | approximated: two schemas, two undo stacks, a precedence rule for names that exist in both, a daily note per workspace, and a mount boundary with its own gesture rules |
 | Crossing the boundary | the server flips a region; rows are re-keyed; ids, properties and references are untouched | a cross-workspace move: ids, property rows, definitions, media and the seal all change or need remapping |
 | Where new code runs | only when a share exists; a workspace without shares takes none of these paths | in the core read and write paths of every session |
-| Standing cost | every processor, backfill and plugin must behave on a guest's partial workspace (§7) | about 2,000 rows of seeded definitions per shared workspace, synced to every participant |
+| Standing cost | every processor, backfill and plugin must behave on a guest's partial workspace (§7) | roughly 1,000 rows of seeded definitions per shared workspace, synced to every participant (314 seeded definitions measured on a live workspace, at about three rows each; the per-workspace total is reasoned from that ratio) |
 | Isolation if the server is hostile | weaker: the server controls tree shape (§6.5) | full |
 
 ### 3.1 What sizing linked workspaces found
