@@ -52,7 +52,7 @@ export async function usesWriteAheadVfs(): Promise<boolean> {
  *  write lock is held, so the pool has only a reader to give it. */
 export async function cacheSizeByConnection(): Promise<{writer: number, reader: number}> {
   const db = activeDb()
-  const cacheSize = async (tx: {get: <T>(sql: string) => Promise<T>}) =>
+  const cacheSize = async (tx: Pick<typeof db, 'get'>) =>
     (await tx.get<{cache_size: number}>('PRAGMA cache_size')).cache_size
   let entered!: () => void
   const writerHeld = new Promise<void>(resolve => { entered = resolve })
@@ -67,7 +67,7 @@ export async function cacheSizeByConnection(): Promise<{writer: number, reader: 
   await writerHeld
   let reader: number
   try {
-    reader = await db.readLock(cacheSize)
+    reader = await cacheSize(db)
   } finally {
     release()
   }
