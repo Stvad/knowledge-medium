@@ -41,6 +41,10 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 - **Tools:** the km MCP server is injected into the codex run via `-c mcp_servers.*` config overrides (not a config file), alongside codex's own built-in tools. Claude's `runner.allowedTools` and the top-level `defaultAllowedTools` are **claude-only** and are ignored for a codex watcher — there's no equivalent allowlist gate at the codex CLI layer today.
 - **Sessions don't cross executors:** `agent:session` ids are executor-scoped — codex thread ids are stored as `codex:<id>`, claude session ids bare (matching every pre-executor session). A follow-up whose nearest thread session belongs to the *other* executor starts a **fresh** thread instead of forwarding the foreign id to `--resume`/`resume` (which would fail the run outright). Switching a watcher's `runner.executor` therefore drops thread continuity, never mixes histories, and never burns retries on doomed resumes.
 
+## Upgrade to 0.9.17
+
+0.9.17 requires `@knowledge-medium/agent-cli` 0.16.0. Upgrade both packages and restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. A run's `get_block`, `subtree`, `search` and backlink tools now take `targetProperties`, which reads named properties off each ref's target in JSON output. For example, `daily-note:date` gives a ref to a daily note its day. Before this, the published 0.9.16 resolved agent-cli to 0.15.x, which lacks that argument.
+
 ## Upgrade to 0.9.16
 
 Restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. A `streamReply` watcher now writes a reply's first text as soon as it arrives, then the latest text at most every 400ms. Before this, the first write waited 1.5 seconds, so a reply written in less time appeared whole when the run ended.
