@@ -1,1 +1,1 @@
-export{RF as commandPaletteToggle}from"../../../chunks/app-BO1Gdv7M.js";
+export{RF as commandPaletteToggle}from"../../../chunks/app-jRFHNZE0.js";

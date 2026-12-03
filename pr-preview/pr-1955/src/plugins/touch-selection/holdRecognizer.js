@@ -1,1 +1,1 @@
-export{vC as BLOCK_HOLD_GESTURE,yC as BLOCK_HOLD_RECOGNIZER_ID,bC as blockHoldRecognizer}from"../../../chunks/app-BO1Gdv7M.js";
+export{vC as BLOCK_HOLD_GESTURE,yC as BLOCK_HOLD_RECOGNIZER_ID,bC as blockHoldRecognizer}from"../../../chunks/app-jRFHNZE0.js";

@@ -1,1 +1,1 @@
-export{Ox as UpdateIndicator}from"../../../chunks/app-BO1Gdv7M.js";
+export{Ox as UpdateIndicator}from"../../../chunks/app-jRFHNZE0.js";
