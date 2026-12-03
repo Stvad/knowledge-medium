@@ -40,7 +40,7 @@ const SVG_MIME = 'image/svg+xml'
  *  allowlisted inert type, and SVG (an image that can carry script) is served from a
  *  `data:` URL, whose origin is opaque. Anything else is opaque bytes: `<img>` still
  *  sniffs a raster from them. */
-const assetUrlFor = (bytes: Uint8Array, mime: string): string => {
+const assetUrlFor = (bytes: Uint8Array<ArrayBuffer>, mime: string): string => {
   const essence = mime.split(';')[0].trim().toLowerCase()
   if (essence === SVG_MIME) return `data:${SVG_MIME};base64,${base64.encode(bytes)}`
   const inert = RASTER_IMAGE_MIMES.has(essence) || essence.startsWith('audio/') || essence === PDF_MIME
