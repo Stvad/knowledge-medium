@@ -117,6 +117,22 @@ describe('agent runtime bridge', () => {
     expect(response.status).toBe(403)
   })
 
+  it('survives a request whose Host header is not a valid URL authority', async () => {
+    const url = new URL(baseUrl)
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(Number(url.port), url.hostname, () => {
+        socket.write('GET /health HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n')
+      })
+      let data = ''
+      socket.on('data', chunk => { data += chunk.toString() })
+      socket.on('end', () => resolve(data))
+      socket.on('error', reject)
+    })
+    expect(reply).toMatch(/^HTTP\/1\.1 200/)
+    const health = await fetch(`${baseUrl}/health`)
+    expect(health.ok).toBe(true)
+  })
+
   it('requires the bridge secret for client registration', async () => {
     const response = await fetch(`${baseUrl}/runtime/clients/alice-tab`, {
       method: 'POST',
