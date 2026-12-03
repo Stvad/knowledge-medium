@@ -18,7 +18,7 @@ import {
 import { __resetDialogsForTests, getDialogQueue, subscribeDialogs } from '@/utils/dialogs'
 import * as viewTransition from '@/utils/viewTransition'
 import { waitFor } from '@/test/waitFor'
-import { registerPendingEditorContent } from '@/data/pendingEditorContent'
+import { registerPendingContentFlush } from '@/data/pendingEditorContent'
 
 const WS = 'ws-1'
 
@@ -407,9 +407,8 @@ describe('an editor holding unsaved text for the deleted block', () => {
       await tx.create({id: 'edited', workspaceId: WS, parentId: 'root', orderKey: 'a0', content: 'stored'})
     }, {scope: ChangeScope.BlockDefault})
     repo.setActiveWorkspaceId(WS)
-    const stop = registerPendingEditorContent({
-      flush: () => { void repo.mutate.setContent({id: 'edited', content: 'stored typed'}) },
-      pending: () => null,
+    const stop = registerPendingContentFlush(() => {
+      void repo.mutate.setContent({id: 'edited', content: 'stored typed'})
     })
     try {
       expect(await deleteBlockThroughUi(repo.block('edited'))).toBe(true)

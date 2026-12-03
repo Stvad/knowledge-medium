@@ -1,17 +1,23 @@
-/** The synchronous record of editor text a dying page could not store, and its
- *  replay on the next load. Why it exists: `@/data/pendingEditorContent`.
+/** A write-ahead journal of editor text, and its replay on the next load.
+ *
+ *  The page going away kills a write in flight (a reload or tab close tears the
+ *  database worker down mid-transaction), and the editor has no later moment to
+ *  save from. So an editor write journals its text synchronously before it
+ *  starts, and drops the entry once the text is stored: whatever a dead page
+ *  left journaled is text it may not have stored.
  *
  *  Each entry has its own key, so no tab ever rewrites another tab's entry:
  *  saving or dropping one block's text touches only that block's key.
  *
- *  Replay writes an entry only over one of the contents it was typed on, and
- *  only within `AUTO_REPLAY_WINDOW_MS` of journaling it: a load later than that
- *  may run before sync brings the block's newer text from another device, and
- *  writing then would upload the old text over it. Any entry it does not write
- *  goes to the caller to show the user, and stays journaled until the caller
- *  drops it, so text is lost only when the user lets it go. */
+ *  Replay drops an entry its block already holds. With `autoWrite` it writes an
+ *  entry over one of the contents it was typed on; the caller grants that only
+ *  when no other device can have changed the block since, because a load can
+ *  run before sync brings newer text, and writing then would upload the old text
+ *  over it. Every other entry goes to the caller to show the user, and stays
+ *  journaled until the caller drops it, so text is lost only when the user lets
+ *  it go. */
 import { clientLocalSettings } from '@/utils/ClientLocalSettings'
-import { ChangeScope } from './api'
+import { ChangeScope, DeletedConflictError } from './api'
 import type { Repo } from './repo'
 
 /** Text an editor shows that its block does not store yet. `bases` are the
@@ -30,10 +36,6 @@ export interface PendingEditorText {
 export interface JournaledEditorText extends PendingEditorText {
   journaledAt: number
 }
-
-/** Long enough for a reload or a reopened tab, short enough that no other
- *  device is likely to have edited the block meanwhile. */
-const AUTO_REPLAY_WINDOW_MS = 5 * 60_000
 
 const KEY_PREFIX = 'km:pending-editor-text:'
 
@@ -72,25 +74,44 @@ export const dropJournaledEditorText = (entry: PendingEditorText): void => {
   if (readEntry(key)?.content === entry.content) clientLocalSettings.remove(key)
 }
 
-/** Write the signed-in user's journaled text for `workspaceId` to its blocks,
- *  handing each entry it does not write (or fails to) to `handBack`, which
- *  drops it with `dropJournaledEditorText` once the user is done with it. */
+/** Store `entry.content` through `write`, journaled until it is stored.
+ *  Resolves whether it was: a deleted block refuses the text, and the entry
+ *  stays for the caller to show and drop. `write` starts synchronously, so it
+ *  reaches the write lock in call order. */
+export const writeJournaled = async (
+  entry: PendingEditorText,
+  write: () => Promise<void>,
+): Promise<boolean> => {
+  journalEditorText(entry)
+  try {
+    await write()
+  } catch (err) {
+    if (err instanceof DeletedConflictError) return false
+    throw err
+  }
+  dropJournaledEditorText(entry)
+  return true
+}
+
+/** Settle the signed-in user's journaled text for `workspaceId`: drop what its
+ *  block holds, write the rest when `autoWrite` allows, and hand each entry it
+ *  does not write (or fails to) to `handBack`, which drops it with
+ *  `dropJournaledEditorText` once the user is done with it. */
 export const replayPendingEditorJournal = async (
   repo: Repo,
   workspaceId: string,
   handBack: (entry: JournaledEditorText) => void,
-  now = Date.now(),
+  {autoWrite}: {autoWrite: boolean},
 ): Promise<void> => {
   for (const entry of readPendingEditorJournal()) {
     if (entry.workspaceId !== workspaceId || entry.userId !== repo.user.id) continue
-    const fresh = now - entry.journaledAt <= AUTO_REPLAY_WINDOW_MS
     let written = false
     try {
       written = await repo.tx(async tx => {
         const row = await tx.get(entry.blockId)
         if (!row || row.deleted || row.workspaceId !== workspaceId) return false
         if (row.content === entry.content) return true
-        if (!fresh || !entry.bases.includes(row.content)) return false
+        if (!autoWrite || !entry.bases.includes(row.content)) return false
         await tx.update(entry.blockId, {content: entry.content})
         return true
       }, {

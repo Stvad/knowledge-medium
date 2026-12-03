@@ -38,7 +38,7 @@ import {
   topLevelBlockIdProp,
 } from '@/data/properties'
 import { buildLayoutFromSlots } from '@/utils/routing'
-import { registerPendingEditorContent } from '@/data/pendingEditorContent'
+import { registerPendingContentFlush } from '@/data/pendingEditorContent'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import {
   PanelLayoutProjection,
@@ -829,9 +829,8 @@ describe('reconcilePanelRows: an open editor', () => {
     await env.repo.tx(tx => tx.create({
       id: 'edited', workspaceId: WS, parentId: null, orderKey: 'n0', content: 'stored',
     }).then(() => undefined), {scope: ChangeScope.BlockDefault, description: 'seed edited block'})
-    const stop = registerPendingEditorContent({
-      flush: () => { void env.repo.mutate.setContent({id: 'edited', content: 'typed'}) },
-      pending: () => null,
+    const stop = registerPendingContentFlush(() => {
+      void env.repo.mutate.setContent({id: 'edited', content: 'typed'})
     })
     try {
       await reconcilePanelRows(env.repo, layoutSessionBlock(), ['c', 'b'])

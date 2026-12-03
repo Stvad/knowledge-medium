@@ -22,77 +22,46 @@
  *  value. Skipping a flush that matches the last committed text instead would
  *  drop a revert typed over an in-flight commit of this editor's own.
  *
- *  The page going away gives no blur and no unmount, and its write cannot
- *  finish before teardown: a reload or tab close kills the transaction it
- *  starts. So hiding also journals the pending text synchronously
- *  (`@/data/pendingEditorJournal`), and the next load writes it. A page that
- *  lives on (a backgrounded app that is not killed) stores the text, and the
- *  entry goes with it; text the write refuses keeps its entry.
+ *  The page going away gives no blur and no unmount, so hiding it flushes too.
+ *  That write cannot finish before a reload or tab close tears the page down,
+ *  which is why an editor write is journaled (`@/data/pendingEditorJournal`)
+ *  and the next load settles it.
  *
  *  `flushEditorContent` (`@/editor/contentFlush`) is the per-view flush for
  *  commit points inside an editor, which keep focus where it is. */
 
-import {
-  dropJournaledEditorText,
-  journalEditorText,
-  type PendingEditorText,
-} from './pendingEditorJournal'
+import { CallbackSet } from '@/utils/callbackSet'
 
-export type { PendingEditorText }
+const contentFlushes = new CallbackSet<[]>('pending-editor-content')
 
-export interface PendingEditorContentSource {
-  /** Start the pending write now; resolves `true` once the text is stored. */
-  flush: () => Promise<boolean> | void
-  pending: () => PendingEditorText | null
-}
+export const flushPendingEditorContent = (): void => contentFlushes.notify()
 
-const sources = new Set<PendingEditorContentSource>()
-
-const each = (run: (source: PendingEditorContentSource) => void): void => {
-  for (const source of [...sources]) {
-    try { run(source) } catch (err) {
-      console.warn('[pending-editor-content] editor threw:', err)
-    }
-  }
-}
-
-export const flushPendingEditorContent = (): void => each(source => { void source.flush() })
-
-const journalAndFlush = (): void => each(source => {
-  const pending = source.pending()
-  if (!pending) return
-  journalEditorText(pending)
-  void Promise.resolve(source.flush()).then(stored => {
-    if (stored === true) dropJournaledEditorText(pending)
-  }, () => {})
-})
-
-const journalIfHidden = (): void => {
-  if (document.visibilityState === 'hidden') journalAndFlush()
+const flushIfHidden = (): void => {
+  if (document.visibilityState === 'hidden') flushPendingEditorContent()
 }
 
 /** A backgrounded app is killed without another event, so hiding is the last
  *  moment the page reliably runs; `pagehide` covers unloads that skip it. */
 const listenForPageHide = (): (() => void) => {
   if (typeof window === 'undefined') return () => {}
-  window.addEventListener('pagehide', journalAndFlush)
-  document.addEventListener('visibilitychange', journalIfHidden)
+  window.addEventListener('pagehide', flushPendingEditorContent)
+  document.addEventListener('visibilitychange', flushIfHidden)
   return () => {
-    window.removeEventListener('pagehide', journalAndFlush)
-    document.removeEventListener('visibilitychange', journalIfHidden)
+    window.removeEventListener('pagehide', flushPendingEditorContent)
+    document.removeEventListener('visibilitychange', flushIfHidden)
   }
 }
 
 let stopListening: (() => void) | null = null
 
-/** Register a mounted editor's pending content for as long as it is mounted. */
-export const registerPendingEditorContent = (source: PendingEditorContentSource): (() => void) => {
-  sources.add(source)
+/** Register an editor's content flush for as long as it is mounted. */
+export const registerPendingContentFlush = (flush: () => void): (() => void) => {
+  const remove = contentFlushes.add(flush)
   stopListening ??= listenForPageHide()
   return () => {
-    sources.delete(source)
-    if (sources.size > 0) return
-    // Hygiene: with no editor left, a page hide journals nothing anyway.
+    remove()
+    if (contentFlushes.size > 0) return
+    // Hygiene: with no editor left, a page hide flushes nothing anyway.
     stopListening?.()
     stopListening = null
   }

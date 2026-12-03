@@ -273,7 +273,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     expect(unsavedText.shown).toEqual([])
   })
 
-  it('the page going away journals the pending text, and nothing once it is stored', async () => {
+  it('an editor write is journaled from its start until its text is stored', async () => {
     localStorage.clear()
     await typeInto('block-a', ' typed')
     act(() => { window.dispatchEvent(new Event('pagehide')) })

@@ -21,9 +21,8 @@ import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
-import { registerPendingEditorContent, type PendingEditorText } from '@/data/pendingEditorContent.js'
-import { dropJournaledEditorText, journalEditorText } from '@/data/pendingEditorJournal.js'
-import { DeletedConflictError } from '@/data/api'
+import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
+import { dropJournaledEditorText, writeJournaled } from '@/data/pendingEditorJournal.js'
 import { showUnsavedEditorText } from '@/components/unsavedEditorText.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
@@ -66,8 +65,7 @@ export const BlockEditor = ({
   const uiStateBlock = useUIStateBlock()
   const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
 
-  // The text the debounce below holds, and the last text it handed to a write.
-  const pendingContent = useRef<string | null>(null)
+  // The last text the debounce below handed to a write.
   const lastHandedContent = useRef<string | null>(null)
 
   // useRef-wrapped debounce is the per-component-instance idiom; its
@@ -88,13 +86,9 @@ export const BlockEditor = ({
   const pushChange = useRef(
     // eslint-disable-next-line react-hooks/refs -- the body runs on debounce fire, not during render
     debounce((value: string): Promise<boolean> => {
-      pendingContent.current = null
+      const bases = [lastCommittedContent.current, lastHandedContent.current]
       lastHandedContent.current = value
-      return block.setContent(value).then(() => true, (err: unknown) => {
-        if (!(err instanceof DeletedConflictError)) throw err
-        keepRefusedText(block, value)
-        return false
-      })
+      return saveEditorText(block, value, bases)
     }, 300),
   ).current
 
@@ -126,19 +120,8 @@ export const BlockEditor = ({
   // Content only: whoever reads "not being edited" needs the text stored, not
   // the selection, and flushing the selection too would queue one more
   // transaction ahead of the focus write.
-  const flushContent = useCallback(() => pushChange.flush(), [pushChange])
-  const pendingText = useCallback((): PendingEditorText | null => {
-    const content = pendingContent.current
-    const workspaceId = block.peek()?.workspaceId
-    if (content === null || workspaceId === undefined) return null
-    const bases = [lastCommittedContent.current, lastHandedContent.current]
-      .filter((base): base is string => base !== null)
-    return {blockId: block.id, workspaceId, userId: block.repo.user.id, content, bases: [...new Set(bases)]}
-  }, [block])
-  useLayoutEffect(
-    () => registerPendingEditorContent({flush: flushContent, pending: pendingText}),
-    [flushContent, pendingText],
-  )
+  const flushContent = useCallback(() => { pushChange.flush() }, [pushChange])
+  useLayoutEffect(() => registerPendingContentFlush(flushContent), [flushContent])
 
   // Leaving this block's editor (unmount / block switch) is the "done
   // editing" signal. The debounced content commit above may still be in
@@ -195,7 +178,6 @@ export const BlockEditor = ({
     // ensured `live === lastCommittedContent` before we got here, so
     // there are no unflushed user keystrokes to lose.
     pushChange.cancel()
-    pendingContent.current = null
     lastHandedContent.current = null
     lastCommittedContent.current = incoming
     lastAdoptedUpdatedAt.current = incomingUpdatedAt
@@ -319,7 +301,6 @@ export const BlockEditor = ({
       // eslint-disable-next-line react-hooks/refs
       value={initialContent.current}
       onChange={(value) => {
-        pendingContent.current = value
         pushChange(value)
       }}
       onUpdate={(viewUpdate) => {
@@ -360,15 +341,31 @@ export const BlockEditor = ({
 
 BlockEditor.displayName = 'BlockEditor'
 
-/** Text a deleted block refused: journaled, so a reload while the user reads
- *  the toast still has it, until they copy it or close the toast. */
-const keepRefusedText = (block: Block, content: string): void => {
-  const workspaceId = block.repo.activeWorkspaceId
-  const entry = workspaceId === null
-    ? null
-    : {blockId: block.id, workspaceId, userId: block.repo.user.id, content, bases: []}
-  if (entry) journalEditorText(entry)
-  showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () => {
-    if (entry) dropJournaledEditorText(entry)
-  })
+/** Store `content` in `block`, journaled until it is (`writeJournaled`).
+ *  `bases` are the stored contents it was typed over. Text a deleted block
+ *  refuses stays journaled while the user reads it in a toast, until they copy
+ *  it or close the toast. Starts the write synchronously. */
+const saveEditorText = async (
+  block: Block,
+  content: string,
+  bases: ReadonlyArray<string | null>,
+): Promise<boolean> => {
+  const workspaceId = block.peek()?.workspaceId ?? block.repo.activeWorkspaceId
+  if (workspaceId === null) {
+    await block.setContent(content)
+    return true
+  }
+  const entry = {
+    blockId: block.id,
+    workspaceId,
+    userId: block.repo.user.id,
+    content,
+    bases: [...new Set(bases.filter((base): base is string => base !== null))],
+  }
+  const stored = await writeJournaled(entry, () => block.setContent(content))
+  if (!stored) {
+    showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () =>
+      dropJournaledEditorText(entry))
+  }
+  return stored
 }

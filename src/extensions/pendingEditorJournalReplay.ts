@@ -1,20 +1,22 @@
-/** Writes editor text journaled by a page that closed before storing it
- *  (`@/data/pendingEditorJournal`), once per workspace load, and shows the
- *  user any it does not write. */
+/** Settles editor text journaled by a page that went away before storing it
+ *  (`@/data/pendingEditorJournal`), once per workspace load. It writes the text
+ *  back only without remote sync: with sync, the local block may not have
+ *  received another device's newer text yet, so the text goes to the user. */
 import { dropJournaledEditorText, replayPendingEditorJournal } from '@/data/pendingEditorJournal'
+import { isRemoteSyncActive } from '@/data/repoProvider'
 import { showUnsavedEditorText } from '@/components/unsavedEditorText'
 import { appEffectsFacet, type AppEffect } from './core'
 
-const replayEffect: AppEffect = {
+export const pendingEditorJournalReplayEffect: AppEffect = {
   id: 'core.pending-editor-journal-replay',
   start: async ({repo, workspaceId}) => {
     if (repo.isReadOnly) return
     await replayPendingEditorJournal(repo, workspaceId, entry => showUnsavedEditorText(
       entry.content,
-      'Text typed just before the app closed was not saved: its block may have changed since.',
+      'Text typed just before the app closed was not saved.',
       () => dropJournaledEditorText(entry),
-    ))
+    ), {autoWrite: !isRemoteSyncActive()})
   },
 }
 
-export const pendingEditorJournalReplayExtension = appEffectsFacet.of(replayEffect, {source: 'core'})
+export const pendingEditorJournalReplayExtension = appEffectsFacet.of(pendingEditorJournalReplayEffect, {source: 'core'})
