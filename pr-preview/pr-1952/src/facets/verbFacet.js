@@ -1,1 +1,1 @@
-export{c5 as defineVerbFacet}from"../../chunks/app-DUA3HBGB.js";
+export{l5 as defineVerbFacet}from"../../chunks/app-DzUlFFXC.js";

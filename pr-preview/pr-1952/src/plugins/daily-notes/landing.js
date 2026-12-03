@@ -1,1 +1,1 @@
-export{YN as todayDailyNoteLanding}from"../../../chunks/app-DUA3HBGB.js";
+export{YN as todayDailyNoteLanding}from"../../../chunks/app-DzUlFFXC.js";

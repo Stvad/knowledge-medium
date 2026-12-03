@@ -1,1 +1,1 @@
-export{Ax as updateIndicatorPlugin}from"../../../chunks/app-DUA3HBGB.js";
+export{Ax as updateIndicatorPlugin}from"../../../chunks/app-DzUlFFXC.js";

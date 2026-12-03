@@ -1,1 +1,1 @@
-export{GZ as omnilinerNamespace}from"../../chunks/app-DUA3HBGB.js";
+export{KZ as omnilinerNamespace}from"../../chunks/app-DzUlFFXC.js";

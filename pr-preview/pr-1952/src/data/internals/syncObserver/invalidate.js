@@ -1,1 +1,1 @@
-export{G9 as applySyncInvalidation}from"../../../../chunks/app-DUA3HBGB.js";
+export{K9 as applySyncInvalidation}from"../../../../chunks/app-DzUlFFXC.js";
