@@ -13,7 +13,7 @@ const placements = (values: BlockData[], contents: string[], stored: string[]) =
 
 describe('pendingRowsByPosition', () => {
   it('gives the pending row the last unmatched copy of a member it may hold', () => {
-    expect(placements([readableA, pendingC], ['((target-a))', '((target-c))', '((target-c))'], ['target-a', 'target-c']))
+    expect(placements([readableA, pendingC], ['((target-a))', '((target-c))', '((target-c))'], ['((target-a))', '((target-c))']))
       .toEqual(new Map([[2, pendingC]]))
   })
 
@@ -21,7 +21,7 @@ describe('pendingRowsByPosition', () => {
     // The second stored `target-a` has no row, so `a` is held once, but the
     // only `a` in the write is matched.
     expect(placements([readableA, pendingC], ['((target-a))', '((target-b))', '((target-c))'],
-      ['target-a', 'target-a', 'target-c']))
+      ['((target-a))', '((target-a))', '((target-c))']))
       .toEqual(new Map([[2, pendingC]]))
   })
 })

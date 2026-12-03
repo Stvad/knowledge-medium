@@ -910,9 +910,9 @@ export const encodedPropertyValueToChildContents = (
 ): string[] => {
   const member = memberCodecOf(schema.codec)
   if (member === undefined) return [encodedValueToContent(schema.codec, encoded)]
-  // A writer reaches here past its own decode gate, which a list codec fails
-  // on anything but an array. A stored value read back without one (a synced
-  // cell) can be anything, and this is what refuses it.
+  // Callers reach here only past their own decode gate, which a list codec
+  // fails on anything but an array — so this is a broken-codec assertion, not
+  // a user-reachable path.
   if (!Array.isArray(encoded)) throw new CodecError('array', encoded)
   // `undefined` is ABSENCE to a scalar codec, which renders it as empty
   // content. An array ELEMENT cannot be absent: `JSON.stringify` writes it as
