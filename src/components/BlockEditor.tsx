@@ -22,6 +22,7 @@ import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { registerPendingEditorContent, type PendingEditorText } from '@/data/pendingEditorContent.js'
+import { dropJournaledEditorText, journalEditorText } from '@/data/pendingEditorJournal.js'
 import { DeletedConflictError } from '@/data/api'
 import { showUnsavedEditorText } from '@/components/unsavedEditorText.js'
 
@@ -86,12 +87,13 @@ export const BlockEditor = ({
   // genuinely confirms our write.
   const pushChange = useRef(
     // eslint-disable-next-line react-hooks/refs -- the body runs on debounce fire, not during render
-    debounce((value: string): Promise<void> => {
+    debounce((value: string): Promise<boolean> => {
       pendingContent.current = null
       lastHandedContent.current = value
-      return block.setContent(value).catch((err: unknown) => {
+      return block.setContent(value).then(() => true, (err: unknown) => {
         if (!(err instanceof DeletedConflictError)) throw err
-        showUnsavedEditorText(value, 'This block was deleted before your last edit was saved.')
+        keepRefusedText(block, value)
+        return false
       })
     }, 300),
   ).current
@@ -194,6 +196,7 @@ export const BlockEditor = ({
     // there are no unflushed user keystrokes to lose.
     pushChange.cancel()
     pendingContent.current = null
+    lastHandedContent.current = null
     lastCommittedContent.current = incoming
     lastAdoptedUpdatedAt.current = incomingUpdatedAt
     // pushChange is the per-component-instance debounce captured from
@@ -356,3 +359,16 @@ export const BlockEditor = ({
 }
 
 BlockEditor.displayName = 'BlockEditor'
+
+/** Text a deleted block refused: journaled, so a reload while the user reads
+ *  the toast still has it, until they copy it or close the toast. */
+const keepRefusedText = (block: Block, content: string): void => {
+  const workspaceId = block.repo.activeWorkspaceId
+  const entry = workspaceId === null
+    ? null
+    : {blockId: block.id, workspaceId, userId: block.repo.user.id, content, bases: []}
+  if (entry) journalEditorText(entry)
+  showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () => {
+    if (entry) dropJournaledEditorText(entry)
+  })
+}

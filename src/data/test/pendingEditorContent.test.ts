@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * Pins that text an editor has not stored yet survives the page going away:
- * hiding journals it synchronously, and the next load writes it to its block
- * unless the block changed or went away meanwhile.
+ * hiding journals it synchronously, and the next load writes it to its block,
+ * or hands it to the user when writing it could overwrite newer text.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
@@ -14,15 +14,25 @@ import {
   type PendingEditorText,
 } from '@/data/pendingEditorContent'
 import {
+  dropJournaledEditorText,
+  journalEditorText,
   readPendingEditorJournal,
   replayPendingEditorJournal,
+  type JournaledEditorText,
 } from '@/data/pendingEditorJournal'
 
 const WS = 'ws-1'
 const USER: User = {id: 'user-1', name: 'Alice'}
+const MINUTE = 60_000
 
 const setVisibility = (state: DocumentVisibilityState) =>
   Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state})
+
+/** The journal without its timestamps. */
+const withoutTimestamp = ({blockId, workspaceId, userId, content, bases}: JournaledEditorText): PendingEditorText =>
+  ({blockId, workspaceId, userId, content, bases})
+
+const journaled = (): PendingEditorText[] => readPendingEditorJournal().map(withoutTimestamp)
 
 describe('pending editor text across the page going away', () => {
   let sharedDb: TestDb
@@ -40,6 +50,7 @@ describe('pending editor text across the page going away', () => {
     await repo.tx(async tx => {
       await tx.create({id: 'page', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Page'})
       await tx.create({id: 'b', workspaceId: WS, parentId: 'page', orderKey: 'a0', content: 'stored'})
+      await tx.create({id: 'c', workspaceId: WS, parentId: 'page', orderKey: 'a1', content: 'stored'})
     }, {scope: ChangeScope.BlockDefault, description: 'journal fixture'})
   })
 
@@ -49,54 +60,62 @@ describe('pending editor text across the page going away', () => {
     localStorage.clear()
   })
 
-  const pendingText = (content: string, bases = ['stored']): PendingEditorText =>
-    ({blockId: 'b', workspaceId: WS, userId: USER.id, content, bases})
+  const pendingText = (content: string, bases = ['stored'], blockId = 'b'): PendingEditorText =>
+    ({blockId, workspaceId: WS, userId: USER.id, content, bases})
 
-  /** An editor whose write never settles, as when the page dies under it. */
-  const dyingEditor = (pending: PendingEditorText | null) => {
+  /** An editor whose write settles only when the test says so. */
+  const editorWith = (pending: PendingEditorText | null) => {
     let flushes = 0
+    let settle!: (stored: boolean) => void
     stops.push(registerPendingEditorContent({
-      flush: () => { flushes += 1; return new Promise<void>(() => {}) },
+      flush: () => {
+        flushes += 1
+        return new Promise<boolean>(resolve => { settle = resolve })
+      },
       pending: () => pending,
     }))
-    return {flushes: () => flushes}
+    return {flushes: () => flushes, settle: (stored: boolean) => settle(stored)}
   }
 
   const content = async (id: string) =>
     (await sharedDb.db.get<{content: string}>('SELECT content FROM blocks WHERE id = ?', [id])).content
 
   it('journals pending text on pagehide and starts its write', () => {
-    const editor = dyingEditor(pendingText('stored typed'))
+    const editor = editorWith(pendingText('stored typed'))
     window.dispatchEvent(new Event('pagehide'))
-    expect(readPendingEditorJournal()).toEqual([pendingText('stored typed')])
+    expect(journaled()).toEqual([pendingText('stored typed')])
     expect(editor.flushes()).toBe(1)
   })
 
   it('journals pending text when the page is hidden', () => {
-    dyingEditor(pendingText('stored typed'))
+    editorWith(pendingText('stored typed'))
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(readPendingEditorJournal()).toEqual([])
+    expect(journaled()).toEqual([])
     setVisibility('hidden')
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(readPendingEditorJournal()).toEqual([pendingText('stored typed')])
+    expect(journaled()).toEqual([pendingText('stored typed')])
   })
 
-  it('drops the entry once its write lands', async () => {
-    let land!: () => void
-    stops.push(registerPendingEditorContent({
-      flush: () => new Promise<void>(resolve => { land = resolve }),
-      pending: () => pendingText('stored typed'),
-    }))
+  it('drops the entry once its text is stored', async () => {
+    const editor = editorWith(pendingText('stored typed'))
     window.dispatchEvent(new Event('pagehide'))
-    expect(readPendingEditorJournal()).toHaveLength(1)
-    land()
-    await vi.waitFor(() => expect(readPendingEditorJournal()).toEqual([]))
+    editor.settle(true)
+    await vi.waitFor(() => expect(journaled()).toEqual([]))
+  })
+
+  it('keeps the entry when its write refuses the text', async () => {
+    const editor = editorWith(pendingText('stored typed'))
+    window.dispatchEvent(new Event('pagehide'))
+    editor.settle(false)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(journaled()).toEqual([pendingText('stored typed')])
   })
 
   it('journals nothing for an editor with nothing pending', () => {
-    const editor = dyingEditor(null)
+    const editor = editorWith(null)
     window.dispatchEvent(new Event('pagehide'))
-    expect(readPendingEditorJournal()).toEqual([])
+    expect(journaled()).toEqual([])
     expect(editor.flushes()).toBe(0)
   })
 
@@ -104,7 +123,7 @@ describe('pending editor text across the page going away', () => {
     const stop = registerPendingEditorContent({flush: () => {}, pending: () => pendingText('stored typed')})
     stop()
     window.dispatchEvent(new Event('pagehide'))
-    expect(readPendingEditorJournal()).toEqual([])
+    expect(journaled()).toEqual([])
   })
 
   it('takes its page listeners down with the last editor', () => {
@@ -121,64 +140,109 @@ describe('pending editor text across the page going away', () => {
     }
   })
 
+  describe('the journal', () => {
+    it('keeps each block\'s entry apart, so dropping one leaves the others', () => {
+      journalEditorText(pendingText('b typed'))
+      journalEditorText(pendingText('c typed', ['stored'], 'c'))
+      dropJournaledEditorText(pendingText('b typed'))
+      expect(journaled()).toEqual([pendingText('c typed', ['stored'], 'c')])
+    })
+
+    it('keeps newer text for a block when an older entry for it is dropped', () => {
+      journalEditorText(pendingText('stored typed'))
+      journalEditorText(pendingText('stored typed more'))
+      dropJournaledEditorText(pendingText('stored typed'))
+      expect(journaled()).toEqual([pendingText('stored typed more')])
+    })
+  })
+
   describe('replay on the next load', () => {
-    const journal = (...entries: PendingEditorText[]) => {
-      for (const entry of entries) {
-        const editor = registerPendingEditorContent({flush: () => new Promise<void>(() => {}), pending: () => entry})
-        window.dispatchEvent(new Event('pagehide'))
-        editor()
-      }
+    const replay = async (now?: number) => {
+      const handedBack: JournaledEditorText[] = []
+      await replayPendingEditorJournal(repo, WS, entry => { handedBack.push(entry) }, now)
+      return handedBack.map(withoutTimestamp)
     }
 
-    it('writes the text over the content it was typed on', async () => {
-      journal(pendingText('stored typed'))
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([])
+    it('writes the text over the content it was typed on, outside undo', async () => {
+      journalEditorText(pendingText('stored typed'))
+      const undoTop = repo.undoManager.peekUndo(ChangeScope.BlockDefault)
+      expect(await replay()).toEqual([])
       expect(await content('b')).toBe('stored typed')
-      expect(readPendingEditorJournal()).toEqual([])
+      expect(journaled()).toEqual([])
+      expect(repo.undoManager.peekUndo(ChangeScope.BlockDefault)).toBe(undoTop)
     })
 
     it('accepts the write the editor had in flight as a base', async () => {
       await repo.mutate.setContent({id: 'b', content: 'stored ty'})
-      journal(pendingText('stored typed', ['stored', 'stored ty']))
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([])
+      journalEditorText(pendingText('stored typed', ['stored', 'stored ty']))
+      expect(await replay()).toEqual([])
       expect(await content('b')).toBe('stored typed')
     })
 
-    it('leaves a block that already holds the text alone', async () => {
+    it('drops an entry its block already holds, however old', async () => {
       await repo.mutate.setContent({id: 'b', content: 'stored typed'})
-      journal(pendingText('stored typed'))
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([])
-      expect(readPendingEditorJournal()).toEqual([])
+      journalEditorText(pendingText('stored typed'), 0)
+      expect(await replay(60 * MINUTE)).toEqual([])
+      expect(journaled()).toEqual([])
     })
 
-    it('hands back text whose block changed meanwhile, without overwriting it', async () => {
+    it('hands back text whose block changed meanwhile, and keeps it until it is dropped', async () => {
       await repo.mutate.setContent({id: 'b', content: 'edited elsewhere'})
-      journal(pendingText('stored typed'))
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([pendingText('stored typed')])
+      journalEditorText(pendingText('stored typed'))
+      expect(await replay()).toEqual([pendingText('stored typed')])
       expect(await content('b')).toBe('edited elsewhere')
-      expect(readPendingEditorJournal()).toEqual([])
+      expect(journaled()).toEqual([pendingText('stored typed')])
     })
 
     it('hands back text whose block was deleted', async () => {
       await repo.block('b').delete()
-      journal(pendingText('stored typed'))
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([pendingText('stored typed')])
+      journalEditorText(pendingText('stored typed'))
+      expect(await replay()).toEqual([pendingText('stored typed')])
       expect(await content('b')).toBe('stored')
+    })
+
+    it('hands back old text instead of writing it, since sync may not have brought newer text yet', async () => {
+      journalEditorText(pendingText('stored typed'), 0)
+      expect(await replay(4 * MINUTE)).toEqual([])
+      expect(await content('b')).toBe('stored typed')
+
+      journalEditorText(pendingText('stored typed', ['stored'], 'c'), 0)
+      expect(await replay(6 * MINUTE)).toEqual([pendingText('stored typed', ['stored'], 'c')])
+      expect(await content('c')).toBe('stored')
+    })
+
+    it('hands back an entry whose write fails, and goes on with the rest', async () => {
+      journalEditorText(pendingText('b typed'))
+      journalEditorText(pendingText('c typed', ['stored'], 'c'))
+      const tx = repo.tx.bind(repo)
+      const fails = vi.spyOn(repo, 'tx')
+        .mockImplementationOnce(() => Promise.reject(new Error('write failed')))
+        .mockImplementation(tx)
+      try {
+        const handedBack = await replay()
+        expect(handedBack).toHaveLength(1)
+        const [failed] = handedBack
+        const other = failed.blockId === 'b' ? 'c' : 'b'
+        expect(await content(other)).toBe(`${other} typed`)
+        expect(journaled()).toEqual([failed])
+      } finally {
+        fails.mockRestore()
+      }
     })
 
     it('keeps another user\'s entries for that user', async () => {
       const other = {...pendingText('theirs'), userId: 'user-2'}
-      journal(other)
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([])
+      journalEditorText(other)
+      expect(await replay()).toEqual([])
       expect(await content('b')).toBe('stored')
-      expect(readPendingEditorJournal()).toEqual([other])
+      expect(journaled()).toEqual([other])
     })
 
     it('keeps another workspace\'s entries for that workspace', async () => {
       const other = {...pendingText('elsewhere'), workspaceId: 'ws-2'}
-      journal(other)
-      expect(await replayPendingEditorJournal(repo, WS)).toEqual([])
-      expect(readPendingEditorJournal()).toEqual([other])
+      journalEditorText(other)
+      expect(await replay()).toEqual([])
+      expect(journaled()).toEqual([other])
     })
   })
 })

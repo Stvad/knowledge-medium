@@ -26,30 +26,23 @@
  *  finish before teardown: a reload or tab close kills the transaction it
  *  starts. So hiding also journals the pending text synchronously
  *  (`@/data/pendingEditorJournal`), and the next load writes it. A page that
- *  lives on (a backgrounded app that is not killed) lands its write, and the
- *  entry goes with it.
+ *  lives on (a backgrounded app that is not killed) stores the text, and the
+ *  entry goes with it; text the write refuses keeps its entry.
  *
  *  `flushEditorContent` (`@/editor/contentFlush`) is the per-view flush for
  *  commit points inside an editor, which keep focus where it is. */
 
-import { dropJournaledEditorText, journalEditorText } from './pendingEditorJournal'
+import {
+  dropJournaledEditorText,
+  journalEditorText,
+  type PendingEditorText,
+} from './pendingEditorJournal'
 
-/** Text an editor shows that its block does not store yet. `bases` are the
- *  stored contents it was typed over: what the editor last saw stored, and the
- *  write it has in flight. */
-export interface PendingEditorText {
-  blockId: string
-  workspaceId: string
-  /** Who typed it: only they replay it, on a browser profile shared by two
-   *  accounts of one workspace. */
-  userId: string
-  content: string
-  bases: readonly string[]
-}
+export type { PendingEditorText }
 
 export interface PendingEditorContentSource {
-  /** Start the pending write now; settles once it has. */
-  flush: () => Promise<void> | void
+  /** Start the pending write now; resolves `true` once the text is stored. */
+  flush: () => Promise<boolean> | void
   pending: () => PendingEditorText | null
 }
 
@@ -69,8 +62,9 @@ const journalAndFlush = (): void => each(source => {
   const pending = source.pending()
   if (!pending) return
   journalEditorText(pending)
-  // A write that fails keeps its entry, for the next load to try again.
-  void Promise.resolve(source.flush()).then(() => dropJournaledEditorText(pending), () => {})
+  void Promise.resolve(source.flush()).then(stored => {
+    if (stored === true) dropJournaledEditorText(pending)
+  }, () => {})
 })
 
 const journalIfHidden = (): void => {
