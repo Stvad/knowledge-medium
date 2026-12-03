@@ -1,8 +1,16 @@
 import type { Block } from '@/data/block.js'
 import type { BlockData } from '@/data/api'
 import type { Repo } from '@/data/repo.js'
+import { ChangeScope } from '@/data/api'
 import { showPropertiesProp } from '@/data/properties.js'
+import { deleteSubtreeAnnouncedInTx } from '@/data/subtreeDelete.js'
 import { requestPropertyCreate } from '@/utils/propertyNavigation.js'
+
+/** The one definition of "a scaffold block owns nothing": a parent to hand the
+ *  gesture to, no child of any kind, no property cell. The early check feeds it
+ *  a query read; the deleting tx feeds it a tx read. */
+const isEmptyScaffold = (data: BlockData, hasChildren: boolean): boolean =>
+  data.parentId !== null && !hasChildren && Object.keys(data.properties).length === 0
 
 /** Eligibility half of `convertEmptyChildBlockToProperty`, resolving to the
  *  block's data when the conversion may proceed and `null` when it must not.
@@ -11,7 +19,7 @@ import { requestPropertyCreate } from '@/utils/propertyNavigation.js'
  *  the `::` gesture leaves its first colon in the live doc, and clearing that is
  *  a dispatch the editor's debounced commit persists on its own — a refusal
  *  discovered afterwards could not take it back. The conversion re-runs this
- *  against its own read, so the decision has one definition, not two. */
+ *  against its own tx read, through the same `isEmptyScaffold` rule. */
 export const canConvertEmptyChildBlockToProperty = async (
   block: Block,
   repo: Repo,
@@ -36,30 +44,37 @@ export const canConvertEmptyChildBlockToProperty = async (
   // live, so the visible facade AND the `properties` cell can BOTH look empty
   // while real data hangs off the block. The structural list is what sees it.
   const childIds = await repo.query.childIds({id: block.id, propertyChildren: 'all'}).load()
-  if (childIds.length > 0) return null
 
   // The cell is the other shape property data takes — and the only one in a
   // non-flipped workspace (a child-backed one keeps the cell in sync via
   // PROJECT), so guarding it protects the block in both.
-  if (Object.keys(data.properties).length > 0) return null
-
-  return data
+  return isEmptyScaffold(data, childIds.length > 0) ? data : null
 }
 
 export const convertEmptyChildBlockToProperty = async (
   block: Block,
   repo: Repo,
 ): Promise<boolean> => {
+  // The cheap first refusal. It is a snapshot: a child that syncs in (or
+  // arrives from another tab) after it would be deleted along with the block,
+  // so the delete re-decides inside its own tx.
   const data = await canConvertEmptyChildBlockToProperty(block, repo)
   const parentId = data?.parentId
   if (!parentId) return false
 
-  const parent = repo.block(parentId)
-  await parent.set(showPropertiesProp, true)
+  let deleted = false
+  await repo.tx(async tx => {
+    // Reaping an empty scaffold block the user never saw — not a user-initiated
+    // delete of their content, so the UI deletion guards don't apply.
+    const current = await tx.get(block.id)
+    if (!current || current.deleted || !isEmptyScaffold(current, await tx.hasChildren(block.id))) return
+    await deleteSubtreeAnnouncedInTx(tx, block.id)
+    deleted = true
+  }, {scope: ChangeScope.BlockDefault, description: `convert empty block ${block.id} to a property`})
+  if (!deleted) return false
+
+  // After the delete, so a refused conversion leaves the parent untouched.
+  await repo.block(parentId).set(showPropertiesProp, true)
   requestPropertyCreate({blockId: parentId})
-  // Reaping an empty scaffold block the user never saw — not a user-initiated
-  // delete of their content, so the UI deletion guards don't apply.
-  // eslint-disable-next-line no-restricted-syntax -- programmatic delete: scaffold cleanup
-  await block.delete()
   return true
 }
