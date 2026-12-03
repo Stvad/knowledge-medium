@@ -176,8 +176,11 @@ export const runMaterializePass = async (
     let upserted = fixtureWindow
     let maxSeq: number | null = null
     if (options.consumeQueue) {
-      const queued = await db.getAll<{seq: number; id: string}>(
-        'SELECT seq, id FROM blocks_synced_changes ORDER BY seq LIMIT ?', [windowSize])
+      const queued = await db.getAll<{seq: number; id: string; op: string}>(
+        'SELECT seq, id, op FROM blocks_synced_changes ORDER BY seq LIMIT ?', [windowSize])
+      // The fixture only inserts, so each id is queued once as an upsert and the
+      // drain's per-id collapse has nothing to do.
+      if (queued.some(row => row.op !== 'upsert')) throw new Error('consumeQueue expects an insert-only queue')
       upserted = queued.map(row => row.id)
       maxSeq = queued[queued.length - 1]?.seq ?? null
     }

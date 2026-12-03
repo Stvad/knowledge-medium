@@ -167,8 +167,8 @@ export interface MaterializeTimings {
   readonly readMs: number
   /** Gate decisions and decryption of the rows that passed them. */
   readonly decodeMs: number
-  /** The write transaction: lock wait, re-gate reads, upserts with their
-   *  triggers, reference derivation, flag writes, commit. 0 when the pass had
+  /** The write transaction: lock wait, re-gate reads, flag writes, upserts
+   *  with their triggers, reference derivation, commit. 0 when the pass had
    *  nothing to write. */
   readonly writeMs: number
 }
@@ -291,10 +291,8 @@ const readPendingUploadIds = async (db: RowsReader): Promise<Set<string>> => {
   return new Set(rows.map(row => row.id))
 }
 
-interface StagedNow {
-  readonly row: BlockRow
+interface StagedNow extends StagingRead {
   readonly needsApply: boolean
-  readonly rowid: number
 }
 
 /** The staged rows now at the `rowids` Phase 1 read, by id, read INSIDE the
@@ -302,11 +300,11 @@ interface StagedNow {
  *
  *  By rowid, not by id: a window's rows sit together in `blocks_synced` (they
  *  arrived together), so this walks a few table pages instead of probing the
- *  id index once per row. A row replaced or removed since Phase 1 is not at
- *  its old rowid (PowerSync's put is a REPLACE, which re-inserts), so its id is
- *  absent here — the same answer a changed row gets from `syncedColumnsEqual`.
- *  A rowid that SQLite gave to another row meanwhile answers for that row's
- *  id, truthfully. */
+ *  id index once per row. Each rowid answers for the row found there, by that
+ *  row's own id: a row replaced since Phase 1 (PowerSync's put is a REPLACE,
+ *  which re-inserts) is either absent or found at another window rowid, and
+ *  `syncedColumnsEqual` then decides it by content. An unchanged re-delivery
+ *  that moved outside the window is left to its own queue entry. */
 const readStagedNow = async (
   db: RowsReader, rowids: readonly number[], chunkSize: number,
 ): Promise<Map<string, StagedNow>> => {
@@ -376,7 +374,7 @@ export const materializeStagingRows = async (
   const skippedStale: string[] = []
   const quarantined: string[] = []
   /** One entry per staged version this pass judged — see {@link FlagDecision}.
-   *  Written back at the end of the write tx, in BOTH directions: the flag is
+   *  Written back in the write tx, before the upserts, in BOTH directions: the flag is
    *  the drain's latest decision, not a one-way ratchet. Clear-only would mean
    *  a row it once ruled invisible (a tombstone whose local counterpart was
    *  also gone) stays cleared after the local row comes back, with nothing that
