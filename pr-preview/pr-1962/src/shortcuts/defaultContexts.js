@@ -1,0 +1,1 @@
+export{KB as defaultActionContextConfigs}from"../../chunks/app-DOpb44FL.js";

@@ -1,0 +1,1 @@
+export{oa as interactionMetricsPlugin}from"../../../chunks/app-DOpb44FL.js";

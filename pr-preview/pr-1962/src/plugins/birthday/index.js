@@ -1,0 +1,1 @@
+export{or as birthdayPlugin}from"../../../chunks/app-DOpb44FL.js";

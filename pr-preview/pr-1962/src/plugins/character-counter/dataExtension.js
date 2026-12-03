@@ -1,0 +1,1 @@
+export{L3 as characterCounterDataExtension}from"../../../chunks/app-DOpb44FL.js";

@@ -1,0 +1,1 @@
+export{cK as typePropertyGroups}from"../../chunks/app-DOpb44FL.js";

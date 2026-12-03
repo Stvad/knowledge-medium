@@ -1,0 +1,1 @@
+export{FS as usePlaceSearch}from"../../../chunks/app-DOpb44FL.js";

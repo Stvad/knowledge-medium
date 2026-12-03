@@ -1,0 +1,1 @@
+export{CU as useShortcutSurfaceActivations}from"../../chunks/app-DOpb44FL.js";

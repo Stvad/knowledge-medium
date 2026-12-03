@@ -1,0 +1,1 @@
+export{KI as TypeChip}from"../../../chunks/app-DOpb44FL.js";

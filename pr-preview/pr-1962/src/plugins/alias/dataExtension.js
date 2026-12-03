@@ -1,0 +1,1 @@
+export{w8 as aliasDataExtension}from"../../../chunks/app-DOpb44FL.js";

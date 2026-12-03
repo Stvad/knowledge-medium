@@ -1,0 +1,1 @@
+export{hL as editorAutocompleteExtension}from"../../chunks/app-DOpb44FL.js";

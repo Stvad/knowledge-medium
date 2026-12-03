@@ -1,0 +1,1 @@
+export{ek as MobileBottomNavButton}from"../../../chunks/app-DOpb44FL.js";

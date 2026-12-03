@@ -1,0 +1,1 @@
+export{ont as Block,snt as requireLoadedBlock}from"../../chunks/app-DOpb44FL.js";

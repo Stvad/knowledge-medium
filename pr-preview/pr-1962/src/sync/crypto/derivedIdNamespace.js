@@ -1,0 +1,1 @@
+export{dmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DOpb44FL.js";

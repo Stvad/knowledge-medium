@@ -1,0 +1,1 @@
+export{Bz as MarkdownImage}from"../../chunks/app-DOpb44FL.js";

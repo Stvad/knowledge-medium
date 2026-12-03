@@ -1,0 +1,1 @@
+export{IW as downloadBlob}from"../../chunks/app-DOpb44FL.js";

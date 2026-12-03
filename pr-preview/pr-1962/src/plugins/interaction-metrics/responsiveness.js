@@ -1,0 +1,1 @@
+export{ua as ResponsivenessTotals,da as SLOW_MS,fa as observeResponsiveness}from"../../../chunks/app-DOpb44FL.js";
