@@ -1,1 +1,1 @@
-export{zP as resolveStructuralEditPolicy,BP as structuralEditPolicyForBlock}from"../../chunks/app-DYrnuTOU.js";
+export{VB as indentDrawnBlock,HB as memberMergePlacement,UB as moveDrawnBlock,WB as outdentDrawnBlock,GB as refusesMerge}from"../../chunks/app-0BLdVzSq.js";

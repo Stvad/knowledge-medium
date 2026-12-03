@@ -1,1 +1,1 @@
-export{Ib as Wikilink}from"../../../../../chunks/app-DYrnuTOU.js";
+export{JS as Wikilink}from"../../../../../chunks/app-0BLdVzSq.js";

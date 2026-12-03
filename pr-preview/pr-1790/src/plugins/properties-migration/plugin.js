@@ -1,1 +1,1 @@
-export{qo as propertiesMigrationPlugin}from"../../../chunks/app-DYrnuTOU.js";
+export{Vc as propertiesMigrationPlugin}from"../../../chunks/app-0BLdVzSq.js";

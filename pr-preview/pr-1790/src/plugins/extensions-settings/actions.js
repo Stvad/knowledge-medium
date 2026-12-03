@@ -1,1 +1,1 @@
-export{ii as openExtensionsSettingsAction}from"../../../chunks/app-DYrnuTOU.js";
+export{$r as openExtensionsSettingsAction}from"../../../chunks/app-0BLdVzSq.js";

@@ -1,0 +1,1 @@
+export{IB as insertDrawnBlock}from"../../chunks/app-0BLdVzSq.js";

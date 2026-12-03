@@ -1,1 +1,1 @@
-export{HM as COMMAND_PALETTE_ACTION_ID,UM as COMMAND_PALETTE_CONTEXT,WM as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,GM as commandPaletteActionContext}from"../../../chunks/app-DYrnuTOU.js";
+export{WF as COMMAND_PALETTE_ACTION_ID,GF as COMMAND_PALETTE_CONTEXT,KF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,qF as commandPaletteActionContext}from"../../../chunks/app-0BLdVzSq.js";

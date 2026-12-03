@@ -1,1 +1,1 @@
-export{tR as BULK_DELETE_CONFIRM_THRESHOLD,nR as deleteBlockThroughUi,rR as deleteBlocksThroughUi,iR as ensureDeletableThroughUi}from"../../chunks/app-DYrnuTOU.js";
+export{jV as BULK_DELETE_CONFIRM_THRESHOLD,MV as deleteAtOccurrenceThroughUi,NV as deleteBlockThroughUi,PV as deleteBlocksThroughUi,FV as ensureDeletableThroughUi}from"../../chunks/app-0BLdVzSq.js";
