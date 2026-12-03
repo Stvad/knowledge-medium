@@ -17,11 +17,7 @@ const DAILY_NOTE_DATE_JSON_PATH = `$."${dailyNoteDateProp.name}"`
  *  here.
  *
  *  `dailyNoteDateProp` is written at daily-note creation
- *  (`getOrCreateDailyNote`); pre-existing rows are filled by the
- *  workspace-scoped `dailyNoteDateBackfill` (see `backfill.ts`), which
- *  runs through `repo.tx` so the derived property uploads. (The original
- *  cold-start backfill was a raw `UPDATE blocks` that touched every
- *  workspace AND never synced — see backfill.ts for that history.) */
+ *  (`getOrCreateDailyNote`, `ensureDailyNoteTarget`). */
 const CREATE_DAILY_NOTE_DATE_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_blocks_daily_note_date
   ON blocks (json_extract(properties_json, '${DAILY_NOTE_DATE_JSON_PATH}'))

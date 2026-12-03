@@ -101,6 +101,8 @@ The CLI exposes both *local* commands (pairing, profile management) and *bridge*
 
 `get-block`, `subtree`, `backlinks`, `grouped-backlinks` (and `search --under`) take a block `<ref>`: its id (views print it after `^`), a page name, or a date (`today`, `yesterday`, `2026-06-18`) for that day's daily note. The read verbs' output is bounded text by default (truncation is marked, and a cut-off list says where to continue). `--json` prints the same bounded view as structured JSON; `--raw` sends the stored, unbounded command instead (`get-block`, `subtree`, `backlinks`, `grouped-backlinks`) and prints its JSON; the stored `search` (whole rows) is `kmagent raw '{"type":"search",…}'`. Each takes `--workspace <id>` (see [Workspaces](#workspaces)).
 
+In `--json`, a ref property lists its refs as `refs: [{id, value?, properties?}]`. `value` is what the target stands for when its type declares one: a ref to a daily note reads as its day (`"2026-11-30"`). `--target-properties <name>` (repeat it for more, at most 10; MCP `targetProperties`; needs `--json`) reads those properties off each target into `properties`, hidden ones included: `--target-properties status` on a ref to a project gives `properties: {status: "active"}`. Both are display strings, formatted and cut like a property line's `value` (one line, at most 300 characters, refs as `^id`), and absent when the target has none, is deleted, or is in another workspace.
+
 Run `kmagent <command> --help` for per-command details or `kmagent --help` for the full menu.
 
 **`kmagent sql` and synced tables:** a raw `INSERT`/`UPDATE`/`DELETE` against `blocks`, `workspaces`, or `workspace_members` bypasses `repo.tx` — it leaves `tx_context.source = NULL` (the row never uploads to the server or other clients), skips contributor selection and attribution, and skips the kernel's post-commit derivations (block_types, reference normalization, property projection), so derived state goes stale. `kmagent sql` refuses such writes by default and names the offending table in the error. Prefer `create-block` / `update-block` (which go through `repo.tx`) for a normal write. If you genuinely need a raw statement against one of these tables, pass `--allow-synced-write` (or `{allowSyncedWrite: true}` on a `kmagent raw` body) to opt in for that one call.
@@ -291,6 +293,10 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 ```
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
+
+### Upgrade to 0.16.0
+
+The JSON views (`--json`, MCP `format: "json"`) replace a ref property's `refIds: [id]` with `refs: [{id, value?, properties?}]`; read `refs[].id` where you read `refIds`. New `--target-properties` / `targetProperties` on every view. The values come from the app, so they appear once the app tab runs a build with this change; an older one sends `refIds` and ignores the option. Restart MCP clients to see the new argument.
 
 ### Upgrade to 0.15.1
 

@@ -757,7 +757,7 @@ describe('structural edge cases', () => {
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const titleQuery = getAll.mock.calls.find(call => /, 400\) AS content/.test(call[0]))
     getAll.mockRestore()
-    expect(JSON.parse(titleQuery![1]![0] as string)).toHaveLength(20)
+    expect(JSON.parse(titleQuery![1]!.at(-1) as string)).toHaveLength(20)
     const value = out.properties.find(property => property.name === 'groupWith')!.value
     const [, shown, rest] = value.match(/^((?:\[\[r\d+\]\] \^[0-9a-f-]{36}, )+)…\+(\d+) more$/)!
     expect(shown.split(', ').length - 1 + Number(rest)).toBe(25)
@@ -793,7 +793,7 @@ describe('structural edge cases', () => {
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const line = out.properties.find(property => property.name === 'groupWith')!
     expect(line.value).toBe(`[[Target]] ^${target}`)
-    expect(line.refIds).toEqual([target])
+    expect(line.refs?.map(ref => ref.id)).toEqual([target])
   })
 
   it('gives JSON the exact ids of a ref property, which the text bounds', async () => {
@@ -804,7 +804,7 @@ describe('structural edge cases', () => {
     await create({id: holder, content: 'holder', properties: {groupWith: [target, dangling]}})
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const line = out.properties.find(property => property.name === 'groupWith')!
-    expect(line.refIds).toEqual([target, dangling])
+    expect(line.refs?.map(ref => ref.id)).toEqual([target, dangling])
     expect(line.value).toMatch(new RegExp(`^\\[\\[Target\\]\\] \\^${target}, \\(\\(dangling-z+…\\)\\)$`))
   })
 

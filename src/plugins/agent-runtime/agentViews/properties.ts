@@ -2,19 +2,39 @@ import type { Repo } from '@/data/repo'
 import type { AnyPropertySchema, BlockData } from '@/data/api'
 import { decodeRefId, decodeRefListIds, isRefCodec, isRefListCodec, memberCodecOf } from '@/data/api/codecs.js'
 import { aliasesProp, typesProp } from '@/data/properties.js'
+import { refTargetValuePropertiesFacet } from '@/data/facets.js'
+import { jsonPathForProperty } from '@/data/internals/typedBlockQuery.js'
 import { isPropertyPanelHiddenProperty } from '@/components/propertyPanel/visibility.js'
 import { boundDisplayId, idMark } from './displayIds.ts'
 import { boundLabels, charBoundary, clipLine, ellipsize, firstAliasSql, formatCount, oneLine, textHeadSql } from './text.ts'
+
+/** One ref of a ref property, as JSON gives it. Target values are display
+ *  strings, formatted and bounded like a property line's `value`. */
+export interface RefEntry {
+  /** The target id, exactly as stored. */
+  id: string
+  /** The value the target stands for — a daily note's day — when its type
+   *  contributes one (`refTargetValuePropertiesFacet`) and it holds it. Absent
+   *  for any other target, a deleted one, or one in another workspace. */
+  value?: string
+  /** The requested `targetProperties` the target holds; absent when it holds none. */
+  properties?: Record<string, string>
+}
 
 export interface PropertyLine {
   name: string
   /** One-line display form: refs as `[[Title]] ^id`, dates as ISO, lists
    *  joined, structured values summarized. */
   value: string
-  /** A ref property's target ids, exactly as stored, for the refs it titles
-   *  (the first {@link MAX_REFS}, whether or not `value` had room to name
-   *  them). The display form bounds ids; this does not. */
-  refIds?: string[]
+  /** A ref property's refs, for the ones it titles (the first
+   *  {@link MAX_REFS}, whether or not `value` had room to name them). The
+   *  display form bounds ids; this does not. */
+  refs?: RefEntry[]
+}
+
+export interface TargetPropertiesParam {
+  /** Properties read off each ref's target into `RefEntry.properties`. */
+  targetProperties?: readonly string[]
 }
 
 export interface PropertyView {
@@ -173,30 +193,51 @@ export interface PropertyRenderer {
   typeLabels(block: BlockData): string[]
 }
 
-/** What a ref's title needs, projected at the database: the first alias and
- *  a bounded head of the content, never a whole (possibly huge) row. */
-const TITLE_ROWS_SQL = `
+/** What a ref's target needs, projected at the database: the first alias and
+ *  a bounded head of the content, never a whole (possibly huge) row; then which
+ *  of the value types it carries, and each of `names` as its JSON type and
+ *  value. A named property is read whole: the caller chose it. Parameters: the
+ *  value types, a path per column, then the ref ids. */
+const targetRowsSql = (names: readonly string[]): string => `
   SELECT b.id AS id, b.workspace_id AS workspace_id,
          ${firstAliasSql('b.properties_json', 400)} AS alias,
-         ${textHeadSql('b.content', 400)} AS content
+         ${textHeadSql('b.content', 400)} AS content,
+         (SELECT json_group_array(t.type) FROM block_types t
+           WHERE t.block_id = b.id AND t.type IN (SELECT value FROM json_each(?))) AS value_types
+         ${names.map((_, index) =>
+           `, json_type(b.properties_json, ?) AS type_${index}, json_extract(b.properties_json, ?) AS value_${index}`,
+         ).join('')}
     FROM json_each(?) j JOIN blocks b ON b.id = j.value
    WHERE b.deleted = 0
 `
+
+/** A `json_extract` cell back to the JSON value it was: SQLite hands an
+ *  array or object over as its text, and `true`/`false` as 1/0. */
+const jsonCell = (type: unknown, value: unknown): unknown => {
+  if (type === 'array' || type === 'object') return typeof value === 'string' ? JSON.parse(value) : value
+  if (type === 'true') return true
+  if (type === 'false') return false
+  return value
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Bind a renderer for a batch of blocks. Per block it picks the properties
  *  it can show — visible ones, plain names first, at most
  *  {@link MAX_PROPERTIES} — and decodes only those through the registry, then
- *  loads the titles of their referenced blocks in one query, so a ref renders
- *  as `[[Title]]` or quoted content, then its `^id`. A huge bag costs its names, not its decoding (a cost
+ *  loads their referenced blocks in one query, so a ref renders
+ *  as `[[Title]]` or quoted content, then its `^id`, and JSON carries each
+ *  target's value and requested properties. A huge bag costs its names, not its decoding (a cost
  *  bound: decoding everything would render the same). Visibility
  *  is the property panel's rule (`isPropertyPanelHiddenProperty`), so an
- *  agent sees what the user sees. */
+ *  agent sees what the user sees; a target property the caller names is read
+ *  even when hidden, since naming it is the ask. */
 export const createPropertyRenderer = async (
   repo: Repo,
+  workspaceId: string,
   blocks: readonly BlockData[],
   detail: PropertyDetail | 'none',
+  {targetProperties = []}: TargetPropertiesParam = {},
 ): Promise<PropertyRenderer> => {
   // Only what the detail can show is prepared: brief inlines the first few
   // plain names, full the first MAX_PROPERTIES, none nothing (type labels
@@ -248,33 +289,61 @@ export const createPropertyRenderer = async (
     preparedByBlock.set(block.id, {shown, omitted: visible.length - shown.length - blank, hidden})
   }
 
-  interface Title {
+  // Facet order decides between two value types one target carries.
+  const valueProperties = [...(repo.facetRuntime?.read(refTargetValuePropertiesFacet, workspaceId).values() ?? [])]
+  const names = [...new Set([...valueProperties.map(({property}) => property), ...targetProperties])]
+
+  interface Target {
     workspaceId: string
     /** The page's first alias, or null for a block that has none. */
     alias: string | null
     content: string
+    /** Which value-contributing types it carries. */
+    valueTypes: ReadonlySet<string>
+    /** Each of `names` it holds, as stored. */
+    values: ReadonlyMap<string, unknown>
   }
-  const titles = new Map<string, Title>()
+  const targets = new Map<string, Target>()
   if (refIds.size > 0) {
-    const rows = await repo.db.getAll<{id: string, workspace_id: string, alias: unknown, content: string | null}>(
-      TITLE_ROWS_SQL,
-      [JSON.stringify([...refIds])],
-    )
+    const params: unknown[] = [
+      JSON.stringify(valueProperties.map(({targetType}) => targetType)),
+      ...names.flatMap(name => [jsonPathForProperty(name), jsonPathForProperty(name)]),
+      JSON.stringify([...refIds]),
+    ]
+    const rows = await repo.db.getAll<Record<string, unknown>>(targetRowsSql(names), params)
     for (const row of rows) {
       const alias = typeof row.alias === 'string' ? oneLine(row.alias) : ''
-      titles.set(row.id, {workspaceId: row.workspace_id, alias: alias || null, content: oneLine(row.content ?? '')})
+      const values = new Map<string, unknown>()
+      names.forEach((name, index) => {
+        const type = row[`type_${index}`]
+        if (typeof type === 'string' && type !== 'null') values.set(name, jsonCell(type, row[`value_${index}`]))
+      })
+      const valueTypes = typeof row.value_types === 'string' ? JSON.parse(row.value_types) as string[] : []
+      targets.set(row.id as string, {
+        workspaceId: row.workspace_id as string,
+        alias: alias || null,
+        content: oneLine(typeof row.content === 'string' ? row.content : ''),
+        valueTypes: new Set(valueTypes),
+        values,
+      })
     }
+  }
+
+  /** References resolve within a workspace, so another workspace's block is
+   *  no target here, as everywhere else. */
+  const targetIn = (id: string, ownerWorkspaceId: string): Target | undefined => {
+    const target = targets.get(id)
+    return target?.workspaceId === ownerWorkspaceId ? target : undefined
   }
 
   // A ref reads as its page's [[alias]] or its block's quoted content, then
   // its id. The id is what addresses the target —
   // content names nothing, and an alias two pages claim names the older one —
-  // so the label gives way to it, never the reverse. References resolve within
-  // a workspace, so another workspace's block stays a dangling ((id)) here, as
-  // it is everywhere else.
-  const refText = (id: string, workspaceId: string, budget: number): string => {
-    const title = titles.get(id)
-    if (title?.workspaceId !== workspaceId) return `((${boundDisplayId(id)}))`
+  // so the label gives way to it, never the reverse. A ref with no target stays
+  // a dangling ((id)).
+  const refText = (id: string, ownerWorkspaceId: string, budget: number): string => {
+    const title = targetIn(id, ownerWorkspaceId)
+    if (!title) return `((${boundDisplayId(id)}))`
     const mark = idMark(id)
     const label = title.alias ?? title.content
     if (!label) return mark
@@ -282,6 +351,36 @@ export const createPropertyRenderer = async (
     const room = budget - mark.length - 1 - open.length - close.length
     if (room < MIN_REF_LABEL) return mark
     return `${open}${ellipsize(label, room)}${close} ${mark}`
+  }
+
+  /** A target's stored property as a property line would show it, or null when blank. */
+  const targetText = (name: string, raw: unknown): string | null => {
+    const decoded = decodeProperty(schemas.get(name), raw)
+    const text = decoded.kind === 'refs'
+      ? formatValue(decoded.ids.slice(0, MAX_REFS).map(idMark), FULL_VALUE_CHARS, 0, decoded.total)
+      : formatValue(decoded.value, FULL_VALUE_CHARS, 0, decoded.total)
+    return text === '' ? null : clipLine(text, FULL_VALUE_CHARS).text
+  }
+
+  const refEntry = (id: string, ownerWorkspaceId: string): RefEntry => {
+    const target = targetIn(id, ownerWorkspaceId)
+    if (!target) return {id}
+    const entry: RefEntry = {id}
+    for (const {targetType, property} of valueProperties) {
+      if (!target.valueTypes.has(targetType) || !target.values.has(property)) continue
+      const value = targetText(property, target.values.get(property))
+      if (value !== null) {
+        entry.value = value
+        break
+      }
+    }
+    const properties: Record<string, string> = {}
+    for (const name of targetProperties) {
+      const value = target.values.has(name) ? targetText(name, target.values.get(name)) : null
+      if (value !== null) properties[name] = value
+    }
+    if (Object.keys(properties).length > 0) entry.properties = properties
+    return entry
   }
 
   const display = (decoded: Decoded, block: BlockData, name: string, budget: number): string => {
@@ -319,7 +418,7 @@ export const createPropertyRenderer = async (
         visible.push({
           name: clipLine(name, NAME_CHARS).text,
           value: clipLine(value, maxChars).text,
-          ...(decoded.kind === 'refs' ? {refIds: decoded.ids.slice(0, MAX_REFS)} : {}),
+          ...(decoded.kind === 'refs' ? {refs: decoded.ids.slice(0, MAX_REFS).map(id => refEntry(id, block.workspaceId))} : {}),
         })
       }
       const hidden = prepared.hidden
