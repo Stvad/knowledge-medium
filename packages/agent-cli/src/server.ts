@@ -989,7 +989,8 @@ if (process.argv.includes('--exit-on-stdin-close')) {
   process.stdin.on('end', exit).on('error', exit).resume()
 }
 
-// No request may take the process down: a rejection here is answered, not left unhandled.
+// Defence in depth: no request may take the process down. Covers what the handler's
+// own catch cannot, such as its sendJson throwing once headers were already sent.
 const server = http.createServer((request, response) => {
   handleRequest(request, response).catch((error: unknown) => {
     console.error('Unhandled bridge request error', error)

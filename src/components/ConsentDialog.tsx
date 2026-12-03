@@ -76,7 +76,8 @@ export const ConsentDialog = ({
 
   return (
     <Dialog open onOpenChange={next => { if (!next) onCancel() }}>
-      <DialogContent hideOverlay={hideOverlay} className={contentClassName}>
+      {/* An outside tap is no choice: only Cancel, Escape or the corner close decline. */}
+      <DialogContent hideOverlay={hideOverlay} className={contentClassName} onInteractOutside={event => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

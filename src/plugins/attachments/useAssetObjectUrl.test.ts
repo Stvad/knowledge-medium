@@ -79,6 +79,10 @@ describe('useAssetObjectUrl', () => {
         expect(await blobTypeFor(mime)).toBe('application/octet-stream')
       })
 
+    it('types a malformed audio subtype as opaque bytes', async () => {
+      expect(await blobTypeFor(`audio/x${String.fromCharCode(0x7f)}`)).toBe('application/octet-stream')
+    })
+
     it.each(['image/jpeg', 'image/webp', 'audio/mpeg', 'application/pdf'])(
       'keeps the declared type for %s, which renders inert', async (mime) => {
         expect(await blobTypeFor(mime)).toBe(mime)

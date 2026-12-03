@@ -136,6 +136,7 @@ describe('consumeAppIntent', () => {
     expect(dailyChildren).toHaveLength(1)
     expect(env.repo.block(dailyChildren[0]).peek()?.content).toBe('')
     expect(window.location.search).toBe('')
+    expect(acceptShare).not.toHaveBeenCalled()
   })
 
   it('on share intent appends a block prefilled with shared content and lands cursor at the end', async () => {
@@ -172,14 +173,6 @@ describe('consumeAppIntent', () => {
     expect(decline).toHaveBeenCalledWith('From elsewhere')
     expect(await childIdsOf(env.repo, daily.id)).toHaveLength(0)
     expect(window.location.search).toBe('')
-  })
-
-  it('does not ask before an empty new-daily-block', async () => {
-    await seedLandingLayout().then(({layoutSession}) => {
-      setLocationSearch('?intent=new-daily-block')
-      return consumeAppIntent(env.repo, layoutSession, acceptShare)
-    })
-    expect(acceptShare).not.toHaveBeenCalled()
   })
 
   it('treats raw share fields without intent= as a share', async () => {
@@ -250,5 +243,7 @@ describe('consumeAppIntent', () => {
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(0)
     expect(window.location.search).toBe(sharedQuery)
+    // Nothing could be written, so the user is not asked.
+    expect(acceptShare).not.toHaveBeenCalled()
   })
 })

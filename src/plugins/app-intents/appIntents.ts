@@ -33,6 +33,7 @@ import type { Block } from '@/data/block'
 import type { Repo } from '@/data/repo'
 import {
   appendTodayDailyBlockInStack,
+  canAppendTodayDailyBlock,
   OPEN_DAILY_NOTE_PICKER_ACTION_ID,
 } from '@/plugins/daily-notes'
 import { QUICK_FIND_ACTION_ID } from '@/plugins/quick-find'
@@ -136,9 +137,8 @@ export const consumeAppIntent = async (
   // silently drop the shared payload with no way to recover.
   consumed = true
 
-  // UI-only intents — fire-and-forget window events that the
-  // matching app mounts listen for. No data to lose, so we strip
-  // the URL params unconditionally.
+  // UI-only intents run their registered action. No data to lose,
+  // so we strip the URL params unconditionally.
   if (isOpenPicker) {
     runAppIntentAction(OPEN_DAILY_NOTE_PICKER_ACTION_ID)
     stripIntentParams()
@@ -151,7 +151,9 @@ export const consumeAppIntent = async (
   }
 
   const content = isShare ? formatSharedContent(title, text, sharedUrl) : undefined
-  if (content !== undefined && !await confirmSharedContent(content)) {
+  // Asked only when the write can happen; otherwise the dispatch below no-ops and
+  // leaves the params for a retry.
+  if (content !== undefined && canAppendTodayDailyBlock(repo) && !await confirmSharedContent(content)) {
     stripIntentParams()
     return
   }

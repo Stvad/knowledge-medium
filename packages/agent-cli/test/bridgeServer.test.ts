@@ -133,6 +133,25 @@ describe('agent runtime bridge', () => {
     expect(health.ok).toBe(true)
   })
 
+  it('keeps the bridge secret out of what it prints (its log)', async () => {
+    const port = await pickPort()
+    const spec = bridgeSpawnSpec(port, {AGENT_RUNTIME_BRIDGE_SECRET: bridgeSecret})
+    const proc = spawn(process.execPath, spec.args, {
+      env: {...process.env, ...spec.env},
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let printed = ''
+    proc.stdout.on('data', chunk => { printed += chunk.toString() })
+    try {
+      // The pairing hint is the last startup line, printed after listening.
+      await vi.waitFor(() => expect(printed).toMatch(/Pair/), {timeout: 5_000})
+      expect(printed).not.toContain(bridgeSecret)
+    } finally {
+      proc.kill('SIGKILL')
+      await new Promise(resolve => proc.once('exit', resolve))
+    }
+  }, 20_000)
+
   it('requires the bridge secret for client registration', async () => {
     const response = await fetch(`${baseUrl}/runtime/clients/alice-tab`, {
       method: 'POST',

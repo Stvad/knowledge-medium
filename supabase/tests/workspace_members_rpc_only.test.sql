@@ -11,7 +11,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 
-SELECT plan(5);
+SELECT plan(9);
 
 CREATE TEMP TABLE members_rpc_only_ctx AS
 SELECT
@@ -67,11 +67,17 @@ SELECT is(
   'the owner cannot add a user to their workspace by a direct insert'
 );
 
-SELECT pg_temp.outcome_as('authenticated', (SELECT owner_id FROM members_rpc_only_ctx),
-  format('UPDATE public.workspace_members SET role = %L WHERE workspace_id = %L AND user_id = %L',
-    'viewer',
-    (SELECT workspace_id FROM members_rpc_only_ctx),
-    (SELECT editor_id FROM members_rpc_only_ctx)));
+-- With no UPDATE or DELETE policy, RLS filters every row: the statement succeeds
+-- and touches nothing.
+SELECT is(
+  pg_temp.outcome_as('authenticated', (SELECT owner_id FROM members_rpc_only_ctx),
+    format('UPDATE public.workspace_members SET role = %L WHERE workspace_id = %L AND user_id = %L',
+      'viewer',
+      (SELECT workspace_id FROM members_rpc_only_ctx),
+      (SELECT editor_id FROM members_rpc_only_ctx))),
+  'ok',
+  'a direct update of a member row runs without error'
+);
 SELECT is(
   (SELECT role FROM public.workspace_members m, members_rpc_only_ctx c
    WHERE m.workspace_id = c.workspace_id AND m.user_id = c.editor_id),
@@ -79,10 +85,14 @@ SELECT is(
   'a direct update of a member row changes nothing'
 );
 
-SELECT pg_temp.outcome_as('authenticated', (SELECT owner_id FROM members_rpc_only_ctx),
-  format('DELETE FROM public.workspace_members WHERE workspace_id = %L AND user_id = %L',
-    (SELECT workspace_id FROM members_rpc_only_ctx),
-    (SELECT editor_id FROM members_rpc_only_ctx)));
+SELECT is(
+  pg_temp.outcome_as('authenticated', (SELECT owner_id FROM members_rpc_only_ctx),
+    format('DELETE FROM public.workspace_members WHERE workspace_id = %L AND user_id = %L',
+      (SELECT workspace_id FROM members_rpc_only_ctx),
+      (SELECT editor_id FROM members_rpc_only_ctx))),
+  'ok',
+  'a direct delete of a member row runs without error'
+);
 SELECT is(
   (SELECT count(*)::int FROM public.workspace_members m, members_rpc_only_ctx c
    WHERE m.workspace_id = c.workspace_id AND m.user_id = c.editor_id),
@@ -98,6 +108,13 @@ SELECT is(
       (SELECT editor_id FROM members_rpc_only_ctx),
       'viewer')),
   'ok',
+  'update_workspace_member_role runs'
+);
+
+SELECT is(
+  (SELECT role FROM public.workspace_members m, members_rpc_only_ctx c
+   WHERE m.workspace_id = c.workspace_id AND m.user_id = c.editor_id),
+  'viewer',
   'update_workspace_member_role still changes a role'
 );
 
@@ -107,6 +124,13 @@ SELECT is(
       (SELECT workspace_id FROM members_rpc_only_ctx),
       (SELECT editor_id FROM members_rpc_only_ctx))),
   'ok',
+  'remove_workspace_member runs'
+);
+
+SELECT is(
+  (SELECT count(*)::int FROM public.workspace_members m, members_rpc_only_ctx c
+   WHERE m.workspace_id = c.workspace_id AND m.user_id = c.editor_id),
+  0,
   'remove_workspace_member still removes a member'
 );
 

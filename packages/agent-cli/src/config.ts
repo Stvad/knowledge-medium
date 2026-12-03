@@ -108,7 +108,8 @@ export const openBridgeLog = async (): Promise<fs.FileHandle> => {
   const logPath = bridgeLogPath()
   await fs.mkdir(path.dirname(logPath), {recursive: true})
   const handle = await fs.open(logPath, 'a', 0o600)
-  await handle.chmod(0o600)
+  // A device such as /dev/null is not ours to chmod.
+  if ((await handle.stat()).isFile()) await handle.chmod(0o600)
   return handle
 }
 

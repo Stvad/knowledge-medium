@@ -29,13 +29,20 @@ describe('approveExtensionHere', () => {
 
   // The source is synced, so any member of the workspace may have written it:
   // the click on Enable/Update only opens the code for review.
-  it('shows the user the source it is about to trust, and approves nothing they decline', async () => {
-    const repo = makeRepo(vi.fn().mockResolvedValue({content: 'SRC'}))
+  it.each([
+    {kind: 'needs-approval' as const},
+    {kind: 'update-available' as const, approvedHash: 'OLD'},
+    {kind: 'imports-unpinned' as const, hasStaticUnpinnedImports: true},
+  ])('shows the user the source before a $kind approval, and approves nothing they decline', async (variant) => {
+    const tx = vi.fn()
+    const repo = {load: vi.fn().mockResolvedValue({content: 'SRC'}), tx} as unknown as Repo
     confirmExtensionApproval.mockResolvedValue(false)
 
-    expect(await approveExtensionHere(repo, 'ext', revision)).toBe(false)
-    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', kind: 'needs-approval', source: 'SRC'})
+    expect(await approveExtensionHere(repo, 'ext', {...revision, ...variant})).toBe(false)
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', kind: variant.kind, source: 'SRC'})
     expect(approveExtension).not.toHaveBeenCalled()
+    expect(pinExtensionImports).not.toHaveBeenCalled()
+    expect(tx).not.toHaveBeenCalled()
     expect(showError).not.toHaveBeenCalled()
   })
 

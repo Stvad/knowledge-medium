@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { base64 } from '@scure/base'
 import type { AssetFailReason, AssetResolver } from './resolver.js'
-import { GENERIC_MIME, PDF_MIME } from './mediaBlock.js'
+import { GENERIC_MIME, isAudioMime, isPdfMime } from './mediaBlock.js'
 
 /** Raster image types: they render as an image, never as a script-running document. */
 const RASTER_IMAGE_MIMES: ReadonlySet<string> = new Set([
@@ -34,6 +34,10 @@ const RASTER_IMAGE_MIMES: ReadonlySet<string> = new Set([
 
 const SVG_MIME = 'image/svg+xml'
 
+/** A well-formed `type/subtype` (RFC 6838 restricted-name characters). Anything else could be
+ *  emptied or reinterpreted by the Blob constructor, so it is never trusted as a type. */
+const MIME_ESSENCE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/
+
 /** The URL a viewer shows the verified bytes from. It is reachable as a top-level
  *  document (open image in new tab), where a `blob:` URL runs in the app's origin,
  *  and `mime` is synced data the uploader chose — so a blob is typed only with an
@@ -42,8 +46,10 @@ const SVG_MIME = 'image/svg+xml'
  *  sniffs a raster from them. */
 const assetUrlFor = (bytes: Uint8Array<ArrayBuffer>, mime: string): string => {
   const essence = mime.split(';')[0].trim().toLowerCase()
+  // Accepted: Firefox caps data: URLs (~32 MB), so an SVG past that shows as unavailable.
   if (essence === SVG_MIME) return `data:${SVG_MIME};base64,${base64.encode(bytes)}`
-  const inert = RASTER_IMAGE_MIMES.has(essence) || essence.startsWith('audio/') || essence === PDF_MIME
+  const inert = MIME_ESSENCE.test(essence)
+    && (RASTER_IMAGE_MIMES.has(essence) || isAudioMime(essence) || isPdfMime(essence))
   return URL.createObjectURL(new Blob([bytes], { type: inert ? essence : GENERIC_MIME }))
 }
 
