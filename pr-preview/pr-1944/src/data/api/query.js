@@ -1,1 +1,1 @@
-export{gvt as defineQuery}from"../../../chunks/app-Dk9GSEff.js";
+export{_vt as defineQuery}from"../../../chunks/app-D8J_FiMQ.js";

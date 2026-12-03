@@ -1,1 +1,1 @@
-export{hL as editorAutocompleteExtension}from"../../chunks/app-Dk9GSEff.js";
+export{hL as editorAutocompleteExtension}from"../../chunks/app-D8J_FiMQ.js";

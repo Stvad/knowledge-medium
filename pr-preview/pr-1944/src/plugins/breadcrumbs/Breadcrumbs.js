@@ -1,1 +1,1 @@
-export{uk as Breadcrumbs}from"../../../chunks/app-Dk9GSEff.js";
+export{uk as Breadcrumbs}from"../../../chunks/app-D8J_FiMQ.js";
