@@ -9,6 +9,7 @@ import {
 } from '@/data/properties.js'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { childIdsOf, createTestRepo } from '@/data/test/createTestRepo'
+import { raceAfterFirstLoad } from '@/data/test/raceAfterFirstLoad'
 import { Repo } from '@/data/repo'
 import { ensureEditableVideoNoteChild } from '../notes.ts'
 
@@ -80,27 +81,21 @@ describe('video note child seeding (gesture-side only)', () => {
     // A sync arrival or another tab: written raw, so no processor touches it,
     // and landing AFTER the early check read the video as childless — only a
     // re-check inside the creating tx can see it.
-    const handle = repo.query.childIds({id: 'video-1', propertyChildren: 'none'})
-    const load = handle.load.bind(handle)
-    let raced = false
-    handle.load = async () => {
-      const ids = await load()
-      if (!raced) {
-        raced = true
-        await sharedDb.db.writeTransaction(async tx => {
-          await tx.execute(
-            `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json,
-               created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
-             VALUES ('late-note', 'ws-1', 'video-1', 'a0', 'arrived late', '{}', 0, 0, 0, 'u', 'u', 0)`,
-          )
-        })
-      }
-      return ids
-    }
+    const race = raceAfterFirstLoad(
+      repo.query.childIds({id: 'video-1', propertyChildren: 'none'}),
+      () => sharedDb.db.writeTransaction(async tx => {
+        await tx.execute(
+          `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json,
+             created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+           VALUES ('late-note', ?, 'video-1', 'a0', 'arrived late', '{}', 0, 0, 0, 'u', 'u', 0)`,
+          [WS],
+        )
+      }),
+    )
 
     expect(await ensureEditableVideoNoteChild(repo.block('video-1'), repo.block('ui-state'))).toBeNull()
 
-    expect(raced).toBe(true)
+    expect(race.fired()).toBe(true)
     // Raw SQL: the raw write above fires no invalidation, so a query handle
     // would still serve the pre-race list.
     const children = await sharedDb.db.getAll<{id: string}>(

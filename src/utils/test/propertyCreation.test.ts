@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { ChangeScope } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
+import { raceAfterFirstLoad } from '@/data/test/raceAfterFirstLoad'
 import { Repo } from '@/data/repo'
 import { showPropertiesProp } from '@/data/properties'
 import { consumePendingPropertyCreateRequest } from '@/utils/propertyNavigation'
@@ -71,25 +72,14 @@ describe('convertEmptyChildBlockToProperty', () => {
        VALUES ('late-child', 'ws-1', 'child', 'a0', 'arrived late', '{}', 0, 0, 0, 'u', 'u', 0)`],
     ['a property', `UPDATE blocks SET properties_json = '{"note":"arrived late"}' WHERE id = 'child'`],
   ])('refuses when %s lands between the emptiness check and the delete', async (_name, rawWrite) => {
-    // The handle is the one the gesture's early check will load: same args,
-    // so the same cached handle.
-    const handle = repo.query.childIds({id: 'child', propertyChildren: 'all'})
-    const load = handle.load.bind(handle)
-    let raced = false
-    handle.load = async () => {
-      const ids = await load()
-      if (!raced) {
-        raced = true
-        await h.db.writeTransaction(async tx => {
-          await tx.execute(rawWrite)
-        })
-      }
-      return ids
-    }
+    const race = raceAfterFirstLoad(
+      repo.query.childIds({id: 'child', propertyChildren: 'all'}),
+      () => h.db.writeTransaction(async tx => { await tx.execute(rawWrite) }),
+    )
 
     const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
 
-    expect(raced).toBe(true)
+    expect(race.fired()).toBe(true)
     expect(converted).toBe(false)
     expect(await h.db.get('SELECT deleted FROM blocks WHERE id = ?', ['child'])).toEqual({deleted: 0})
     expect(repo.block('parent').peekProperty(showPropertiesProp)).toBeUndefined()

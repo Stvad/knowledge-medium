@@ -1,6 +1,6 @@
 import { ChangeScope } from '@/data/api'
 import type { Block } from '@/data/block'
-import { keyAtEnd } from '@/data/orderKey'
+import { createChild } from '@/data/mutators'
 import {
   focusBlock,
   requestEditorFocus,
@@ -67,12 +67,7 @@ export const ensureEditableVideoNoteChild = async (
     const video = await tx.get(videoBlock.id)
     if (!video || video.deleted) return
     if ((await tx.childrenOf(video.id, undefined, {propertyChildren: 'none'})).length > 0) return
-    newId = await tx.create({
-      workspaceId: video.workspaceId,
-      parentId: video.id,
-      orderKey: keyAtEnd(),
-      content: '',
-    })
+    newId = await tx.run(createChild, {parentId: video.id, position: {kind: 'first'}})
   }, {scope: ChangeScope.BlockDefault, description: `create first note under ${videoBlock.id}`})
 
   if (!newId) return null
