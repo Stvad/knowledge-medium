@@ -547,14 +547,16 @@ export class TxImpl implements Tx {
     return !row.deleted && this.ctx.revivalHistory.tombstonedDuringTx(row.id)
   }
 
+  /** `previous` is the bag the write replaced: `{}` for a create. */
   private async writePropertyBagChildren(
     row: BlockData,
     schemas: PropertyBagWrites,
+    previous: BlockData['properties'],
   ): Promise<void> {
     if (schemas === null || schemas.size === 0) return
     await materializePropertyChildrenForExistingRow(
       this.propertyChildTx, row, {resolveNameSchema: name => schemas.get(name)}, [...schemas.keys()],
-      this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory} : {},
+      this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory, previous} : {previous},
     )
   }
 
@@ -738,7 +740,7 @@ export class TxImpl implements Tx {
     this.markSystemMint(id, opts)
     this.pinWorkspace(data.workspaceId)
     this.record(id, null, row)
-    await this.writePropertyBagChildren(row, propertyWrites)
+    await this.writePropertyBagChildren(row, propertyWrites, {})
     return id
   }
 
@@ -866,7 +868,7 @@ export class TxImpl implements Tx {
         this.record(id, null, row)
       }
     }
-    for (const {row, propertyWrites} of built) await this.writePropertyBagChildren(row, propertyWrites)
+    for (const {row, propertyWrites} of built) await this.writePropertyBagChildren(row, propertyWrites, {})
     return built.map(({id}) => id)
   }
 
@@ -886,7 +888,7 @@ export class TxImpl implements Tx {
       this.markSystemMint(data.id, opts)
       this.pinWorkspace(data.workspaceId)
       this.record(data.id, null, row)
-      await this.writePropertyBagChildren(row, propertyWrites)
+      await this.writePropertyBagChildren(row, propertyWrites, {})
       return {id: data.id, inserted: true}
     }
 
@@ -1011,7 +1013,7 @@ export class TxImpl implements Tx {
     )
     this.pinWorkspace(before.workspaceId)
     this.record(id, before, after)
-    await this.writePropertyBagChildren(after, propertyWrites)
+    await this.writePropertyBagChildren(after, propertyWrites, before.properties)
   }
 
   /** See the `Tx.stampReferenceTarget` contract for the why. Impl notes: the
@@ -1867,7 +1869,7 @@ export class TxImpl implements Tx {
         // The written name only: other names in the rows this revives are
         // untouched by the write, and the deferred revival owns those.
         {resolveNameSchema: name => name === schema.name ? schema : undefined},
-        [schema.name], {revive: this.ctx.revivalHistory},
+        [schema.name], {revive: this.ctx.revivalHistory, previous: parent.properties},
       )
       return
     }
@@ -1878,7 +1880,9 @@ export class TxImpl implements Tx {
     const fieldRow = await upsertFieldRow(
       this.propertyChildTx, parent, schema.fieldId, fieldRows.map(parseBlockRow),
     )
-    await reconcileFieldValueChildren(this.propertyChildTx, fieldRow, schema, encoded)
+    await reconcileFieldValueChildren(
+      this.propertyChildTx, fieldRow, schema, encoded, storedPropertyValue(parent.properties, schema.name),
+    )
   }
 
   private async requireParentInWorkspace(

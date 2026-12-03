@@ -61,6 +61,7 @@ import { keyAtStart, keysBetween } from '@/data/orderKey'
 import {
   awaitsReferenceTarget,
   childContentsToEncodedPropertyValue,
+  encodedPropertyValueToChildContents,
   scalarValueRow,
   scalarDuplicates,
   valueChildContentToEncoded,
@@ -473,6 +474,10 @@ export interface MaterializeOptions {
    *  Adding values is for a name with no field row, or one this call just
    *  revived. */
   additive?: boolean
+  /** The bag the write was made against. A list loses only members this held
+   *  ({@link removedMembers}). Default: the bag being materialized, so a call
+   *  that names no earlier bag removes no member. */
+  previous?: Readonly<Record<string, unknown>>
 }
 
 /** Restore the one tombstoned field row among `candidates` (see
@@ -603,7 +608,7 @@ const materializeRevivedRow = async (
   const written = changedPropertyNames(startBag, row.properties)
   const writtenNames = new Set(written)
   const untouched = Object.keys(row.properties).filter(name => !writtenNames.has(name))
-  await materializePropertyChildrenForExistingRow(tx, row, lookups, written, {revive})
+  await materializePropertyChildrenForExistingRow(tx, row, lookups, written, {revive, previous: startBag})
   await materializePropertyChildrenForExistingRow(
     tx, row, lookups, untouched, {undecodable: 'skip', additive: true, revive},
   )
@@ -713,7 +718,8 @@ export const materializePropertyChildrenForExistingRow = async (
     const fieldRow = await upsertFieldRow(
       tx, row, schema.fieldId, fieldRows, opts.additive,
     )
-    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded, opts.additive)
+    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded,
+      storedPropertyValue(opts.previous ?? row.properties, name), opts.additive)
   }
 }
 
@@ -762,8 +768,9 @@ const materializeChangedRows = async (
     // grow their own `::` children like every other block — recognition
     // reclaims nested machinery at any depth, so the old interior/prospective
     // carve-outs are deleted.
+    const previous = row.before?.properties ?? {}
     await materializePropertyChildrenForExistingRow(tx, row.after, lookups,
-      changedPropertyNames(row.before?.properties ?? {}, row.after.properties))
+      changedPropertyNames(previous, row.after.properties), {previous})
   }
   for (const id of revived) {
     const row = await tx.get(id)
@@ -915,17 +922,21 @@ export const upsertFieldRow = async (
  *   what we just wrote folded in.
  *
  *   MULTI-VALUED — the siblings ARE the value, multiplicity included. An extra
- *   child is a member, so "the list is now [a]" has to be able to remove one:
- *   members not named by the cell are deleted, and a cell asking for `[2, 2]`
- *   keeps two rows. Divergence is not lost by that — concurrent writes diverge
- *   as ARRIVALS, which never pass through here, and stay as visible sibling
- *   rows. What passes through here is a local write, which is intent.
+ *   child is a member, so "the list is now [a]" has to be able to remove one,
+ *   and a cell asking for `[2, 2]` keeps two rows. A local write is intent, but
+ *   only about the members its writer saw: the write REMOVES what `previous`
+ *   held and the new value does not ({@link removedMembers}). Every other
+ *   extra row stays, because concurrent writes diverge as ARRIVALS that never
+ *   pass through here, and until the projection next runs the cell a caller
+ *   builds its list from does not hold them (#1710).
  */
 export const reconcileFieldValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   encoded: unknown,
+  /** The cell value the write was made against: {@link MaterializeOptions.previous}. */
+  previous: unknown,
   /** See {@link MaterializeOptions.additive}. */
   additive = false,
 ): Promise<void> => {
@@ -941,7 +952,38 @@ export const reconcileFieldValueChildren = async (
     await reconcileSingleValueChild(tx, fieldRow, schema, values, contents[0]!, additive)
     return
   }
-  await reconcileMemberValueChildren(tx, fieldRow, schema, values, contents.map(row => row.content), additive)
+  const members = contents.map(row => row.content)
+  // `additive` governs EVERY removal, folding included: a fold takes a row
+  // away, and multiplicity is part of a list's value, so a repeated member that
+  // arrived unobserved has to survive one too.
+  const removed = additive ? new Map<string, number>() : removedMembers(schema, previous, members)
+  await reconcileMemberValueChildren(tx, fieldRow, schema, values, members, removed)
+}
+
+/** The members a list write removes, by member key, counted with
+ *  multiplicity: those `previous` held, less those `members` keeps.
+ *
+ *  A row outside this count was never in the cell the writer built its list
+ *  from — a synced arrival, a member under a field row the cell never projected,
+ *  an unparseable row — so removing it would delete a block, and everything
+ *  nested under it, that the writer never saw. A `previous` that does not
+ *  decode held nothing a reader could see. */
+const removedMembers = (
+  schema: AnyPropertySchema, previous: unknown, members: readonly string[],
+): Map<string, number> => {
+  const removed = new Map<string, number>()
+  if (previous === undefined || propertyCellValueRejection(schema, previous)) return removed
+  const keys = memberKeysFor(schema)
+  for (const content of encodedPropertyValueToChildContents(schema, previous)) {
+    const key = keys.content(content)
+    removed.set(key, (removed.get(key) ?? 0) + 1)
+  }
+  for (const content of members) {
+    const key = keys.content(content)
+    const left = removed.get(key)
+    if (left !== undefined) removed.set(key, left - 1)
+  }
+  return removed
 }
 
 /** Mint one value child. `valueKey` is `content`'s `MemberKeys.content`, and
@@ -1064,30 +1106,23 @@ const reconcileMemberValueChildren = async (
   schema: AnyPropertySchema,
   values: readonly BlockData[],
   contents: readonly string[],
-  additive: boolean,
+  /** {@link removedMembers}; consumed. */
+  removed: Map<string, number>,
 ): Promise<void> => {
   const {kept, surplus, contentKeys, keyByRow} = matchMemberValueChildren(schema, values, contents)
-  // `additive` governs EVERY removal, folding included: a fold takes a row
-  // away, and multiplicity is part of a list's value, so a repeated member that
-  // arrived unobserved has to survive one too.
-  if (!additive) {
-    for (const row of surplus) {
-      // A surplus row equal to a member we are keeping is one copy too many —
-      // the match above consumed one row per member the cell asked for — and it
-      // folds, relocating its user-authored sub-children under the survivor
-      // instead of being tombstoned with it. A surplus row matching no member
-      // is a member the cell removed.
-      const survivor = kept.find(k =>
-        k !== undefined && keyByRow.get(k.id)!.key === keyByRow.get(row.id)!.key)
-      if (survivor) await collapseDuplicateValueChild(tx, survivor.id, row)
-      // An UNPARSEABLE surplus row is not a member the cell removed — it is a
-      // member the cell never held, because the projection could not read it.
-      // Reaping it here would delete a row the user still has to repair, and
-      // its sub-children with it, on an unrelated write to the same property.
-      // Kept, exactly as the scalar branch keeps a divergent peer; removing it
-      // is a delete in the tree, which is how any value row goes.
-      else if (keyByRow.get(row.id)!.denotesValue) await deleteSubtreeAnnouncedInTx(tx, row.id)
-    }
+  for (const row of surplus) {
+    // An unparseable row is keyed by its own id, so it is never counted removed.
+    const {key} = keyByRow.get(row.id)!
+    const left = removed.get(key) ?? 0
+    if (left <= 0) continue
+    removed.set(key, left - 1)
+    // A surplus row equal to a member we are keeping is one copy too many —
+    // the match above consumed one row per member the cell asked for — and it
+    // folds, relocating its user-authored sub-children under the survivor
+    // instead of being tombstoned with it.
+    const survivor = kept.find(k => k !== undefined && keyByRow.get(k.id)!.key === key)
+    if (survivor) await collapseDuplicateValueChild(tx, survivor.id, row)
+    else await deleteSubtreeAnnouncedInTx(tx, row.id)
   }
 
   // Members permute among the order-key SLOTS the value children already

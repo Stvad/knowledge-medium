@@ -4924,6 +4924,117 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
     })
   })
 
+  describe('a whole-list write removes only members the cell held (#1710)', () => {
+    /** Rows the owner's cell does not hold yet, written raw: a sync arrival
+     *  never passes through `repo.tx`, so nothing projects them into the cell
+     *  before the next local write. */
+    const insertRaw = async (rows: ReadonlyArray<{
+      id: string, parentId: string, content: string, fieldId?: string
+    }>): Promise<void> => {
+      const keys = new Map<string, string>()
+      const nextKey = async (parentId: string): Promise<string> => {
+        const key = keysBetween(keys.get(parentId) ?? (await childrenRows(parentId)).at(-1)?.order_key ?? null, null, 1)[0]!
+        keys.set(parentId, key)
+        return key
+      }
+      const planned = []
+      for (const row of rows) planned.push({...row, orderKey: await nextKey(row.parentId)})
+      await sharedDb.db.writeTransaction(async tx => {
+        for (const row of planned) {
+          await tx.execute(
+            `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content,
+               properties_json, reference_target_id, is_field_form, deleted,
+               created_at, updated_at, user_updated_at, created_by, updated_by)
+             VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 0, 1, 1, 1, 'user-2', 'user-2')`,
+            [row.id, WS, row.parentId, row.orderKey, row.content,
+              row.fieldId ?? null, row.fieldId ? 1 : 0],
+          )
+        }
+      })
+    }
+
+    const liveContents = async (parentId: string): Promise<string[]> =>
+      (await childrenRows(parentId)).filter(row => row.deleted === 0).map(row => row.content)
+
+    it('an updater built from a lagging cell keeps the member it never saw, and its note', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([
+        {id: 'arrived', parentId: field.id, content: 'arrived'},
+        {id: 'arrived-note', parentId: 'arrived', content: 'why arrived'},
+      ])
+      expect((await bagOf('p')).tags).toEqual(['a'])
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, current => [...current ?? [], 'new']),
+        {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'arrived', 'new'])
+      expect(await liveContents('arrived')).toEqual(['why arrived'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived', 'new'])
+    })
+
+    it('a raw cell write built from a lagging cell keeps the member it never saw', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'arrived'}])
+
+      await repo.tx(tx => tx.update('p', {properties: {tags: ['a', 'new']}}),
+        {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'arrived', 'new'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived', 'new'])
+    })
+
+    it('two field rows with the cell key unset keep both members through a write', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await insertRaw([
+        {id: 'field-one', parentId: 'p', content: propertyFieldContent(TAGS_FIELD_ID), fieldId: TAGS_FIELD_ID},
+        {id: 'field-two', parentId: 'p', content: propertyFieldContent(TAGS_FIELD_ID), fieldId: TAGS_FIELD_ID},
+        {id: 'one', parentId: 'field-one', content: 'one'},
+        {id: 'two', parentId: 'field-two', content: 'two'},
+        {id: 'two-note', parentId: 'two', content: 'why two'},
+      ])
+      expect((await bagOf('p')).tags).toBeUndefined()
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, current => [...current ?? [], 'new']),
+        {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['one', 'two', 'new'])
+      expect(await liveContents('two')).toEqual(['why two'])
+      expect((await bagOf('p')).tags).toEqual(['one', 'two', 'new'])
+    })
+
+    it('a member the cell held is still removed beside one it did not', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'arrived'}])
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'arrived'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
+    })
+
+    it('an unseen copy of a member the cell holds once is not folded away', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'a'}])
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'new']), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'a', 'new'])
+    })
+  })
+
   describe('a caller that did not observe intent may not reap a member', () => {
     it('restoring an EMPTY list does not resurrect the member that emptied it', async () => {
       // An explicitly empty list leaves exactly one tombstoned value under a
