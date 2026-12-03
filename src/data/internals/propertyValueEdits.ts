@@ -263,7 +263,11 @@ export const writePropertyText = async (tx: Tx, ownerId: string, fieldId: string
   }
 
   const field = await foldFields(tx, rows, plan?.duplicates)
-  if (paste.kind === 'typed') return tx.setProperty(ownerId, schema, paste.decoded)
+  if (paste.kind === 'typed') {
+    // The plan read the rows; the cell write removes only what the cell held.
+    for (const row of plan!.removed) await deleteSubtreeAnnouncedInTx(tx, row.id)
+    return tx.setProperty(ownerId, schema, paste.decoded)
+  }
   const target = scalarValueRow(schema, rows.values)
   if (target) await tx.update(target.id, {content: text})
   else await appendValue(tx, field, schema, text)
