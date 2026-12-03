@@ -1,0 +1,1 @@
+export{Lx as backlinksViewPlugin}from"../../../chunks/app-Ce823TqJ.js";

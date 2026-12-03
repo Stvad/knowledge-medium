@@ -1,0 +1,1 @@
+export{Gc as migratePropertiesToBlocksAction,Vc as propertiesMigrationPlugin}from"../../../chunks/app-Ce823TqJ.js";

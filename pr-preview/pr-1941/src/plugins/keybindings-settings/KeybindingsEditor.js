@@ -1,0 +1,1 @@
+export{Ir as KeybindingsEditor}from"../../../chunks/app-Ce823TqJ.js";

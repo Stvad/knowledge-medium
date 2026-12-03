@@ -1,0 +1,1 @@
+export{MB as withRowSlide}from"../../chunks/app-Ce823TqJ.js";

@@ -1,0 +1,1 @@
+export{hL as editorAutocompleteExtension}from"../../chunks/app-Ce823TqJ.js";

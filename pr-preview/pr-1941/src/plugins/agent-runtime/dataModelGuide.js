@@ -1,0 +1,1 @@
+export{nx as DATA_MODEL_GUIDE,rx as dataModelGuide}from"../../../chunks/app-Ce823TqJ.js";

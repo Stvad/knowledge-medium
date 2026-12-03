@@ -1,0 +1,1 @@
+export{iP as CompactReferenceLink}from"../../../chunks/app-Ce823TqJ.js";

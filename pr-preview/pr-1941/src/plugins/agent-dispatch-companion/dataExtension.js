@@ -1,0 +1,1 @@
+export{s5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-Ce823TqJ.js";
