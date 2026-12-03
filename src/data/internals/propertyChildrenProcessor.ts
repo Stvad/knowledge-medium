@@ -678,7 +678,8 @@ const materializeRevivedRow = async (
   const written = changedPropertyNames(startBag, row.properties)
   const writtenNames = new Set(written)
   const untouched = Object.keys(row.properties).filter(name => !writtenNames.has(name))
-  await materializePropertyChildrenForExistingRow(tx, row, lookups, written, {revive, previous: startBag})
+  // No `previous`: the writes that changed these names reconciled eagerly.
+  await materializePropertyChildrenForExistingRow(tx, row, lookups, written, {revive})
   await materializePropertyChildrenForExistingRow(
     tx, row, lookups, untouched, {undecodable: 'skip', additive: true, revive},
   )

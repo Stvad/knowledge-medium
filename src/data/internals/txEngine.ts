@@ -957,8 +957,9 @@ export class TxImpl implements Tx {
       ...(patch?.properties !== undefined ? {properties: patch.properties} : {}),
       ...this.metadataPatch(id, beforeData, opts),
     }
-    // Revival reuses child tombstones; validate the patch here before changing liveness.
-    await this.preparePropertyBagWrite(beforeData, after)
+    // Validated before liveness changes; the children follow once the row is live,
+    // so the write reuses its tombstoned field rows.
+    const propertyWrites = await this.preparePropertyBagWrite(beforeData, after)
     await this.ctx.txDb.execute(
       `UPDATE blocks SET deleted = 0, content = ?, reference_target_id = ?, is_field_form = ?, references_json = ?, properties_json = ?, updated_at = ?, user_updated_at = ?, updated_by = ? WHERE id = ?`,
       [
@@ -975,6 +976,7 @@ export class TxImpl implements Tx {
     )
     this.pinWorkspace(beforeData.workspaceId)
     this.record(id, beforeData, after)
+    await this.writePropertyBagChildren(after, propertyWrites, beforeData.properties)
   }
 
   // ──── Data-field updates ────
@@ -1291,15 +1293,18 @@ export class TxImpl implements Tx {
       return
     }
     if (!unchanged) this.assertWritableWorkspace(before.workspaceId)
+    // Once per stored name: a list write removes against `before`, and a second
+    // pass over one name would spend that removal again on an unseen row.
+    const childWrites = new Map<string, AnyPropertySchema & {readonly fieldId: string}>()
     for (const {target} of sets) {
-      if (target.storage === 'children') {
-        const schema = target.schema
-        if (!unsetNames.has(schema.name)) {
-          // The bag above already holds this key's ENCODED value — encoding it
-          // a second time here is both waste and a chance to disagree.
-          await this.writePropertyValueChild(before, schema, properties[schema.name])
-        }
+      if (target.storage === 'children' && !unsetNames.has(target.schema.name)) {
+        childWrites.set(target.schema.name, target.schema)
       }
+    }
+    for (const schema of childWrites.values()) {
+      // The bag above already holds this key's ENCODED value — encoding it
+      // a second time here is both waste and a chance to disagree.
+      await this.writePropertyValueChild(before, schema, properties[schema.name])
     }
     if (unchanged) {
       this.recordPropertyUnsets(id, unsetNames)

@@ -5079,6 +5079,41 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'b'])
     })
 
+    it('setProperties naming one key twice removes against its old value once', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([
+        {id: 'arrived', parentId: field.id, content: 'b'},
+        {id: 'arrived-note', parentId: 'arrived', content: 'why arrived'},
+      ])
+      await repo.tx(tx => tx.setProperties('p', {set: [propertyValue(tagsSchema, ['a']), propertyValue(tagsSchema, ['a'])]}),
+        {scope: ChangeScope.BlockDefault})
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'b'])
+    })
+
+    it('a write on a restored owner and the revival pass remove once between them', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      const members = await memberRows('p', TAGS_FIELD_ID)
+      await repo.tx(tx => tx.delete('p'), {scope: ChangeScope.BlockDefault})
+      await sharedDb.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET deleted = 0 WHERE id IN (?, ?, ?)`, [field.id, ...members.map(row => row.id)],
+      ))
+      await insertRaw([
+        {id: 'arrived', parentId: field.id, content: 'b'},
+        {id: 'arrived-note', parentId: 'arrived', content: 'why arrived'},
+      ])
+      await repo.tx(async tx => {
+        await tx.restore('p')
+        await tx.setProperty('p', tagsSchema, ['a'])
+      }, {scope: ChangeScope.BlockDefault})
+      expect(await liveContents(field.id)).toEqual(['a', 'b'])
+    })
+
     it('a write over a cell value that does not decode replaces it', async () => {
       const repo = await setupWithLists()
       await createBlock(repo, 'p')
