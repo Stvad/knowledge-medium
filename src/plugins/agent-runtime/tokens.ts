@@ -94,12 +94,12 @@ export class AgentTokenStore {
     return token
   }
 
-  /** Takes the token out of every key `list` reads — a per-workspace key a
-   *  failed fold left behind would otherwise hand it back on the next read —
-   *  and throws when it still lists, since a revoke must never fail open. */
+  /** Takes the token out of every key `list` reads, the per-workspace keys a
+   *  failed fold keeps included. Throws if it still lists afterwards: defence
+   *  in depth, since a full quota refuses neither removes nor shrinking writes.
+   *  Accepted: while a failed fold keeps a per-workspace key, another tab whose
+   *  `list` read that key just before this revoke can write the token back. */
   revoke(userId: string, token: string): void {
-    const tokens = this.list(userId)
-    if (!tokens.some(t => t.token === token)) return
     for (const key of [storageKey(userId), ...this.legacyKeys(userId)]) {
       const stored = readTokens(this.settings, key)
       const next = stored.filter(t => t.token !== token)
