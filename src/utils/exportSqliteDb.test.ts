@@ -12,6 +12,7 @@ import {
   localDbFileBytes,
   removeRecoveryBackupTemps,
 } from './exportSqliteDb'
+import { writeStoredZip } from './zipArchive'
 
 // What SQLite actually answers `PRAGMA wal_checkpoint` with in rollback-journal
 // mode, i.e. every CoopSync user: busy 0, nothing outstanding.
@@ -519,7 +520,7 @@ describe('importRawSqliteDb', () => {
     // only the per-member reconciliation notices the gap.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(120).fill(0x41)])
     const waBytes = new Uint8Array(80).fill(0x42)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const secondLocalHeaderAt = indexOfBytes(archive, LOCAL_FILE_SIGNATURE_BYTES, 1)
     const directoryAt = indexOfBytes(archive, new Uint8Array([0x50, 0x4b, 0x01, 0x02]))
     expect(secondLocalHeaderAt).toBeGreaterThan(0)
@@ -532,8 +533,8 @@ describe('importRawSqliteDb', () => {
   })
 
   it('restores a member whose own bytes contain a zip signature', async () => {
-    // The framing this app writes: fflate's streaming `Zip` sets the
-    // data-descriptor flag and leaves the local header sizes at zero, so a
+    // The framing this app writes (and fflate's streaming `Zip` wrote before
+    // it) sets the data-descriptor flag and leaves the local header sizes at zero, so a
     // reader that scans the payload for the next signature stops early — a
     // database containing PK\x07\x08 ends there, and a sidecar containing
     // PK\x01\x02 does too. Reading by ADDRESS from the central directory makes
@@ -543,7 +544,7 @@ describe('importRawSqliteDb', () => {
     dbBytes.set([0x50, 0x4b, 0x07, 0x08], 300)
     const waBytes = new Uint8Array(400).fill(0x42)
     waBytes.set([0x50, 0x4b, 0x01, 0x02], 200)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const opfs = installFakeOpfs()
 
     await importRawSqliteDb(fakeRepo(), [fileWithStream(sliceInto(archive, 64), 'recovery.zip')], writeAheadSupported)
@@ -558,7 +559,7 @@ describe('importRawSqliteDb', () => {
     // decoy is found FIRST. Without validating the candidate, a perfectly good
     // backup is refused as damaged.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(200).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes]])
+    const archive = await writtenZip([['x.db', dbBytes]])
     const eocdAt = archive.length - 22
     const comment = new Uint8Array(40)
     comment.set([0x50, 0x4b, 0x05, 0x06])          // the decoy
@@ -576,7 +577,7 @@ describe('importRawSqliteDb', () => {
     // the one check that catches corruption which is neither truncation nor a
     // missing member.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(400).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes]])
+    const archive = await writtenZip([['x.db', dbBytes]])
     // Past the SQLite magic, which cannot occur in a zip header — unlike a bare
     // 0x41, which the clock-derived timestamp field can supply.
     const payloadAt = indexOfBytes(archive, SQLITE_HEADER_BYTES) + SQLITE_HEADER_BYTES.length
@@ -589,10 +590,11 @@ describe('importRawSqliteDb', () => {
     expect([...opfs.names()]).toEqual(['kmp-v6-user-1.db'])
   })
 
-  it('round-trips an archive from the real writer, whose framing the guards above are about', async () => {
+  it('restores an archive in the framing earlier versions wrote through fflate', async () => {
+    // Backups already on users' disks were written by fflate's streaming `Zip`.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(500).fill(0x43)])
     const waBytes = new Uint8Array(300).fill(0x44)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = fflateStreamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const opfs = installFakeOpfs()
 
     await importRawSqliteDb(fakeRepo(), [fileWithStream(sliceInto(archive, 64), 'recovery.zip')], writeAheadSupported)
@@ -605,7 +607,7 @@ describe('importRawSqliteDb', () => {
     // The archive is the primary route and the loose files are the fallback,
     // but the whitelist was pinned only on the fallback — deleting its
     // archive-path call left every test green.
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(40).fill(1)])],
       ['x.db-journal', new Uint8Array(16).fill(2)],
       ['x.db-wa0', new Uint8Array(16).fill(3)],
@@ -646,7 +648,7 @@ describe('importRawSqliteDb', () => {
     // Extracting first turns a deterministic refusal into a multi-gigabyte copy
     // that can exhaust the quota before the useful error ever appears.
     const big = new Uint8Array(4000).fill(0x41)
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, big])],
       ['x.db-journal', big],
       ['x.db-wa0', big],
@@ -662,7 +664,7 @@ describe('importRawSqliteDb', () => {
 
   it('refuses an unsupported write-ahead archive before extracting anything', async () => {
     const big = new Uint8Array(4000).fill(0x42)
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, big])],
       ['x.db-wa0', big],
     ])
@@ -681,7 +683,7 @@ describe('importRawSqliteDb', () => {
     // database missing every frame the log held — this PR's own bug, by another
     // route. So the directory is read to its END and the count reconciled after.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(120).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', new Uint8Array(80).fill(0x42)]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', new Uint8Array(80).fill(0x42)]])
     const view = new DataView(archive.buffer, archive.byteOffset)
     const eocdAt = archive.length - 22
     expect(view.getUint16(eocdAt + 10, true)).toBe(2)
@@ -713,10 +715,10 @@ describe('importRawSqliteDb', () => {
     expect([...opfs.bytes('kmp-v6-user-1.db-wa0')]).toEqual([7])
   })
 
-  it('refuses an archive too large for its own directory to address', async () => {
-    // fflate's writer emits no ZIP64: past 4 GiB it wraps the directory offsets
-    // modulo 2^32, so the archive is malformed at the source. Nothing in the
-    // validation below can tell that from a truncated download, so it is named.
+  it('names an archive an earlier version wrote past 4 GiB, before touching OPFS', async () => {
+    // Earlier versions wrote through fflate, which emits no ZIP64: past 4 GiB it
+    // wrapped the directory offsets modulo 2^32, so such an archive is malformed
+    // at the source, and is named rather than reported as truncated.
     const opfs = installFakeOpfs()
     const huge = {
       size: 0x100000000 + 1,
@@ -725,7 +727,7 @@ describe('importRawSqliteDb', () => {
     } as unknown as File
 
     await expect(importRawSqliteDb(fakeRepo(), [huge], writeAheadSupported))
-      .rejects.toThrow(/larger than 4 GB/)
+      .rejects.toThrow(/written by an earlier version/)
     expect([...opfs.names()]).toEqual([])
   })
 
@@ -914,13 +916,18 @@ const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array, from = 0): numbe
 
 const LOCAL_FILE_SIGNATURE_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04])
 
-/**
- * An archive built the way `streamStoredZipToOpfs` builds one — streaming `Zip`
- * with `ZipPassThrough`, which frames members with DATA DESCRIPTORS. `zipSync`
- * writes the sizes into each local header instead, a framing the reader handles
- * very differently, so it cannot stand in for the real writer here.
- */
-const streamedZip = (entries: ReadonlyArray<readonly [string, Uint8Array]>): Uint8Array<ArrayBuffer> => {
+/** An archive from the writer the recovery backup uses. */
+const writtenZip = async (entries: ReadonlyArray<readonly [string, Uint8Array]>): Promise<Uint8Array<ArrayBuffer>> => {
+  const parts: Uint8Array[] = []
+  await writeStoredZip(
+    entries.map(([name, bytes]) => ({name, file: new Blob([bytes as Uint8Array<ArrayBuffer>])})),
+    async chunk => void parts.push(chunk),
+  )
+  return concatChunks(parts) as Uint8Array<ArrayBuffer>
+}
+
+/** An archive as earlier versions wrote one: fflate's streaming `Zip` with `ZipPassThrough`. */
+const fflateStreamedZip = (entries: ReadonlyArray<readonly [string, Uint8Array]>): Uint8Array<ArrayBuffer> => {
   const parts: Array<Uint8Array<ArrayBuffer>> = []
   const zip = new Zip((err, chunk) => {
     if (err) throw err
