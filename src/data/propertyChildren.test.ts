@@ -5034,6 +5034,51 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'a', 'new'])
     })
 
+    // Each writer removes against the bag IT replaced, so a later write in the
+    // same tx can remove what an earlier one added.
+    it.each([
+      ['setProperty', (tx: Tx, tags: string[]) => tx.setProperty('p', tagsSchema, tags)],
+      ['update', (tx: Tx, tags: string[]) => tx.update('p', {properties: {tags}})],
+    ] as const)('%s removes a member an earlier write in the same tx added', async (_, write) => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+
+      await repo.tx(async tx => {
+        await write(tx, ['a', 'b'])
+        await write(tx, ['a'])
+      }, {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a'])
+      expect((await bagOf('p')).tags).toEqual(['a'])
+    })
+
+    // Sync-apply skips the parent-liveness trigger, so a peer's rows can sit
+    // live under a tombstoned owner; a write that revives the owner reconciles
+    // against them and the bag the owner died with.
+    it.each([
+      ['a restore with a properties patch', (tx: Tx) => tx.restore('p', {properties: {tags: ['a']}})],
+      ['a setProperty on the restored owner', async (tx: Tx) => {
+        await tx.restore('p')
+        await tx.setProperty('p', tagsSchema, ['a'])
+      }],
+    ] as const)('%s removes what the dead cell held and keeps an arrival', async (_, write) => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      const members = await memberRows('p', TAGS_FIELD_ID)
+      await repo.tx(tx => tx.delete('p'), {scope: ChangeScope.BlockDefault})
+      await sharedDb.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET deleted = 0 WHERE id IN (?, ?, ?)`, [field.id, ...members.map(row => row.id)],
+      ))
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'arrived'}])
+
+      await repo.tx(write, {scope: ChangeScope.BlockDefault})
+
+      expect(await liveContents(field.id)).toEqual(['a', 'arrived'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
+    })
+
     it('a write over a cell value that does not decode replaces it', async () => {
       const repo = await setupWithLists()
       await createBlock(repo, 'p')

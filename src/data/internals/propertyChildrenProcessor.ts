@@ -33,8 +33,8 @@
  * MATERIALIZE (net-diff semantics), so the dual-write's children survive
  * and PROJECT restores the key over the raw writer's final bag — mixed
  * setProperty+raw shapes in one tx are order-blind. The same net diff makes
- * a cell write that changes a key beat a LATER same-tx edit of that key's
- * value child: MATERIALIZE re-reconciles the children from the final cell.
+ * a cell write that changes a key beat a LATER same-tx deletion or rewrite of
+ * that key's value child: MATERIALIZE re-adds the member from the final cell.
  * Split the writes across txs for last-write-wins semantics.
  *
  * Also load-bearing (§5): a cell key with NO child rows at all is pending
@@ -768,9 +768,12 @@ const materializeChangedRows = async (
     // grow their own `::` children like every other block — recognition
     // reclaims nested machinery at any depth, so the old interior/prospective
     // carve-outs are deleted.
-    const previous = row.before?.properties ?? {}
+    //
+    // No `previous`, so no member is removed here: every writer that reaches
+    // this pass already reconciled its rows eagerly against the bag it
+    // replaced, and the tx-start bag is not what a later same-tx write saw.
     await materializePropertyChildrenForExistingRow(tx, row.after, lookups,
-      changedPropertyNames(previous, row.after.properties), {previous})
+      changedPropertyNames(row.before?.properties ?? {}, row.after.properties))
   }
   for (const id of revived) {
     const row = await tx.get(id)
