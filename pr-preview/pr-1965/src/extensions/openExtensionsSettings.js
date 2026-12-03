@@ -1,1 +1,1 @@
-export{tB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,nB as openExtensionsSettings}from"../../chunks/app-B8lJmRsn.js";
+export{tB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,nB as openExtensionsSettings}from"../../chunks/app-CS66XJL0.js";

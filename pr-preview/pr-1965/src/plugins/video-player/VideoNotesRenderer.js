@@ -1,1 +1,1 @@
-export{TE as VideoNotesLayout,EE as VideoNotesRenderer,DE as videoNotesLayoutContribution}from"../../../chunks/app-B8lJmRsn.js";
+export{TE as VideoNotesLayout,EE as VideoNotesRenderer,DE as videoNotesLayoutContribution}from"../../../chunks/app-CS66XJL0.js";
