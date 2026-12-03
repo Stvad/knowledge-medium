@@ -1,1 +1,1 @@
-export{kpt as aliasSeatNamespacesInTx,Apt as resolveAliasSeatNamespaces}from"../../chunks/app-Ce823TqJ.js";
+export{Apt as aliasSeatNamespacesInTx,jpt as resolveAliasSeatNamespaces}from"../../chunks/app-CsBgQyI8.js";
