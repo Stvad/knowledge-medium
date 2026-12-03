@@ -4928,26 +4928,16 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
     const insertRaw = async (rows: ReadonlyArray<{
       id: string, parentId: string, content: string, fieldId?: string
     }>): Promise<void> => {
-      const keys = new Map<string, string>()
-      const nextKey = async (parentId: string): Promise<string> => {
-        const key = keysBetween(keys.get(parentId) ?? (await childrenRows(parentId)).at(-1)?.order_key ?? null, null, 1)[0]!
-        keys.set(parentId, key)
-        return key
+      for (const row of rows) {
+        await sharedDb.db.execute(
+          `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content,
+             properties_json, reference_target_id, is_field_form, deleted,
+             created_at, updated_at, user_updated_at, created_by, updated_by)
+           VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 0, 1, 1, 1, 'user-2', 'user-2')`,
+          [row.id, WS, row.parentId, await appendKey(row.parentId), row.content,
+            row.fieldId ?? null, row.fieldId ? 1 : 0],
+        )
       }
-      const planned: Array<(typeof rows)[number] & {orderKey: string}> = []
-      for (const row of rows) planned.push({...row, orderKey: await nextKey(row.parentId)})
-      await sharedDb.db.writeTransaction(async tx => {
-        for (const row of planned) {
-          await tx.execute(
-            `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content,
-               properties_json, reference_target_id, is_field_form, deleted,
-               created_at, updated_at, user_updated_at, created_by, updated_by)
-             VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 0, 1, 1, 1, 'user-2', 'user-2')`,
-            [row.id, WS, row.parentId, row.orderKey, row.content,
-              row.fieldId ?? null, row.fieldId ? 1 : 0],
-          )
-        }
-      })
     }
 
     const liveContents = async (parentId: string): Promise<string[]> =>
@@ -5083,7 +5073,7 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
       const field = await fieldRowFor('p', TAGS_FIELD_ID)
 
-      await repo.tx(tx => reconcileFieldValueChildren(tx, {id: field.id, workspaceId: WS}, tagsSchema, ['a'], ['a', 'b'], true),
+      await repo.tx(tx => reconcileFieldValueChildren(tx, {id: field.id, workspaceId: WS}, tagsSchema, ['a'], {previous: ['a', 'b'], additive: true}),
         {scope: ChangeScope.BlockDefault})
 
       expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'b'])

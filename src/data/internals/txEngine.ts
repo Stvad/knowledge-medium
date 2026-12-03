@@ -556,7 +556,7 @@ export class TxImpl implements Tx {
     if (schemas === null || schemas.size === 0) return
     await materializePropertyChildrenForExistingRow(
       this.propertyChildTx, row, {resolveNameSchema: name => schemas.get(name)}, [...schemas.keys()],
-      this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory, previous} : {previous},
+      {previous, revive: this.revivedInThisTx(row) ? this.ctx.revivalHistory : undefined},
     )
   }
 
@@ -1881,7 +1881,7 @@ export class TxImpl implements Tx {
       this.propertyChildTx, parent, schema.fieldId, fieldRows.map(parseBlockRow),
     )
     await reconcileFieldValueChildren(
-      this.propertyChildTx, fieldRow, schema, encoded, storedPropertyValue(parent.properties, schema.name),
+      this.propertyChildTx, fieldRow, schema, encoded, {previous: storedPropertyValue(parent.properties, schema.name)},
     )
   }
 
