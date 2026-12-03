@@ -31,6 +31,7 @@ import {
   type WebSQLOpenOptions,
 } from '@powersync/web'
 import { instrumentAdapter } from './internals/poolInstrumentation.js'
+import { catchUpReadersAfterWrites } from './internals/readerCatchUp.js'
 import { powerSyncLogger } from './powerSyncLogger.js'
 import { DbContention, registerContention } from './internals/timingMetrics.js'
 import {
@@ -191,6 +192,14 @@ const ADDITIONAL_READERS = 1
 // adding readers divides this rather than multiplying it.
 const TOTAL_PAGE_CACHE_KB = 262144
 
+class ReadAfterWriteOpenFactory extends WASQLiteOpenFactory {
+  override async openConnection() {
+    const pool = await super.openConnection()
+    catchUpReadersAfterWrites(pool)
+    return pool
+  }
+}
+
 const buildPowerSyncDb = (userId: string) => {
   const dbFilename = dbFilenameForUser(userId)
   // Not a default: `prepareLocalDbForVfs` has already fixed the on-disk state up
@@ -219,7 +228,7 @@ const buildPowerSyncDb = (userId: string) => {
   // lands in the first snapshot — read `busyMs` and `maxDepth` as spanning the
   // database's life, the same way the per-method timings are page totals.
   const contention = new DbContention()
-  const opened = instrumentAdapter(new WASQLiteOpenFactory({open, logger: powerSyncLogger}).openDB(), contention)
+  const opened = instrumentAdapter(new ReadAfterWriteOpenFactory({open, logger: powerSyncLogger}).openDB(), contention)
   const db = new PowerSyncDatabase(webDatabaseOptions(open, opened))
   registerContention(db, contention)
   return db

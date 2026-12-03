@@ -40,7 +40,7 @@ import type { DBAdapter, DBLockOptions, LockContext } from '@powersync/common'
 import type { DbContention } from './timingMetrics.js'
 
 /** The two methods every other one funnels through. */
-type Lock = <T>(fn: (tx: LockContext) => Promise<T>, options?: DBLockOptions) => Promise<T>
+export type Lock = <T>(fn: (tx: LockContext) => Promise<T>, options?: DBLockOptions) => Promise<T>
 
 /**
  * Return `adapter` with its connection acquisitions counted into `pool`.
