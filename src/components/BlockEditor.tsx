@@ -362,10 +362,10 @@ const saveEditorText = async (
     content,
     bases: [...new Set(bases.filter((base): base is string => base !== null))],
   }
-  const stored = await writeJournaled(entry, () => block.setContent(content))
-  if (!stored) {
+  const refused = await writeJournaled(entry, () => block.setContent(content))
+  if (refused) {
     showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () =>
-      dropJournaledEditorText(entry))
+      dropJournaledEditorText(refused))
   }
-  return stored
+  return refused === null
 }

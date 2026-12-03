@@ -112,11 +112,11 @@ describe('pending editor text across the page going away', () => {
   describe('a journaled write', () => {
     it('journals the text before the write starts, and drops it once stored', async () => {
       let journaledAtStart: PendingEditorText[] = []
-      const stored = await writeJournaled(pendingText('stored typed'), async () => {
+      const refused = await writeJournaled(pendingText('stored typed'), async () => {
         journaledAtStart = journaled()
         await repo.mutate.setContent({id: 'b', content: 'stored typed'})
       })
-      expect(stored).toBe(true)
+      expect(refused).toBeNull()
       expect(journaledAtStart).toEqual([pendingText('stored typed')])
       expect(journaled()).toEqual([])
     })
@@ -126,11 +126,20 @@ describe('pending editor text across the page going away', () => {
       expect(journaled()).toEqual([pendingText('stored typed')])
     })
 
-    it('keeps the entry and reports false when a deleted block refuses the text', async () => {
-      const stored = await writeJournaled(pendingText('stored typed'), () =>
+    it('sets aside text a deleted block refuses, and hands it to the caller to drop', async () => {
+      const refused = await writeJournaled(pendingText('stored typed'), () =>
         Promise.reject(new DeletedConflictError('b')))
-      expect(stored).toBe(false)
+      expect(refused && withoutTimestamp(refused)).toEqual(pendingText('stored typed'))
       expect(journaled()).toEqual([pendingText('stored typed')])
+      dropJournaledEditorText(refused!)
+      expect(journaled()).toEqual([])
+    })
+
+    it('keeps refused text when the same block refuses again', async () => {
+      const refuse = () => Promise.reject(new DeletedConflictError('b'))
+      await writeJournaled(pendingText('first try'), refuse)
+      await writeJournaled(pendingText('second try'), refuse)
+      expect(journaled().map(entry => entry.content).sort()).toEqual(['first try', 'second try'])
     })
 
     it('keeps the entry when the write fails otherwise', async () => {
@@ -199,6 +208,27 @@ describe('pending editor text across the page going away', () => {
       expect(await replay()).toEqual([pendingText('stored typed')])
       expect(await content('b')).toBe('edited elsewhere')
       expect(journaled()).toEqual([pendingText('stored typed')])
+    })
+
+    it('keeps handed-back text through later writes to its block', async () => {
+      journalEditorText(pendingText('recovered'))
+      const [handedBack] = await (async () => {
+        const entries: JournaledEditorText[] = []
+        await replayPendingEditorJournal(repo, WS, entry => { entries.push(entry) }, {autoWrite: false})
+        return entries
+      })()
+      await writeJournaled(pendingText('stored retyped'), () =>
+        repo.mutate.setContent({id: 'b', content: 'stored retyped'}))
+      expect(journaled()).toEqual([pendingText('recovered')])
+      dropJournaledEditorText(handedBack)
+      expect(journaled()).toEqual([])
+    })
+
+    it('never writes text it has handed back, even with leave to write', async () => {
+      journalEditorText(pendingText('stored typed'))
+      expect(await replay(false)).toEqual([pendingText('stored typed')])
+      expect(await replay(true)).toEqual([pendingText('stored typed')])
+      expect(await content('b')).toBe('stored')
     })
 
     it('hands back text whose block was deleted', async () => {

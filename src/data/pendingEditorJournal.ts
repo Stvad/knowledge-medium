@@ -7,7 +7,9 @@
  *  left journaled is text it may not have stored.
  *
  *  Each entry has its own key, so no tab ever rewrites another tab's entry:
- *  saving or dropping one block's text touches only that block's key.
+ *  saving or dropping one block's text touches only that block's key. Text
+ *  handed to the user is set aside under a key of its own, so later writes to
+ *  the same block never replace it before the user handles it.
  *
  *  Replay drops an entry its block already holds. With `autoWrite` it writes an
  *  entry over one of the contents it was typed on; the caller grants that only
@@ -35,12 +37,20 @@ export interface PendingEditorText {
 
 export interface JournaledEditorText extends PendingEditorText {
   journaledAt: number
+  /** Set once the text is handed to the user: it is theirs to copy or let go,
+   *  never written back. */
+  setAsideId?: string
 }
 
 const KEY_PREFIX = 'km:pending-editor-text:'
 
-const keyOf = (entry: Pick<PendingEditorText, 'userId' | 'workspaceId' | 'blockId'>): string =>
-  KEY_PREFIX + JSON.stringify([entry.userId, entry.workspaceId, entry.blockId])
+type EntryIdentity = Pick<JournaledEditorText, 'userId' | 'workspaceId' | 'blockId' | 'setAsideId'>
+
+const keyOf = (entry: EntryIdentity): string => KEY_PREFIX + JSON.stringify(
+  entry.setAsideId === undefined
+    ? [entry.userId, entry.workspaceId, entry.blockId]
+    : [entry.userId, entry.workspaceId, entry.blockId, entry.setAsideId],
+)
 
 const isEntry = (value: unknown): value is JournaledEditorText => {
   if (typeof value !== 'object' || value === null) return false
@@ -50,6 +60,7 @@ const isEntry = (value: unknown): value is JournaledEditorText => {
     typeof entry.userId === 'string' &&
     typeof entry.content === 'string' &&
     typeof entry.journaledAt === 'number' &&
+    (entry.setAsideId === undefined || typeof entry.setAsideId === 'string') &&
     Array.isArray(entry.bases) &&
     entry.bases.every(base => typeof base === 'string')
 }
@@ -65,38 +76,52 @@ export const readPendingEditorJournal = (): JournaledEditorText[] =>
     .flatMap(key => readEntry(key) ?? [])
 
 /** The newest text for a block replaces an older one. */
-export const journalEditorText = (entry: PendingEditorText, now = Date.now()): void =>
-  clientLocalSettings.set(keyOf(entry), {...entry, journaledAt: now} satisfies JournaledEditorText)
+export const journalEditorText = (entry: PendingEditorText, now = Date.now()): JournaledEditorText => {
+  const journaled: JournaledEditorText = {...entry, journaledAt: now}
+  clientLocalSettings.set(keyOf(journaled), journaled)
+  return journaled
+}
 
-/** Drops `entry` unless its block's key has since been given newer text. */
-export const dropJournaledEditorText = (entry: PendingEditorText): void => {
+/** Drops `entry` unless its key has since been given newer text. */
+export const dropJournaledEditorText = (entry: EntryIdentity & Pick<PendingEditorText, 'content'>): void => {
   const key = keyOf(entry)
   if (readEntry(key)?.content === entry.content) clientLocalSettings.remove(key)
 }
 
+/** Move `entry` to a key of its own before it is handed to the user. Written
+ *  before the old key goes, so a page dying in between keeps both. */
+const setAside = (entry: JournaledEditorText): JournaledEditorText => {
+  if (entry.setAsideId !== undefined) return entry
+  const setAsideEntry = {...entry, setAsideId: crypto.randomUUID()}
+  clientLocalSettings.set(keyOf(setAsideEntry), setAsideEntry)
+  dropJournaledEditorText(entry)
+  return setAsideEntry
+}
+
 /** Store `entry.content` through `write`, journaled until it is stored.
- *  Resolves whether it was: a deleted block refuses the text, and the entry
- *  stays for the caller to show and drop. `write` starts synchronously, so it
- *  reaches the write lock in call order. */
+ *  Resolves `null` once stored; text a deleted block refuses resolves to its
+ *  set-aside entry, for the caller to show and then drop. `write` starts
+ *  synchronously, so it reaches the write lock in call order. */
 export const writeJournaled = async (
   entry: PendingEditorText,
   write: () => Promise<void>,
-): Promise<boolean> => {
-  journalEditorText(entry)
+): Promise<JournaledEditorText | null> => {
+  const journaled = journalEditorText(entry)
   try {
     await write()
   } catch (err) {
-    if (err instanceof DeletedConflictError) return false
+    if (err instanceof DeletedConflictError) return setAside(journaled)
     throw err
   }
-  dropJournaledEditorText(entry)
-  return true
+  dropJournaledEditorText(journaled)
+  return null
 }
 
 /** Settle the signed-in user's journaled text for `workspaceId`: drop what its
- *  block holds, write the rest when `autoWrite` allows, and hand each entry it
- *  does not write (or fails to) to `handBack`, which drops it with
- *  `dropJournaledEditorText` once the user is done with it. */
+ *  block holds, write the rest when `autoWrite` allows and it was never set
+ *  aside, and set aside and hand to `handBack` each entry it does not write (or
+ *  fails to), which drops it with `dropJournaledEditorText` once the user is
+ *  done with it. */
 export const replayPendingEditorJournal = async (
   repo: Repo,
   workspaceId: string,
@@ -111,7 +136,8 @@ export const replayPendingEditorJournal = async (
         const row = await tx.get(entry.blockId)
         if (!row || row.deleted || row.workspaceId !== workspaceId) return false
         if (row.content === entry.content) return true
-        if (!autoWrite || !entry.bases.includes(row.content)) return false
+        const writable = autoWrite && entry.setAsideId === undefined
+        if (!writable || !entry.bases.includes(row.content)) return false
         await tx.update(entry.blockId, {content: entry.content})
         return true
       }, {
@@ -124,6 +150,6 @@ export const replayPendingEditorJournal = async (
       console.warn('[pending-editor-journal] could not replay an entry:', err)
     }
     if (written) dropJournaledEditorText(entry)
-    else handBack(entry)
+    else handBack(setAside(entry))
   }
 }
