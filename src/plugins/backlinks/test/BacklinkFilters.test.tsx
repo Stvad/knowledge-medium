@@ -8,7 +8,7 @@ import {
   defineProperty,
   type AnyPropertySchema,
 } from '@/data/api'
-import { refTargetComparablePropertiesFacet, type RefTargetComparableProperty } from '@/data/facets.js'
+import { refTargetValuePropertiesFacet, type RefTargetValueProperty } from '@/data/facets.js'
 import {
   DAILY_NOTE_TYPE,
   dailyNoteDateProp,
@@ -52,7 +52,7 @@ vi.mock('@/hooks/propertySchemas.ts', () => ({
 
 vi.mock('@/hooks/useFacetValue', () => ({
   useFacetValue: (facet: {id: string}) => {
-    if (facet.id === refTargetComparablePropertiesFacet.id) return schemaStore.refTargetDefaults
+    if (facet.id === refTargetValuePropertiesFacet.id) return schemaStore.refTargetDefaults
     return new Map()
   },
 }))
@@ -66,7 +66,7 @@ const setSchemas = (...schemas: AnyPropertySchema[]) => {
   }
 }
 
-const setRefTargetDefaults = (...entries: RefTargetComparableProperty[]) => {
+const setRefTargetDefaults = (...entries: RefTargetValueProperty[]) => {
   schemaStore.refTargetDefaults = new Map(entries.map(e => [e.targetType, e]))
 }
 

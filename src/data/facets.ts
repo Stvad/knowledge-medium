@@ -506,17 +506,21 @@ export const systemPagesFacet = defineFacet<SystemPage, readonly SystemPage[]>({
   validate: isSystemPage,
 })
 
-/** The property used to compare references to a block type. Contributed by
- *  the target type's plugin, so user-defined references get the same comparison
- *  without per-property registration. Lookup is by target type, with the last
- *  contribution winning on collision. */
-export interface RefTargetComparableProperty {
+/** The property holding the value a block of this type stands for — a daily
+ *  note's day. A ref to such a block is compared through it (queries, filters,
+ *  sort) AND read as it (the agent views' `refs[].value`), so contribute only a
+ *  property that IS the block's value, never a mere sort key. Contributed by the
+ *  target type's plugin, so user-defined references get it without per-property
+ *  registration. Lookup is by target type, with the last contribution winning on
+ *  collision. The write side's counterpart (calendar expressions accepted for a
+ *  day ref) is still daily-notes' own: `resolveAgentDayProperties`. */
+export interface RefTargetValueProperty {
   readonly targetType: string
   /** Name of a registered `PropertySchema` on the target block type. */
   readonly property: string
 }
 
-export const refTargetComparablePropertiesFacet = keyedMapFacet<RefTargetComparableProperty>('data.refTargetComparableProperties', d => d.targetType)
+export const refTargetValuePropertiesFacet = keyedMapFacet<RefTargetValueProperty>('data.refTargetValueProperties', d => d.targetType)
 
 export const invalidationRulesFacet = defineFacet<InvalidationRule, readonly InvalidationRule[]>({
   id: 'data.invalidationRules',

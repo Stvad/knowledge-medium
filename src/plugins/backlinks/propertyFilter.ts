@@ -5,7 +5,7 @@
  *    - the codec's `where` capability (is this storage-comparable?),
  *    - the codec's `type` discriminator (date/number get richer
  *      comparison operators; everything else with `where` is eq-only),
- *    - the `refTargetComparablePropertiesFacet` (a ref/refList to a known
+ *    - the `refTargetValuePropertiesFacet` (a ref/refList to a known
  *      target type is presented as a filter on the target's default
  *      inner property — daily-notes contributes daily-note:date).
  *
@@ -17,7 +17,7 @@ import {
   type AnyPropertySchema,
   type BlockPredicate,
 } from '@/data/api'
-import type { QueryableField, RefTargetComparableProperty } from '@/data/facets.js'
+import type { QueryableField, RefTargetValueProperty } from '@/data/facets.js'
 import { resolveRefTargetComparableProperty } from '@/data/refTargetComparableProperty'
 
 export type PropertyFilterOperatorId =
@@ -165,7 +165,7 @@ const presenceOnlyAffordance: PropertyFilterAffordance = {
 export const resolvePropertyFilter = (
   schema: AnyPropertySchema,
   schemas: ReadonlyMap<string, AnyPropertySchema>,
-  targets: ReadonlyMap<string, RefTargetComparableProperty>,
+  targets: ReadonlyMap<string, RefTargetValueProperty>,
   fields: ReadonlyMap<string, QueryableField>,
 ): PropertyFilterAffordance => {
   if (isRefCodec(schema.codec) || isRefListCodec(schema.codec)) {

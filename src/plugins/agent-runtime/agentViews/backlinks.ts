@@ -22,7 +22,7 @@ import {
   recordSiblings,
   visibleChildCounts,
 } from './context.ts'
-import { createPropertyRenderer, NAME_CHARS } from './properties.ts'
+import { createPropertyRenderer, NAME_CHARS, type TargetPropertiesParam } from './properties.ts'
 import { idMark } from './displayIds.ts'
 import {
   clampInt,
@@ -135,14 +135,14 @@ const backlinkRows = async (
   targetId: string,
   sources: readonly BlockData[],
   positionOf: (id: string) => number,
-  params: ExpandRefsParam,
+  params: ExpandRefsParam & TargetPropertiesParam,
 ): Promise<BacklinkRow[]> => {
   const ids = sources.map(source => source.id)
   const linkOnly = sources.filter(source => isReferenceOnly(source.content))
   const targetOnly = new Set([targetId])
   const parentIds = [...new Set(linkOnly.flatMap(source => contextParentId(source) ?? []))]
   const [renderer, refs, crumbs, childCounts, via, parents, firstChildren, siblings] = await Promise.all([
-    createPropertyRenderer(repo, sources, 'brief'),
+    createPropertyRenderer(repo, sources, 'brief', {workspaceId, targetProperties: params.targetProperties}),
     // A reference to the target is what put the row here; the header names it.
     resolveRowRefs(repo, workspaceId, sources.map(source => ({...source, skip: targetOnly})), params),
     loadCrumbs(repo, ids, workspaceId),
@@ -176,7 +176,7 @@ const backlinkRows = async (
   })
 }
 
-export interface BacklinksParams extends ExpandRefsParam {
+export interface BacklinksParams extends ExpandRefsParam, TargetPropertiesParam {
   ref: string
   limit?: number
   offset?: number
@@ -322,7 +322,7 @@ export const buildGroupedBacklinksView = async (
   const members = await loadBlocks(repo, memberIds, {workspaceId: block.workspaceId})
   const targetOnly = new Set([block.id])
   const [renderer, refs] = await Promise.all([
-    createPropertyRenderer(repo, members, 'brief'),
+    createPropertyRenderer(repo, members, 'brief', {workspaceId: block.workspaceId, targetProperties: params.targetProperties}),
     resolveRowRefs(repo, block.workspaceId, members.map(member => ({...member, skip: targetOnly})), params),
   ])
   const memberById = new Map(members.map(member => [member.id, member]))

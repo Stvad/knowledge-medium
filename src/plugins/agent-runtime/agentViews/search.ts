@@ -6,13 +6,13 @@ import { AGENT_VIEW_DEFAULTS } from '@knowledge-medium/agent-cli/protocol'
 import { searchBlocksAcrossSources } from '@/utils/linkTargetAutocomplete.js'
 import { CRUMB_ELLIPSIS } from '@/utils/blockCrumbs.js'
 import { loadCrumbs, recordLabels, recordSiblings } from './context.ts'
-import { createPropertyRenderer, formatPropertyPairs, type PropertyLine } from './properties.ts'
+import { createPropertyRenderer, formatPropertyPairs, type PropertyLine, type TargetPropertiesParam } from './properties.ts'
 import { idMark } from './displayIds.ts'
 import { clampInt, crumbLine, joinDisplayLines, loadRoot, siblingLines } from './shared.ts'
 import { formatCount, snippet } from './text.ts'
 import { NO_REFS, refLines, REFS_LEGEND, resolveRowRefs, type ExpandRefsParam, type RowRefs } from './refs.ts'
 
-export interface SearchParams extends ExpandRefsParam {
+export interface SearchParams extends ExpandRefsParam, TargetPropertiesParam {
   query: string
   limit?: number
   offset?: number
@@ -171,7 +171,7 @@ export const buildSearchView = async (
   const shownIds = shown.map(block => block.id)
   const duplicateIds = page.flatMap(group => group.slice(1, 1 + MAX_DUPLICATES_SHOWN).map(block => block.id))
   const [renderer, refs, crumbs, siblings] = await Promise.all([
-    createPropertyRenderer(repo, shown, 'brief'),
+    createPropertyRenderer(repo, shown, 'brief', {workspaceId, targetProperties: params.targetProperties}),
     resolveRowRefs(repo, workspaceId, shown, params),
     loadCrumbs(repo, [...shownIds, ...duplicateIds], workspaceId),
     recordSiblings(repo, shownIds, records, workspaceId),

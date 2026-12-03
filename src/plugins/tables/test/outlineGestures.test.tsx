@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { EditorView } from '@codemirror/view'
 import * as structuralEdits from '@/data/structuralEditPolicy'
 import { ChangeScope, seedProperty, type User } from '@/data/api'
-import { definitionSeedsFacet, queryableFieldsFacet, refTargetComparablePropertiesFacet } from '@/data/facets'
+import { definitionSeedsFacet, queryableFieldsFacet, refTargetValuePropertiesFacet } from '@/data/facets'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
 import { aliasesProp, editorFocusRequestProp, editorSelection, focusBlock, isCollapsedProp, isEditingProp, typesProp, peekFocusedBlockLocation, selectionStateProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
@@ -399,7 +399,7 @@ it('cycles the daily note reference header through date order and outline order'
     expect(order()).toEqual(['row-1', 'row-0', 'row-2'])
   })
   const replaceTarget = (property: string | undefined) => act(() => {
-    repo.setRuntimeContributions(refTargetComparablePropertiesFacet, 'test-override',
+    repo.setRuntimeContributions(refTargetValuePropertiesFacet, 'test-override',
       property ? [{targetType: DAILY_NOTE_TYPE, property}] : [], {workspaceId: WS})
   })
   replaceTarget(tags.name)

@@ -25,8 +25,7 @@ export const isDayReferenceSchema = ({codec}: AnyPropertySchema): boolean =>
  *  layer resolve ref-typed properties that point at daily notes
  *  (e.g. SRS's `next-review-date`) as comparable dates without
  *  parsing aliases at query time. Populated at write by
- *  `getOrCreateDailyNote` / `ensureDailyNoteTarget` and backfilled
- *  once per device from the ISO alias for pre-existing rows. */
+ *  `getOrCreateDailyNote` / `ensureDailyNoteTarget`. */
 export const dailyNoteDateProp = seedProperty({
   seedKey: 'system:daily-notes/property/date',
   revision: 1,

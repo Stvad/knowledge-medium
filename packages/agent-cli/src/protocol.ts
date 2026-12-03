@@ -663,6 +663,12 @@ export const AGENT_VIEW_DEFAULTS = {
   commentsLimit: 20,
 } as const
 
+/** Each named target property is one more column per referenced row. */
+export const MAX_VIEW_TARGET_PROPERTIES = 10
+/** A view reads a target property through a quoted JSON path, which these two
+ *  characters would end or escape. */
+export const TARGET_PROPERTY_NAME_RE = /^[^"\\]+$/
+
 const viewRefField = z.string().describe(
   'The block: its id, a page name '
   + '(or [[Page name]]), or a date for its daily note (today, yesterday, 2026-06-18).',
@@ -679,6 +685,12 @@ const viewFields = {
     'Show what references display in the app (default true): each ((id)) is followed by a preview of its '
     + "target's text, and subtree expands embeds (!((id)), ![[Page]]) into rows carrying the embedded "
     + 'blocks\' own ids. false prints content only',
+  ),
+  targetProperties: z.array(
+    z.string().min(1).regex(TARGET_PROPERTY_NAME_RE, 'a property name without " or \\'),
+  ).max(MAX_VIEW_TARGET_PROPERTIES).optional().describe(
+    'JSON output: properties to read off each ref\'s target, e.g. daily-note:date or a project\'s status. '
+    + 'They appear as refs[].properties beside the id, decoded, hidden properties included',
   ),
   ...formatField,
 }
