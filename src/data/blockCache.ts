@@ -39,6 +39,9 @@ export class BlockCacheMetrics {
    *  cached). High counts indicate echoes of local writes returning
    *  via the sync stream or other LWW losers. */
   applyIfNewerSyncRejected = 0
+  /** Sync arrivals for a row the cache neither held nor watched, left out of
+   *  the cache (`applySyncArrival`). */
+  syncArrivalsUncached = 0
   /** `applyIfNewer(_, 'hydrate')` calls — rows re-read from SQL by
    *  kernel queries (`hydrateRows`) or `repo.load` paths. */
   applyIfNewerHydrateCalls = 0
@@ -57,6 +60,7 @@ export class BlockCacheMetrics {
     this.setSnapshotDedupMisses = 0
     this.applyIfNewerSyncCalls = 0
     this.applyIfNewerSyncRejected = 0
+    this.syncArrivalsUncached = 0
     this.applyIfNewerHydrateCalls = 0
     this.applyIfNewerHydrateRejected = 0
     this.notifies = 0
@@ -71,11 +75,21 @@ export class BlockCacheMetrics {
       setSnapshotDedupMisses: this.setSnapshotDedupMisses,
       applyIfNewerSyncCalls: this.applyIfNewerSyncCalls,
       applyIfNewerSyncRejected: this.applyIfNewerSyncRejected,
+      syncArrivalsUncached: this.syncArrivalsUncached,
       applyIfNewerHydrateCalls: this.applyIfNewerHydrateCalls,
       applyIfNewerHydrateRejected: this.applyIfNewerHydrateRejected,
       notifies: this.notifies,
     })
   }
+}
+
+/** Held across a SQL read whose rows will be written to the cache: see
+ *  `BlockCache.openReadFence`. */
+export interface ReadFence {
+  /** A sync arrival touched `id` since the fence opened, so the read's copy
+   *  may predate it and must not be written to the cache. */
+  supersedes(id: string): boolean
+  close(): void
 }
 
 /** In-memory mirror of the per-row state of `blocks`. Holds:
@@ -99,6 +113,8 @@ export class BlockCache {
    *  missing" (peek → null) per spec §5.2. Cleared on setSnapshot
    *  (the row exists now). */
   private readonly missingIds = new Set<string>()
+  /** Per open `ReadFence`, the ids sync arrivals touched since it opened. */
+  private readonly openReads = new Set<Set<string>>()
   /** Mutable counters for cache write/notify activity. Increments
    *  inline in the hot path; consumers snapshot via `metrics.snapshot()`
    *  through `repo.metrics()`. */
@@ -151,8 +167,8 @@ export class BlockCache {
   /** LWW-gated snapshot write, for a row read back from SQLite rather than
    *  committed locally. Used by:
    *
-   *    - the sync observer (`source: 'sync'`) for rows the drain just
-   *      materialized, and
+   *    - `applySyncArrival` (`source: 'sync'`) for a materialized row the
+   *      cache holds or watches, and
    *    - `Repo.hydrateRows` / `repo.load` (`source: 'hydrate'`) for
    *      kernel queries re-reading rows from SQL.
    *
@@ -191,6 +207,40 @@ export class BlockCache {
       return false
     }
     return this.setSnapshot(snapshot)
+  }
+
+  /** Reflect one sync-applied row (`after`, or null for a removal) into the
+   *  cache. Returns whether readers must be told the row changed.
+   *
+   *  A row the cache neither holds, has confirmed missing, nor has a
+   *  subscriber for is NOT written: the cache starts empty on every launch,
+   *  so every reader already loads an uncached row from SQL, and writing it
+   *  would leave a first sync's whole workspace on the heap. It still returns
+   *  true — collection handles over it must be invalidated.
+   *
+   *  Every arrival is recorded in the open read fences first, since a read
+   *  in flight may carry this row's previous state. */
+  applySyncArrival(id: string, after: BlockData | null): boolean {
+    for (const touched of this.openReads) touched.add(id)
+    if (after === null) return this.markMissing(id)
+    if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
+      return this.applyIfNewer(after, 'sync')
+    }
+    this.metrics.syncArrivalsUncached++
+    return true
+  }
+
+  /** Open before a SQL read whose rows will be written to the cache, close
+   *  after they are. A row a sync arrival touched in between may be read in
+   *  its previous state while the arrival left the cache newer or cold
+   *  (`applySyncArrival`); `supersedes` names it so the read skips it. */
+  openReadFence(): ReadFence {
+    const touched = new Set<string>()
+    this.openReads.add(touched)
+    return {
+      supersedes: id => touched.has(id),
+      close: () => { this.openReads.delete(touched) },
+    }
   }
 
   deleteSnapshot(id: string): boolean {

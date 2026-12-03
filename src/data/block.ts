@@ -125,8 +125,8 @@ export class Block implements Handle<BlockData | null> {
    *  the row doesn't exist.
    *
    *  Cache fast-path: the cache is authoritative post-tx (`repo.tx`'s
-   *  commit pipeline writes it) and post-sync (`rowEventsTail`'s
-   *  `applyIfNewer`), so a redundant SQL read only costs a round-trip
+   *  commit pipeline writes it) and post-sync (the sync observer updates
+   *  every row the cache holds), so a redundant SQL read only costs a round-trip
    *  that contends with PowerSync's own work. Mirrors `repo.exists`'s
    *  short-circuit and the `block.peek() ?? await block.load()` idiom.
    *

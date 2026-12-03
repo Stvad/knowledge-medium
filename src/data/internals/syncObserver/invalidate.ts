@@ -11,8 +11,9 @@
  *
  * One gate, not two: `materializeStagingRows` already consulted `ps_crud` and
  * compared the row to decide what to write to disk, so `snapshots` only
- * contains rows it actually wrote. The cache write here is `applyIfNewer(after,
- * 'sync')` — the in-memory LWW: it heals a 0-stamped pristine default LIVE for
+ * contains rows it actually wrote. The cache write here is `applySyncArrival`:
+ * a row the cache neither holds nor watches is left out, and any other goes
+ * through `applyIfNewer(after, 'sync')` — the in-memory LWW: it heals a 0-stamped pristine default LIVE for
  * free (any real server value out-stamps 0), takes an EQUAL-stamped row the
  * drain found different (#1163), and REJECTS an older-stamped delivery over a
  * newer local cache value.
@@ -45,12 +46,13 @@ export interface SyncInvalidationTarget {
 }
 
 /** The cache surface the observer writes through. */
-export type SyncCache = Pick<BlockCache, 'applyIfNewer' | 'markMissing'>
+export type SyncCache = Pick<BlockCache, 'applySyncArrival'>
 
 /**
  * Reflect a materialization pass's `snapshots` into the cache and notify
- * handles. Updates each row's cache snapshot (`applyIfNewer` for an apply,
- * `markMissing` for a removal) and, for the rows the cache accepted, emits one
+ * handles. Updates each row's cache snapshot (`applySyncArrival`, which marks a
+ * removed row missing — a lean childIds handle can hold its membership without
+ * the row ever being cached) and, for the rows the cache accepted, emits one
  * `ChangeNotification` (rowIds / parentIds / workspaceIds / plugin).
  *
  * Returns the notification that was dispatched, or null if every row was
@@ -64,19 +66,9 @@ export const applySyncInvalidation = (
 ): ChangeNotification | null => {
   const accepted = new Map<string, ChangeSnapshot>()
   for (const [id, snap] of snapshots) {
-    // Removal branch: mark the id confirmed-missing rather than merely
-    // evicting its snapshot. A lean childIds handle can cache membership
-    // without ever hydrating the row into BlockCache, so a sync-applied
-    // hard-delete must still count as accepted on the first missing
-    // transition (markMissing returns true even with no prior snapshot) and
-    // invalidate its parent-edge deps. Mirrors the fast path's post-commit
-    // cache walk (commitPipeline step 6) and the retired tail's delete branch.
-    //
     // `before` is unused here — the gate's decision is already encoded in the
     // disk write; the cache only guards re-read flicker (see header LWW rule).
-    const changed = snap.after
-      ? cache.applyIfNewer(snap.after, 'sync')
-      : cache.markMissing(id)
+    const changed = cache.applySyncArrival(id, snap.after)
     if (changed) accepted.set(id, snap)
   }
   if (accepted.size === 0) return null

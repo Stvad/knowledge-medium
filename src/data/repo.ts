@@ -54,7 +54,7 @@ import { STRANDED_CLAIM_RECOVERY } from './internals/graphBackfillClaim'
 import { countConsumingParents } from './internals/propertyDefinitionChangeProcessor'
 import { onSyncSettled } from './internals/firstSync'
 import { devAssertionsEnabled } from './internals/devAssertions'
-import type { BlockCache } from '@/data/blockCache'
+import type { BlockCache, ReadFence } from '@/data/blockCache'
 import {
   BLOCKS_TABLE_COLUMN_NAMES,
   REFERENCE_TARGET_REDERIVE_CANDIDATES_SQL,
@@ -1001,13 +1001,13 @@ export class Repo {
    *  cleanly with the QueryCtx plumbing in `dispatchQuery`. */
   private hydrateRows(
     rows: ReadonlyArray<BlockRow>,
-    opts: {ctx?: ResolveContext; declareRowDeps?: boolean} = {},
+    opts: {ctx?: ResolveContext; declareRowDeps?: boolean; fence?: ReadFence} = {},
   ): BlockData[] {
-    const {ctx, declareRowDeps = Boolean(ctx)} = opts
+    const {ctx, declareRowDeps = Boolean(ctx), fence} = opts
     const out: BlockData[] = []
     for (const r of rows) {
       const data = parseBlockRow(r)
-      this.cache.applyIfNewer(data, 'hydrate')
+      if (!fence?.supersedes(data.id)) this.cache.applyIfNewer(data, 'hydrate')
       if (ctx && declareRowDeps) ctx.depend({kind: 'row', id: data.id})
       out.push(data)
     }
@@ -1114,9 +1114,9 @@ export class Repo {
    *  of `repo.childIds(id)`. Collection-level reactivity is owned by
    *  the `LoaderHandle` returned from `repo.children` / `repo.childIds`
    *  — `BlockCache` doesn't track per-parent "loaded" state. */
-  private async hydrateChildren(parentId: string, ctx?: ResolveContext): Promise<BlockData[]> {
+  private async hydrateChildren(parentId: string, fence: ReadFence): Promise<BlockData[]> {
     const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [parentId])
-    return this.hydrateRows(rows, {ctx})
+    return this.hydrateRows(rows, {fence})
   }
 
   /** Typed-dispatch sugar. `repo.mutate.indent({id})` opens a 1-mutator
@@ -1690,33 +1690,41 @@ export class Repo {
     id: string,
     opts?: { children?: boolean; ancestors?: boolean; descendants?: boolean | number },
   ): Promise<BlockData | null> {
-    const row = await this.db.getOptional<BlockRow>(
-      'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
-    )
-    if (row === null) {
-      this.cache.markMissing(id)
-      return null
-    }
-    const data = parseBlockRow(row)
-    this.cache.applyIfNewer(data, 'hydrate')
-
-    if (opts?.children) await this.hydrateChildren(id)
-
-    if (opts?.ancestors) {
-      const {chain} = await ancestorWalk(this.db, id)
-      for (const r of chain) this.cache.applyIfNewer(parseBlockRow(r), 'hydrate')
-    }
-
-    if (opts?.descendants) {
-      const subtreeRows = await this.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
-      const maxDepth = typeof opts.descendants === 'number' ? opts.descendants : Infinity
-      for (const r of subtreeRows) {
-        if (r.depth > maxDepth) continue
-        this.cache.applyIfNewer(parseBlockRow(r), 'hydrate')
+    const fence = this.cache.openReadFence()
+    try {
+      const hydrate = (data: BlockData) => {
+        if (!fence.supersedes(data.id)) this.cache.applyIfNewer(data, 'hydrate')
       }
-    }
+      const row = await this.db.getOptional<BlockRow>(
+        'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
+      )
+      if (row === null) {
+        if (!fence.supersedes(id)) this.cache.markMissing(id)
+        return null
+      }
+      const data = parseBlockRow(row)
+      hydrate(data)
 
-    return data
+      if (opts?.children) await this.hydrateChildren(id, fence)
+
+      if (opts?.ancestors) {
+        const {chain} = await ancestorWalk(this.db, id)
+        for (const r of chain) hydrate(parseBlockRow(r))
+      }
+
+      if (opts?.descendants) {
+        const subtreeRows = await this.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
+        const maxDepth = typeof opts.descendants === 'number' ? opts.descendants : Infinity
+        for (const r of subtreeRows) {
+          if (r.depth > maxDepth) continue
+          hydrate(parseBlockRow(r))
+        }
+      }
+
+      return data
+    } finally {
+      fence.close()
+    }
   }
 
   /** Async existence check — cache-first, falls back to a single SQL
@@ -5135,18 +5143,19 @@ export class Repo {
     dataSink: ResolveContext,
     registry: ReadonlyMap<string, AnyQuery>,
     depth: number,
+    fence: ReadFence,
   ): QueryCtx {
     return {
       db: this.db,
       repo: this,
       hydrateBlocks: (rows, opts) => this.hydrateRows(
         rows as unknown as ReadonlyArray<BlockRow>,
-        {ctx: dataSink, declareRowDeps: opts?.declareRowDeps ?? true},
+        {ctx: dataSink, declareRowDeps: opts?.declareRowDeps ?? true, fence},
       ),
       depend: (dep) => dataSink.depend(dep),
       run: ((name: string, args: unknown, opts?: {deps?: 'inherit' | 'none'}) =>
         this.runSubquery(
-          name, args, dataSink, registry, opts?.deps ?? 'inherit', depth,
+          name, args, dataSink, registry, opts?.deps ?? 'inherit', depth, fence,
         )) as QueryCtx['run'],
     }
   }
@@ -5168,6 +5177,7 @@ export class Repo {
     registry: ReadonlyMap<string, AnyQuery>,
     deps: 'inherit' | 'none',
     parentDepth: number,
+    fence: ReadFence,
   ): Promise<unknown> {
     const depth = parentDepth + 1
     if (depth > MAX_QUERY_COMPOSITION_DEPTH) {
@@ -5181,7 +5191,7 @@ export class Repo {
     const childDataSink: ResolveContext = deps === 'none' ? {depend: () => {}} : parentDataSink
     const validated = q.argsSchema.parse(args) as never
     const raw = await q.resolve(
-      validated, this.makeQueryCtx(childDataSink, registry, depth),
+      validated, this.makeQueryCtx(childDataSink, registry, depth, fence),
     )
     return q.resultSchema.parse(raw)
   }
@@ -5237,8 +5247,9 @@ export class Repo {
           // only those samples mean the same thing twice.
           const poolWindow = this.dbMetrics.contention.openWindow()
           const t0 = performance.now()
+          const fence = this.cache.openReadFence()
           try {
-            const raw = await q.resolve(validated, this.makeQueryCtx(ctx, registry, 0))
+            const raw = await q.resolve(validated, this.makeQueryCtx(ctx, registry, 0, fence))
             // Result-schema parse at the boundary — symmetry with argsSchema
             // and the documented contract (Query.resultSchema is required).
             // For loose kernel schemas (`z.array(z.unknown())`) this is a
@@ -5247,6 +5258,7 @@ export class Repo {
             // handle's subscribers + Suspense throwers.
             return q.resultSchema.parse(raw)
           } finally {
+            fence.close()
             this.queryMetrics.record(
               fullName,
               performance.now() - t0,
