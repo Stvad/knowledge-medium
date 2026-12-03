@@ -1,1 +1,1 @@
-export{$r as openExtensionsSettingsAction}from"../../../chunks/app-DErZEDer.js";
+export{$r as openExtensionsSettingsAction}from"../../../chunks/app-2tidWPXW.js";

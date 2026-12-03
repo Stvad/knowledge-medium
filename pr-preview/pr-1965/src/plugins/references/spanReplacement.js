@@ -1,1 +1,1 @@
-export{V$ as preferredSpanReplacement}from"../../../chunks/app-DErZEDer.js";
+export{U$ as preferredSpanReplacement}from"../../../chunks/app-2tidWPXW.js";

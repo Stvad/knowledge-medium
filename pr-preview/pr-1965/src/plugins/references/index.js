@@ -1,1 +1,1 @@
-export{GS as referencesPlugin}from"../../../chunks/app-DErZEDer.js";
+export{GS as referencesPlugin}from"../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{TF as CommandPalette}from"../../../chunks/app-DErZEDer.js";
+export{EF as CommandPalette}from"../../../chunks/app-2tidWPXW.js";

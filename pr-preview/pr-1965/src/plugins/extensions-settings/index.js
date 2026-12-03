@@ -1,1 +1,1 @@
-export{Ev as extensionsOverridesProp,Dv as extensionsPrefsType,Vr as extensionsSettingsPlugin}from"../../../chunks/app-DErZEDer.js";
+export{Ev as extensionsOverridesProp,Dv as extensionsPrefsType,Vr as extensionsSettingsPlugin}from"../../../chunks/app-2tidWPXW.js";

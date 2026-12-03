@@ -1,1 +1,1 @@
-export{bW as ExtensionRenderBoundary}from"../../chunks/app-DErZEDer.js";
+export{SW as ExtensionRenderBoundary}from"../../chunks/app-2tidWPXW.js";

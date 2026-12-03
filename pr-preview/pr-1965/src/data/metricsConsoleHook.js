@@ -1,1 +1,1 @@
-export{OB as ensureMetricsConsoleHook}from"../../chunks/app-DErZEDer.js";
+export{AB as ensureMetricsConsoleHook}from"../../chunks/app-2tidWPXW.js";

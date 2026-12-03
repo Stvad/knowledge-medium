@@ -1,1 +1,1 @@
-export{H$ as mergeReferrers,U$ as wikilinkSourcesByContent}from"../../../chunks/app-DErZEDer.js";
+export{W$ as mergeReferrers,G$ as wikilinkSourcesByContent}from"../../../chunks/app-2tidWPXW.js";

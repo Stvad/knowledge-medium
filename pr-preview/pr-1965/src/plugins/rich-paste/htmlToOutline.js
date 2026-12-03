@@ -1,1 +1,1 @@
-export{fw as convertClipboardHtml}from"../../../chunks/app-DErZEDer.js";
+export{fw as convertClipboardHtml}from"../../../chunks/app-2tidWPXW.js";

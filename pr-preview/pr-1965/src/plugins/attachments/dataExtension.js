@@ -1,1 +1,1 @@
-export{I8 as attachmentCleanerIOContribution,L8 as attachmentsDataExtension}from"../../../chunks/app-DErZEDer.js";
+export{R8 as attachmentCleanerIOContribution,z8 as attachmentsDataExtension}from"../../../chunks/app-2tidWPXW.js";

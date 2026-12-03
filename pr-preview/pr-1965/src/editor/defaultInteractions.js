@@ -1,1 +1,1 @@
-export{$I as BlockSelectionShellDecorator,eL as blockContentPointerGestures,tL as blockSelectionShellDecorator,nL as codeMirrorEditModeActivation,rL as createBlockSelectionShellState,iL as defaultEditorInteractionExtension}from"../../chunks/app-DErZEDer.js";
+export{eL as BlockSelectionShellDecorator,tL as blockContentPointerGestures,nL as blockSelectionShellDecorator,rL as codeMirrorEditModeActivation,iL as createBlockSelectionShellState,aL as defaultEditorInteractionExtension}from"../../chunks/app-2tidWPXW.js";

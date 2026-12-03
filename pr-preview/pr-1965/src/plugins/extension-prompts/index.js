@@ -1,1 +1,1 @@
-export{yL as ExtensionPromptSurface,bL as extensionPromptsExtension}from"../../../chunks/app-DErZEDer.js";
+export{bL as ExtensionPromptSurface,xL as extensionPromptsExtension}from"../../../chunks/app-2tidWPXW.js";

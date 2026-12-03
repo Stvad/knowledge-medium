@@ -1,1 +1,1 @@
-export{TC as blockDragPlugin}from"../../../chunks/app-DErZEDer.js";
+export{TC as blockDragPlugin}from"../../../chunks/app-2tidWPXW.js";

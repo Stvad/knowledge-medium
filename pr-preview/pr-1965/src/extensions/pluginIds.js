@@ -1,2 +1,2 @@
-import{Umt as e}from"../../chunks/app-DErZEDer.js";var t=(t,n,r)=>e({namespace:n,key:`${t}:${r}`});export{t as pluginBlockId};
+import{Gmt as e}from"../../chunks/app-2tidWPXW.js";var t=(t,n,r)=>e({namespace:n,key:`${t}:${r}`});export{t as pluginBlockId};
 //# sourceMappingURL=pluginIds.js.map

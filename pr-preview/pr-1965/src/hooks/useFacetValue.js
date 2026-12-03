@@ -1,1 +1,1 @@
-export{DS as useFacetValue}from"../../chunks/app-DErZEDer.js";
+export{DS as useFacetValue}from"../../chunks/app-2tidWPXW.js";

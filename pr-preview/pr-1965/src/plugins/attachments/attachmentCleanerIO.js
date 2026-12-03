@@ -1,1 +1,1 @@
-export{bw as createAttachmentCleanerIO,xw as listMediaBlocks,Sw as listWorkspaceObjects}from"../../../chunks/app-DErZEDer.js";
+export{bw as createAttachmentCleanerIO,xw as listMediaBlocks,Sw as listWorkspaceObjects}from"../../../chunks/app-2tidWPXW.js";

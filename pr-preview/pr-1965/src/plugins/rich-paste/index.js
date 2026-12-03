@@ -1,1 +1,1 @@
-export{uw as richPastePlugin}from"../../../chunks/app-DErZEDer.js";
+export{uw as richPastePlugin}from"../../../chunks/app-2tidWPXW.js";

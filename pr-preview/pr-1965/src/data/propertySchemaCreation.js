@@ -1,1 +1,1 @@
-export{IX as adoptOrCreatePropertySchema}from"../../chunks/app-DErZEDer.js";
+export{RX as adoptOrCreatePropertySchema}from"../../chunks/app-2tidWPXW.js";

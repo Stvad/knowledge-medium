@@ -1,1 +1,1 @@
-export{HF as commandPaletteToggle}from"../../../chunks/app-DErZEDer.js";
+export{UF as commandPaletteToggle}from"../../../chunks/app-2tidWPXW.js";

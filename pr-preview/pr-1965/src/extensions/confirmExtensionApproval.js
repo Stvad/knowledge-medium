@@ -1,1 +1,1 @@
-export{kL as confirmExtensionApproval}from"../../chunks/app-DErZEDer.js";
+export{AL as confirmExtensionApproval}from"../../chunks/app-2tidWPXW.js";

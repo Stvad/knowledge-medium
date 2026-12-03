@@ -1,1 +1,1 @@
-export{Uz as MarkdownImage}from"../../chunks/app-DErZEDer.js";
+export{Gz as MarkdownImage}from"../../chunks/app-2tidWPXW.js";

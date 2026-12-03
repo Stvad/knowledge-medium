@@ -1,1 +1,1 @@
-export{KS as referencesMarkdownExtension}from"../../../../chunks/app-DErZEDer.js";
+export{KS as referencesMarkdownExtension}from"../../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{EF as useCommandPaletteActions}from"../../../chunks/app-DErZEDer.js";
+export{DF as useCommandPaletteActions}from"../../../chunks/app-2tidWPXW.js";

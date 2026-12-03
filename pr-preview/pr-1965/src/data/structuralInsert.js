@@ -1,1 +1,1 @@
-export{zB as insertDrawnBlock}from"../../chunks/app-DErZEDer.js";
+export{VB as insertDrawnBlock}from"../../chunks/app-2tidWPXW.js";

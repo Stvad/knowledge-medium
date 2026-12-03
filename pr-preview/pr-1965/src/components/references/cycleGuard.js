@@ -1,1 +1,1 @@
-export{BI as BlockRefAncestorsProvider}from"../../../chunks/app-DErZEDer.js";
+export{VI as BlockRefAncestorsProvider}from"../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{Sq as MOBILE_BREAKPOINT_QUERY,Cq as POINTER_COARSE_QUERY,wq as isMobileViewport,Tq as isPointerCoarse}from"../../chunks/app-DErZEDer.js";
+export{wq as MOBILE_BREAKPOINT_QUERY,Tq as POINTER_COARSE_QUERY,Eq as isMobileViewport,Dq as isPointerCoarse}from"../../chunks/app-2tidWPXW.js";

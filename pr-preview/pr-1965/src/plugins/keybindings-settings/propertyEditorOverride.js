@@ -1,1 +1,1 @@
-export{Fr as keybindingsOverridesUi}from"../../../chunks/app-DErZEDer.js";
+export{Fr as keybindingsOverridesUi}from"../../../chunks/app-2tidWPXW.js";

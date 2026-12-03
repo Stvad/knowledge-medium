@@ -1,1 +1,1 @@
-export{Mx as UpdateIndicator}from"../../../chunks/app-DErZEDer.js";
+export{Mx as UpdateIndicator}from"../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{eF as EXTENSIONS_PAGE_TITLE,tF as TUTORIAL_DEFAULT_TITLE,nF as TUTORIAL_VIM_TITLE,rF as extensionsPageOutline,iF as tutorialOutline}from"../../../chunks/app-DErZEDer.js";
+export{tF as EXTENSIONS_PAGE_TITLE,nF as TUTORIAL_DEFAULT_TITLE,rF as TUTORIAL_VIM_TITLE,iF as extensionsPageOutline,aF as tutorialOutline}from"../../../chunks/app-2tidWPXW.js";

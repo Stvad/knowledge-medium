@@ -1,1 +1,1 @@
-export{LL as appUpdatePromptExtension}from"../../../chunks/app-DErZEDer.js";
+export{zL as appUpdatePromptExtension}from"../../../chunks/app-2tidWPXW.js";

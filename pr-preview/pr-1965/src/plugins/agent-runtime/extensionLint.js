@@ -1,1 +1,1 @@
-export{Yv as lintExtensionSource}from"../../../chunks/app-DErZEDer.js";
+export{Yv as lintExtensionSource}from"../../../chunks/app-2tidWPXW.js";

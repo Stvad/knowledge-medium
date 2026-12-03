@@ -1,1 +1,1 @@
-export{Lz as defaultRegistry,Rz as defaultRendererContributions,zz as defaultRenderersExtension}from"../../chunks/app-DErZEDer.js";
+export{zz as defaultRegistry,Bz as defaultRendererContributions,Vz as defaultRenderersExtension}from"../../chunks/app-2tidWPXW.js";

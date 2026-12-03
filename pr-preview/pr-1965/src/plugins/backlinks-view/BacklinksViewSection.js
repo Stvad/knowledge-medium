@@ -1,1 +1,1 @@
-export{$x as BacklinksViewSection,eS as backlinksViewFooterContribution}from"../../../chunks/app-DErZEDer.js";
+export{$x as BacklinksViewSection,eS as backlinksViewFooterContribution}from"../../../chunks/app-2tidWPXW.js";

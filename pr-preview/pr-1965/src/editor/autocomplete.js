@@ -1,1 +1,1 @@
-export{gL as editorAutocompleteExtension}from"../../chunks/app-DErZEDer.js";
+export{_L as editorAutocompleteExtension}from"../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{iA as CreateWorkspaceDialog}from"../../../chunks/app-DErZEDer.js";
+export{iA as CreateWorkspaceDialog}from"../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{CL as extensionPromptStore,wL as pendingExtensionPrompts}from"../../../chunks/app-DErZEDer.js";
+export{wL as extensionPromptStore,TL as pendingExtensionPrompts}from"../../../chunks/app-2tidWPXW.js";

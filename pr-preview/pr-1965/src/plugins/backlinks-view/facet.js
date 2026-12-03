@@ -1,1 +1,1 @@
-export{MS as backlinksViewFacet}from"../../../chunks/app-DErZEDer.js";
+export{MS as backlinksViewFacet}from"../../../chunks/app-2tidWPXW.js";

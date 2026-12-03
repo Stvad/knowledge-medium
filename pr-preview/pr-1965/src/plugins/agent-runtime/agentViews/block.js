@@ -1,1 +1,1 @@
-export{Qy as buildBlockView,$y as renderBlockView}from"../../../../chunks/app-DErZEDer.js";
+export{Qy as buildBlockView,$y as renderBlockView}from"../../../../chunks/app-2tidWPXW.js";

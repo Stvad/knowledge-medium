@@ -1,1 +1,1 @@
-export{yC as defaultToolbarItems}from"../../../chunks/app-DErZEDer.js";
+export{yC as defaultToolbarItems}from"../../../chunks/app-2tidWPXW.js";

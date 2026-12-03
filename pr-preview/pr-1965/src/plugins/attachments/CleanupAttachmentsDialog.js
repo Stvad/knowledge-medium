@@ -1,1 +1,1 @@
-export{vw as CleanupAttachmentsDialog}from"../../../chunks/app-DErZEDer.js";
+export{vw as CleanupAttachmentsDialog}from"../../../chunks/app-2tidWPXW.js";

@@ -1,1 +1,1 @@
-export{MP as useKeyInspector}from"../../../chunks/app-DErZEDer.js";
+export{NP as useKeyInspector}from"../../../chunks/app-2tidWPXW.js";

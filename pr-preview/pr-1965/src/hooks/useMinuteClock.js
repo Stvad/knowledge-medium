@@ -1,1 +1,1 @@
-export{Vj as useMinuteClock}from"../../chunks/app-DErZEDer.js";
+export{Vj as useMinuteClock}from"../../chunks/app-2tidWPXW.js";

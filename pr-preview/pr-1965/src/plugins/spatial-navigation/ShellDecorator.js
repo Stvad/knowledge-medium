@@ -1,1 +1,1 @@
-export{zD as SpatialNavigationShellDecorator}from"../../../chunks/app-DErZEDer.js";
+export{zD as SpatialNavigationShellDecorator}from"../../../chunks/app-2tidWPXW.js";

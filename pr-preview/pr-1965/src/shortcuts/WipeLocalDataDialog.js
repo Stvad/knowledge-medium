@@ -1,1 +1,1 @@
-export{DB as WipeLocalDataDialog}from"../../chunks/app-DErZEDer.js";
+export{kB as WipeLocalDataDialog}from"../../chunks/app-2tidWPXW.js";
