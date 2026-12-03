@@ -3,13 +3,13 @@ name: Remove PR previews
 # Removes pr-preview/pr-<n>/ from gh-pages for every PR that is no longer open,
 # or that is open but has had no activity for PR_PREVIEW_IDLE_DAYS days (a
 # repository variable, 30 when unset), for fork and same-repository PRs alike
-# (scripts/sweep-pr-previews.ts). A close runs through pull_request_target
-# because a `pull_request` workflow does not run at all while the PR has a merge
-# conflict; the daily sweep catches anything a close still misses, and is what
-# expires idle previews.
+# (scripts/sweep-pr-previews.ts). A close removes a same-repository PR's preview
+# at once. The daily sweep covers what a close cannot (fork PRs, and PRs closed
+# with a merge conflict, for which `pull_request` does not run) and expires idle
+# previews. Not `pull_request_target`: GitHub blocks it on public repositories.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
   schedule:
     - cron: '23 5 * * *'
@@ -25,6 +25,8 @@ cache-mode: none
 
 jobs:
   remove:
+    # A fork PR's token is read-only; the daily sweep removes its preview.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency:
       # A close shares its PR's deploy group, so it waits out that PR's in-flight deploy.
@@ -45,7 +47,7 @@ jobs:
             if (context.ref !== 'refs/heads/master') {
               throw new Error('Run this workflow from master');
             }
-      # pull_request_target is used ONLY for removal; never fetch the PR head.
+      # Removal runs master's code, never the PR head's.
       - name: Checkout trusted removal code
         uses: actions/checkout@v7
         with:

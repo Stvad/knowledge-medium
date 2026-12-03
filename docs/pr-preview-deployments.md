@@ -187,10 +187,11 @@ The sweep never force-pushes: if a deploy lands mid-sweep, it starts again from
 the new tip and re-reads the open PRs, so a PR pushed to or re-approved
 meanwhile is kept. It runs:
 
-- on **PR close**, through `pull_request_target`. A `pull_request` workflow does
-  not run at all while the PR has a merge conflict, which is how abandoned,
-  unmerged PRs used to keep their previews. The trigger is limited to the
-  trusted close event, and the workflow checks out only `master`, never
+- on **PR close** of a same-repository PR, through `pull_request`. GitHub
+  blocks `pull_request_target` on public repositories by default, so the close
+  cannot use it. A `pull_request` workflow does not run while the PR has a merge
+  conflict, and a fork PR's token is read-only, so the job skips forks; the
+  daily run removes both. The workflow checks out only `master`, never
   contributor code. A close shares that PR's `pr-preview-<n>` concurrency group,
   so it waits for an in-flight deploy of the same PR.
 - **daily**, to catch anything a close missed. Idle previews expire on the
@@ -198,8 +199,8 @@ meanwhile is kept. It runs:
 - on **`workflow_dispatch`** from `master`. The optional `pr_number` input also
   removes that PR's preview while the PR is still open.
 
-A close or a dispatch with `pr_number` also deletes that PR's preview-link
-comment. Once the sweep is done, including its push if it removed anything,
+A same-repository close or a dispatch with `pr_number` also deletes that PR's
+preview-link comment. Once the sweep is done, including its push if it removed anything,
 every run rewrites the preview comments of each idle open PR in place, to say
 the preview expired and link the redeploy steps below. The steps live here
 rather than in the comment because they depend on the PR's base and head
