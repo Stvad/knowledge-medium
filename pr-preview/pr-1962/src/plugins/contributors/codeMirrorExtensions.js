@@ -1,1 +1,1 @@
-export{y_ as contributorsCodeMirrorExtensions}from"../../../chunks/app-DOpb44FL.js";
+export{y_ as contributorsCodeMirrorExtensions}from"../../../chunks/app-C7FTcYQV.js";

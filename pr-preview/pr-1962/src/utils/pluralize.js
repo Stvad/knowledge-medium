@@ -1,1 +1,1 @@
-export{Irt as agree,Lrt as pluralize}from"../../chunks/app-DOpb44FL.js";
+export{Irt as agree,Lrt as pluralize}from"../../chunks/app-C7FTcYQV.js";
