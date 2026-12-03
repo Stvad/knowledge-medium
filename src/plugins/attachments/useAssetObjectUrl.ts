@@ -3,9 +3,8 @@
  *
  * Bridges the in-thread {@link AssetResolver} (which yields verified BYTES, never
  * a URL — the security core stays DOM-free, §7.3) to the renderer: it resolves,
- * wraps the verified bytes as a `Blob` of the block's MIME, and hands back a
- * `blob:` object URL — owning the createObjectURL / revokeObjectURL lifecycle so
- * the renderer never leaks one.
+ * turns the verified bytes into a URL of an inert type ({@link assetUrlFor}), and
+ * owns the createObjectURL / revokeObjectURL lifecycle so the renderer never leaks one.
  *
  * Fail-closed surfaces as `status: 'error'` (the resolver already discarded any
  * unverified bytes, §5.1) — the renderer shows the broken-asset placeholder; we
@@ -23,7 +22,30 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { base64 } from '@scure/base'
 import type { AssetFailReason, AssetResolver } from './resolver.js'
+import { GENERIC_MIME, PDF_MIME } from './mediaBlock.js'
+
+/** Raster image types: they render as an image, never as a script-running document. */
+const RASTER_IMAGE_MIMES: ReadonlySet<string> = new Set([
+  'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
+  'image/apng', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/heic', 'image/heif', 'image/tiff',
+])
+
+const SVG_MIME = 'image/svg+xml'
+
+/** The URL a viewer shows the verified bytes from. It is reachable as a top-level
+ *  document (open image in new tab), where a `blob:` URL runs in the app's origin,
+ *  and `mime` is synced data the uploader chose — so a blob is typed only with an
+ *  allowlisted inert type, and SVG (an image that can carry script) is served from a
+ *  `data:` URL, whose origin is opaque. Anything else is opaque bytes: `<img>` still
+ *  sniffs a raster from them. */
+const assetUrlFor = (bytes: Uint8Array, mime: string): string => {
+  const essence = mime.split(';')[0].trim().toLowerCase()
+  if (essence === SVG_MIME) return `data:${SVG_MIME};base64,${base64.encode(bytes)}`
+  const inert = RASTER_IMAGE_MIMES.has(essence) || essence.startsWith('audio/') || essence === PDF_MIME
+  return URL.createObjectURL(new Blob([bytes], { type: inert ? essence : GENERIC_MIME }))
+}
 
 /** Why an asset URL is unavailable: any resolver fail reason, OR the verified bytes
  *  decoded fine but the browser couldn't render them as the claimed MEDIA (an untrusted
@@ -48,7 +70,7 @@ export interface AssetUrlArgs {
   readonly workspaceId: string
   /** The block's `media:hash` (`sha256:<hex>`, §5.1). */
   readonly contentHash: string
-  /** The block's `media:mime` — the Blob type for the object URL. */
+  /** The block's `media:mime` — chooses the URL's type (see `assetUrlFor`). */
   readonly mime: string
 }
 
@@ -108,8 +130,9 @@ export function useAssetObjectUrl(
           setSettled({ key, state: { status: 'error', reason: result.reason } })
           return
         }
-        objectUrl = URL.createObjectURL(new Blob([result.bytes], { type: mime }))
-        setSettled({ key, state: { status: 'ready', url: objectUrl } })
+        const url = assetUrlFor(result.bytes, mime)
+        if (url.startsWith('blob:')) objectUrl = url
+        setSettled({ key, state: { status: 'ready', url } })
       })
       .catch(() => {
         // resolve() is contractually fail-closed (never throws), but guard so a
