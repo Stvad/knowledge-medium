@@ -10,7 +10,7 @@
  *
  * `new-daily-block` and `share` drop the user into a freshly-created
  * block on today's daily note (the share-target variant pre-fills
- * it with the shared payload); we delegate to
+ * it with the shared payload, once the user confirms it); we delegate to
  * `appendTodayDailyBlockInStack` so the UX matches Ctrl+Shift+N
  * exactly. `open-picker` and `quick-find` run the same registered
  * actions the keyboard / header affordances do, by id via
@@ -39,6 +39,10 @@ import { QUICK_FIND_ACTION_ID } from '@/plugins/quick-find'
 import { runActionById } from '@/shortcuts/runAction.js'
 
 const INTENT_PARAMS = ['intent', 'title', 'text', 'url'] as const
+
+/** Asks the user whether to add shared content to today's note. Any website can
+ *  navigate to the share URL, so landing on it is not consent. */
+export type ConfirmSharedContent = (content: string) => Promise<boolean>
 
 let consumed = false
 
@@ -105,6 +109,7 @@ export const formatSharedContent = (
 export const consumeAppIntent = async (
   repo: Repo,
   layoutSessionBlock: Block,
+  confirmSharedContent: ConfirmSharedContent,
 ): Promise<void> => {
   if (consumed) return
   if (typeof window === 'undefined') return
@@ -145,11 +150,13 @@ export const consumeAppIntent = async (
     return
   }
 
-  const dispatched = isShare
-    ? await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {
-      content: formatSharedContent(title, text, sharedUrl),
-    })
-    : await appendTodayDailyBlockInStack(repo, layoutSessionBlock)
+  const content = isShare ? formatSharedContent(title, text, sharedUrl) : undefined
+  if (content !== undefined && !await confirmSharedContent(content)) {
+    stripIntentParams()
+    return
+  }
+
+  const dispatched = await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {content})
 
   // Only strip on a successful dispatch. On no-op, leave the
   // params so a reload (which resets `consumed`) can retry once

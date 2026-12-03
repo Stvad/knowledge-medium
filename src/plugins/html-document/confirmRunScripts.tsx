@@ -1,4 +1,3 @@
-import {useEffect, useState} from 'react'
 import {Button} from '@/components/ui/button'
 import {
   Dialog,
@@ -9,16 +8,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {openDialog, type DialogContextProps} from '@/utils/dialogs.js'
-
-/** Past the next click of a double click, or of a click aimed at where this opens. */
-const ARM_DELAY_MS = 500
+import {useArmedAfterDelay} from '@/hooks/useArmedAfterDelay.js'
 
 const ConfirmRunScriptsDialog = ({resolve, cancel}: DialogContextProps<true>) => {
-  const [armed, setArmed] = useState(false)
-  useEffect(() => {
-    const timer = setTimeout(() => setArmed(true), ARM_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [])
+  const armed = useArmedAfterDelay()
   return (
     <Dialog open onOpenChange={next => { if (!next) cancel() }}>
       <DialogContent hideOverlay className="max-w-sm">

@@ -13,7 +13,12 @@ import {
   panelBlockId,
   allPanelRowsInLayoutOrder,
 } from '@/utils/panelLayoutProjection'
-import { __resetAppIntentForTesting, consumeAppIntent, formatSharedContent } from '../appIntents.ts'
+import {
+  __resetAppIntentForTesting,
+  consumeAppIntent,
+  formatSharedContent,
+  type ConfirmSharedContent,
+} from '../appIntents.ts'
 import {
   dailyNotesDataExtension,
   getOrCreateDailyNote,
@@ -28,6 +33,7 @@ vi.mock('@/shortcuts/runAction.js', async (importOriginal) => ({
 }))
 
 const runActionByIdMock = vi.mocked(runActionById)
+const acceptShare = vi.fn<ConfirmSharedContent>(async () => true)
 
 const WS = 'ws-1'
 const USER: User = {id: 'user-1', name: 'Alice'}
@@ -66,6 +72,7 @@ beforeEach(async () => {
   __resetLayoutSessionIdForTesting()
   __resetAppIntentForTesting()
   runActionByIdMock.mockClear()
+  acceptShare.mockClear()
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 4, 13, 12))
   setLocationSearch('')
@@ -114,7 +121,7 @@ describe('formatSharedContent', () => {
 describe('consumeAppIntent', () => {
   it('does nothing when no intent params are present', async () => {
     const {daily, layoutSession} = await seedLandingLayout()
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(0)
   })
@@ -123,7 +130,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=new-daily-block')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -135,11 +142,12 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=share&title=Hello&url=https%3A%2F%2Fx%2Fy')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
     const expectedContent = 'Hello\nhttps://x/y'
+    expect(acceptShare).toHaveBeenCalledWith(expectedContent)
     const newBlockId = dailyChildren[0]
     expect(env.repo.block(newBlockId).peek()?.content).toBe(expectedContent)
     expect(window.location.search).toBe('')
@@ -152,13 +160,35 @@ describe('consumeAppIntent', () => {
     expect(selection).toEqual({blockId: newBlockId, start: expectedContent.length})
   })
 
+  // Any website can navigate to the share URL, so landing on it is not consent:
+  // nothing is written until the user confirms the content they are shown.
+  it('writes nothing when the user declines the shared content, and drops it', async () => {
+    const {daily, layoutSession} = await seedLandingLayout()
+    setLocationSearch('?intent=share&text=From%20elsewhere')
+    const decline = vi.fn<ConfirmSharedContent>(async () => false)
+
+    await consumeAppIntent(env.repo, layoutSession, decline)
+
+    expect(decline).toHaveBeenCalledWith('From elsewhere')
+    expect(await childIdsOf(env.repo, daily.id)).toHaveLength(0)
+    expect(window.location.search).toBe('')
+  })
+
+  it('does not ask before an empty new-daily-block', async () => {
+    await seedLandingLayout().then(({layoutSession}) => {
+      setLocationSearch('?intent=new-daily-block')
+      return consumeAppIntent(env.repo, layoutSession, acceptShare)
+    })
+    expect(acceptShare).not.toHaveBeenCalled()
+  })
+
   it('treats raw share fields without intent= as a share', async () => {
     // Browsers theoretically replace the action URL query string with
     // the share form data — verify we still recognise the dispatch.
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?title=Just%20a%20note')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -169,11 +199,11 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=new-daily-block')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
     // Restore the params and call again — module-level guard should
     // still skip the dispatch.
     setLocationSearch('?intent=new-daily-block')
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -183,7 +213,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=open-picker')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     expect(runActionByIdMock).toHaveBeenCalledTimes(1)
     expect(runActionByIdMock.mock.calls[0][0]).toBe(OPEN_DAILY_NOTE_PICKER_ACTION_ID)
@@ -197,7 +227,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=quick-find')
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     expect(runActionByIdMock).toHaveBeenCalledTimes(1)
     expect(runActionByIdMock.mock.calls[0][0]).toBe(QUICK_FIND_ACTION_ID)
@@ -212,7 +242,7 @@ describe('consumeAppIntent', () => {
     const sharedQuery = '?intent=share&text=Important%20note'
     setLocationSearch(sharedQuery)
 
-    await consumeAppIntent(env.repo, layoutSession)
+    await consumeAppIntent(env.repo, layoutSession, acceptShare)
 
     // No block created — appendTodayDailyBlockInStack early-returns
     // when read-only — and the URL still carries the share payload
