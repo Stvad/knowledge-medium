@@ -1,4 +1,5 @@
-import type { DBAdapter, DBLockOptions, LockContext } from '@powersync/common'
+import type { DBAdapter } from '@powersync/common'
+import type { Lock } from './poolInstrumentation.js'
 
 export interface ConnectionPool {
   writer: DBAdapter
@@ -11,46 +12,45 @@ export interface ConnectionPool {
  *
  * `OPFSWriteAheadVFS` moves a reader's view of the log forward when the writer's
  * broadcast of a commit reaches that reader's worker, and nothing orders that
- * broadcast ahead of the next request this tab sends the reader. A read that
- * follows an awaited write can therefore miss it: `repo.load` reports a live
- * block missing, and a validation refuses an operation on a row that exists.
+ * broadcast ahead of the next request this tab sends the reader.
  *
- * `PRAGMA wal_read_latest=1` makes a read scan the log for commits it has not
- * heard about. It is switched on for a reader's first read after a write rather
- * than left on: left on, every read also rescans every page a transaction still
- * in flight has written, so reads during one large write each take seconds.
+ * So a reader's first read after a write first catches up: one read of the
+ * schema with `PRAGMA wal_read_latest` on, which scans the log for commits the
+ * reader has not heard about. The pragma is not left on, because then every
+ * read would also rescan every page an in-flight transaction has written. The
+ * catch-up is its own statement rather than the caller's, because a statement
+ * that touches no table takes no read lock and so moves no view.
  *
  * A write counts once this tab's write lock is released on it, which is before
- * its caller's `await` resumes; writes this tab's lock never sees, such as the
- * shared sync worker's, count when their table-change notice arrives. Another
- * tab's writes reach this tab's readers only through the broadcast, as before.
+ * its caller's `await` resumes, or once its table-change notice arrives: writes
+ * that bypass this tab's lock, such as the shared sync worker's or another
+ * tab's, are counted then. A read started on sync status alone, before that
+ * notice arrives, is not ordered after the write.
  */
 export const catchUpReadersAfterWrites = (pool: ConnectionPool): void => {
   let writes = 0
   const countWrite = () => { writes += 1 }
   pool.writer.registerListener({tablesUpdated: countWrite})
   const writeLock = pool.writer.writeLock.bind(pool.writer)
-  pool.writer.writeLock = <T>(fn: (ctx: LockContext) => Promise<T>, options?: DBLockOptions) =>
-    writeLock(fn, options).finally(countWrite)
+  const countedWriteLock: Lock = (fn, options) => writeLock(fn, options).finally(countWrite)
+  pool.writer.writeLock = countedWriteLock
 
   for (const reader of pool.additionalReaders) {
     let writesSeen = 0
     const readLock = reader.readLock.bind(reader)
-    reader.readLock = <T>(fn: (ctx: LockContext) => Promise<T>, options?: DBLockOptions) =>
-      readLock(async ctx => {
-        if (writesSeen === writes) return fn(ctx)
+    const caughtUpReadLock: Lock = (fn, options) => readLock(async ctx => {
+      if (writesSeen !== writes) {
         const target = writes
         await ctx.execute('PRAGMA wal_read_latest=1')
-        let result: T
         try {
-          result = await fn(ctx)
+          await ctx.execute('SELECT 1 FROM sqlite_schema LIMIT 1')
         } finally {
           await ctx.execute('PRAGMA wal_read_latest=0')
         }
-        // Only once a read has run: the pragma takes effect at the next read
-        // transaction, and a body that threw may not have started one.
         writesSeen = target
-        return result
-      }, options)
+      }
+      return fn(ctx)
+    }, options)
+    reader.readLock = caughtUpReadLock
   }
 }
