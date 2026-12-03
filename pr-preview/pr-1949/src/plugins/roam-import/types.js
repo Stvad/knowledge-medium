@@ -1,0 +1,1 @@
+export{vm as getExtraRoamProps}from"../../../chunks/app-hjbf4JGy.js";
