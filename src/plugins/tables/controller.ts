@@ -17,7 +17,7 @@ import { CallbackSet } from '@/utils/callbackSet'
 import { showError, showInfo } from '@/utils/toast'
 import { ROW_CAP, canAddRow } from './model'
 import { forgetCellEdit, openedCellEdit } from './cellEdits'
-import { reportPropertyEditRefusal as reportRefusal } from '@/components/propertyPanel/actions'
+import { reportPropertyEditRefusal } from '@/components/propertyPanel/actions'
 import { rowNotes } from './childrenViews'
 import { notesInScope, tableNotesScopeId } from './registry'
 import { moveVertical } from '@/plugins/spatial-navigation/actions'
@@ -460,13 +460,13 @@ export class GridController {
           if (key !== undefined) this.typedAhead += key
           return true
         }
-        this.opening = this.open(row, key, command === 'open-start').catch(reportRefusal).finally(() => {
+        this.opening = this.open(row, key, command === 'open-start').catch(reportPropertyEditRefusal).finally(() => {
           this.opening = null
           this.typedAhead = ''
         })
         return true
       case 'clear':
-        void this.clear(row).catch(reportRefusal)
+        void this.clear(row).catch(reportPropertyEditRefusal)
         return true
     }
   }

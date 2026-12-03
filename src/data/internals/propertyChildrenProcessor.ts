@@ -73,6 +73,7 @@ import {
   memberKeysFor,
   propertiesEqual,
   propertyCellValueRejection,
+  readRefValue,
   propertyFieldContent,
   unionValuesAcrossFieldRows,
 } from '@/data/propertyChildren'
@@ -1009,8 +1010,8 @@ export const upsertFieldRow = async (
 export interface ReconcileOptions {
   /** The cell value the write replaced. A list write removes a member row only
    *  while it is counted here and not in the new value, with multiplicity. A
-   *  removed member that may sit in a pending row refuses the write
-   *  ({@link hasUnplacedPendingRow}).
+   *  removed member a pending row may hold refuses the write
+   *  ({@link removesMemberAPendingRowMayHold}).
    *
    *  A row outside that count was never in the cell the writer built its list
    *  from — a synced arrival, a member under a field row the cell never
@@ -1219,19 +1220,35 @@ export const pendingRowsByPosition = (
   return placed
 }
 
-/** Whether a pending row is left that no carried-forward member holds
- *  ({@link pendingRowsByPosition}). Such a row may hold a member the write
- *  removes and no readable row backs; which one is unknown, so deleting a row
- *  for it would be a guess, and keeping the row brings the member back once its
- *  name resolves. The write is refused instead. */
-const hasUnplacedPendingRow = (
+/** Whether a removed member no readable row backs (`unbacked`) may be the one
+ *  a pending value row holds. Which pending row, if any, holds it is unknown
+ *  ({@link pendingRowsByPosition} only pairs them by position), so deleting one
+ *  would be a guess, and keeping it brings the member back once its name
+ *  resolves; the caller refuses the write instead.
+ *
+ *  A pending row's name does not resolve on this device, so it cannot hold a
+ *  member whose block is here, live or tombstoned: only one this device has no
+ *  row for. ACCEPTED: before the reference-target sweep stamps a device's
+ *  older rows, a pending row can name a block that is here, and removing that
+ *  member keeps its row. */
+const removesMemberAPendingRowMayHold = async (
+  tx: Tx,
   schema: AnyPropertySchema,
   values: readonly BlockData[],
-  pendingAt: ReadonlyMap<number, BlockData | undefined>,
-): boolean => {
-  const placed = new Set(pendingAt.values())
-  return values.some(row => awaitsReferenceTarget(schema, row) && !placed.has(row))
+  unbacked: readonly string[],
+): Promise<boolean> => {
+  if (!values.some(row => awaitsReferenceTarget(schema, row))) return false
+  for (const content of unbacked) {
+    const read = readRefValue(content, undefined)
+    // Defence in depth: a member a cell encodes for a pending-capable list is id-form.
+    if (read.kind !== 'id' || await tx.get(read.id) === null) return true
+  }
+  return false
 }
+
+/** Shown when a list write would remove a member a pending row may hold. */
+const PENDING_MEMBER_REMOVAL_REFUSAL = 'A removed value may be one this device cannot read yet, because its page has not synced here. '
+  + 'Delete its row in the outline, or delete the whole property.'
 
 const reconcileMemberValueChildren = async (
   tx: Tx,
@@ -1261,18 +1278,19 @@ const reconcileMemberValueChildren = async (
   // An unparseable or pending row is keyed by its own id, so it is never counted removed.
   // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
   // nothing in the rows says which copy the writer saw.
-  const removals = surplus.filter(row => {
+  const removals: {row: BlockData; key: string}[] = []
+  for (const row of surplus) {
     const {key} = keyByRow.get(row.id)!
     const left = removed.get(key) ?? 0
-    if (left > 0) removed.set(key, left - 1)
-    return left > 0
-  })
-  if ([...removed.values()].some(left => left > 0) && hasUnplacedPendingRow(schema, values, pendingAt)) {
-    throw new PropertyEditRefusedError('resolve-in-outline',
-      'A removed value may be one this device cannot read yet. Remove it in the outline.')
+    if (left <= 0) continue
+    removed.set(key, left - 1)
+    removals.push({row, key})
   }
-  for (const row of removals) {
-    const {key} = keyByRow.get(row.id)!
+  const unbacked = held.filter(content => (removed.get(keys.content(content)) ?? 0) > 0)
+  if (await removesMemberAPendingRowMayHold(tx, schema, values, unbacked)) {
+    throw new PropertyEditRefusedError('resolve-in-outline', PENDING_MEMBER_REMOVAL_REFUSAL)
+  }
+  for (const {row, key} of removals) {
     // A surplus row equal to a member we are keeping is one copy too many —
     // the match above consumed one row per member the cell asked for — and it
     // folds, relocating its user-authored sub-children under the survivor

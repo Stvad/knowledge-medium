@@ -16,6 +16,7 @@ import {
   collapseDuplicateFieldRow,
   materializePropertyChildrenForExistingRow,
   projectFieldRowValues,
+  projectFieldValue,
 } from './internals/propertyChildrenProcessor'
 import { mergeProperties } from './mergeProperties'
 import { blockTypeLabelProp } from './properties'
@@ -148,10 +149,15 @@ export const foldBlocksInTx = async (
       if (schema === null) continue
       const perFieldRow = await fieldRowValues(tx, children, fieldId, isFieldDefinition)
       if (perFieldRow === null) continue
-      // The plain projection, not `projectFieldValue`'s list hold: MATERIALIZE
-      // runs next and cannot yet match a pending row to the list member it
-      // stands for (#1861), so holding it here mints a duplicate row.
-      const projected = projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
+      // The merge writes `into`'s bag, so a list member `into`'s own cell held
+      // that a pending row may stand for stays: dropping it is a removal the
+      // merge never asked for, which the write refuses. A pending member only
+      // `from` held still drops until it stamps: MATERIALIZE cannot yet match a
+      // moved pending row to it, so holding it mints a duplicate row (#1940).
+      const intoStored = storedPropertyValue(into.properties, schema.name)
+      const projected = Array.isArray(intoStored)
+        ? projectFieldValue(schema, perFieldRow, intoStored)
+        : projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
       // `undefined` = nothing under the rows parses. Leave the merged bag's own
       // answer alone rather than unsetting: §9's unset is PROJECT's call to
       // make on a settled write, not a merge's.

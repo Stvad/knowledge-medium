@@ -5,7 +5,7 @@
 import { ViewPlugin } from '@codemirror/view'
 import { ChangeScope } from '@/data/api'
 import { finishPropertyValueEdit, type OpenedPropertyValue } from '@/data/internals/propertyValueEdits'
-import { reportPropertyEditRefusal as reportRefusal } from '@/components/propertyPanel/actions'
+import { reportPropertyEditRefusal } from '@/components/propertyPanel/actions'
 import { isEditingBlock } from '@/data/properties'
 import type { CodeMirrorExtensionContribution } from '@/editor/codeMirrorExtensions'
 import { surfaceOfRenderScopeId } from '@/utils/renderScope'
@@ -64,7 +64,7 @@ export const cellEditorExtension: CodeMirrorExtensionContribution = context => {
         const edit = draft?.edit ?? block.id
         void repo.tx(tx => finishPropertyValueEdit(tx, owner.ownerId, owner.fieldId, edit, finalText),
           {scope: ChangeScope.BlockDefault, description: 'finish table cell edit'})
-          .catch(reportRefusal)
+          .catch(reportPropertyEditRefusal)
       })
     },
   }))]
