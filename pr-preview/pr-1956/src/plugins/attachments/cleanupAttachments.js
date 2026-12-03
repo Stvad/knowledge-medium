@@ -1,1 +1,1 @@
-export{mw as CLEANUP_ATTACHMENTS_ACTION_ID,hw as cleanupAttachmentsAction,gw as prepareCleanup}from"../../../chunks/app-CDtZM6Kt.js";
+export{mw as CLEANUP_ATTACHMENTS_ACTION_ID,hw as cleanupAttachmentsAction,gw as prepareCleanup}from"../../../chunks/app-B8eA6PP_.js";

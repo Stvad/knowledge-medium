@@ -1,1 +1,1 @@
-export{hpt as hasSupabaseAuthConfig,gpt as isAuthCallbackUrl,_pt as readPersistedSession,vpt as sessionUserToAppUser,ypt as supabase}from"../../chunks/app-CDtZM6Kt.js";
+export{hpt as hasSupabaseAuthConfig,gpt as isAuthCallbackUrl,_pt as readPersistedSession,vpt as sessionUserToAppUser,ypt as supabase}from"../../chunks/app-B8eA6PP_.js";

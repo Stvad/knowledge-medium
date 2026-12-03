@@ -1,1 +1,1 @@
-export{TF as useCommandPaletteActions}from"../../../chunks/app-CDtZM6Kt.js";
+export{TF as useCommandPaletteActions}from"../../../chunks/app-B8eA6PP_.js";

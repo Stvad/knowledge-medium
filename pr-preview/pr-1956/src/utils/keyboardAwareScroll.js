@@ -1,1 +1,1 @@
-export{wU as keyboardAwareScroll,TU as shouldReassertCaret}from"../../chunks/app-CDtZM6Kt.js";
+export{wU as keyboardAwareScroll,TU as shouldReassertCaret}from"../../chunks/app-B8eA6PP_.js";

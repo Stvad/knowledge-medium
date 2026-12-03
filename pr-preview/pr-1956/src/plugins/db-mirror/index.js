@@ -1,1 +1,1 @@
-export{il as OPEN_DB_MIRROR_SETTINGS_ACTION_ID,nl as dbMirrorPlugin}from"../../../chunks/app-CDtZM6Kt.js";
+export{il as OPEN_DB_MIRROR_SETTINGS_ACTION_ID,nl as dbMirrorPlugin}from"../../../chunks/app-B8eA6PP_.js";

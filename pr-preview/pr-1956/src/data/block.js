@@ -1,1 +1,1 @@
-export{ont as Block,snt as requireLoadedBlock}from"../../chunks/app-CDtZM6Kt.js";
+export{ont as Block,snt as requireLoadedBlock}from"../../chunks/app-B8eA6PP_.js";

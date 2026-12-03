@@ -1,1 +1,1 @@
-export{_ft as getOrCreateKernelPage,vft as kernelPageBlockId}from"../../chunks/app-CDtZM6Kt.js";
+export{_ft as getOrCreateKernelPage,vft as kernelPageBlockId}from"../../chunks/app-B8eA6PP_.js";
