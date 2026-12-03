@@ -1,1 +1,1 @@
-export{Ja as appendClientRecord,Ya as clientGroupId,Xa as clientSeriesQuery,Za as updateClientRecord}from"../../../chunks/app-D5s-aUQ5.js";
+export{Ja as appendClientRecord,Ya as clientGroupId,Xa as clientSeriesQuery,Za as updateClientRecord}from"../../../chunks/app-B3nQu4mW.js";

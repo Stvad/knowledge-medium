@@ -1,1 +1,1 @@
-export{Qf as appendTagToBlocks,$f as appendTagToContent}from"../../../chunks/app-D5s-aUQ5.js";
+export{Qf as appendTagToBlocks,$f as appendTagToContent}from"../../../chunks/app-B3nQu4mW.js";

@@ -1,1 +1,1 @@
-export{oL as BlockFocusShellDecorator,sL as blockFocusShellDecorator,cL as preserveViewportOnFocusFacet,lL as shouldScrollFocusedBlockIntoView}from"../../chunks/app-D5s-aUQ5.js";
+export{oL as BlockFocusShellDecorator,sL as blockFocusShellDecorator,cL as preserveViewportOnFocusFacet,lL as shouldScrollFocusedBlockIntoView}from"../../chunks/app-B3nQu4mW.js";
