@@ -1,1 +1,1 @@
-export{w3 as CHOOSE_CONTRIBUTOR_MESSAGE,T3 as contributorAttributionProcessor}from"../../../chunks/app-2tidWPXW.js";
+export{w3 as CHOOSE_CONTRIBUTOR_MESSAGE,T3 as contributorAttributionProcessor}from"../../../chunks/app-B8lJmRsn.js";

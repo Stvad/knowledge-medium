@@ -1,1 +1,1 @@
-export{NS as geoPlugin}from"../../../chunks/app-2tidWPXW.js";
+export{NS as geoPlugin}from"../../../chunks/app-B8lJmRsn.js";

@@ -1,1 +1,1 @@
-export{Eh as ANCHOR_BADGES,Dh as useAnchorState}from"../../../chunks/app-2tidWPXW.js";
+export{Eh as ANCHOR_BADGES,Dh as useAnchorState}from"../../../chunks/app-B8lJmRsn.js";

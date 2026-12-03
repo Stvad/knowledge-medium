@@ -1,1 +1,1 @@
-export{JA as usePendingInvitations}from"../../chunks/app-2tidWPXW.js";
+export{JA as usePendingInvitations}from"../../chunks/app-B8lJmRsn.js";

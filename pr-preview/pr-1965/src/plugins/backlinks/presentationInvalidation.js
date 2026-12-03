@@ -1,1 +1,1 @@
-export{N6 as BACKLINK_PRESENTATION_CHANNEL,P6 as backlinkPresentationInvalidation,F6 as backlinkPresentationTargetKey}from"../../../chunks/app-2tidWPXW.js";
+export{N6 as BACKLINK_PRESENTATION_CHANNEL,P6 as backlinkPresentationInvalidation,F6 as backlinkPresentationTargetKey}from"../../../chunks/app-B8lJmRsn.js";

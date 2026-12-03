@@ -1,1 +1,1 @@
-export{JS as wikilinkMarkdownExtension}from"../../../../../chunks/app-2tidWPXW.js";
+export{JS as wikilinkMarkdownExtension}from"../../../../../chunks/app-B8lJmRsn.js";

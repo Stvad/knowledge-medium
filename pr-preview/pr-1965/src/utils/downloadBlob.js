@@ -1,1 +1,1 @@
-export{VW as downloadBlob}from"../../chunks/app-2tidWPXW.js";
+export{VW as downloadBlob}from"../../chunks/app-B8lJmRsn.js";

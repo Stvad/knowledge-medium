@@ -1,1 +1,1 @@
-export{vL as completionKeymapWithEscapeFallthrough,yL as completionQueryEnd}from"../../chunks/app-2tidWPXW.js";
+export{vL as completionKeymapWithEscapeFallthrough,yL as completionQueryEnd}from"../../chunks/app-B8lJmRsn.js";

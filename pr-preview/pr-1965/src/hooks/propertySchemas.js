@@ -1,1 +1,1 @@
-export{NX as usePropertySchemas}from"../../chunks/app-2tidWPXW.js";
+export{NX as usePropertySchemas}from"../../chunks/app-B8lJmRsn.js";
