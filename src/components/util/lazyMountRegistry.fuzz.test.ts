@@ -8,30 +8,29 @@
  * `registerPendingLazyMount(cacheKey, () => setMounted(true), blockId)`
  * effect): a placeholder row registers under its surface key and, when it
  * knows its block, under `lazyBlockCacheKey(blockId)` too; keyboard
- * navigation (`FocusedRowLazyMount`) requests the canonical key and
- * withdraws when focus moves on. What that consumer needs true, checked after
+ * navigation (`FocusedRowLazyMount`, and thread navigation's landing rows)
+ * requests the canonical key and withdraws when focus moves on. What that consumer needs true, checked after
  * EVERY step of a random interleaving of register (surface key that may or
  * may not equal the canonical key), cleanup (once or twice, possibly from
  * inside its own mount callback, as a re-render would), request and withdraw
  * (once or twice):
  *
  *  1. A registration's callback has fired iff one of its keys was wanted at
- *     or after it registered: wanted at registration mounts straight away
- *     (lazyMountRegistry.ts:99-103), a later request fans out to every row
- *     registered under that key (:126-133), and a dual-key row is reachable
- *     through either key (:94-97). The "only if" half is what makes the
- *     row lazy at all — a stale want would eagerly mount the block in every
- *     panel showing it (:120-123).
- *  2. A callback never fires after its registration's cleanup ran (:111-117).
- *  3. Wants are refcounted per request handle (:75-79, :134-144): once every
+ *     or after it registered: wanted at registration mounts straight away,
+ *     a later request fans out to every row registered under that key, and
+ *     a dual-key row is reachable through either key. The "only if" half is
+ *     what makes the row lazy at all — a stale want would eagerly mount the
+ *     block in every panel showing it.
+ *  2. A callback never fires after its registration's cleanup ran.
+ *  3. Wants are refcounted per request handle: once every
  *     request of a key is withdrawn — double withdraws included — a new
  *     registration under it defers; while one request is outstanding, it
  *     mounts. A leak in either direction is user-visible (`j` dead-ends at a
  *     deferred row, or a withdrawn focus keeps eagerly mounting rows).
  *
- * Exactly-once is NOT asserted: a dual-key row fires once per key requested
- * before its re-render unregisters it, and the consumer callback is the
- * idempotent `setMounted(true)`.
+ * At most once per key IS asserted, not exactly once: a dual-key row fires
+ * once per key requested before its re-render unregisters it, and the
+ * consumer callback is the idempotent `setMounted(true)`.
  *
  * Oracle: an independent model — registrations as key sets with
  * `mounted`/`live` flags, and requests as handles with a `withdrawn` flag, so
@@ -137,6 +136,7 @@ const runScenario = (commands: readonly Command[]): void => {
     regs.forEach((reg, i) => {
       const where = `step ${step}, registration ${i} (keys ${[...reg.keys].join(', ')})`
       expect(reg.fireTicks.length > 0, `${where}: fired`).toBe(reg.mounted)
+      expect(reg.fireTicks.length, `${where}: fired more than once per key`).toBeLessThanOrEqual(reg.keys.size)
       if (reg.cleanupTick !== undefined) {
         for (const tick of reg.fireTicks) {
           expect(tick, `${where}: fired after its cleanup`).toBeLessThan(reg.cleanupTick)
@@ -230,9 +230,9 @@ describe('lazyMountRegistry against a model', () => {
       }),
       fuzzParams(300),
     )
-    // Non-vacuity: every ordering the docblock names was reached. A replay of
-    // one counterexample (`FUZZ_PATH`) runs a single case, so skip it there.
-    if (!process.env.FUZZ_PATH) {
+    // Non-vacuity: every ordering the docblock names was reached. A replay
+    // (`FUZZ_PATH` / `FUZZ_SEED`) may run too few cases, so skip it there.
+    if (!process.env.FUZZ_PATH && !process.env.FUZZ_SEED) {
       for (const [name, count] of Object.entries(coverage)) {
         expect(count, `never reached: ${name}`).toBeGreaterThan(0)
       }
