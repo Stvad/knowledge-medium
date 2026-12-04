@@ -1,1 +1,1 @@
-export{XS as blockrefMarkdownExtension}from"../../../../../chunks/app-C7FTcYQV.js";
+export{QS as blockrefMarkdownExtension}from"../../../../../chunks/app-ti48BwRm.js";

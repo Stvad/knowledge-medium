@@ -1,1 +1,1 @@
-export{Hj as OPEN_RECENTS_ACTION_ID,Uj as openRecentsPage}from"../../../chunks/app-C7FTcYQV.js";
+export{Wj as OPEN_RECENTS_ACTION_ID,Gj as openRecentsPage}from"../../../chunks/app-ti48BwRm.js";

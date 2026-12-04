@@ -1,1 +1,1 @@
-export{S2 as COMMENT_LINKS_FOR_BLOCK_QUERY,C2 as THREAD_IDS_FOR_BLOCK_QUERY,w2 as commentLinksForBlockQuery,T2 as threadIdsForBlockQuery}from"../../../chunks/app-C7FTcYQV.js";
+export{b2 as COMMENT_LINKS_FOR_BLOCK_QUERY,x2 as THREAD_IDS_FOR_BLOCK_QUERY,S2 as commentLinksForBlockQuery,C2 as threadIdsForBlockQuery}from"../../../chunks/app-ti48BwRm.js";

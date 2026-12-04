@@ -1,1 +1,1 @@
-export{y4 as adoptTypedBlock,b4 as createTypedChild,Vmt as derivedBlockId,x4 as getOrCreateTypedChild}from"../../chunks/app-C7FTcYQV.js";
+export{_4 as adoptTypedBlock,v4 as createTypedChild,Rmt as derivedBlockId,y4 as getOrCreateTypedChild}from"../../chunks/app-ti48BwRm.js";

@@ -1,1 +1,1 @@
-export{PX as AppRuntimeContextProvider,FX as useAppRuntime}from"../../chunks/app-C7FTcYQV.js";
+export{MX as AppRuntimeContextProvider,NX as useAppRuntime}from"../../chunks/app-ti48BwRm.js";
