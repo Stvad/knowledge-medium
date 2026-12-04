@@ -1,1 +1,1 @@
-export{dX as BlockContext,fX as BlockContextProvider,pX as NestedBlockContextProvider,mX as useBlockContext}from"../../chunks/app-CZ-amBsQ.js";
+export{dX as BlockContext,fX as BlockContextProvider,pX as NestedBlockContextProvider,mX as useBlockContext}from"../../chunks/app-BdIjWyA4.js";
