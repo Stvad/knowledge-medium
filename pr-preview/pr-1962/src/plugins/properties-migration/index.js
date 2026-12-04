@@ -1,1 +1,1 @@
-export{Kc as migratePropertiesToBlocksAction,Hc as propertiesMigrationPlugin}from"../../../chunks/app-ti48BwRm.js";
+export{Kc as migratePropertiesToBlocksAction,Hc as propertiesMigrationPlugin}from"../../../chunks/app-CZ-amBsQ.js";

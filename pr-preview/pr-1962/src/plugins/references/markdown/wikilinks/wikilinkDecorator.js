@@ -1,1 +1,1 @@
-export{AN as isWikilinkDisplayParts,jN as resolveWikilinkDisplay,MN as wikilinkDisplayDecoratorFacet}from"../../../../../chunks/app-ti48BwRm.js";
+export{AN as isWikilinkDisplayParts,jN as resolveWikilinkDisplay,MN as wikilinkDisplayDecoratorFacet}from"../../../../../chunks/app-CZ-amBsQ.js";

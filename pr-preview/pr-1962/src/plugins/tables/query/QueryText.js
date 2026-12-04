@@ -1,1 +1,1 @@
-export{Zs as QueryText}from"../../../../chunks/app-ti48BwRm.js";
+export{Zs as QueryText}from"../../../../chunks/app-CZ-amBsQ.js";

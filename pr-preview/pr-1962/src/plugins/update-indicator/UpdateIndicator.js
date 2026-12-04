@@ -1,1 +1,1 @@
-export{Nx as UpdateIndicator}from"../../../chunks/app-ti48BwRm.js";
+export{Nx as UpdateIndicator}from"../../../chunks/app-CZ-amBsQ.js";

@@ -1,1 +1,1 @@
-export{mvt as defineQuery}from"../../../chunks/app-ti48BwRm.js";
+export{mvt as defineQuery}from"../../../chunks/app-CZ-amBsQ.js";
