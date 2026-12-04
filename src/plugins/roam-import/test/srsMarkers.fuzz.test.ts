@@ -13,31 +13,28 @@
  * otherwise the wrong block becomes the card.
  *
  * Each case is BUILT from a known marker (`[[<daily page>]]`,
- * `[[[[interval]]:n]]`, `[[[[factor]]:n]]`, optional ` * ` review stars), a
- * known set of non-text markup tokens the residue strips (page refs — flat
- * and NESTED, `#tag`, `#[[page]]`, stars; `srsScheduleMarkerResidue`), and
- * a known list of plain words, shuffled together with whitespace between
- * tokens. Whether real text exists, and what it is,
- * is therefore known without consulting the code:
+ * `[[[[interval]]:n]]`, `[[[[factor]]:n]]`, ` * ` review stars), known
+ * non-text markup (`markupTokenArb`) and known plain words, shuffled, with
+ * whitespace between tokens except that markup may abut a preceding `]]`.
+ * Whether real text exists, and what it is, is therefore known without
+ * consulting the code:
  *
  * 1. The residue is exactly the plain words, in content order, single-space
- *    separated: every other token is markup the residue removes whole, and
- *    whitespace collapses. In particular a word is never eaten by the
- *    removal of a neighbouring nested ref: the parser reports the outer AND
- *    inner span of a nested ref, and cutting both would cut text after it.
+ *    separated: every other token is markup the residue removes whole.
  * 2. `isSrsScheduleMarkerOnly` holds iff there are no plain words (the
  *    marker always extracts).
  * 3. `findPromotedSrsScheduleInChildren` promotes the child — with the
- *    generated interval and factor — iff it has no plain words.
+ *    generated interval, factor and star count — iff it has no plain words.
+ *    The due date is not asserted: a nested markup token may hold a date
+ *    earlier in the content than the marker's own.
  *
  * Plain words and tag/ref names are lowercase ASCII letters, so none is a
- * TODO/DONE marker (`todo.ts`) or a daily-page title; a `#[[…]]` page never
- * holds a nested ref or a date (both are separate shapes, outside this
- * suite's scope).
+ * TODO/DONE marker (`todo.ts`) or a daily-page title.
  */
 import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {fuzzParams, fuzzTestTimeout} from '@/test/fuzz'
+import {formatIsoDate, formatRoamDate} from '@/utils/dailyPage'
 import {
   findPromotedSrsScheduleInChildren,
   isSrsScheduleMarkerOnly,
@@ -46,25 +43,11 @@ import {
 
 const WORKSPACE_ID = '00000000-0000-4000-8000-000000000001'
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-]
-const ordinal = (day: number): string => {
-  if (day >= 11 && day <= 13) return 'th'
-  return ({1: 'st', 2: 'nd', 3: 'rd'} as Record<number, string>)[day % 10] ?? 'th'
-}
-const pad = (n: number) => String(n).padStart(2, '0')
-
 /** A daily-page title in either form `parseLiteralDailyPageTitle` accepts. */
-const dateTitleArb = fc.record({
-  year: fc.integer({min: 1990, max: 2040}),
-  month: fc.integer({min: 1, max: 12}),
-  day: fc.integer({min: 1, max: 28}),
-  iso: fc.boolean(),
-}).map(({year, month, day, iso}) => iso
-  ? `${year}-${pad(month)}-${pad(day)}`
-  : `${MONTHS[month - 1]} ${day}${ordinal(day)}, ${year}`)
+const dateTitleArb = fc.tuple(
+  fc.date({min: new Date(1990, 0, 1), max: new Date(2040, 11, 31), noInvalidDate: true}),
+  fc.boolean(),
+).map(([date, iso]) => iso ? formatIsoDate(date) : formatRoamDate(date))
 
 const numberTextArb = fc.tuple(
   fc.integer({min: 0, max: 999}),
@@ -91,10 +74,18 @@ const markupTokenArb: fc.Arbitrary<string> = fc.oneof(
   fc.tuple(wordArb, wordArb).map(([a, b]) => `[[${a}]][[${b}]]`),
   wordArb.map(w => `#${w}`),
   wordArb.map(w => `#[[${w}]]`),
+  fc.tuple(wordArb, wordArb, wordArb).map(([a, b, c]) => `#[[${a} [[${b}]] ${c}]]`),
+  fc.tuple(wordArb, dateTitleArb, wordArb).map(([a, date, b]) => `#[[${a} [[${date}]] ${b}]]`),
+  dateTitleArb.map(date => `#[[${date}]]`),
   fc.constant('*'),
 )
 
 type Token = {text: string, word: boolean}
+
+/** Markup may abut a preceding `]]` (`[[a]]#b`, `[[a]][[b]]`); a plain word
+ *  or a review star needs whitespace around it to stay one. */
+const mayAbut = (prev: Token, next: Token): boolean =>
+  !prev.word && prev.text.endsWith(']]') && !next.word && next.text !== '*'
 
 const caseArb = (words: fc.Arbitrary<string[]>) => fc.record({
   date: dateTitleArb,
@@ -119,12 +110,17 @@ const caseArb = (words: fc.Arbitrary<string[]>) => fc.record({
       maxLength: tokens.length + 1,
     }),
     fc.constantFrom(true, false),
-  ).map(([order, seps, padEnds]) => ({
+    fc.array(fc.boolean(), {minLength: tokens.length, maxLength: tokens.length}),
+  ).map(([order, seps, padEnds, abut]) => ({
     interval: c.interval.value,
     factor: c.factor.value,
+    stars: order.filter(t => t.text === '*').length,
     plainWords: order.filter(t => t.word).map(t => t.text),
     content: (padEnds ? seps[0] : '') +
-      order.map((t, i) => (i === 0 ? '' : seps[i]) + t.text).join('') +
+      order.map((t, i) => {
+        if (i === 0) return t.text
+        return (abut[i] && mayAbut(order[i - 1], t) ? '' : seps[i]) + t.text
+      }).join('') +
       (padEnds ? seps[tokens.length] : ''),
   }))
 })
@@ -134,13 +130,14 @@ const promote = (content: string) =>
 
 describe('srsMarkers residue fuzz', () => {
   it('marker parts plus non-text markup, in any order, are marker-only and promote', () => {
-    fc.assert(fc.property(caseArb(fc.constant([])), ({content, interval, factor}) => {
+    fc.assert(fc.property(caseArb(fc.constant([])), ({content, interval, factor, stars}) => {
       expect(srsScheduleMarkerResidue(content)).toBe('')
       expect(isSrsScheduleMarkerOnly(content)).toBe(true)
       const {schedule} = promote(content)
       expect(schedule?.interval).toBe(interval)
       expect(schedule?.factor).toBe(factor)
-    }), fuzzParams(200))
+      expect(schedule?.reviewCount).toBe(stars)
+    }), fuzzParams(500))
   }, fuzzTestTimeout())
 
   it('every plain word survives in the residue, so the block is not marker-only', () => {
@@ -151,6 +148,6 @@ describe('srsMarkers residue fuzz', () => {
         expect(isSrsScheduleMarkerOnly(content)).toBe(false)
         expect(promote(content).schedule).toBeUndefined()
       },
-    ), fuzzParams(200))
+    ), fuzzParams(500))
   }, fuzzTestTimeout())
 })

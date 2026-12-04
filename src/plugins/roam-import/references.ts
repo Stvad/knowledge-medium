@@ -1,4 +1,4 @@
-import { keepOutermostReferences, parseReferences } from '@/plugins/references/referenceParser.js'
+import { parseReferences } from '@/plugins/references/referenceParser.js'
 
 interface ProtectedRange {
   start: number
@@ -37,7 +37,3 @@ export const parseRoamImportReferences = (content: string) => {
   return parseReferences(content).filter(ref => !inRange(codeRanges, ref.startIndex))
 }
 
-/** Non-overlapping spans, safe to slice out of `content`: a nested ref lies
- *  inside its outer one, so cutting both would cut text after the outer. */
-export const parseOutermostRoamImportReferences = (content: string) =>
-  keepOutermostReferences(parseRoamImportReferences(content))

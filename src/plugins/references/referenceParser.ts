@@ -277,10 +277,10 @@ export function parseOutermostReferences(content: string): ParsedReference[] {
 
 /** The outermost spans of `references`, which must be in parse order (each
  *  outer reference before the references nested in it). */
-export function keepOutermostReferences<T extends Pick<ParsedReference, 'startIndex' | 'endIndex'>>(
-  references: readonly T[],
-): T[] {
-  const outermost: T[] = []
+export function keepOutermostReferences(
+  references: readonly ParsedReference[],
+): ParsedReference[] {
+  const outermost: ParsedReference[] = []
   let cursor = 0
   for (const ref of references) {
     if (ref.startIndex < cursor) continue
@@ -865,7 +865,7 @@ export const rewriteWikilinks = (
  *
  *  `skipEmbeds` / `pinnedTargetId` are per-alias because they track
  *  whether THAT alias's replacement is the pinned form (see
- *  `rewriteWikilinks` and `linkFormWrapperAround`). */
+ *  `spliceFor` and `linkFormWrapperAround`). */
 export const rewriteWikilinksMulti = (
   content: string,
   replacements: ReadonlyMap<string, WikilinkRewrite>,
