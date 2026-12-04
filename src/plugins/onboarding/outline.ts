@@ -359,7 +359,7 @@ export const tutorialOutline = (variant: TutorialVariant): TutorialNode[] => {
     advancedSect('Properties & types', [
       `Properties are typed fields on a block — a date, a number, a link to another block. To open a block's properties: ${km.properties}. Then **+ Field** adds one: pick an existing property or name a new one.`,
       'Try giving me one — say a `priority`. It appears under my text.',
-      'Faster: in an empty block nested under the one you want to annotate, type `::`. The empty block goes away and its parent\'s field picker opens.',
+      'Faster: in an empty block nested under the one you want to annotate, type `::` and pick a property — the empty block becomes its field row.',
       'The quickest way to give a block a **type**: type `#` in its text and pick from the autocomplete — `#todo` turns the block into a todo on the spot, and **Create type "…"** mints a brand-new type. Most types render as removable `#name` chips after the content (todo skips the chip — its checkbox is the display).',
       "Under the hood, types live in the special `types` property, and a page's names live in its `aliases` list — wiki links resolve through aliases, so a page is reachable from multiple names (different casing, spaces, shorthands), wherever the block lives in the tree.",
       `Grown a de-facto schema by hand? **Extract type from this block** turns a prototype block into a named type — pick which of its properties belong to the type, then retag the blocks that match. To run it: ${km.extractTypePath}.`,
