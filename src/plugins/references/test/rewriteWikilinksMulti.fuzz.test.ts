@@ -7,20 +7,17 @@
  * What a consumer needs true, and the oracle for each:
  *
  * 1. With SEVERAL entries every ORIGINAL span is the target of at most one
- *    rewrite (its docblock: sequential passes would let `α → [[β]]` be
- *    consumed again by `β → [[γ]]`), nothing outside the replaced spans
+ *    rewrite, nothing outside the replaced spans
  *    changes, and every candidate span not swallowed by an enclosing
  *    replaced span IS replaced. The oracle states that declaratively from
  *    `parseReferences(input)` alone: the candidates are marks whose alias is
  *    a key (minus `![[…]]` embeds for a `skipEmbeds` entry); the replaced
  *    set is the candidates no other candidate encloses; the expected output
  *    splices each one's literal text in. It shares neither the cursor-skip
- *    loop nor `spliceFor`. Replacement texts are chosen to bite: wikilinks
- *    to OTHER keys (the chaining hazard), `$&`-style strings (the
- *    `String.replace` pitfall), and the empty string. Pinned entries
- *    (`pinnedTargetId`) are out of scope: their wrapper splice re-renders
- *    the author's display text, which this oracle cannot say; the example
- *    tests in `referenceParser.test.ts` cover them.
+ *    loop nor `spliceFor`. Pinned entries (`pinnedTargetId`) are out of
+ *    scope: their wrapper splice re-renders the author's display text,
+ *    which this oracle cannot say; example tests in `referenceParser.test.ts`
+ *    cover them.
  *
  * 2. A rename never deletes or retargets an UNRELATED link: every input mark
  *    disjoint from all replaced spans parses back out of the output with the
@@ -173,24 +170,21 @@ describe('rewriteWikilinksMulti', () => {
         const replaced = replacedSpans(content, map)
         const output = rewriteWikilinksMulti(content, map)
         // Where each replaced span's text landed in the output.
-        const regions: Array<{start: number; end: number}> = []
+        const regions: Array<{startIndex: number; endIndex: number}> = []
         let shift = 0
         for (const span of replaced) {
           const text = map.get(span.alias)!.text
-          const start = span.startIndex + shift
-          regions.push({start, end: start + text.length})
+          const startIndex = span.startIndex + shift
+          regions.push({startIndex, endIndex: startIndex + text.length})
           shift += text.length - (span.endIndex - span.startIndex)
         }
-        const touchesInput = (m: ParsedReference) =>
-          replaced.some(r => m.startIndex < r.endIndex && r.startIndex < m.endIndex)
-        // A zero-width region (an empty replacement) still touches a mark
-        // that straddles it.
-        const touchesOutput = (m: ParsedReference) =>
-          regions.some(r => m.startIndex < Math.max(r.end, r.start + 1) && r.start < m.endIndex
-            && (r.start !== r.end || m.startIndex < r.start))
+        // `spanTextFor` never yields an empty text, so a region is never
+        // zero-width and plain overlap is the whole test.
+        const touches = (spans: ReadonlyArray<{startIndex: number; endIndex: number}>) =>
+          (m: ParsedReference) => spans.some(r => m.startIndex < r.endIndex && r.startIndex < m.endIndex)
         const survivors = (refs: ParsedReference[]) => refs.map(m => m.alias).sort()
-        const before = survivors(parseReferences(content).filter(m => !touchesInput(m)))
-        const after = survivors(parseReferences(output).filter(m => !touchesOutput(m)))
+        const before = survivors(parseReferences(content).filter(m => !touches(replaced)(m)))
+        const after = survivors(parseReferences(output).filter(m => !touches(regions)(m)))
         expect(after).toEqual(before)
       }),
       fuzzParams(2000),
