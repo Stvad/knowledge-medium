@@ -3,7 +3,7 @@
  * `note_taking.new_note_url` boot-time dispatch.
  *
  * Public surface:
- *   - `consumeAppIntent(repo, layoutSessionBlock)` — pure-function
+ *   - `consumeAppIntent(repo, layoutSessionBlock, confirm)` — pure-function
  *     entry point (used by `appIntentsBootstrapEffect` and tests).
  *   - `formatSharedContent` — exported for tests and any future
  *     plugin that wants to format Web Share API payloads the same
@@ -20,7 +20,9 @@ import { appEffectsFacet, type AppEffect } from '@/extensions/core.js'
 import type { AppExtension } from '@/facets/facet.js'
 import { systemToggle } from '@/facets/togglable.js'
 import { getLayoutSessionBlock, getUIStateBlock } from '@/data/stateBlocks.js'
+import { dialogAppMountExtension } from '@/extensions/dialogAppMount.js'
 import { consumeAppIntent } from './appIntents.ts'
+import { confirmSharedContent } from './confirmSharedContent.tsx'
 
 export {
   consumeAppIntent,
@@ -36,7 +38,7 @@ export const appIntentsBootstrapEffect: AppEffect = {
       uiState,
       repo.activeLayoutSessionId,
     )
-    await consumeAppIntent(repo, layoutSessionBlock)
+    await consumeAppIntent(repo, layoutSessionBlock, confirmSharedContent)
   },
 }
 
@@ -47,4 +49,5 @@ export const appIntentsPlugin: AppExtension = systemToggle({
   essential: true,
 }).of([
   appEffectsFacet.of(appIntentsBootstrapEffect, {source: 'app-intents'}),
+  dialogAppMountExtension,
 ])

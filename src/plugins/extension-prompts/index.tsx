@@ -42,6 +42,7 @@ import {extensionPromptDiagnosticContribution} from './status.js'
 import {refreshAppRuntime} from '@/facets/runtimeEvents.js'
 import {dismissToast, showInfo} from '@/utils/toast.js'
 import {appMountsFacet} from '@/extensions/core.js'
+import {dialogAppMountExtension} from '@/extensions/dialogAppMount.js'
 import type {AppExtension} from '@/facets/facet.js'
 import type {Repo} from '@/data/repo'
 import {systemToggle} from '@/facets/togglable.js'
@@ -162,4 +163,6 @@ export const extensionPromptsExtension: AppExtension = systemToggle({
     {source: 'extension-prompts'},
   ),
   extensionPromptDiagnosticContribution,
+  // Enable/Update opens a source-review dialog (approveExtensionHere).
+  dialogAppMountExtension,
 ])
