@@ -1,4 +1,6 @@
+import { ChangeScope } from '@/data/api'
 import type { Block } from '@/data/block'
+import { createChild } from '@/data/mutators'
 import {
   focusBlock,
   requestEditorFocus,
@@ -57,10 +59,16 @@ export const ensureEditableVideoNoteChild = async (
   const childIds = await videoBlock.repo.query.childIds({id: videoBlock.id, propertyChildren: 'none'}).load()
   if (childIds.length > 0) return null
 
-  const newId = await videoBlock.repo.mutate.createChild({
-    parentId: videoBlock.id,
-    position: {kind: 'first'},
-  }) as string
+  // The check above is a snapshot: a note that syncs in (or arrives from
+  // another tab) after it would get an empty sibling, so the create re-decides
+  // inside its own tx.
+  let newId: string | null = null
+  await videoBlock.repo.tx(async tx => {
+    const video = await tx.get(videoBlock.id)
+    if (!video || video.deleted) return
+    if ((await tx.childrenOf(video.id, undefined, {propertyChildren: 'none'})).length > 0) return
+    newId = await tx.run(createChild, {parentId: video.id, position: {kind: 'first'}})
+  }, {scope: ChangeScope.BlockDefault, description: `create first note under ${videoBlock.id}`})
 
   if (!newId) return null
 

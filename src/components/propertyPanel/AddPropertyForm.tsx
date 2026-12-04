@@ -5,14 +5,10 @@
  *  to create a new one (default preset: 'ref') before the caller shows
  *  an unset row for the property. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  consumePendingPropertyCreateRequest,
-  focusPropertyRowByNameWhenReady,
-  subscribePropertyCreateRequests,
-} from '@/utils/propertyNavigation.js'
+import { focusPropertyRowByNameWhenReady } from '@/utils/propertyNavigation.js'
 import type { AnyPropertySchema } from '@/data/api'
 import type { Block } from '@/data/block'
 import { PROPERTY_ROW_GRID_STYLE } from './layout'
@@ -23,13 +19,6 @@ import {
 } from './PropertyPicker'
 
 export type { AddPropertyArgs, ConfigureNewSchemaArgs }
-
-interface OpenState {
-  /** Bumps on every open so PropertyPicker remounts and picks up a
-   *  fresh `initialName`. */
-  key: number
-  initialName: string
-}
 
 export function AddPropertyForm({
   block,
@@ -44,36 +33,22 @@ export function AddPropertyForm({
   ) => Promise<AnyPropertySchema | undefined>
 }) {
   const blockId = block.id
-  const [initialRequest] = useState(() => consumePendingPropertyCreateRequest(blockId))
-  const [openState, setOpenState] = useState<OpenState | null>(
-    initialRequest ? {key: 0, initialName: initialRequest.initialName ?? ''} : null,
-  )
-
-  const openForm = useCallback((initialName = '') => {
-    setOpenState(prev => ({
-      key: (prev?.key ?? 0) + 1,
-      initialName,
-    }))
-  }, [])
-
-  useEffect(() => {
-    return subscribePropertyCreateRequests(blockId, detail => openForm(detail.initialName))
-  }, [blockId, openForm])
+  const [open, setOpen] = useState(false)
 
   const handleAdd = useCallback(async (args: AddPropertyArgs) => {
     await onAdd(args)
-    setOpenState(null)
+    setOpen(false)
     focusPropertyRowByNameWhenReady(blockId, args.name)
   }, [blockId, onAdd])
 
-  if (!openState) {
+  if (!open) {
     return (
       <Button
         variant="ghost"
         size="sm"
         className="h-7 w-fit gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
         title="Add field"
-        onClick={() => openForm()}
+        onClick={() => setOpen(true)}
       >
         <Plus className="h-3.5 w-3.5" />
         Field
@@ -87,12 +62,10 @@ export function AddPropertyForm({
       style={PROPERTY_ROW_GRID_STYLE}
     >
       <PropertyPicker
-        key={openState.key}
-        initialName={openState.initialName}
         onAdd={handleAdd}
         onConfigureNewSchema={onConfigureNewSchema}
         autoFocus
-        onEscape={() => setOpenState(null)}
+        onEscape={() => setOpen(false)}
         block={block}
       />
       <PropertyEmptyValue />
