@@ -1,1 +1,1 @@
-export{PN as drawsPropertyRows,FN as fieldRowDefinition,IN as isSingleValueProperty,LN as resolveFieldDefinition,RN as useFieldRowDefinition,zN as useIsChildOf,BN as usePropertyDefinitions}from"../../../chunks/app-Ddw_qjgi.js";
+export{FN as drawsPropertyRows,IN as fieldRowDefinition,LN as isSingleValueProperty,RN as resolveFieldDefinition,zN as useFieldRowDefinition,BN as useIsChildOf,VN as usePropertyDefinitions}from"../../../chunks/app-DZfYIZPR.js";

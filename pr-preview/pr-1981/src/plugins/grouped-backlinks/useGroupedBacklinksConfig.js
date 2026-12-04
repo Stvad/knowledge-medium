@@ -1,1 +1,1 @@
-export{Ux as useGroupedBacklinksConfig}from"../../../chunks/app-Ddw_qjgi.js";
+export{Wx as useGroupedBacklinksConfig}from"../../../chunks/app-DZfYIZPR.js";

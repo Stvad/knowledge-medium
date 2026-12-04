@@ -1,1 +1,1 @@
-export{Db as boundDisplayId,Ob as idMark}from"../../../../chunks/app-Ddw_qjgi.js";
+export{Ob as boundDisplayId,kb as idMark}from"../../../../chunks/app-DZfYIZPR.js";

@@ -1,1 +1,1 @@
-export{JP as INSERT_TUTORIAL_ACTION_ID,YP as insertTutorialAction,XP as insertTutorialIntoWorkspace,ZP as openTutorialInActiveWorkspace}from"../../../chunks/app-Ddw_qjgi.js";
+export{XP as INSERT_TUTORIAL_ACTION_ID,ZP as insertTutorialAction,QP as insertTutorialIntoWorkspace,$P as openTutorialInActiveWorkspace}from"../../../chunks/app-DZfYIZPR.js";

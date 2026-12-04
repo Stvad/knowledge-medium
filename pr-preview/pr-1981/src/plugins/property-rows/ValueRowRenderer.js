@@ -1,1 +1,1 @@
-export{gc as propertyReadContentContribution}from"../../../chunks/app-Ddw_qjgi.js";
+export{gc as propertyReadContentContribution}from"../../../chunks/app-DZfYIZPR.js";
