@@ -1,1 +1,1 @@
-export{kx as blockInfoPlugin}from"../../../chunks/app-C0-yQzuk.js";
+export{Ax as blockInfoPlugin}from"../../../chunks/app-B2mL90I8.js";

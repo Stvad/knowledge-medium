@@ -1,1 +1,1 @@
-export{VB as insertDrawnBlock}from"../../chunks/app-C0-yQzuk.js";
+export{HB as insertDrawnBlock}from"../../chunks/app-B2mL90I8.js";
