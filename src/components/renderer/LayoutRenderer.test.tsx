@@ -17,15 +17,7 @@ const isMobileRef = vi.hoisted(() => ({
   current: false,
 }))
 
-vi.mock('@/utils/react.tsx', () => ({
-  useIsMobile: () => isMobileRef.current,
-}))
-
-// `LayoutRenderer` decides from the SYNCHRONOUS media read, not the hook —
-// `useMedia` reports its default on the first render, which on a phone is one
-// commit of believing it is desktop. So the viewport has to be stubbed at the
-// media query, not just at the hook, or these tests exercise a viewport the
-// component does not see.
+// Stubbed at the media query, so the real `useIsMobile` runs.
 const stubMatchMedia = () => vi.stubGlobal('matchMedia', (media: string) => ({
   media,
   get matches() { return isMobileRef.current },
