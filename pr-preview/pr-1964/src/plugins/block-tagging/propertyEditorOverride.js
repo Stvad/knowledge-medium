@@ -1,1 +1,1 @@
-export{tp as blockTagsConfigUi}from"../../../chunks/app-CzEbvQpX.js";
+export{np as blockTagsConfigUi}from"../../../chunks/app-y0vt1MzK.js";

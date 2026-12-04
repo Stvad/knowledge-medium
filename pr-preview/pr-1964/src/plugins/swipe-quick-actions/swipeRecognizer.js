@@ -1,1 +1,1 @@
-export{nI as SWIPE_QUICK_ACTIONS_GESTURE_ID,rI as SWIPE_TRIGGER_PX,iI as swipeRecognizer}from"../../../chunks/app-CzEbvQpX.js";
+export{aI as SWIPE_QUICK_ACTIONS_GESTURE_ID,oI as SWIPE_TRIGGER_PX,sI as swipeRecognizer}from"../../../chunks/app-y0vt1MzK.js";

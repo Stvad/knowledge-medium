@@ -1,1 +1,1 @@
-export{tn as ensureExtensionUtilitiesCss}from"../../chunks/app-CzEbvQpX.js";
+export{tn as ensureExtensionUtilitiesCss}from"../../chunks/app-y0vt1MzK.js";

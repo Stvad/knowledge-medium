@@ -1,2 +1,2 @@
-import{Vmt as e}from"../../chunks/app-CzEbvQpX.js";var t=(t,n,r)=>e({namespace:n,key:`${t}:${r}`});export{t as pluginBlockId};
+import{Rmt as e}from"../../chunks/app-y0vt1MzK.js";var t=(t,n,r)=>e({namespace:n,key:`${t}:${r}`});export{t as pluginBlockId};
 //# sourceMappingURL=pluginIds.js.map
