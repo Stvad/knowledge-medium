@@ -1,1 +1,0 @@
-export{yW as ExtensionRenderBoundary}from"../../chunks/app-BdIjWyA4.js";

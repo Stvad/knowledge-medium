@@ -1,1 +1,0 @@
-export{pk as BreadcrumbList,uk as BreadcrumbRenderer,fk as Breadcrumbs,lk as PromotableBreadcrumbList,ok as breadcrumbRendererContribution,sk as breadcrumbsPlugin,dk as getBreadcrumbContentPreview,ck as usePromotableBreadcrumb}from"../../../chunks/app-BdIjWyA4.js";
