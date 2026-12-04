@@ -36,4 +36,3 @@ export const parseRoamImportReferences = (content: string) => {
   if (codeRanges.length === 0) return parseReferences(content)
   return parseReferences(content).filter(ref => !inRange(codeRanges, ref.startIndex))
 }
-
