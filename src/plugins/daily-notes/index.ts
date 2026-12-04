@@ -111,6 +111,7 @@ export {
   OPEN_TODAY_ACTION_ID,
   OPEN_DAILY_NOTE_PICKER_ACTION_ID,
   appendTodayDailyBlockInStack,
+  canAppendTodayDailyBlock,
   resolveCurrentDailyNoteIso,
 } from './actions.ts'
 export {

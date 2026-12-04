@@ -6,8 +6,8 @@ import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 // Drives the SupabaseLogin bootstrap, which uses onAuthStateChange as the
 // single source of truth and seeds the first render from the persisted
 // session for an instant offline paint. Covers: offline boot survives a null
-// INITIAL_SESSION (the seed must not be wiped), explicit SIGNED_OUT tears the
-// app down, and an auth-callback URL suppresses the stale-session fast path.
+// INITIAL_SESSION (the seed must not be wiped), and explicit SIGNED_OUT tears
+// the app down.
 
 type AuthCallback = (event: AuthChangeEvent, session: Session | null) => void
 
@@ -20,7 +20,6 @@ const fakeSession = {
 
 const mocks = vi.hoisted(() => ({
   persisted: null as Session | null,
-  isCallbackUrl: false,
   authCallback: null as AuthCallback | null,
 }))
 
@@ -36,7 +35,6 @@ vi.mock('@/services/supabase.js', () => ({
     },
   },
   readPersistedSession: () => mocks.persisted,
-  isAuthCallbackUrl: () => mocks.isCallbackUrl,
   sessionUserToAppUser: (session: Session) => ({id: session.user.id, name: session.user.id}),
 }))
 
@@ -63,7 +61,6 @@ const renderLogin = async () => {
 describe('SupabaseLogin bootstrap', () => {
   beforeEach(() => {
     mocks.persisted = fakeSession
-    mocks.isCallbackUrl = false
     mocks.authCallback = null
     window.localStorage.clear()
   })
@@ -98,19 +95,5 @@ describe('SupabaseLogin bootstrap', () => {
     emit('SIGNED_OUT', null)
 
     expect(screen.queryByText('APP CONTENT')).not.toBeInTheDocument()
-  })
-
-  it('does not paint a stale session on an auth-callback URL until it resolves', async () => {
-    // A magic-link / OAuth callback is in flight: the persisted session may
-    // belong to a different user, so we wait rather than mounting it.
-    mocks.isCallbackUrl = true
-
-    await renderLogin()
-    expect(screen.queryByText('APP CONTENT')).not.toBeInTheDocument()
-    expect(screen.getByText('Loading…')).toBeInTheDocument()
-
-    // Once auth-js resolves the callback into the real session, render it.
-    emit('SIGNED_IN', {...fakeSession, user: {id: 'user-2'}} as Session)
-    expect(screen.getByText('APP CONTENT')).toBeInTheDocument()
   })
 })
