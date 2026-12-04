@@ -1283,13 +1283,23 @@ const membersMinus = (a: unknown, b: unknown): string[] => {
   return left
 }
 
+/** `sub` appears in `list` in order, other members allowed between. */
+const isSubsequence = (sub: readonly unknown[], list: readonly unknown[]): boolean => {
+  let at = 0
+  for (const member of list) {
+    if (at < sub.length && sameValue(member, sub[at])) at++
+  }
+  return at === sub.length
+}
+
 /** A list write removes only members the cell it replaced held, so a member
  *  row the cell never showed survives it and folds into the cell
- *  (`ReconcileOptions.previous`). The cell then holds every member written,
- *  plus only members its rows held at tx start that its tx-start cell did not. */
+ *  (`ReconcileOptions.previous`). The cell then holds every member written, in
+ *  the order written, plus only members its rows held at tx start that its
+ *  tx-start cell did not. */
 const keepsOnlyUnseenMembers = (actual: unknown, written: unknown, unseen: readonly string[]): boolean => {
   if (!Array.isArray(actual) || !Array.isArray(written)) return false
-  if (membersMinus(written, actual).length > 0) return false
+  if (!isSubsequence(written, actual)) return false
   const extra = membersMinus(actual, written)
   const pool = [...unseen]
   return extra.every(member => {
