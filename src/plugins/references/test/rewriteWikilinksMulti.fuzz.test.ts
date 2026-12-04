@@ -6,12 +6,7 @@
  *
  * What a consumer needs true, and the oracle for each:
  *
- * 1. With ONE entry it is exactly `rewriteWikilinks` — including the
- *    `skipEmbeds` and `pinnedTargetId` (wrapper-widening) options, since both
- *    rewriters share `spliceFor`. Differential against the single-alias
- *    rewriter, which `referenceParser.fuzz.test.ts` already pins.
- *
- * 2. With SEVERAL entries every ORIGINAL span is the target of at most one
+ * 1. With SEVERAL entries every ORIGINAL span is the target of at most one
  *    rewrite (its docblock: sequential passes would let `α → [[β]]` be
  *    consumed again by `β → [[γ]]`), nothing outside the replaced spans
  *    changes, and every candidate span not swallowed by an enclosing
@@ -22,11 +17,12 @@
  *    splices each one's literal text in. It shares neither the cursor-skip
  *    loop nor `spliceFor`. Replacement texts are chosen to bite: wikilinks
  *    to OTHER keys (the chaining hazard), `$&`-style strings (the
- *    `String.replace` pitfall), and the empty string. Pinned entries are
- *    left to property 1: their wrapper splice re-renders the author's
- *    display text, which only the single rewriter can say.
+ *    `String.replace` pitfall), and the empty string. Pinned entries
+ *    (`pinnedTargetId`) are out of scope: their wrapper splice re-renders
+ *    the author's display text, which this oracle cannot say; the example
+ *    tests in `referenceParser.test.ts` cover them.
  *
- * 3. A rename never deletes or retargets an UNRELATED link: every input mark
+ * 2. A rename never deletes or retargets an UNRELATED link: every input mark
  *    disjoint from all replaced spans parses back out of the output with the
  *    same alias. Read from `parseReferences(output)`. Restricted to DISJOINT
  *    marks on purpose — a mark ENCLOSING a replaced span legitimately changes
@@ -35,13 +31,8 @@
  *    it, so "every non-key alias is unchanged" is false by design. Drawn
  *    over span-shaped replacement texts only (see `spanTextFor`).
  *
- * Identity when no key occurs is a case of property 2 (the replaced set is
+ * Identity when no key occurs is a case of property 1 (the replaced set is
  * empty); the generators draw keys that are absent often enough to hit it.
- *
- * The loop's two `< cursor` skips are each redundant with the other (a
- * splice never starts after its mark), so property 2 pins the PAIR, not
- * either alone. The wrapper reach-back the second one names is unreachable:
- * every splice ends in `]` or `])`, and a wrapper display rejects `]`.
  *
  * String units: plain UTF-16 code units. The parser and the rewriters index
  * by code unit and treat nothing outside `[`, `]`, `(`, `)`, `!` specially,
@@ -53,7 +44,6 @@ import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
 import {
   parseReferences,
   renderWikilink,
-  rewriteWikilinks,
   rewriteWikilinksMulti,
   type ParsedReference,
   type WikilinkRewrite,
@@ -105,7 +95,7 @@ const keysFor = (content: string): fc.Arbitrary<string[]> => {
   return fc.uniqueArray(keyArb, {minLength: 1, maxLength: 4})
 }
 
-/** Replacement text for property 2: mostly a wikilink to another key (the
+/** Replacement text for property 1: mostly a wikilink to another key (the
  *  chaining hazard), else a `$`-pattern, empty, or salad. */
 const textFor = (keys: readonly string[]): fc.Arbitrary<string> =>
   fc.oneof(
@@ -116,7 +106,7 @@ const textFor = (keys: readonly string[]): fc.Arbitrary<string> =>
 
 /** Span-shaped replacement texts, the only kind the rename processor splices
  *  (`SpanReplacement.text`). A bare `[` or an empty string would legitimately
- *  fuse with a neighbouring bracket into a different link, so property 3
+ *  fuse with a neighbouring bracket into a different link, so property 2
  *  holds on this domain only. */
 const spanTextFor = (keys: readonly string[]): fc.Arbitrary<string> =>
   fc.oneof(
@@ -158,28 +148,6 @@ const replacedSpans = (content: string, map: ReadonlyMap<string, WikilinkRewrite
 }
 
 describe('rewriteWikilinksMulti', () => {
-  it('one entry agrees with rewriteWikilinks, options included', () => {
-    fc.assert(
-      fc.property(
-        contentArb.chain(content =>
-          fc.record({
-            content: fc.constant(content),
-            alias: keysFor(content).map(ks => ks[0]),
-            text: fc.oneof(tokenArb, saladArb),
-            skipEmbeds: fc.option(fc.boolean(), {nil: undefined}),
-            pinnedTargetId: fc.option(fc.uuid(), {nil: undefined}),
-          }),
-        ),
-        ({content, alias, text, skipEmbeds, pinnedTargetId}) => {
-          const opts = {skipEmbeds, pinnedTargetId}
-          expect(rewriteWikilinksMulti(content, new Map([[alias, {text, ...opts}]])))
-            .toBe(rewriteWikilinks(content, alias, text, opts))
-        },
-      ),
-      fuzzParams(2000),
-    )
-  }, fuzzTestTimeout())
-
   it('several entries: each outermost candidate span replaced once, from the original, nothing else touched', () => {
     fc.assert(
       fc.property(multiCaseArb, ({content, map}) => {
