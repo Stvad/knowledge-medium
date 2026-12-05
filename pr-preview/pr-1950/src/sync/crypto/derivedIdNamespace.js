@@ -1,1 +1,1 @@
-export{dmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-BjHtFqZE.js";
+export{cmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-CLngRzYn.js";

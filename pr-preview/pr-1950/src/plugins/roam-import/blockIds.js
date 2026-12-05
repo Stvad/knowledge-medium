@@ -1,1 +1,1 @@
-export{vm as ROAM_IMPORT_NS,ym as roamBlockId}from"../../../chunks/app-BjHtFqZE.js";
+export{ym as ROAM_IMPORT_NS,bm as roamBlockId}from"../../../chunks/app-CLngRzYn.js";
