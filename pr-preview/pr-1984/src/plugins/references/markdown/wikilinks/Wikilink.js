@@ -1,1 +1,1 @@
-export{XS as Wikilink}from"../../../../../chunks/app-D_gm06Nl.js";
+export{XS as Wikilink}from"../../../../../chunks/app-YrbkeA1r.js";

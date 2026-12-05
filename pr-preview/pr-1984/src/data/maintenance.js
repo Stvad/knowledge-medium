@@ -1,1 +1,1 @@
-export{yp as oweAnalyzeInstalledTables,ztt as runAnalyzeIfStale,bp as runAnalyzeInstalledTables,Btt as runAnalyzeNow,Vtt as runAnalyzeTables}from"../../chunks/app-D_gm06Nl.js";
+export{yp as oweAnalyzeInstalledTables,ztt as runAnalyzeIfStale,bp as runAnalyzeInstalledTables,Btt as runAnalyzeNow,Vtt as runAnalyzeTables}from"../../chunks/app-YrbkeA1r.js";
