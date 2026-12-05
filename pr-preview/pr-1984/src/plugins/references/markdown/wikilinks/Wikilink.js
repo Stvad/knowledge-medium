@@ -1,0 +1,1 @@
+export{XS as Wikilink}from"../../../../../chunks/app-CVJAeo37.js";

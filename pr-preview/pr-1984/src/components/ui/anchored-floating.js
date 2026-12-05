@@ -1,0 +1,1 @@
+export{wX as floatingAnchorFromRect,TX as useAnchoredFloating}from"../../../chunks/app-CVJAeo37.js";

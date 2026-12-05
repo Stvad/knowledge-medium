@@ -1,0 +1,1 @@
+export{Hj as useMinuteClock}from"../../chunks/app-CVJAeo37.js";

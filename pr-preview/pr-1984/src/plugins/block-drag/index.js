@@ -1,0 +1,1 @@
+export{EC as blockDragPlugin}from"../../../chunks/app-CVJAeo37.js";

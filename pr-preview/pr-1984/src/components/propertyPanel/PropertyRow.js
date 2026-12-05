@@ -1,0 +1,1 @@
+export{GG as PropertyRow,KG as PropertyValueCell}from"../../../chunks/app-CVJAeo37.js";

@@ -1,0 +1,1 @@
+export{bE as videoPlayerPlugin}from"../../../chunks/app-CVJAeo37.js";

@@ -1,0 +1,1 @@
+export{wG as defineVariant,TG as defineVariantFacet}from"../../chunks/app-CVJAeo37.js";

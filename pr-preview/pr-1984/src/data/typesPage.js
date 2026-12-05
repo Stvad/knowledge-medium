@@ -1,0 +1,1 @@
+export{Spt as getOrCreateTypesPage,Cpt as typesPageBlockId,wpt as typesPageSpec}from"../../chunks/app-CVJAeo37.js";

@@ -1,0 +1,1 @@
+export{I$ as preferredSpanReplacement}from"../../../chunks/app-CVJAeo37.js";

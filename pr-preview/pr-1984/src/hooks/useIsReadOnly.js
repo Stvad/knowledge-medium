@@ -1,0 +1,1 @@
+export{IC as useIsReadOnly}from"../../chunks/app-CVJAeo37.js";

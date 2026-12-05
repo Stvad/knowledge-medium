@@ -1,0 +1,1 @@
+export{TU as useShortcutSurfaceActivations}from"../../chunks/app-CVJAeo37.js";

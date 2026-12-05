@@ -1,0 +1,1 @@
+export{AX as propertyShapeLabel}from"../../../chunks/app-CVJAeo37.js";

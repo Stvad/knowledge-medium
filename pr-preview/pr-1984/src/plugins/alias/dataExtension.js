@@ -1,0 +1,1 @@
+export{S8 as aliasDataExtension}from"../../../chunks/app-CVJAeo37.js";

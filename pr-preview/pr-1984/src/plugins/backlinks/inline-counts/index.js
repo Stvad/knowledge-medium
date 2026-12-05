@@ -1,0 +1,1 @@
+export{qx as inlineBacklinkCountsExtension}from"../../../../chunks/app-CVJAeo37.js";

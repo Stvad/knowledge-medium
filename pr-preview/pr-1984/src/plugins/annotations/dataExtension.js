@@ -1,0 +1,1 @@
+export{l2 as annotationsDataExtension}from"../../../chunks/app-CVJAeo37.js";

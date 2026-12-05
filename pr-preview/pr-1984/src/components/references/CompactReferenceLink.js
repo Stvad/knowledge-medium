@@ -1,0 +1,1 @@
+export{oP as CompactReferenceLink}from"../../../chunks/app-CVJAeo37.js";

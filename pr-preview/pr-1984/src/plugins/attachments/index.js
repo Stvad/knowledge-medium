@@ -1,0 +1,1 @@
+export{hw as attachmentsPlugin}from"../../../chunks/app-CVJAeo37.js";

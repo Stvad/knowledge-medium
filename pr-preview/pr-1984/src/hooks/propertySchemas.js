@@ -1,0 +1,1 @@
+export{EX as usePropertySchemas}from"../../chunks/app-CVJAeo37.js";

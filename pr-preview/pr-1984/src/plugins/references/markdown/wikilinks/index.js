@@ -1,0 +1,1 @@
+export{YS as wikilinkMarkdownExtension}from"../../../../../chunks/app-CVJAeo37.js";

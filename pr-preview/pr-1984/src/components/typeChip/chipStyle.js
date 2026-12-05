@@ -1,0 +1,1 @@
+export{XI as chipStyle}from"../../../chunks/app-CVJAeo37.js";

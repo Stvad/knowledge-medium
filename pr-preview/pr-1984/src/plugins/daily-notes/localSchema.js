@@ -1,0 +1,1 @@
+export{F0 as dailyNotesLocalSchema}from"../../../chunks/app-CVJAeo37.js";

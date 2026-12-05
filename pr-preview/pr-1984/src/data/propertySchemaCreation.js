@@ -1,0 +1,1 @@
+export{jX as adoptOrCreatePropertySchema}from"../../chunks/app-CVJAeo37.js";

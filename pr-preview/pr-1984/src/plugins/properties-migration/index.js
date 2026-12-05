@@ -1,0 +1,1 @@
+export{Kc as migratePropertiesToBlocksAction,Hc as propertiesMigrationPlugin}from"../../../chunks/app-CVJAeo37.js";

@@ -1,0 +1,1 @@
+export{jB as ensureMetricsConsoleHook}from"../../chunks/app-CVJAeo37.js";

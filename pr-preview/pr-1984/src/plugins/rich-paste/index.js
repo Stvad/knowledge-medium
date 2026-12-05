@@ -1,0 +1,1 @@
+export{dw as richPastePlugin}from"../../../chunks/app-CVJAeo37.js";

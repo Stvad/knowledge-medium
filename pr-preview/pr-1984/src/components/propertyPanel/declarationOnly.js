@@ -1,0 +1,1 @@
+export{mK as declarationOnlyDefinitionForName,hK as declarationOnlyStatusText}from"../../../chunks/app-CVJAeo37.js";

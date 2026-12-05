@@ -1,0 +1,1 @@
+export{EQ as tablesDataExtension}from"../../../chunks/app-CVJAeo37.js";

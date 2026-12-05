@@ -1,0 +1,1 @@
+export{a5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CVJAeo37.js";

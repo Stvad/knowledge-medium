@@ -1,0 +1,1 @@
+export{fw as richPasteDecisionContribution}from"../../../chunks/app-CVJAeo37.js";

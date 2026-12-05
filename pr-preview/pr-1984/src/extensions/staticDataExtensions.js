@@ -1,0 +1,1 @@
+export{dQ as staticDataExtensions}from"../../chunks/app-CVJAeo37.js";

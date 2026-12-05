@@ -1,0 +1,1 @@
+export{uR as dispatchPointerAction,dR as setPointerActionDispatcher}from"../../chunks/app-CVJAeo37.js";

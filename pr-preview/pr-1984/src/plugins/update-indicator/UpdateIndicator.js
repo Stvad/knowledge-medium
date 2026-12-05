@@ -1,0 +1,1 @@
+export{Nx as UpdateIndicator}from"../../../chunks/app-CVJAeo37.js";

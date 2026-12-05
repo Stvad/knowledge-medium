@@ -1,0 +1,1 @@
+export{or as birthdayPlugin}from"../../../chunks/app-CVJAeo37.js";

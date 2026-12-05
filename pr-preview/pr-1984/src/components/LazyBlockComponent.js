@@ -1,0 +1,1 @@
+export{kz as LazyBlockComponent}from"../../chunks/app-CVJAeo37.js";

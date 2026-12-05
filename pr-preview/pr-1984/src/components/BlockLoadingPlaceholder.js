@@ -1,0 +1,1 @@
+export{Lz as BlockLoadingPlaceholder}from"../../chunks/app-CVJAeo37.js";

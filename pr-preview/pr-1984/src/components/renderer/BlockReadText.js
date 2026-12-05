@@ -1,0 +1,1 @@
+export{uW as BlockReadText}from"../../../chunks/app-CVJAeo37.js";

@@ -1,0 +1,1 @@
+export{WF as commandPaletteToggle}from"../../../chunks/app-CVJAeo37.js";
