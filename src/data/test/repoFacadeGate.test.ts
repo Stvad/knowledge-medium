@@ -159,7 +159,6 @@ const SAFE_VIA_PROTOTYPE: Record<string, string> = {
   processorFacade: 'private (the processor runtime host factory)',
   transact: 'private (reached through the tx override with real-repo this)',
   captureTransactionRuntime: 'private (readiness plus immutable runtime capture; reached on the real repo)',
-  hydrateChildren: 'private read',
   hydrateRows: 'private read + shared-cache mutation',
   makeQueryCtx: 'private (reached via delegated runQuery / real-repo query proxy)',
   propertyDefinitionProjector: 'private read through the constructor-bound projector service',

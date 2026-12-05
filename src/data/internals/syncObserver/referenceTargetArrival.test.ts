@@ -48,8 +48,13 @@ const readColumn = async (id: string): Promise<string | null> => {
   return row.reference_target_id
 }
 
-const startWithLookups = () =>
-  h.start({getMaterializability: () => 'copy', referenceTargetLookups: () => lookups})
+/** Watches `b1`: sync writes only rows a reader holds or watches, and the
+ *  tests below assert the derived column on b1's cached snapshot. */
+const startWithLookups = () => {
+  const started = h.start({getMaterializability: () => 'copy', referenceTargetLookups: () => lookups})
+  started.cache.subscribe('b1', () => {})
+  return started
+}
 
 describe('derive-at-arrival (sync materializer)', () => {
   it('stamps a fresh arrival whose content is an exact reference', async () => {

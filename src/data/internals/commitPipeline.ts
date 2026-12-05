@@ -876,13 +876,7 @@ export const runTx = async <R>(params: RunTxParams<R>): Promise<TxResult<R>> => 
   // snapshot so already-loaded Block facades keep observing "absent"
   // rather than regressing to "not loaded". Outside-tx readers begin
   // observing committed state from this point.
-  for (const [id, entry] of snapshots) {
-    if (entry.after === null) {
-      cache.markMissing(id)
-    } else {
-      cache.setSnapshot(entry.after)
-    }
-  }
+  for (const [id, entry] of snapshots) cache.applyLocalWrite(id, entry.after)
 
   // Step 9 — return everything Repo needs to dispatch field-watch +
   // explicit processors. Repo wraps this with its ProcessorRunner.
