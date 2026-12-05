@@ -1,1 +1,1 @@
-export{ym as getExtraRoamProps}from"../../../chunks/app-CVJAeo37.js";
+export{ym as getExtraRoamProps}from"../../../chunks/app-CBJUqxLQ.js";

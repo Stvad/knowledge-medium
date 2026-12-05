@@ -1,1 +1,1 @@
-export{Vk as WorkspaceSettingsDialog}from"../../../chunks/app-CVJAeo37.js";
+export{Vk as WorkspaceSettingsDialog}from"../../../chunks/app-CBJUqxLQ.js";

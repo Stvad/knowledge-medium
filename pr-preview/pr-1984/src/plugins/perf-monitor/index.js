@@ -1,1 +1,1 @@
-export{ei as perfMonitorPlugin}from"../../../chunks/app-CVJAeo37.js";
+export{ei as perfMonitorPlugin}from"../../../chunks/app-CBJUqxLQ.js";

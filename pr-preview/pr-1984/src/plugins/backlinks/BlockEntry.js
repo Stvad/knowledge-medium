@@ -1,1 +1,1 @@
-export{fS as LazyBlockEntry}from"../../../chunks/app-CVJAeo37.js";
+export{fS as LazyBlockEntry}from"../../../chunks/app-CBJUqxLQ.js";

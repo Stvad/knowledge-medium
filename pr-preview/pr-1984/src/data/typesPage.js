@@ -1,1 +1,1 @@
-export{Spt as getOrCreateTypesPage,Cpt as typesPageBlockId,wpt as typesPageSpec}from"../../chunks/app-CVJAeo37.js";
+export{Spt as getOrCreateTypesPage,Cpt as typesPageBlockId,wpt as typesPageSpec}from"../../chunks/app-CBJUqxLQ.js";

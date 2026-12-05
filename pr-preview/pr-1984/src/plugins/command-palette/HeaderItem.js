@@ -1,1 +1,1 @@
-export{UF as CommandPaletteHeaderItem}from"../../../chunks/app-CVJAeo37.js";
+export{UF as CommandPaletteHeaderItem}from"../../../chunks/app-CBJUqxLQ.js";

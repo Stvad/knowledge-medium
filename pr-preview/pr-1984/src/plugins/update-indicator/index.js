@@ -1,1 +1,1 @@
-export{Mx as updateIndicatorPlugin}from"../../../chunks/app-CVJAeo37.js";
+export{Mx as updateIndicatorPlugin}from"../../../chunks/app-CBJUqxLQ.js";

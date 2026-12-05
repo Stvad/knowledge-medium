@@ -1,1 +1,1 @@
-export{ey as BLOCK_HISTORY_CONTENT_CHARS,ty as LISTED_PROPERTY_NAMES,ny as MAX_LISTED_CHANGES,ry as blockHistory,iy as recentChanges}from"../../../chunks/app-CVJAeo37.js";
+export{ey as BLOCK_HISTORY_CONTENT_CHARS,ty as LISTED_PROPERTY_NAMES,ny as MAX_LISTED_CHANGES,ry as blockHistory,iy as recentChanges}from"../../../chunks/app-CBJUqxLQ.js";
