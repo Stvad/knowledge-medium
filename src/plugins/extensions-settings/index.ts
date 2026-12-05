@@ -14,6 +14,7 @@ import {valuePresetPresentationsFacet} from '@/data/facets.js'
 import {defineHiddenPresetPresentation} from '@/data/api'
 import {extensionsDataExtension} from './dataExtension.ts'
 import {extensionsOverridesPresetCore} from './config.ts'
+import {dialogAppMountExtension} from '@/extensions/dialogAppMount.js'
 
 export const extensionsSettingsPlugin: AppExtension = systemToggle({
   id: 'system:extensions-settings',
@@ -22,6 +23,8 @@ export const extensionsSettingsPlugin: AppExtension = systemToggle({
   essential: true,
 }).of([
   extensionsDataExtension,
+  // Approving an extension opens a source-review dialog (approveExtensionHere).
+  dialogAppMountExtension,
   valuePresetPresentationsFacet.of(
     defineHiddenPresetPresentation(extensionsOverridesPresetCore, 'Extension overrides'),
     {source: 'extensions-settings'},

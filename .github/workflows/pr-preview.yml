@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -66,7 +66,7 @@ jobs:
       # source-dir must match the build output; umbrella-dir + the pr-<n>/ subdir
       # must match APP_BASE_PATH above.
       - name: Deploy preview
-        uses: rossjrw/pr-preview-action@v1
+        uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
         with:
           source-dir: ./dist/
           preview-branch: gh-pages

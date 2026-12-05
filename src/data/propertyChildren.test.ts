@@ -5009,6 +5009,35 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
     })
 
+    it('a write that removes no row still folds a member the cell never saw', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'arrived'}])
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'arrived'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
+    })
+
+    it('emptying a list whose held member was edited by a peer folds the edited row', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      const [member] = (await childrenRows(field.id)).filter(row => row.deleted === 0)
+      // A peer's content edit, arriving without the owner's cell.
+      await sharedDb.db.writeTransaction(tx => tx.execute(
+        'UPDATE blocks SET content = ?, updated_at = updated_at + 1 WHERE id = ?', ['edited', member!.id]))
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, []), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['edited'])
+      expect((await bagOf('p')).tags).toEqual(['edited'])
+    })
+
     it('an unseen copy of a member the cell holds once is not folded away', async () => {
       const repo = await setupWithLists()
       await createBlock(repo, 'p')

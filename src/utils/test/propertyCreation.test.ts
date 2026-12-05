@@ -1,16 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ChangeScope } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
-import { showPropertiesProp } from '@/data/properties'
-import { consumePendingPropertyCreateRequest } from '@/utils/propertyNavigation'
-import {
-  canConvertEmptyChildBlockToProperty,
-  convertEmptyChildBlockToProperty,
-} from '@/utils/propertyCreation'
+import { canConvertEmptyChildBlockToProperty } from '@/utils/propertyCreation'
 
-describe('convertEmptyChildBlockToProperty', () => {
+describe('canConvertEmptyChildBlockToProperty', () => {
   let sharedDb: TestDb
   let h: TestDb
   let repo: Repo
@@ -45,69 +40,40 @@ describe('convertEmptyChildBlockToProperty', () => {
     }, {scope: ChangeScope.BlockDefault, description: 'create property conversion fixture'})
   })
 
-  afterEach(async () => {
-    consumePendingPropertyCreateRequest('parent')
-  })
+  it('hands back the data of an empty child block', async () => {
+    const data = await canConvertEmptyChildBlockToProperty(repo.block('child'), repo)
 
-  it('turns an empty child block into a pending property creation on its parent', async () => {
-    const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
-
-    expect(converted).toBe(true)
-    expect(repo.block('parent').peekProperty(showPropertiesProp)).toBe(true)
-    expect(consumePendingPropertyCreateRequest('parent')).toMatchObject({
-      blockId: 'parent',
-      initialName: '',
-    })
-    expect(repo.block('child').peek()).toBeNull()
-    expect(repo.block('child').peekRaw()?.deleted).toBe(true)
+    expect(data).toMatchObject({id: 'child', parentId: 'parent'})
   })
 
   it('refuses on a read-only repo', async () => {
-    // The keydown guard checks this too, but the predicate is exported and the
-    // conversion is destructive, so it owes its own refusal.
     const readOnly = {...repo, isReadOnly: true} as unknown as Repo
 
     expect(await canConvertEmptyChildBlockToProperty(repo.block('child'), readOnly)).toBeNull()
-    expect(await convertEmptyChildBlockToProperty(repo.block('child'), readOnly)).toBe(false)
-    expect(repo.block('child').peek()?.deleted).toBe(false)
   })
 
-  it('does not convert a block that owns child content', async () => {
+  it('refuses a block that owns child content', async () => {
     await repo.mutate.createChild({parentId: 'child', id: 'grandchild'})
 
-    const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
-
-    expect(converted).toBe(false)
-    expect(repo.block('parent').peekProperty(showPropertiesProp)).toBeUndefined()
-    expect(repo.block('child').peek()?.deleted).toBe(false)
+    expect(await canConvertEmptyChildBlockToProperty(repo.block('child'), repo)).toBeNull()
   })
 
-  it('does not convert a block that owns property content (would delete its data)', async () => {
-    // A block with properties but empty content and no VISIBLE children. In a
-    // child-backed workspace its property field/value rows are hidden from the
-    // visible childIds facade the guard reads, so converting would `delete()`
-    // the block and strand/soft-delete that property data (incl. value-row
-    // comments). Guarding on the properties cell is flip-independent — the same
-    // block in a non-flipped workspace holds the data in its cell and must be
-    // protected too.
+  it('refuses a block that owns property content', async () => {
+    // Empty content and no VISIBLE children, but the properties cell holds data.
     await repo.tx(tx => tx.update('child', {properties: {note: 'kept'}}),
       {scope: ChangeScope.BlockDefault})
 
-    const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
-
-    expect(converted).toBe(false)
-    expect(repo.block('parent').peekProperty(showPropertiesProp)).toBeUndefined()
-    expect(repo.block('child').peek()?.deleted).toBe(false)
+    expect(await canConvertEmptyChildBlockToProperty(repo.block('child'), repo)).toBeNull()
   })
 
-  it('does not convert a block whose only children are HIDDEN property rows with an empty cell', async () => {
+  it('refuses a block whose only children are HIDDEN property rows with an empty cell', async () => {
     // The state a forced find-replace / broken value-row edit leaves in a
     // child-backed workspace: a live field row + value child under `child`, but
     // PROJECT has dropped the cell key because the value stopped decoding. The
     // visible childIds facade hides the field row (§9) AND `data.properties` is
     // empty, so both the cell guard and a visible-only child check would pass —
     // the STRUCTURAL child list is what protects the field/value rows (and any
-    // value-row comments) from being subtree-deleted by the conversion.
+    // value-row comments).
     const FIELD_DEF = '99999999-9999-4999-8999-999999999999'
     await h.db.execute(
       `INSERT OR REPLACE INTO workspaces
@@ -134,11 +100,6 @@ describe('convertEmptyChildBlockToProperty', () => {
     expect(await childIdsOf(repo, 'child')).toEqual([])
     expect(repo.block('child').peek()?.properties).toEqual({})
 
-    const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
-
-    expect(converted).toBe(false)
-    expect(repo.block('child').peek()?.deleted).toBe(false)
-    expect(repo.block('field').peek()?.deleted).toBe(false)
-    expect(repo.block('value').peek()?.deleted).toBe(false)
+    expect(await canConvertEmptyChildBlockToProperty(repo.block('child'), repo)).toBeNull()
   })
 })

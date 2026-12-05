@@ -14,13 +14,20 @@ enable_anonymous_sign_ins = true
 [auth.email]
 enable_signup = true
 # OTP-code flow: the code in the email is the credential the user types back.
-# Disable email-confirmation links so the same template is used for new and
-# returning users.
-enable_confirmations = false
+# Confirmation stays on even though the app never signs up with a password: the
+# auth API's password sign-up is open to anyone holding the anon key, and
+# without confirmation it would hand out a session for an email nobody proved.
+# A new user's code arrives through the confirmation template, a returning
+# user's through magic_link, so both carry {{ .Token }}.
+enable_confirmations = true
 otp_length = 6
 otp_expiry = 3600
 
 [auth.email.template.magic_link]
+subject = "Your sign-in code"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.confirmation]
 subject = "Your sign-in code"
 content_path = "./supabase/templates/magic_link.html"
 

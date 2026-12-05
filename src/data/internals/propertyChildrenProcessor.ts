@@ -1279,10 +1279,14 @@ const reconcileMemberValueChildren = async (
   // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
   // nothing in the rows says which copy the writer saw.
   const removals: {row: BlockData; key: string}[] = []
+  let keptUnnamed = false
   for (const row of surplus) {
     const {key} = keyByRow.get(row.id)!
     const left = removed.get(key) ?? 0
-    if (left <= 0) continue
+    if (left <= 0) {
+      keptUnnamed = true
+      continue
+    }
     removed.set(key, left - 1)
     removals.push({row, key})
   }
@@ -1299,6 +1303,7 @@ const reconcileMemberValueChildren = async (
     if (survivor) await collapseDuplicateValueChild(tx, survivor.id, row)
     else await deleteSubtreeAnnouncedInTx(tx, row.id)
   }
+  if (keptUnnamed) await requestKeptMemberFold(tx, fieldRow, schema)
 
   // Members permute among the order-key SLOTS the value children already
   // occupy, so an unchanged list writes nothing (§5 invariant 1: idempotence). A
@@ -1649,32 +1654,60 @@ const REPROJECT_CELL_EVENT = 'core.reprojectPropertyCell'
 export const hasPendingCellProjection = (tx: Tx, ownerId: string, fieldId: string): boolean =>
   cellEdits.get(tx.meta)?.get(ownerId)?.fields.has(fieldId) === true
 
-export const requestCellProjection = (
-  tx: Tx, owner: BlockData, fieldId: string, schema: AnyPropertySchema,
+// Per writing transaction: cells a list write left short of the member rows it
+// kept ({@link requestKeptMemberFold}). Separate from `cellEdits` because these
+// cells stay the cell writer's to materialize; only the projection follows.
+const keptMemberFolds = new WeakMap<Tx['meta'], AffectedOwners>()
+
+const registerCellProjection = (
+  tx: Tx, registry: WeakMap<Tx['meta'], AffectedOwners>, workspaceId: string,
+  ownerId: string, fieldId: string, schema: AnyPropertySchema, userEdited: boolean,
 ): void => {
-  let owners = cellEdits.get(tx.meta)
+  let owners = registry.get(tx.meta)
   if (!owners) {
-    tx.emitEvent(REPROJECT_CELL_EVENT, undefined, owner.workspaceId)
+    tx.emitEvent(REPROJECT_CELL_EVENT, undefined, workspaceId)
     owners = new Map()
-    cellEdits.set(tx.meta, owners)
+    registry.set(tx.meta, owners)
   }
-  // Only user edit gestures register a cell, so a cell this pass changes is
-  // stamped. Defence in depth: the edited value row is itself a user write, so
-  // the ordinary projection has already stamped the owner.
-  let edited = owners.get(owner.id)
-  if (!edited) owners.set(owner.id, edited = {fields: new Map(), departed: new Map(), userEdited: true})
+  let edited = owners.get(ownerId)
+  if (!edited) owners.set(ownerId, edited = {fields: new Map(), departed: new Map(), userEdited})
   edited.fields.set(fieldId, schema)
 }
 
-/** A pending bag key can be cleared without a source-row change. Only
- * cells registered by a checked row edit participate in settled projection. */
+export const requestCellProjection = (
+  tx: Tx, owner: BlockData, fieldId: string, schema: AnyPropertySchema,
+): void => {
+  // Only user edit gestures register a cell, so a cell this pass changes is
+  // stamped. Defence in depth: the edited value row is itself a user write, so
+  // the ordinary projection has already stamped the owner.
+  registerCellProjection(tx, cellEdits, owner.workspaceId, owner.id, fieldId, schema, true)
+}
+
+/** A list write keeps every member row its previous cell did not hold
+ *  ({@link ReconcileOptions.previous}), so the cell it writes can name fewer
+ *  members than its rows do. The cell is re-projected once the tx settles —
+ *  after the writer's own bag write, which would overwrite an earlier one, and
+ *  whether or not the reconcile wrote a row that PROJECT watches. */
+const requestKeptMemberFold = async (
+  tx: Tx, fieldRow: Pick<BlockData, 'id' | 'workspaceId'>, schema: AnyPropertySchema,
+): Promise<void> => {
+  const row = await tx.get(fieldRow.id)
+  if (!row?.parentId || !row.referenceTargetId) return
+  registerCellProjection(tx, keptMemberFolds, fieldRow.workspaceId, row.parentId, row.referenceTargetId, schema, false)
+}
+
+/** A pending bag key can be cleared without a source-row change, and a list
+ *  write can keep member rows its cell does not name. Only cells registered by
+ *  a checked row edit or such a list write participate in settled projection. */
 export const REPROJECT_CELL_PROCESSOR = defineSameTxProcessor({
   name: REPROJECT_CELL_EVENT,
   watches: {kind: 'event', events: [REPROJECT_CELL_EVENT]},
   settledWrites: true,
   apply: async (_event, ctx) => {
-    for (const [ownerId, edited] of cellEdits.get(ctx.tx.meta) ?? []) {
-      await reprojectOwner(ctx.tx, ownerId, edited, 'full')
+    for (const registry of [cellEdits, keptMemberFolds]) {
+      for (const [ownerId, edited] of registry.get(ctx.tx.meta) ?? []) {
+        await reprojectOwner(ctx.tx, ownerId, edited, 'full')
+      }
     }
   },
 })
