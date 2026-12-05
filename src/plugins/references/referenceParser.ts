@@ -272,7 +272,14 @@ export function parseReferences(content: string): ParsedReference[] {
  * overlapping nested spans would corrupt slicing.
  */
 export function parseOutermostReferences(content: string): ParsedReference[] {
-  const references = parseWikilinkReferences(content)
+  return keepOutermostReferences(parseWikilinkReferences(content))
+}
+
+/** The outermost spans of `references`, which must be in parse order (each
+ *  outer reference before the references nested in it). */
+export function keepOutermostReferences(
+  references: readonly ParsedReference[],
+): ParsedReference[] {
   const outermost: ParsedReference[] = []
   let cursor = 0
   for (const ref of references) {
@@ -843,30 +850,7 @@ export const rewriteWikilinks = (
   alias: string,
   replacement: string,
   opts?: {skipEmbeds?: boolean; pinnedTargetId?: string},
-): string => {
-  if (alias === '') return content  // parser never emits empty-alias marks
-  const marks = parseReferences(content)
-  if (marks.length === 0) return content
-  const rewrite: WikilinkRewrite = {text: replacement, ...opts}
-  let result = ''
-  let cursor = 0
-  for (const mark of marks) {
-    // Nested wikilinks (`[[outer [[inner]] tail]]`) produce overlapping
-    // spans. Skip any whose start falls inside a span we've already
-    // rewritten — replacing both would corrupt the outer's text.
-    if (mark.startIndex < cursor) continue
-    if (mark.alias !== alias) continue
-    const splice = spliceFor(content, mark, rewrite)
-    if (splice === null) continue
-    // A wrapper splice starts BEFORE the mark; if a previous replacement
-    // already consumed that text, widening here would corrupt it.
-    if (splice.start < cursor) continue
-    result += content.slice(cursor, splice.start)
-    result += splice.text
-    cursor = splice.end
-  }
-  return cursor === 0 ? content : result + content.slice(cursor)
-}
+): string => rewriteWikilinksMulti(content, new Map([[alias, {text: replacement, ...opts}]]))
 
 /** Apply SEVERAL alias rewrites in ONE pass over the original spans.
  *
@@ -881,7 +865,7 @@ export const rewriteWikilinks = (
  *
  *  `skipEmbeds` / `pinnedTargetId` are per-alias because they track
  *  whether THAT alias's replacement is the pinned form (see
- *  `rewriteWikilinks` and `linkFormWrapperAround`). */
+ *  `spliceFor` and `linkFormWrapperAround`). */
 export const rewriteWikilinksMulti = (
   content: string,
   replacements: ReadonlyMap<string, WikilinkRewrite>,
@@ -892,12 +876,12 @@ export const rewriteWikilinksMulti = (
   let result = ''
   let cursor = 0
   for (const mark of marks) {
-    if (mark.startIndex < cursor) continue
     const replacement = replacements.get(mark.alias)
     if (replacement === undefined) continue
     const splice = spliceFor(content, mark, replacement)
     if (splice === null) continue
-    // See `rewriteWikilinks`: a wrapper splice reaches back before the mark.
+    // A splice never starts after its mark, so this one check also skips a
+    // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
     if (splice.start < cursor) continue
     result += content.slice(cursor, splice.start)
     result += splice.text

@@ -131,9 +131,9 @@ export const requestLazyMount = (cacheKey: string): (() => void) => {
     pendingMounts.delete(cacheKey)
     mounts.notify()
   }
-  // Idempotence here is defence in depth: the one caller pushes each withdraw
-  // exactly once and drains the list once. It's cheap insurance against a
-  // future caller double-calling and silently decrementing someone else's want.
+  // Idempotence here is defence in depth: every caller calls each withdraw
+  // exactly once. It guards a future caller double-calling and silently
+  // decrementing someone else's want.
   let withdrawn = false
   return () => {
     if (withdrawn) return

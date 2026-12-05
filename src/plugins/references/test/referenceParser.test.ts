@@ -698,6 +698,18 @@ describe('pinned rewrites inside a [display]([[alias]]) wrapper', () => {
       .toBe(`[label](((${UUID}))) and [Old](((${UUID})))`)
   })
 
+  it('splices only the bare span when no `)` closes the wrapper', () => {
+    expect(rewriteWikilinks('[d]([[Old]] x', 'Old', PINNED, opts))
+      .toBe(`[d](${PINNED} x`)
+  })
+
+  it('splices only the bare span when the display could not be one link', () => {
+    expect(rewriteWikilinks('[a]b]([[Old]])', 'Old', PINNED, opts))
+      .toBe(`[a]b](${PINNED})`)
+    expect(rewriteWikilinks('[a\nb]([[Old]])', 'Old', PINNED, opts))
+      .toBe(`[a\nb](${PINNED})`)
+  })
+
   it('leaves an image wrapper alone — it carries no reference to preserve', () => {
     // `![display]([[alias]])` parses as a markdown IMAGE, so nothing is
     // lost by leaving it and a blockref would be a different node entirely.
