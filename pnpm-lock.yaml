@@ -298,9 +298,6 @@ importers:
       entities:
         specifier: ^8.1.0
         version: 8.1.0
-      fflate:
-        specifier: ^0.8.3
-        version: 0.8.3
       fractional-indexing-jittered:
         specifier: ^1.1.0
         version: 1.1.0
@@ -458,6 +455,9 @@ importers:
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       globals:
         specifier: ^17.14.0
         version: 17.14.0
