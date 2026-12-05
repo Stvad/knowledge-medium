@@ -1,1 +1,1 @@
-export{Lt as WorkspaceSyncGate}from"../../../chunks/app-B2mL90I8.js";
+export{Lt as WorkspaceSyncGate}from"../../../chunks/app-BGgvIrC-.js";

@@ -1,1 +1,1 @@
-export{BE as closeVideoNotesView,VE as ensureEditableVideoNoteChild,HE as enterVideoNotesView,UE as focusVideoNote}from"../../../chunks/app-B2mL90I8.js";
+export{BE as closeVideoNotesView,VE as ensureEditableVideoNoteChild,HE as enterVideoNotesView,UE as focusVideoNote}from"../../../chunks/app-BGgvIrC-.js";

@@ -1,1 +1,1 @@
-export{nw as aliasPageBullet,rw as aliasPageBulletContribution,iw as aliasPageStyling,aw as aliasPageStylingContribution}from"../../../chunks/app-B2mL90I8.js";
+export{nw as aliasPageBullet,rw as aliasPageBulletContribution,iw as aliasPageStyling,aw as aliasPageStylingContribution}from"../../../chunks/app-BGgvIrC-.js";

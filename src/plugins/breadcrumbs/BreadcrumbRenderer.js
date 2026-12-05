@@ -1,1 +1,1 @@
-export{uk as BreadcrumbRenderer}from"../../../chunks/app-B2mL90I8.js";
+export{uk as BreadcrumbRenderer}from"../../../chunks/app-BGgvIrC-.js";

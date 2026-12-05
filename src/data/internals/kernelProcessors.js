@@ -1,1 +1,1 @@
-export{irt as KERNEL_PROCESSORS}from"../../../chunks/app-B2mL90I8.js";
+export{irt as KERNEL_PROCESSORS}from"../../../chunks/app-BGgvIrC-.js";

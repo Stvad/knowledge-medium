@@ -1,1 +1,1 @@
-export{WF as commandPaletteToggle}from"../../../chunks/app-B2mL90I8.js";
+export{WF as commandPaletteToggle}from"../../../chunks/app-BGgvIrC-.js";

@@ -1,1 +1,1 @@
-export{Fj as RecentsList,Ij as RecentsPageBlockRenderer}from"../../../chunks/app-B2mL90I8.js";
+export{Fj as RecentsList,Ij as RecentsPageBlockRenderer}from"../../../chunks/app-BGgvIrC-.js";

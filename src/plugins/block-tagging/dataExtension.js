@@ -1,1 +1,1 @@
-export{ap as blockTaggingDataExtension}from"../../../chunks/app-B2mL90I8.js";
+export{ap as blockTaggingDataExtension}from"../../../chunks/app-BGgvIrC-.js";
