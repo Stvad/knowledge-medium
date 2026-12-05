@@ -982,7 +982,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       await touchPairs(log, tx, [{parentId: parent, content}])
       const fieldId = await markedFieldId(content)
       if (fieldId !== null) log.dupRisk.add(pairKey(parent, fieldId))
-      await tx.create({workspaceId: WS, parentId: parent, orderKey: await keyAt(tx, parent, op.pos), content})
+      log.childTouched.add(await tx.create({workspaceId: WS, parentId: parent, orderKey: await keyAt(tx, parent, op.pos), content}))
       return true
     }
     case 'deleteOwner': {
@@ -1356,9 +1356,9 @@ const membersOfRows = (kind: Kind, rows: readonly {content: string}[]): string[]
 
 /** The (owner, field) pair a member row sat under when this tx first saw it:
  *  its tx-start placement, else where a cell write first saw it, else
- *  `child-edit` for a row a child edit reached. `undefined` for a row nothing
- *  explains — a mint no writer accounts for, which never counts as moved in
- *  (defence in depth: no path mints one today). */
+ *  `child-edit` for a row a child edit reached or minted. `undefined` for a
+ *  row nothing explains — a mint no writer or child edit accounts for, which
+ *  never counts as moved in. */
 const firstPlacement = (start: DbState, log: TxLog, id: string): string | undefined => {
   const was = start.byId.get(id)
   if (was !== undefined) {
@@ -1828,6 +1828,16 @@ describe('oracle I: what a list write may keep', () => {
     const {cell, rows} = await survivorTags()
     expect(rows).toEqual(cell)
     expect([...cell as string[]].sort()).toEqual(['x', 'y'])
+  })
+
+  it('a fold after the last write keeps a member a child edit added', async () => {
+    const addUnderLoser: LocalOp = {op: 'addChild', parent: {within: 0, level: 'field', pick: 2}, content: {c: 'value', kind: 'tags', value: 'w'}, pos: 'last'}
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [loserOwnsY]}, {t: 'batch', ops: [
+      onSurvivor(['x']), addUnderLoser, foldIntoSurvivor,
+    ]}]})
+    const {cell, rows} = await survivorTags()
+    expect(rows).toEqual(cell)
+    expect([...cell as string[]].sort()).toEqual(['w', 'x', 'y'])
   })
 
   it('a member the write removed stays removed', async () => {
