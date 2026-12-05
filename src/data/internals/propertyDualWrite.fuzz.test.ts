@@ -1283,6 +1283,26 @@ const membersMinus = (a: unknown, b: unknown): string[] => {
   return left
 }
 
+/** Members of value rows that sat under ANOTHER owner at tx start and now sit
+ *  under `ownerId`'s field rows: a duplicate fold moved them in with the
+ *  loser's field row (`collapseDuplicateValueChild`), so no cell write of this
+ *  owner saw them. A child edit that moves a row exempts its pair instead. */
+const membersMovedIn = (start: DbState, end: DbState, ownerId: string, kind: Kind): string[] => {
+  const {schema, fieldId} = SCHEMAS[kind]
+  const moved: string[] = []
+  for (const fieldRow of liveFieldRows(end, ownerId, fieldId)) {
+    for (const value of end.liveChildren.get(fieldRow.id) ?? []) {
+      if (value.is_field_form === 1) continue
+      const was = start.byId.get(value.id)
+      if (was === undefined || was.deleted !== 0 || was.parent_id === null) continue
+      const wasOwner = start.byId.get(was.parent_id)?.parent_id
+      if (wasOwner !== ownerId) moved.push(value.content)
+    }
+  }
+  const encoded = childContentsToEncodedPropertyValue(schema, moved, undefined)
+  return (Array.isArray(encoded) ? encoded : []).map(member => JSON.stringify(member))
+}
+
 /** `sub` appears in `list` in order, other members allowed between. */
 const isSubsequence = (sub: readonly unknown[], list: readonly unknown[]): boolean => {
   let at = 0
@@ -1295,8 +1315,9 @@ const isSubsequence = (sub: readonly unknown[], list: readonly unknown[]): boole
 /** A list write removes only members the cell it replaced held, so a member
  *  row the cell never showed survives it and folds into the cell
  *  (`ReconcileOptions.previous`). The cell then holds every member written, in
- *  the order written, plus only members its rows held at tx start that its
- *  tx-start cell did not. */
+ *  the order written, plus only `unseen` members: ones its rows held at tx
+ *  start that its tx-start cell did not, and ones a fold moved in from another
+ *  owner ({@link membersMovedIn}). */
 const keepsOnlyUnseenMembers = (actual: unknown, written: unknown, unseen: readonly string[]): boolean => {
   if (!Array.isArray(actual) || !Array.isArray(written)) return false
   if (!isSubsequence(written, actual)) return false
@@ -1372,7 +1393,10 @@ const checkIntent = (
       const blind = orderBlind(evs)
       stats.intentChecked++
       const kind = KIND_BY_FIELD.get(lookups.resolveNameSchema(name)!.fieldId)!
-      const unseen = membersMinus(projectFromChildren(start, ownerId, kind), startBags.get(ownerId)?.[name])
+      const unseen = [
+        ...membersMinus(projectFromChildren(start, ownerId, kind), startBags.get(ownerId)?.[name]),
+        ...membersMovedIn(start, end, ownerId, kind),
+      ]
       if (blind) {
         stats.orderBlind++
         const candidates = [startBags.get(ownerId)?.[name], ...evs.map(ev => ev.value)]
