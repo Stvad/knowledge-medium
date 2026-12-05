@@ -5238,11 +5238,12 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       await repo.tx(async tx => {
         await tx.setProperty('p', tagsSchema, ['a'])
         const survivor = (await tx.get(keep!.id))!
-        await tx.update(keep!.id, {properties: {...survivor.properties, [tagsSchema.name]: []}})
+        expect(survivor.properties[tagsSchema.name]).toBeUndefined()
+        await tx.update(keep!.id, {properties: {...survivor.properties, [tagsSchema.name]: ['z']}})
       }, {scope: ChangeScope.BlockDefault})
 
-      expect(await memberContents(keep!.id, TAGS_FIELD_ID)).toEqual(['y'])
-      expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['y'])
+      expect(await memberContents(keep!.id, TAGS_FIELD_ID)).toEqual(['y', 'z'])
+      expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['y', 'z'])
     })
 
     it('folding a member that owns two field rows for one property leaves the survivor one', async () => {

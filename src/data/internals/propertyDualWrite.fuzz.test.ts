@@ -505,14 +505,17 @@ const liveFieldRows = (state: DbState, ownerId: string, fieldId: string): Row[] 
   (state.liveChildren.get(ownerId) ?? [])
     .filter(child => child.is_field_form === 1 && child.reference_target_id === fieldId)
 
+/** A field row's live value rows: its children that are not field rows. */
+const valueRows = (state: DbState, fieldRow: Row): Row[] =>
+  (state.liveChildren.get(fieldRow.id) ?? []).filter(child => child.is_field_form !== 1)
+
 /** What `ownerId`'s cell must hold for `kind`, from its live children —
  *  `undefined` for "key unset". */
 const projectFromChildren = (state: DbState, ownerId: string, kind: Kind): unknown => {
   const {schema, fieldId} = SCHEMAS[kind]
   const fieldRows = liveFieldRows(state, ownerId, fieldId)
   if (fieldRows.length === 0) return undefined
-  const perFieldRow = fieldRows.map(fieldRow =>
-    (state.liveChildren.get(fieldRow.id) ?? []).filter(child => child.is_field_form !== 1))
+  const perFieldRow = fieldRows.map(fieldRow => valueRows(state, fieldRow))
   return childContentsToEncodedPropertyValue(
     schema, unionValuesAcrossFieldRows(schema, perFieldRow).map(value => value.content), undefined)
 }
@@ -563,6 +566,30 @@ const isLive = async (tx: Tx, id: string): Promise<boolean> => {
 const fieldRowsIn = async (tx: Tx, ownerId: string, kind: Kind) =>
   (await tx.childrenOf(ownerId, undefined))
     .filter(child => child.isFieldForm === true && child.referenceTargetId === SCHEMAS[kind].fieldId)
+
+const memberRowsIn = async (tx: Tx, ownerId: string, kind: Kind): Promise<BlockData[]> => {
+  const rows: BlockData[] = []
+  for (const fieldRow of await fieldRowsIn(tx, ownerId, kind)) {
+    rows.push(...(await tx.childrenOf(fieldRow.id, undefined)).filter(child => child.isFieldForm !== true))
+  }
+  return rows
+}
+
+/** Runs an eager write of `kinds` on `ownerId` and returns what it saw of each. */
+const eagerWrite = async (
+  tx: Tx, ownerId: string, kinds: readonly Kind[], write: () => Promise<void>,
+): Promise<Map<Kind, Saw>> => {
+  const cell = (await tx.get(ownerId))!.properties
+  const held = new Map<Kind, string[]>()
+  for (const kind of kinds) held.set(kind, membersOfRows(kind, await memberRowsIn(tx, ownerId, kind)))
+  await write()
+  const saw = new Map<Kind, Saw>()
+  for (const kind of kinds) {
+    const rowIdsAfter = new Set((await memberRowsIn(tx, ownerId, kind)).map(row => row.id))
+    saw.set(kind, {held: held.get(kind)!, previous: cell[SCHEMAS[kind].schema.name], rowIdsAfter})
+  }
+  return saw
+}
 
 /** Live rows strictly under `rootId`, depth-first in sibling order. */
 const subtreeIn = async (tx: Tx, rootId: string): Promise<BlockData[]> => {
@@ -719,7 +746,13 @@ const ABSENT = undefined
  *  unset that removed nothing and a raw write that left the cell as it found
  *  it claim nothing: either leaves the key as the earlier writes (or the
  *  processors) decide, and a user can not unset a key the cell does not show. */
-type Ev = {cls: 'E' | 'R'; value: unknown; wrote: boolean}
+type Ev = {cls: 'E' | 'R'; value: unknown; wrote: boolean; saw?: Saw}
+
+/** What an eager write saw of one key: the members its rows `held` and the
+ *  cell it replaced (`previous` — as of the write, not at tx start). The member
+ *  rows under the owner once it returned are `rowIdsAfter`; a row arriving
+ *  later was never its to remove. */
+type Saw = {held: string[]; previous: unknown; rowIdsAfter: ReadonlySet<string>}
 
 /** Whether a key's cell writes in one tx claim its outcome. An eager write
  *  that wrote reconciled the children itself. Raw writes reach the children
@@ -812,8 +845,8 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
-      await tx.setProperty(owner, schema, op.value)
-      addEvent(log, owner, schema.name, {cls: 'E', value: encodeFor(op.kind, op.value), wrote: true})
+      const saw = await eagerWrite(tx, owner, [op.kind], () => tx.setProperty(owner, schema, op.value))
+      addEvent(log, owner, schema.name, {cls: 'E', value: encodeFor(op.kind, op.value), wrote: true, saw: saw.get(op.kind)})
       return true
     }
     case 'unset': {
@@ -821,18 +854,18 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
       const stored = (await tx.get(owner))!.properties[schema.name]
-      await tx.unsetProperty(owner, schema)
-      addEvent(log, owner, schema.name, {cls: 'E', value: ABSENT, wrote: stored !== undefined})
+      const saw = await eagerWrite(tx, owner, [op.kind], () => tx.unsetProperty(owner, schema))
+      addEvent(log, owner, schema.name, {cls: 'E', value: ABSENT, wrote: stored !== undefined, saw: saw.get(op.kind)})
       return true
     }
     case 'setMany': {
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const before = (await tx.get(owner))!.properties
-      await tx.setProperties(owner, {
+      const saw = await eagerWrite(tx, owner, [...op.sets.map(({kind}) => kind), ...op.unsets], () => tx.setProperties(owner, {
         set: op.sets.map(({kind, value}) => ({schema: SCHEMAS[kind].schema, value})),
         unset: op.unsets.map(kind => SCHEMAS[kind].schema),
-      })
+      }))
       // Sets first, then unsets — an unset wins over a set of the same key.
       const unset = new Set(op.unsets.map(kind => SCHEMAS[kind].schema.name))
       const after = {...before}
@@ -845,10 +878,12 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       // the batch changes the cell.
       for (const {kind} of op.sets) {
         const name = SCHEMAS[kind].schema.name
-        if (!unset.has(name)) addEvent(log, owner, name, {cls: 'E', value: after[name], wrote: true})
+        if (!unset.has(name)) addEvent(log, owner, name, {cls: 'E', value: after[name], wrote: true, saw: saw.get(kind)})
       }
       const wrote = !jsonValuesEqual(before, after)
-      for (const name of unset) addEvent(log, owner, name, {cls: 'E', value: ABSENT, wrote})
+      for (const kind of new Set(op.unsets)) {
+        addEvent(log, owner, SCHEMAS[kind].schema.name, {cls: 'E', value: ABSENT, wrote, saw: saw.get(kind)})
+      }
       return true
     }
     case 'rawBag': {
@@ -1272,35 +1307,62 @@ const checkState = async (
   expect(await writeCount(), `${label}: Q — re-running MATERIALIZE/PROJECT must write nothing`).toBe(writesBefore)
 }
 
-/** `a` less `b`, member by member with multiplicity; a non-list reads as no
- *  members. */
-const membersMinus = (a: unknown, b: unknown): string[] => {
-  const left = (Array.isArray(a) ? a : []).map(member => JSON.stringify(member))
-  for (const member of Array.isArray(b) ? b : []) {
-    const at = left.indexOf(JSON.stringify(member))
+/** A list value's members as comparable keys; a non-list reads as no members. */
+const memberKeys = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : []).map(member => JSON.stringify(member))
+
+/** Member keys `a` less `b`, with multiplicity. */
+const keysMinus = (a: readonly string[], b: readonly string[]): string[] => {
+  const left = [...a]
+  for (const key of b) {
+    const at = left.indexOf(key)
     if (at >= 0) left.splice(at, 1)
   }
   return left
 }
 
-/** Members of value rows that sat under ANOTHER owner at tx start and now sit
- *  under `ownerId`'s field rows: a duplicate fold moved them in with the
- *  loser's field row (`collapseDuplicateValueChild`), so no cell write of this
- *  owner saw them. A child edit that moves a row exempts its pair instead. */
-const membersMovedIn = (start: DbState, end: DbState, ownerId: string, kind: Kind): string[] => {
-  const {schema, fieldId} = SCHEMAS[kind]
-  const moved: string[] = []
-  for (const fieldRow of liveFieldRows(end, ownerId, fieldId)) {
-    for (const value of end.liveChildren.get(fieldRow.id) ?? []) {
-      if (value.is_field_form === 1) continue
-      const was = start.byId.get(value.id)
-      if (was === undefined || was.deleted !== 0 || was.parent_id === null) continue
-      const wasOwner = start.byId.get(was.parent_id)?.parent_id
-      if (wasOwner !== ownerId) moved.push(value.content)
-    }
+/** `a` less `b`, member by member with multiplicity. */
+const membersMinus = (a: unknown, b: unknown): string[] => keysMinus(memberKeys(a), memberKeys(b))
+
+/** The member keys `rows` encode for `kind`. */
+const membersOfRows = (kind: Kind, rows: readonly {content: string}[]): string[] =>
+  memberKeys(childContentsToEncodedPropertyValue(SCHEMAS[kind].schema, rows.map(row => row.content), undefined))
+
+/** Rows now under `ownerId`'s field rows that existed live at tx start but
+ *  are not in `presentIds`: a duplicate fold moved them in with the loser's
+ *  field row (`collapseDuplicateValueChild`). A child edit that moves a row
+ *  exempts its pair instead. */
+const rowsArrived = (
+  start: DbState, end: DbState, ownerId: string, kind: Kind, presentIds: ReadonlySet<string>,
+): Row[] =>
+  liveFieldRows(end, ownerId, SCHEMAS[kind].fieldId)
+    .flatMap(fieldRow => valueRows(end, fieldRow))
+    .filter(row => start.byId.get(row.id)?.deleted === 0 && !presentIds.has(row.id))
+
+/** Members a list write keeps beyond what it wrote: it removes only members
+ *  the cell it replaced held, so of the members its rows `held` it keeps those
+ *  that neither `previous` nor the write named — rows less max(written,
+ *  previous), member by member — plus rows that `arrived` after it. */
+interface KeptPool {held: string[]; previous: unknown; arrived: string[]}
+const keptBeyond = (pool: KeptPool, written: unknown): string[] => [
+  ...keysMinus(keysMinus(pool.held, memberKeys(pool.previous)), membersMinus(written, pool.previous)),
+  ...pool.arrived,
+]
+
+/** The key's last claiming write: after an eager write, what that write saw;
+ *  when only raw writes reach the children, MATERIALIZE's net diff against the
+ *  tx-start cell, over the rows it finds at settle. */
+const keptPool = (
+  evs: readonly Ev[], blind: boolean, start: DbState, end: DbState, ownerId: string, kind: Kind, startCell: unknown,
+): KeptPool => {
+  const saw = blind ? undefined : evs[lastEagerWrite(evs)]?.saw
+  if (saw) {
+    const arrived = rowsArrived(start, end, ownerId, kind, saw.rowIdsAfter)
+    return {held: saw.held, previous: saw.previous, arrived: membersOfRows(kind, arrived)}
   }
-  const encoded = childContentsToEncodedPropertyValue(schema, moved, undefined)
-  return (Array.isArray(encoded) ? encoded : []).map(member => JSON.stringify(member))
+  const startRows = liveFieldRows(start, ownerId, SCHEMAS[kind].fieldId).flatMap(fieldRow => valueRows(start, fieldRow))
+  const arrived = rowsArrived(start, end, ownerId, kind, new Set(startRows.map(row => row.id)))
+  return {held: membersOfRows(kind, [...startRows, ...arrived]), previous: startCell, arrived: []}
 }
 
 /** `sub` appears in `list` in order, other members allowed between. */
@@ -1315,20 +1377,11 @@ const isSubsequence = (sub: readonly unknown[], list: readonly unknown[]): boole
 /** A list write removes only members the cell it replaced held, so a member
  *  row the cell never showed survives it and folds into the cell
  *  (`ReconcileOptions.previous`). The cell then holds every member written, in
- *  the order written, plus only `unseen` members: ones its rows held at tx
- *  start that its tx-start cell did not, and ones a fold moved in from another
- *  owner ({@link membersMovedIn}). */
-const keepsOnlyUnseenMembers = (actual: unknown, written: unknown, unseen: readonly string[]): boolean => {
+ *  the order written, plus only members it kept ({@link keptBeyond}). */
+const keepsOnlyUnseenMembers = (actual: unknown, written: unknown, kept: KeptPool): boolean => {
   if (!Array.isArray(actual) || !Array.isArray(written)) return false
   if (!isSubsequence(written, actual)) return false
-  const extra = membersMinus(actual, written)
-  const pool = [...unseen]
-  return extra.every(member => {
-    const at = pool.indexOf(member)
-    if (at < 0) return false
-    pool.splice(at, 1)
-    return true
-  })
+  return keysMinus(membersMinus(actual, written), keptBeyond(kept, written)).length === 0
 }
 
 /** I — the cell ends where the tx's cell writes put it. */
@@ -1361,8 +1414,8 @@ const checkIntent = (
       for (const fieldRow of liveFieldRows(end, owner.id, fieldId)) {
         if (start.byId.get(fieldRow.id)?.deleted !== 0) continue
         stats.liveFieldRowsAtRevival++
-        for (const value of end.liveChildren.get(fieldRow.id) ?? []) {
-          if (value.is_field_form !== 1 && start.byId.get(value.id) === undefined) {
+        for (const value of valueRows(end, fieldRow)) {
+          if (start.byId.get(value.id) === undefined) {
             expect.fail(`${label}: I — restoring ${owner.id} minted ${JSON.stringify(value.content)} into the live ${schema.name} field row ${fieldRow.id}`)
           }
         }
@@ -1393,18 +1446,15 @@ const checkIntent = (
       const blind = orderBlind(evs)
       stats.intentChecked++
       const kind = KIND_BY_FIELD.get(lookups.resolveNameSchema(name)!.fieldId)!
-      const unseen = [
-        ...membersMinus(projectFromChildren(start, ownerId, kind), startBags.get(ownerId)?.[name]),
-        ...membersMovedIn(start, end, ownerId, kind),
-      ]
+      const kept = keptPool(evs, blind, start, end, ownerId, kind, startBags.get(ownerId)?.[name])
       if (blind) {
         stats.orderBlind++
         const candidates = [startBags.get(ownerId)?.[name], ...evs.map(ev => ev.value)]
-        if (!candidates.some(c => sameValue(c, actual) || keepsOnlyUnseenMembers(actual, c, unseen))) {
+        if (!candidates.some(c => sameValue(c, actual) || keepsOnlyUnseenMembers(actual, c, kept))) {
           expect.fail(`${label}: I — ${ownerId}.${name} = ${JSON.stringify(actual)}, none of the values written in this tx`)
         }
       } else if (!sameValue(actual, evs.at(-1)!.value)) {
-        if (!keepsOnlyUnseenMembers(actual, evs.at(-1)!.value, unseen)) {
+        if (!keepsOnlyUnseenMembers(actual, evs.at(-1)!.value, kept)) {
           expect.fail(`${label}: I — ${ownerId}.${name} = ${JSON.stringify(actual)}, last write was ${JSON.stringify(evs.at(-1)!.value)}`)
         }
         stats.unseenMembersKept++
