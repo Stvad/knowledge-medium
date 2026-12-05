@@ -11,6 +11,7 @@ import { keysBetween } from './orderKey'
 import {
   fieldRowValues,
   getPropertyFieldTargetId,
+  propertyCellValueRejection,
 } from './propertyChildren'
 import {
   collapseDuplicateFieldRow,
@@ -155,7 +156,9 @@ export const foldBlocksInTx = async (
       // `from` held still drops until it stamps: MATERIALIZE cannot yet match a
       // moved pending row to it, so holding it mints a duplicate row (#1940).
       const intoStored = storedPropertyValue(into.properties, schema.name)
-      const projected = Array.isArray(intoStored)
+      // Defence in depth: a list codec refuses an absent cell; a scalar's pending
+      // row holds the merged value below, not `into`'s absent one.
+      const projected = intoStored !== undefined && propertyCellValueRejection(schema, intoStored) === null
         ? projectFieldValue(schema, perFieldRow, intoStored)
         : projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
       // `undefined` = nothing under the rows parses. Leave the merged bag's own

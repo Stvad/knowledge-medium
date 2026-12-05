@@ -1023,10 +1023,13 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
   })
 
-  it('merging into a block whose cell the codec refuses takes the rows while a member is pending', async () => {
+  it.each([
+    ['not a list', 'not a list'],
+    ['a list holding a non-id', ['target-a', 'target-c', 7]],
+  ] as const)('merging into a block whose cell is %s takes the rows while a member is pending', async (_shape, stored) => {
     const {repo, schema} = await seedWithPendingSibling()
     await sharedDb.db.execute(`UPDATE blocks SET properties_json = ? WHERE id = 'named-owner'`,
-      [JSON.stringify({[schema.name]: 'not a list'})])
+      [JSON.stringify({[schema.name]: stored})])
     await seedRow({id: 'from-owner', orderKey: 'zz', content: 'from', properties: {[schema.name]: ['target-b']}})
     await seedRow({id: 'from-field', parentId: 'from-owner', content: '::((named-ref-field))',
       referenceTargetId: 'named-ref-field', isFieldForm: true})
