@@ -29,7 +29,8 @@ beforeAll(async () => { db = await createTestDb() })
 afterAll(async () => { await db.cleanup() })
 
 const contextFor = (extensions = staticDataExtensions) => createTestAgentContext(
-  createTestRepo({db: db.db, user: {id: 'vlad', name: 'Vlad'}}).repo,
+  // Real uuids: a bare ref reads as an id only in that shape.
+  createTestRepo({db: db.db, user: {id: 'vlad', name: 'Vlad'}, newId: () => crypto.randomUUID()}).repo,
   WS,
   extensions,
 )
