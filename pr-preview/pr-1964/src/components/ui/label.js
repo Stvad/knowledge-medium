@@ -1,1 +1,0 @@
-export{qM as Label}from"../../../chunks/app-y0vt1MzK.js";

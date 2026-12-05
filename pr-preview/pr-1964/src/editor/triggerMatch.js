@@ -1,1 +1,0 @@
-export{a0 as matchCharTrigger}from"../../chunks/app-y0vt1MzK.js";
