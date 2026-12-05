@@ -16,8 +16,9 @@
  * Writers, by how they reach the other representation:
  *  - EAGER cell writes (`tx.setProperty` / `unsetProperty` / `setProperties`,
  *    txEngine.ts) write the children inline, then the cell.
- *  - RAW cell writes (`tx.update({properties})`) write only the cell; the
- *    MATERIALIZE processor reconciles children from the tx's NET bag diff.
+ *  - RAW cell writes (`tx.update({properties})`) write the cell and reconcile
+ *    the children against the bag they replaced (txEngine
+ *    `writePropertyBagChildren`), as the eager writers do.
  *  - CHILD edits (content, delete, move, reorder, a stray child, a marked
  *    `::` child) write only rows; PROJECT re-derives the owner's cell.
  *  - owner delete/restore (restore runs MATERIALIZE's revival path).
@@ -107,6 +108,7 @@ import {
   type BlockData,
   type Tx,
 } from '@/data/api'
+import { memberCodecOf } from '@/data/api/codecs'
 import { kernelValuePresetCoresById } from '@/data/kernelValuePresetCores'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { blockWrites, installBlockWriteCounter } from '@/data/test/blockWriteCounter'
@@ -575,18 +577,38 @@ const memberRowsIn = async (tx: Tx, ownerId: string, kind: Kind): Promise<BlockD
   return rows
 }
 
-/** Runs an eager write of `kinds` on `ownerId` and returns what it saw of each. */
-const eagerWrite = async (
-  tx: Tx, ownerId: string, kinds: readonly Kind[], write: () => Promise<void>,
+const LIST_KINDS: ReadonlySet<Kind> = new Set(KINDS.filter(kind => memberCodecOf(SCHEMAS[kind].schema.codec) !== undefined))
+
+/** Records a member row's first placement this tx, as its (owner, field) pair. */
+const notePlacement = (log: TxLog, rows: readonly BlockData[], pair: string): void => {
+  for (const row of rows) if (!log.placedIn.has(row.id)) log.placedIn.set(row.id, pair)
+}
+
+/** Runs a cell write on `ownerId` and returns what it saw of each list kind in
+ *  `kinds`. Every cell writer reconciles the children against the bag it
+ *  replaced (txEngine `writePropertyBagChildren`). */
+const recordWrite = async (
+  tx: Tx, log: TxLog, ownerId: string, kinds: readonly Kind[], write: () => Promise<void>,
 ): Promise<Map<Kind, Saw>> => {
+  const lists = [...new Set(kinds)].filter(kind => LIST_KINDS.has(kind))
   const cell = (await tx.get(ownerId))!.properties
-  const held = new Map<Kind, string[]>()
-  for (const kind of kinds) held.set(kind, membersOfRows(kind, await memberRowsIn(tx, ownerId, kind)))
+  const before = new Map<Kind, BlockData[]>()
+  for (const kind of lists) {
+    const rows = await memberRowsIn(tx, ownerId, kind)
+    notePlacement(log, rows, pairKey(ownerId, SCHEMAS[kind].fieldId))
+    before.set(kind, rows)
+  }
   await write()
   const saw = new Map<Kind, Saw>()
-  for (const kind of kinds) {
-    const rowIdsAfter = new Set((await memberRowsIn(tx, ownerId, kind)).map(row => row.id))
-    saw.set(kind, {held: held.get(kind)!, previous: cell[SCHEMAS[kind].schema.name], rowIdsAfter})
+  for (const kind of lists) {
+    const after = await memberRowsIn(tx, ownerId, kind)
+    notePlacement(log, after, pairKey(ownerId, SCHEMAS[kind].fieldId))
+    const held = before.get(kind)!
+    saw.set(kind, {
+      held: membersOfRows(kind, held),
+      previous: cell[SCHEMAS[kind].schema.name],
+      rowIds: new Set([...held, ...after].map(row => row.id)),
+    })
   }
   return saw
 }
@@ -748,11 +770,11 @@ const ABSENT = undefined
  *  processors) decide, and a user can not unset a key the cell does not show. */
 type Ev = {cls: 'E' | 'R'; value: unknown; wrote: boolean; saw?: Saw}
 
-/** What an eager write saw of one key: the members its rows `held` and the
- *  cell it replaced (`previous` — as of the write, not at tx start). The member
- *  rows under the owner once it returned are `rowIdsAfter`; a row arriving
+/** What a cell write saw of one list key: the members its rows `held` and the
+ *  cell it replaced (`previous` — as of the write, not at tx start). `rowIds`
+ *  are the member rows under the owner before or after it; a row that arrives
  *  later was never its to remove. */
-type Saw = {held: string[]; previous: unknown; rowIdsAfter: ReadonlySet<string>}
+type Saw = {held: string[]; previous: unknown; rowIds: ReadonlySet<string>}
 
 /** Whether a key's cell writes in one tx claim its outcome. An eager write
  *  that wrote reconciled the children itself. Raw writes reach the children
@@ -783,6 +805,8 @@ interface TxLog {
   /** Top owners this tx subtree-deleted — the ones it also restored came
    *  back from a tombstone the tx itself made. */
   deletedOwners: Set<string>
+  /** Member row → the (owner, field) pair a cell write first saw it under. */
+  placedIn: Map<string, string>
 }
 
 /** The last eager write that reconciled children, or -1. */
@@ -845,7 +869,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
-      const saw = await eagerWrite(tx, owner, [op.kind], () => tx.setProperty(owner, schema, op.value))
+      const saw = await recordWrite(tx, log, owner, [op.kind], () => tx.setProperty(owner, schema, op.value))
       addEvent(log, owner, schema.name, {cls: 'E', value: encodeFor(op.kind, op.value), wrote: true, saw: saw.get(op.kind)})
       return true
     }
@@ -854,7 +878,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
       const stored = (await tx.get(owner))!.properties[schema.name]
-      const saw = await eagerWrite(tx, owner, [op.kind], () => tx.unsetProperty(owner, schema))
+      const saw = await recordWrite(tx, log, owner, [op.kind], () => tx.unsetProperty(owner, schema))
       addEvent(log, owner, schema.name, {cls: 'E', value: ABSENT, wrote: stored !== undefined, saw: saw.get(op.kind)})
       return true
     }
@@ -862,7 +886,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const before = (await tx.get(owner))!.properties
-      const saw = await eagerWrite(tx, owner, [...op.sets.map(({kind}) => kind), ...op.unsets], () => tx.setProperties(owner, {
+      const saw = await recordWrite(tx, log, owner, [...op.sets.map(({kind}) => kind), ...op.unsets], () => tx.setProperties(owner, {
         set: op.sets.map(({kind, value}) => ({schema: SCHEMAS[kind].schema, value})),
         unset: op.unsets.map(kind => SCHEMAS[kind].schema),
       }))
@@ -890,15 +914,17 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const bag = {...(await tx.get(owner))!.properties}
+      const evs: {kind: Kind; ev: Ev}[] = []
       for (const {kind, value, remove} of op.edits) {
         const name = SCHEMAS[kind].schema.name
         const next = remove ? ABSENT : encodeFor(kind, value)
         const wrote = !sameValue(bag[name], next)
         if (remove) delete bag[name]
         else bag[name] = next
-        addEvent(log, owner, name, {cls: 'R', value: next, wrote})
+        evs.push({kind, ev: {cls: 'R', value: next, wrote}})
       }
-      await tx.update(owner, {properties: bag})
+      const saw = await recordWrite(tx, log, owner, op.edits.map(({kind}) => kind), () => tx.update(owner, {properties: bag}))
+      for (const {kind, ev} of evs) addEvent(log, owner, SCHEMAS[kind].schema.name, {...ev, saw: saw.get(kind)})
       return true
     }
     case 'editContent': {
@@ -1328,16 +1354,36 @@ const membersMinus = (a: unknown, b: unknown): string[] => keysMinus(memberKeys(
 const membersOfRows = (kind: Kind, rows: readonly {content: string}[]): string[] =>
   memberKeys(childContentsToEncodedPropertyValue(SCHEMAS[kind].schema, rows.map(row => row.content), undefined))
 
-/** Rows now under `ownerId`'s field rows that existed live at tx start but
- *  are not in `presentIds`: a duplicate fold moved them in with the loser's
- *  field row (`collapseDuplicateValueChild`). A child edit that moves a row
- *  exempts its pair instead. */
-const rowsArrived = (
-  start: DbState, end: DbState, ownerId: string, kind: Kind, presentIds: ReadonlySet<string>,
-): Row[] =>
-  liveFieldRows(end, ownerId, SCHEMAS[kind].fieldId)
+/** The (owner, field) pair a member row sat under when this tx first saw it:
+ *  its tx-start placement, else where a cell write first saw it, else
+ *  `child-edit` for a row a child edit reached. `undefined` for a row nothing
+ *  explains — a mint no writer accounts for. */
+const firstPlacement = (start: DbState, log: TxLog, id: string): string | undefined => {
+  const was = start.byId.get(id)
+  if (was !== undefined) {
+    const fieldRow = was.parent_id === null ? undefined : start.byId.get(was.parent_id)
+    return fieldRow?.is_field_form === 1 && fieldRow.parent_id !== null && fieldRow.reference_target_id !== null
+      ? pairKey(fieldRow.parent_id, fieldRow.reference_target_id)
+      : 'elsewhere'
+  }
+  return log.placedIn.get(id) ?? (log.childTouched.has(id) ? 'child-edit' : undefined)
+}
+
+/** Member rows that arrived under (`ownerId`, `kind`) after the write that saw
+ *  `saw`: first placed under another pair, and not under this one when that
+ *  write ran. A duplicate fold moves them in with the loser's field row
+ *  (`collapseDuplicateValueChild`). A row first placed under this pair — one
+ *  the write removed and something brought back — never counts. */
+const rowsArrived = (end: DbState, start: DbState, log: TxLog, ownerId: string, kind: Kind, saw: Saw): Row[] => {
+  const pair = pairKey(ownerId, SCHEMAS[kind].fieldId)
+  return liveFieldRows(end, ownerId, SCHEMAS[kind].fieldId)
     .flatMap(fieldRow => valueRows(end, fieldRow))
-    .filter(row => start.byId.get(row.id)?.deleted === 0 && !presentIds.has(row.id))
+    .filter(row => {
+      if (saw.rowIds.has(row.id)) return false
+      const first = firstPlacement(start, log, row.id)
+      return first !== undefined && first !== pair
+    })
+}
 
 /** Members a list write keeps beyond what it wrote: it removes only members
  *  the cell it replaced held, so of the members its rows `held` it keeps those
@@ -1349,20 +1395,12 @@ const keptBeyond = (pool: KeptPool, written: unknown): string[] => [
   ...pool.arrived,
 ]
 
-/** The key's last claiming write: after an eager write, what that write saw;
- *  when only raw writes reach the children, MATERIALIZE's net diff against the
- *  tx-start cell, over the rows it finds at settle. */
-const keptPool = (
-  evs: readonly Ev[], blind: boolean, start: DbState, end: DbState, ownerId: string, kind: Kind, startCell: unknown,
-): KeptPool => {
-  const saw = blind ? undefined : evs[lastEagerWrite(evs)]?.saw
-  if (saw) {
-    const arrived = rowsArrived(start, end, ownerId, kind, saw.rowIdsAfter)
-    return {held: saw.held, previous: saw.previous, arrived: membersOfRows(kind, arrived)}
-  }
-  const startRows = liveFieldRows(start, ownerId, SCHEMAS[kind].fieldId).flatMap(fieldRow => valueRows(start, fieldRow))
-  const arrived = rowsArrived(start, end, ownerId, kind, new Set(startRows.map(row => row.id)))
-  return {held: membersOfRows(kind, [...startRows, ...arrived]), previous: startCell, arrived: []}
+/** What the key's last cell write that wrote saw, plus rows that arrived after
+ *  it. A scalar key carries no `Saw` and keeps nothing. */
+const keptPool = (evs: readonly Ev[], start: DbState, end: DbState, log: TxLog, ownerId: string, kind: Kind): KeptPool => {
+  const saw = evs.findLast(ev => ev.wrote)?.saw
+  if (saw === undefined) return {held: [], previous: undefined, arrived: []}
+  return {held: saw.held, previous: saw.previous, arrived: membersOfRows(kind, rowsArrived(end, start, log, ownerId, kind, saw))}
 }
 
 /** `sub` appears in `list` in order, other members allowed between. */
@@ -1446,7 +1484,7 @@ const checkIntent = (
       const blind = orderBlind(evs)
       stats.intentChecked++
       const kind = KIND_BY_FIELD.get(lookups.resolveNameSchema(name)!.fieldId)!
-      const kept = keptPool(evs, blind, start, end, ownerId, kind, startBags.get(ownerId)?.[name])
+      const kept = keptPool(evs, start, end, log, ownerId, kind)
       if (blind) {
         stats.orderBlind++
         const candidates = [startBags.get(ownerId)?.[name], ...evs.map(ev => ev.value)]
@@ -1549,7 +1587,7 @@ const runBatch = async (
   const startBags = new Map([...start.byId.values()].map(row => [row.id, bagOf(row)]))
   const waiversBefore = cloneWaivers(waivers)
   const writesBefore = await lastRowEvent()
-  const log: TxLog = {events: new Map(), childTouched: new Set(), childPairs: new Set(), dupRisk: new Set(), deletedOwners: new Set()}
+  const log: TxLog = {events: new Map(), childTouched: new Set(), childPairs: new Set(), dupRisk: new Set(), deletedOwners: new Set(), placedIn: new Map()}
   // Counted only once the tx commits: a rolled-back op reached no oracle.
   const outcomes: [string, boolean][] = []
   try {
@@ -1744,31 +1782,71 @@ describe('properties-as-blocks dual representation under mixed writer sequences'
 
 describe('oracle I: what a list write may keep', () => {
   // A survivor whose fold takes over a duplicate member that owns `tags: ['y']`.
-  const foldSetup: TxSpec[] = [
-    {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]},
-    {t: 'batch', ops: [{op: 'set', owner: {top: 0, nested: 1}, kind: 'tags', value: ['y']}]},
-  ]
+  const twoAs: TxSpec = {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]}
+  const loserOwnsY: LocalOp = {op: 'set', owner: {top: 0, nested: 1}, kind: 'tags', value: ['y']}
   const foldIntoSurvivor: LocalOp = {op: 'setMany', owner: {top: 0}, sets: [{kind: 'tags', value: ['a']}], unsets: []}
+  const onSurvivor = (value: string[]): LocalOp => ({op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value})
+
+  /** The fold ran (one `a` left), and the survivor's `tags`: cell and rows. */
+  const survivorTags = async (): Promise<{cell: unknown; rows: string[]}> => {
+    const state = await readState()
+    const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    expect(members.map(row => row.content)).toEqual(['a'])
+    const survivor = members[0]!
+    const rows = liveFieldRows(state, survivor.id, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    return {cell: bagOf(survivor)[SCHEMAS.tags.schema.name], rows: rows.map(row => row.content)}
+  }
 
   it('a write that saw a moved-in member removes it', async () => {
-    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
-      foldIntoSurvivor,
-      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['y']},
-      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: []},
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [loserOwnsY]}, {t: 'batch', ops: [
+      foldIntoSurvivor, onSurvivor(['y']), onSurvivor([]),
     ]}]})
+    expect(await survivorTags()).toEqual({cell: [], rows: []})
   })
 
   it('a write that names a moved-in member matches it', async () => {
-    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
-      foldIntoSurvivor,
-      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['y']},
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [loserOwnsY]}, {t: 'batch', ops: [
+      foldIntoSurvivor, onSurvivor(['y']),
     ]}]})
+    expect(await survivorTags()).toEqual({cell: ['y'], rows: ['y']})
   })
 
   it('a fold after the last write keeps what it moved in', async () => {
-    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
-      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['x']},
-      foldIntoSurvivor,
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [loserOwnsY]}, {t: 'batch', ops: [
+      onSurvivor(['x']), foldIntoSurvivor,
     ]}]})
+    const {cell, rows} = await survivorTags()
+    expect(rows).toEqual(cell)
+    expect([...cell as string[]].sort()).toEqual(['x', 'y'])
+  })
+
+  it('a fold after the last write keeps a member minted earlier in the tx', async () => {
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [
+      loserOwnsY, onSurvivor(['x']), foldIntoSurvivor,
+    ]}]})
+    const {cell, rows} = await survivorTags()
+    expect(rows).toEqual(cell)
+    expect([...cell as string[]].sort()).toEqual(['x', 'y'])
+  })
+
+  it('a member the write removed stays removed', async () => {
+    await runCase({mode: 'local', txs: [
+      {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'b']}]},
+      {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']}]},
+    ]})
+    expect(bagOf((await readState()).byId.get(OWNERS[0]!))[SCHEMAS.tags.schema.name]).toEqual(['a'])
+  })
+
+  it('a raw write removes a member the bag it replaced held', async () => {
+    const tags = (value: string[]): LocalOp => ({op: 'rawBag', owner: {top: 0}, edits: [{kind: 'tags', value, remove: false}]})
+    await runCase({mode: 'sync', txs: [
+      {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']}]},
+      {t: 'raw', op: {op: 'rawDupField', top: 0, kind: 'tags', values: [{c: 'value', kind: 'tags', value: 'u'}], key: 'last', peerCell: false}},
+      {t: 'batch', ops: [tags(['a', 'u']), tags(['a'])]},
+    ]})
+    const state = await readState()
+    const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    expect(members.map(row => row.content)).toEqual(['a'])
+    expect(bagOf(state.byId.get(OWNERS[0]!))[SCHEMAS.tags.schema.name]).toEqual(['a'])
   })
 })
