@@ -1357,7 +1357,8 @@ const membersOfRows = (kind: Kind, rows: readonly {content: string}[]): string[]
 /** The (owner, field) pair a member row sat under when this tx first saw it:
  *  its tx-start placement, else where a cell write first saw it, else
  *  `child-edit` for a row a child edit reached. `undefined` for a row nothing
- *  explains — a mint no writer accounts for. */
+ *  explains — a mint no writer accounts for, which never counts as moved in
+ *  (defence in depth: no path mints one today). */
 const firstPlacement = (start: DbState, log: TxLog, id: string): string | undefined => {
   const was = start.byId.get(id)
   if (was !== undefined) {
@@ -1835,6 +1836,17 @@ describe('oracle I: what a list write may keep', () => {
       {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']}]},
     ]})
     expect(bagOf((await readState()).byId.get(OWNERS[0]!))[SCHEMAS.tags.schema.name]).toEqual(['a'])
+  })
+
+  it('a member an earlier write in the tx removed stays removed', async () => {
+    await runCase({mode: 'local', txs: [
+      {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'b']}]},
+      {t: 'batch', ops: [
+        {op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']},
+        {op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'c']},
+      ]},
+    ]})
+    expect(bagOf((await readState()).byId.get(OWNERS[0]!))[SCHEMAS.tags.schema.name]).toEqual(['a', 'c'])
   })
 
   it('a raw write removes a member the bag it replaced held', async () => {
