@@ -1,1 +1,1 @@
-export{QR as EXTENSION_BABEL_PRESETS,$R as extensionSourceFilename,ez as transpileExtension}from"../../chunks/app-CLngRzYn.js";
+export{QR as EXTENSION_BABEL_PRESETS,$R as extensionSourceFilename,ez as transpileExtension}from"../../chunks/app-Co9t9bNx.js";

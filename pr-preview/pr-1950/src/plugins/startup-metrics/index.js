@@ -1,1 +1,1 @@
-export{La as startupMetricsPlugin}from"../../../chunks/app-CLngRzYn.js";
+export{La as startupMetricsPlugin}from"../../../chunks/app-Co9t9bNx.js";
