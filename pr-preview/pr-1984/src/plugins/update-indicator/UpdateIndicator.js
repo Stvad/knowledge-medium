@@ -1,1 +1,0 @@
-export{Nx as UpdateIndicator}from"../../../chunks/app-UBrgILy6.js";

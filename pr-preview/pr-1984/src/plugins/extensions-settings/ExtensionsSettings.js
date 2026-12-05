@@ -1,1 +1,0 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-UBrgILy6.js";

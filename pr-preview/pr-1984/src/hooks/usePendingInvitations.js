@@ -1,1 +1,0 @@
-export{YA as usePendingInvitations}from"../../chunks/app-UBrgILy6.js";

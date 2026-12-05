@@ -1,1 +1,0 @@
-export{Opt as aliasSeatNamespacesInTx,kpt as resolveAliasSeatNamespaces}from"../../chunks/app-UBrgILy6.js";

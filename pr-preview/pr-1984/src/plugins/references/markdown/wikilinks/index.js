@@ -1,1 +1,0 @@
-export{YS as wikilinkMarkdownExtension}from"../../../../../chunks/app-UBrgILy6.js";

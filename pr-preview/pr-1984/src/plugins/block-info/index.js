@@ -1,1 +1,0 @@
-export{Ax as blockInfoPlugin}from"../../../chunks/app-UBrgILy6.js";

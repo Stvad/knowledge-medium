@@ -1,1 +1,0 @@
-export{sC as backlinkCompletionSource,cC as createBacklinkAutocomplete,lC as isInsideBacklinkBrackets}from"../../chunks/app-UBrgILy6.js";

@@ -1,1 +1,0 @@
-export{F0 as dailyNotesLocalSchema}from"../../../chunks/app-UBrgILy6.js";

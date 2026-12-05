@@ -1,1 +1,0 @@
-export{snt as kernelDataExtension}from"../../chunks/app-UBrgILy6.js";

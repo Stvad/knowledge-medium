@@ -1,1 +1,0 @@
-export{QB as defaultActionContextConfigs}from"../../chunks/app-UBrgILy6.js";

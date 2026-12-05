@@ -1,1 +1,0 @@
-export{nB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,rB as openExtensionsSettings}from"../../chunks/app-UBrgILy6.js";

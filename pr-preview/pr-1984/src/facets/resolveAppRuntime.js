@@ -1,1 +1,0 @@
-export{SR as resolveAppRuntime,CR as resolveAppRuntimeSync}from"../../chunks/app-UBrgILy6.js";
