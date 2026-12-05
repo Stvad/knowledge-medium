@@ -579,30 +579,20 @@ const memberRowsIn = async (tx: Tx, ownerId: string, kind: Kind): Promise<BlockD
 
 const LIST_KINDS: ReadonlySet<Kind> = new Set(KINDS.filter(kind => memberCodecOf(SCHEMAS[kind].schema.codec) !== undefined))
 
-/** Records a member row's first placement this tx, as its (owner, field) pair. */
-const notePlacement = (log: TxLog, rows: readonly BlockData[], pair: string): void => {
-  for (const row of rows) if (!log.placedIn.has(row.id)) log.placedIn.set(row.id, pair)
-}
-
 /** Runs a cell write on `ownerId` and returns what it saw of each list kind in
  *  `kinds`. Every cell writer reconciles the children against the bag it
  *  replaced (txEngine `writePropertyBagChildren`). */
 const recordWrite = async (
-  tx: Tx, log: TxLog, ownerId: string, kinds: readonly Kind[], write: () => Promise<void>,
+  tx: Tx, ownerId: string, kinds: readonly Kind[], write: () => Promise<void>,
 ): Promise<Map<Kind, Saw>> => {
   const lists = [...new Set(kinds)].filter(kind => LIST_KINDS.has(kind))
   const cell = (await tx.get(ownerId))!.properties
   const before = new Map<Kind, BlockData[]>()
-  for (const kind of lists) {
-    const rows = await memberRowsIn(tx, ownerId, kind)
-    notePlacement(log, rows, pairKey(ownerId, SCHEMAS[kind].fieldId))
-    before.set(kind, rows)
-  }
+  for (const kind of lists) before.set(kind, await memberRowsIn(tx, ownerId, kind))
   await write()
   const saw = new Map<Kind, Saw>()
   for (const kind of lists) {
     const after = await memberRowsIn(tx, ownerId, kind)
-    notePlacement(log, after, pairKey(ownerId, SCHEMAS[kind].fieldId))
     const held = before.get(kind)!
     saw.set(kind, {
       held: membersOfRows(kind, held),
@@ -805,8 +795,6 @@ interface TxLog {
   /** Top owners this tx subtree-deleted — the ones it also restored came
    *  back from a tombstone the tx itself made. */
   deletedOwners: Set<string>
-  /** Member row → the (owner, field) pair a cell write first saw it under. */
-  placedIn: Map<string, string>
 }
 
 /** The last eager write that reconciled children, or -1. */
@@ -869,7 +857,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
-      const saw = await recordWrite(tx, log, owner, [op.kind], () => tx.setProperty(owner, schema, op.value))
+      const saw = await recordWrite(tx, owner, [op.kind], () => tx.setProperty(owner, schema, op.value))
       addEvent(log, owner, schema.name, {cls: 'E', value: encodeFor(op.kind, op.value), wrote: true, saw: saw.get(op.kind)})
       return true
     }
@@ -878,7 +866,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       if (owner === null) return false
       const {schema} = SCHEMAS[op.kind]
       const stored = (await tx.get(owner))!.properties[schema.name]
-      const saw = await recordWrite(tx, log, owner, [op.kind], () => tx.unsetProperty(owner, schema))
+      const saw = await recordWrite(tx, owner, [op.kind], () => tx.unsetProperty(owner, schema))
       addEvent(log, owner, schema.name, {cls: 'E', value: ABSENT, wrote: stored !== undefined, saw: saw.get(op.kind)})
       return true
     }
@@ -886,7 +874,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       const owner = await resolveOwner(tx, op.owner)
       if (owner === null) return false
       const before = (await tx.get(owner))!.properties
-      const saw = await recordWrite(tx, log, owner, [...op.sets.map(({kind}) => kind), ...op.unsets], () => tx.setProperties(owner, {
+      const saw = await recordWrite(tx, owner, [...op.sets.map(({kind}) => kind), ...op.unsets], () => tx.setProperties(owner, {
         set: op.sets.map(({kind, value}) => ({schema: SCHEMAS[kind].schema, value})),
         unset: op.unsets.map(kind => SCHEMAS[kind].schema),
       }))
@@ -923,7 +911,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
         else bag[name] = next
         evs.push({kind, ev: {cls: 'R', value: next, wrote}})
       }
-      const saw = await recordWrite(tx, log, owner, op.edits.map(({kind}) => kind), () => tx.update(owner, {properties: bag}))
+      const saw = await recordWrite(tx, owner, op.edits.map(({kind}) => kind), () => tx.update(owner, {properties: bag}))
       for (const {kind, ev} of evs) addEvent(log, owner, SCHEMAS[kind].schema.name, {...ev, saw: saw.get(kind)})
       return true
     }
@@ -982,7 +970,7 @@ const applyLocalOp = async (tx: Tx, op: LocalOp, log: TxLog): Promise<boolean> =
       await touchPairs(log, tx, [{parentId: parent, content}])
       const fieldId = await markedFieldId(content)
       if (fieldId !== null) log.dupRisk.add(pairKey(parent, fieldId))
-      log.childTouched.add(await tx.create({workspaceId: WS, parentId: parent, orderKey: await keyAt(tx, parent, op.pos), content}))
+      await tx.create({workspaceId: WS, parentId: parent, orderKey: await keyAt(tx, parent, op.pos), content})
       return true
     }
     case 'deleteOwner': {
@@ -1354,20 +1342,38 @@ const membersMinus = (a: unknown, b: unknown): string[] => keysMinus(memberKeys(
 const membersOfRows = (kind: Kind, rows: readonly {content: string}[]): string[] =>
   memberKeys(childContentsToEncodedPropertyValue(SCHEMAS[kind].schema, rows.map(row => row.content), undefined))
 
-/** The (owner, field) pair a member row sat under when this tx first saw it:
- *  its tx-start placement, else where a cell write first saw it, else
- *  `child-edit` for a row a child edit reached or minted. `undefined` for a
- *  row nothing explains — a mint no writer or child edit accounts for, which
- *  never counts as moved in. */
-const firstPlacement = (start: DbState, log: TxLog, id: string): string | undefined => {
-  const was = start.byId.get(id)
-  if (was !== undefined) {
-    const fieldRow = was.parent_id === null ? undefined : start.byId.get(was.parent_id)
-    return fieldRow?.is_field_form === 1 && fieldRow.parent_id !== null && fieldRow.reference_target_id !== null
-      ? pairKey(fieldRow.parent_id, fieldRow.reference_target_id)
-      : 'elsewhere'
+/** The (owner, field) pair a row's parent is, or `elsewhere`. */
+const placementUnder = (parent: {is_field_form: number | null; parent_id: string | null; reference_target_id: string | null} | undefined): string =>
+  parent?.is_field_form === 1 && parent.parent_id !== null && parent.reference_target_id !== null
+    ? pairKey(parent.parent_id, parent.reference_target_id)
+    : 'elsewhere'
+
+/** Where each row this tx created was first placed, replayed from the tx's own
+ *  `row_events` — every writer's, processors at commit included. */
+const placementsCreated = async (start: DbState, sinceEvent: number): Promise<Map<string, string>> => {
+  type Snap = {parentId: string | null; isFieldForm: boolean; referenceTargetId: string | null}
+  const asRow = (snap: Snap) => ({parent_id: snap.parentId, is_field_form: snap.isFieldForm ? 1 : null, reference_target_id: snap.referenceTargetId})
+  const running = new Map([...start.byId.values()].map(row => [row.id, row as Parameters<typeof placementUnder>[0]]))
+  const created = new Map<string, string>()
+  const events = await sharedDb.db.getAll<{block_id: string; kind: string; after_json: string | null}>(
+    'SELECT block_id, kind, after_json FROM row_events WHERE id > ? ORDER BY id', [sinceEvent])
+  for (const event of events) {
+    if (event.after_json === null) continue
+    const after = asRow(JSON.parse(event.after_json) as Snap)
+    if (event.kind === 'create' && !created.has(event.block_id)) {
+      created.set(event.block_id, placementUnder(after.parent_id === null ? undefined : running.get(after.parent_id)))
+    }
+    running.set(event.block_id, after)
   }
-  return log.placedIn.get(id) ?? (log.childTouched.has(id) ? 'child-edit' : undefined)
+  return created
+}
+
+/** The (owner, field) pair a member row sat under when this tx first placed
+ *  it: its tx-start pair, else where it was created. */
+const firstPlacement = (start: DbState, created: ReadonlyMap<string, string>, id: string): string | undefined => {
+  const was = start.byId.get(id)
+  if (was === undefined) return created.get(id)
+  return placementUnder(was.parent_id === null ? undefined : start.byId.get(was.parent_id))
 }
 
 /** Member rows that arrived under (`ownerId`, `kind`) after the write that saw
@@ -1375,13 +1381,13 @@ const firstPlacement = (start: DbState, log: TxLog, id: string): string | undefi
  *  write ran. A duplicate fold moves them in with the loser's field row
  *  (`collapseDuplicateValueChild`). A row first placed under this pair — one
  *  the write removed and something brought back — never counts. */
-const rowsArrived = (end: DbState, start: DbState, log: TxLog, ownerId: string, kind: Kind, saw: Saw): Row[] => {
+const rowsArrived = (end: DbState, start: DbState, created: ReadonlyMap<string, string>, ownerId: string, kind: Kind, saw: Saw): Row[] => {
   const pair = pairKey(ownerId, SCHEMAS[kind].fieldId)
   return liveFieldRows(end, ownerId, SCHEMAS[kind].fieldId)
     .flatMap(fieldRow => valueRows(end, fieldRow))
     .filter(row => {
       if (saw.rowIds.has(row.id)) return false
-      const first = firstPlacement(start, log, row.id)
+      const first = firstPlacement(start, created, row.id)
       return first !== undefined && first !== pair
     })
 }
@@ -1398,10 +1404,12 @@ const keptBeyond = (pool: KeptPool, written: unknown): string[] => [
 
 /** What the key's last cell write that wrote saw, plus rows that arrived after
  *  it. A scalar key carries no `Saw` and keeps nothing. */
-const keptPool = (evs: readonly Ev[], start: DbState, end: DbState, log: TxLog, ownerId: string, kind: Kind): KeptPool => {
+const keptPool = (
+  evs: readonly Ev[], start: DbState, end: DbState, created: ReadonlyMap<string, string>, ownerId: string, kind: Kind,
+): KeptPool => {
   const saw = evs.findLast(ev => ev.wrote)?.saw
   if (saw === undefined) return {held: [], previous: undefined, arrived: []}
-  return {held: saw.held, previous: saw.previous, arrived: membersOfRows(kind, rowsArrived(end, start, log, ownerId, kind, saw))}
+  return {held: saw.held, previous: saw.previous, arrived: membersOfRows(kind, rowsArrived(end, start, created, ownerId, kind, saw))}
 }
 
 /** `sub` appears in `list` in order, other members allowed between. */
@@ -1428,6 +1436,7 @@ const checkIntent = (
   log: TxLog,
   start: DbState,
   end: DbState,
+  created: ReadonlyMap<string, string>,
   waivers: Waivers,
   label: string,
 ): void => {
@@ -1485,7 +1494,7 @@ const checkIntent = (
       const blind = orderBlind(evs)
       stats.intentChecked++
       const kind = KIND_BY_FIELD.get(lookups.resolveNameSchema(name)!.fieldId)!
-      const kept = keptPool(evs, start, end, log, ownerId, kind)
+      const kept = keptPool(evs, start, end, created, ownerId, kind)
       if (blind) {
         stats.orderBlind++
         const candidates = [startBags.get(ownerId)?.[name], ...evs.map(ev => ev.value)]
@@ -1588,7 +1597,7 @@ const runBatch = async (
   const startBags = new Map([...start.byId.values()].map(row => [row.id, bagOf(row)]))
   const waiversBefore = cloneWaivers(waivers)
   const writesBefore = await lastRowEvent()
-  const log: TxLog = {events: new Map(), childTouched: new Set(), childPairs: new Set(), dupRisk: new Set(), deletedOwners: new Set(), placedIn: new Map()}
+  const log: TxLog = {events: new Map(), childTouched: new Set(), childPairs: new Set(), dupRisk: new Set(), deletedOwners: new Set()}
   // Counted only once the tx commits: a rolled-back op reached no oracle.
   const outcomes: [string, boolean][] = []
   try {
@@ -1606,7 +1615,7 @@ const runBatch = async (
   }
 
   const end = await readState()
-  checkIntent(log, start, end, waivers, label)
+  checkIntent(log, start, end, await placementsCreated(start, writesBefore), waivers, label)
   for (const row of end.byId.values()) {
     const stayedDead = row.deleted !== 0 && start.byId.get(row.id)?.deleted === 1
     // Back, or just died: either way its pairs are decided afresh. A death
@@ -1838,6 +1847,28 @@ describe('oracle I: what a list write may keep', () => {
     const {cell, rows} = await survivorTags()
     expect(rows).toEqual(cell)
     expect([...cell as string[]].sort()).toEqual(['w', 'x', 'y'])
+  })
+
+  it('a fold at commit keeps a member MATERIALIZE minted at commit', async () => {
+    // A cell write beats a later same-tx child delete, so MATERIALIZE re-mints
+    // the loser's `y` at commit; the status fold at commit then carries it in.
+    await runCase({mode: 'local', txs: [
+      {t: 'batch', ops: [{op: 'set', owner: {top: 1}, kind: 'status', value: 's'}]},
+      {t: 'batch', ops: [
+        {op: 'set', owner: {top: 1, nested: 0}, kind: 'tags', value: ['y']},
+        {op: 'deleteRow', row: {within: 1, level: 'value', pick: 1}},
+        {op: 'set', owner: {top: 0}, kind: 'status', value: 's'},
+        {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['x']},
+        {op: 'moveRow', row: {within: 1, level: 'field', pick: 0}, dest: {owner: {top: 0}, kind: 'count'}, pos: 'last'},
+      ]},
+    ]})
+    const state = await readState()
+    const [survivor, ...others] = liveFieldRows(state, OWNERS[0]!, SCHEMAS.status.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    expect(others).toEqual([])
+    const cell = bagOf(survivor)[SCHEMAS.tags.schema.name] as string[]
+    const rows = liveFieldRows(state, survivor!.id, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    expect(rows.map(row => row.content)).toEqual(cell)
+    expect([...cell].sort()).toEqual(['x', 'y'])
   })
 
   it('a member the write removed stays removed', async () => {
