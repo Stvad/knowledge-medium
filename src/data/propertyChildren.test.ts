@@ -5227,6 +5227,25 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['x', 'y'])
     })
 
+    it('a same-tx cell write on the survivor does not drop a property the fold moved in', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'a']),
+        {scope: ChangeScope.BlockDefault})
+      const [keep, fold] = await memberRows('p', TAGS_FIELD_ID)
+      await repo.tx(tx => tx.setProperty(fold!.id, tagsSchema, ['y']), {scope: ChangeScope.BlockDefault})
+
+      await repo.tx(async tx => {
+        await tx.setProperty('p', tagsSchema, ['a'])
+        const survivor = (await tx.get(keep!.id))!
+        expect(survivor.properties[tagsSchema.name]).toBeUndefined()
+        await tx.update(keep!.id, {properties: {...survivor.properties, [tagsSchema.name]: ['z']}})
+      }, {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents(keep!.id, TAGS_FIELD_ID)).toEqual(['y', 'z'])
+      expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['y', 'z'])
+    })
+
     it('folding a member that owns two field rows for one property leaves the survivor one', async () => {
       // The survivor gains each row the fold moves over, so the folded member's
       // second field row for a property folds into the first rather than
