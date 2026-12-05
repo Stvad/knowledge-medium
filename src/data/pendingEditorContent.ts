@@ -22,6 +22,11 @@
  *  value. Skipping a flush that matches the last committed text instead would
  *  drop a revert typed over an in-flight commit of this editor's own.
  *
+ *  The page going away gives no blur and no unmount, so hiding it flushes too.
+ *  That write cannot finish before a reload or tab close tears the page down,
+ *  which is why an editor write is journaled (`@/data/pendingEditorJournal`)
+ *  and the next load settles it.
+ *
  *  `flushEditorContent` (`@/editor/contentFlush`) is the per-view flush for
  *  commit points inside an editor, which keep focus where it is. */
 
@@ -29,8 +34,35 @@ import { CallbackSet } from '@/utils/callbackSet'
 
 const contentFlushes = new CallbackSet<[]>('pending-editor-content')
 
-/** Register an editor's content flush for as long as it is mounted. */
-export const registerPendingContentFlush = (flush: () => void): (() => void) =>
-  contentFlushes.add(flush)
-
 export const flushPendingEditorContent = (): void => contentFlushes.notify()
+
+const flushIfHidden = (): void => {
+  if (document.visibilityState === 'hidden') flushPendingEditorContent()
+}
+
+/** A backgrounded app is killed without another event, so hiding is the last
+ *  moment the page reliably runs; `pagehide` covers unloads that skip it. */
+const listenForPageHide = (): (() => void) => {
+  if (typeof window === 'undefined') return () => {}
+  window.addEventListener('pagehide', flushPendingEditorContent)
+  document.addEventListener('visibilitychange', flushIfHidden)
+  return () => {
+    window.removeEventListener('pagehide', flushPendingEditorContent)
+    document.removeEventListener('visibilitychange', flushIfHidden)
+  }
+}
+
+let stopListening: (() => void) | null = null
+
+/** Register an editor's content flush for as long as it is mounted. */
+export const registerPendingContentFlush = (flush: () => void): (() => void) => {
+  const remove = contentFlushes.add(flush)
+  stopListening ??= listenForPageHide()
+  return () => {
+    remove()
+    if (contentFlushes.size > 0) return
+    // Hygiene: with no editor left, a page hide flushes nothing anyway.
+    stopListening?.()
+    stopListening = null
+  }
+}

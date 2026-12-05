@@ -16,7 +16,7 @@ import {
   type PropertySchema,
   type Tx,
 } from '@/data/api'
-import { BlockNotFoundError } from '@/data/api'
+import { BlockNotFoundError, DeletedConflictError } from '@/data/api'
 import {
   keyAtEnd,
   keyBetween,
@@ -179,7 +179,10 @@ export const setContent = defineMutator<{id: string; content: string}, void>({
   argsSchema: z.object({id: z.string(), content: z.string()}),
   scope: ChangeScope.BlockDefault,
   describe: ({id}) => `set content on ${id}`,
+  // A deleted block shows its content nowhere: text written there is lost to
+  // the writer, who must hear so. Undo and restore replay rows another way.
   apply: async (tx, {id, content}) => {
+    if ((await tx.get(id))?.deleted) throw new DeletedConflictError(id)
     await tx.update(id, {content})
   },
 })
