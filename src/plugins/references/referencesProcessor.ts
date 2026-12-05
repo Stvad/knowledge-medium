@@ -46,6 +46,8 @@
 
 import { PROPERTY_VALUES_RESOLVED_EVENT } from '@/data/internals/propertyChildrenProcessor'
 import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
+import { BLOCKS_TABLE_COLUMN_NAMES, parseBlockRow, type BlockRow } from '@/data/blockSchema'
+import type { ReferencesRederive } from '@/data/facets'
 import type { AnyPropertySchema } from '@/data/api'
 import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetadata'
 import { buildSchemaOrNull } from '@/data/userSchemasService'
@@ -123,10 +125,10 @@ interface SourcePlan {
    *  by this stale plan (found by referencesRecompute.fuzz.test.ts:
    *  self-referencing block whose alias is renamed ends with content
    *  `[[new]]` but a stored ref still carrying `old`). The references
-   *  portion covers writers that touch ONLY the references column — the
-   *  ref-backfill reprojection on schema load, raw bridge writes: their
-   *  entries would otherwise be silently dropped by a plan built from the
-   *  pre-write row, with no watched-field change left to re-derive them. */
+   *  portion covers writers that touch ONLY the references column, such as
+   *  raw bridge writes: their entries would otherwise be silently dropped by
+   *  a plan built from the pre-write row, with no watched-field change left
+   *  to re-derive them. */
   basis: string
   /** Resolved-or-to-be-created refs the source's `references` column
    *  should end up with. The id may name a non-yet-existing target if
@@ -485,59 +487,94 @@ export const parseReferencesProcessor = definePostCommitProcessor({
   // referencesRecompute.fuzz.test.ts). Pure deletes still exit via the
   // `row.after.deleted` skip below, so the extra firings are no-ops.
   //
-  // `references` is watched so references-ONLY writers (the ref-backfill
-  // reprojection on schema load, raw bridge writes) re-converge: the
-  // stale-plan guard drops a plan whose references basis moved, and this
-  // re-fire is what rebuilds it from the fresh row — retention
+  // `references` is watched so references-ONLY writers (raw bridge writes)
+  // re-converge: the stale-plan guard drops a plan whose references basis
+  // moved, and this re-fire is what rebuilds it from the fresh row — retention
   // (isRetainableAbsentRef) keeps entries the parse can't re-derive.
   // No self-loop: this processor's own references write re-fires one
   // read phase that comes out idempotent (planNeedsWrite false) and
   // stops.
   watches: { kind: 'field', table: 'blocks', fields: ['content', 'properties', 'references', 'deleted'] },
   apply: async (event: CommittedEvent<undefined>, ctx: ProcessorCtx) => {
-    // Read phase — outside any tx; bare-connection reads, no writer
-    // contention. Each plan describes what the write phase needs to do
-    // (or nothing, if the parse came out idempotent).
-    const planContext = {...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}
-    const plans: SourcePlan[] = []
+    const sources: Array<{after: BlockData; before: BlockData | null}> = []
     for (const row of event.changedRows) {
-      // Skip hard-deletes (after === null) — nothing to parse.
-      if (row.after === null) continue
-      // Skip soft-deletes (after.deleted === true) — same reason.
-      if (row.after.deleted) continue
-      plans.push(await buildSourcePlan(planContext, row.after, row.before))
+      // Hard- and soft-deletes have nothing to parse.
+      if (row.after === null || row.after.deleted) continue
+      sources.push({after: row.after, before: row.before})
     }
-    if (!plans.some(planNeedsWrite)) return
-
-    // Write phase — single tx, atomic for refs + targets + afterCommit.
-    const typeSnapshot = ctx.repo.snapshotTypeRegistries()
-    await ctx.repo.tx(async tx => {
-      const allNewlyInserted: string[] = []
-      let workspaceForCleanup: string | null = null
-      for (const plan of plans) {
-        if (!planNeedsWrite(plan)) continue
-        const inserted = await applySourcePlan(tx, ctx, plan, typeSnapshot)
-        allNewlyInserted.push(...inserted)
-        // All sources in one tx share a workspace per spec invariant 11
-        // — pin the first non-null and use it for cleanup scheduling.
-        workspaceForCleanup ??= plan.workspaceId
-      }
-      if (allNewlyInserted.length > 0 && workspaceForCleanup !== null) {
-        tx.afterCommit(
-          CLEANUP_ORPHAN_ALIASES_PROCESSOR,
-          {
-            workspaceId: workspaceForCleanup,
-            newlyInsertedAliasTargetIds: allNewlyInserted,
-          },
-          { delayMs: 4000 },
-        )
-      }
-    }, {
-      scope: ChangeScope.References,
-      description: `processor: ${PARSE_REFERENCES_PROCESSOR}`,
-    })
+    await deriveSourceReferences({...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}, sources)
   },
 })
+
+/** Parse `sources` and write what changed, in one transaction. The read phase
+ *  runs outside any tx — bare-connection reads, no writer contention — and
+ *  each plan describes what the write phase needs to do (or nothing, if the
+ *  parse came out idempotent). */
+const deriveSourceReferences = async (
+  ctx: ProcessorCtx,
+  sources: ReadonlyArray<{after: BlockData; before: BlockData | null}>,
+): Promise<void> => {
+  const plans: SourcePlan[] = []
+  for (const {after, before} of sources) plans.push(await buildSourcePlan(ctx, after, before))
+  if (!plans.some(planNeedsWrite)) return
+
+  // Write phase — single tx, atomic for refs + targets + afterCommit.
+  const typeSnapshot = ctx.repo.snapshotTypeRegistries()
+  await ctx.repo.tx(async tx => {
+    const allNewlyInserted: string[] = []
+    let workspaceForCleanup: string | null = null
+    for (const plan of plans) {
+      if (!planNeedsWrite(plan)) continue
+      const inserted = await applySourcePlan(tx, ctx, plan, typeSnapshot)
+      allNewlyInserted.push(...inserted)
+      // All sources in one tx share a workspace per spec invariant 11
+      // — pin the first non-null and use it for cleanup scheduling.
+      workspaceForCleanup ??= plan.workspaceId
+    }
+    if (allNewlyInserted.length > 0 && workspaceForCleanup !== null) {
+      tx.afterCommit(
+        CLEANUP_ORPHAN_ALIASES_PROCESSOR,
+        {
+          workspaceId: workspaceForCleanup,
+          newlyInsertedAliasTargetIds: allNewlyInserted,
+        },
+        { delayMs: 4000 },
+      )
+    }
+  }, {
+    scope: ChangeScope.References,
+    description: `processor: ${PARSE_REFERENCES_PROCESSOR}`,
+  })
+}
+
+/** Blocks per parse transaction when a core pass asks for a re-derive. */
+const REDERIVE_CHUNK = 200
+
+/** `referencesRederiveFacet`: the parse, run on rows as they are now. A row
+ *  is its own before state, so an absent-schema reference it holds is kept
+ *  (`isRetainableAbsentRef`: its value did not change). */
+export const parseReferencesRederive: ReferencesRederive = {
+  id: PARSE_REFERENCES_PROCESSOR,
+  rederive: async ({repo, workspaceId, blockIds, propertySchemas}) => {
+    for (let i = 0; i < blockIds.length; i += REDERIVE_CHUNK) {
+      const ids = blockIds.slice(i, i + REDERIVE_CHUNK)
+      const rows = await repo.db.getAll<BlockRow>(
+        `SELECT ${BLOCKS_TABLE_COLUMN_NAMES.join(', ')} FROM blocks
+          WHERE workspace_id = ? AND deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`,
+        [workspaceId, ...ids],
+      )
+      const blocks = rows.map(parseBlockRow)
+      // One failing chunk must not stop the rest; the caller re-checks every
+      // row it handed over, so a row this leaves unwritten is not lost.
+      await deriveSourceReferences(
+        {db: repo.db, repo, propertySchemas},
+        blocks.map(block => ({after: block, before: block})),
+      ).catch(err => {
+        console.error(`[references] re-derive of ${ids.length} block(s) failed: ${err instanceof Error ? err.message : String(err)}`)
+      })
+    }
+  },
+}
 
 // ──── references.cleanupOrphanAliases ────
 

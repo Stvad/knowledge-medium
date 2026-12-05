@@ -6,8 +6,8 @@
  *   - `facetBridge.ts` rebuild steps: `changedRefSchemaNames` (decide whether
  *     a swap needs a reprojection pass).
  *   - `repo.ts` reprojection: `projectedRefsForField` / `latestRefProjection-
- *     Schema` (recompute a block's derived references from its ref-typed
- *     property values).
+ *     Schema` (find blocks whose stored references lack what their ref-typed
+ *     property values project).
  *
  * Lives in its own module so both can import it without a `repo ↔ bridge`
  * cycle. Imports only types + codec guards from `@/data/api`.
@@ -97,8 +97,8 @@ export const projectedRefsForField = (
 /** Reprojection scans can outlive a later schema swap. Pick the schema a
  *  parked scan should project a field against:
  *   - live registry still knows the name ⇒ project against it, so a genuine
- *     ref→non-ref redefine that landed after scheduling strips the stale refs,
- *     and a still-ref field re-adds.
+ *     ref→non-ref redefine that landed after scheduling projects nothing, and
+ *     a still-ref field projects its refs.
  *   - live registry no longer knows the name (absent) ⇒ keep the *scheduled*
  *     schema, so the scan RETAINS the field's refs instead of stripping them.
  *     Absence is "toggled off / not loaded", not a deletion. The caller already
