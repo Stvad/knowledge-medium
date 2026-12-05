@@ -1741,3 +1741,34 @@ describe('properties-as-blocks dual representation under mixed writer sequences'
     expect(stats.restoredValuesChecked, `I checked a restored owner's present value — ${summary}`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })
+
+describe('oracle I: what a list write may keep', () => {
+  // A survivor whose fold takes over a duplicate member that owns `tags: ['y']`.
+  const foldSetup: TxSpec[] = [
+    {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]},
+    {t: 'batch', ops: [{op: 'set', owner: {top: 0, nested: 1}, kind: 'tags', value: ['y']}]},
+  ]
+  const foldIntoSurvivor: LocalOp = {op: 'setMany', owner: {top: 0}, sets: [{kind: 'tags', value: ['a']}], unsets: []}
+
+  it('a write that saw a moved-in member removes it', async () => {
+    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
+      foldIntoSurvivor,
+      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['y']},
+      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: []},
+    ]}]})
+  })
+
+  it('a write that names a moved-in member matches it', async () => {
+    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
+      foldIntoSurvivor,
+      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['y']},
+    ]}]})
+  })
+
+  it('a fold after the last write keeps what it moved in', async () => {
+    await runCase({mode: 'local', txs: [...foldSetup, {t: 'batch', ops: [
+      {op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value: ['x']},
+      foldIntoSurvivor,
+    ]}]})
+  })
+})
