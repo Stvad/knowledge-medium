@@ -1,1 +1,1 @@
-export{h3 as CONTRIBUTOR_PROFILES_BY_IDS_QUERY,g3 as contributorProfilesByIdsQuery}from"../../../chunks/app-YrbkeA1r.js";
+export{h3 as CONTRIBUTOR_PROFILES_BY_IDS_QUERY,g3 as contributorProfilesByIdsQuery}from"../../../chunks/app-UBrgILy6.js";

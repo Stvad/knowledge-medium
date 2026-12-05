@@ -1,1 +1,1 @@
-export{vT as MEDIA_VIEWERS_FACET_ID,yT as isMediaViewerContribution,bT as mediaViewersFacet}from"../../../chunks/app-YrbkeA1r.js";
+export{vT as MEDIA_VIEWERS_FACET_ID,yT as isMediaViewerContribution,bT as mediaViewersFacet}from"../../../chunks/app-UBrgILy6.js";
