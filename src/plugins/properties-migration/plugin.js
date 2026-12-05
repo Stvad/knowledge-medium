@@ -1,1 +1,1 @@
-export{Hc as propertiesMigrationPlugin}from"../../../chunks/app-BGgvIrC-.js";
+export{Hc as propertiesMigrationPlugin}from"../../../chunks/app-DRb9QxYw.js";
