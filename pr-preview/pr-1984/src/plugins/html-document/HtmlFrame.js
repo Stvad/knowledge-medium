@@ -1,1 +1,1 @@
-export{Sn as HtmlFrame}from"../../../chunks/app-CBJUqxLQ.js";
+export{Sn as HtmlFrame}from"../../../chunks/app-D_gm06Nl.js";
