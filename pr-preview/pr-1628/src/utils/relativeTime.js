@@ -1,1 +1,0 @@
-export{IE as formatAbsoluteDateTime,LE as formatRelativeTime}from"../../chunks/app-BAmF8pxb.js";

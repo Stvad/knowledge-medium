@@ -1,1 +1,0 @@
-export{GS as SpatialNavigationShellDecorator}from"../../../chunks/app-BAmF8pxb.js";

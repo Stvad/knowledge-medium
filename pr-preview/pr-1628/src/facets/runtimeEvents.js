@@ -1,1 +1,0 @@
-export{EU as appRuntimeUpdateEvent,DU as refreshAppRuntime}from"../../chunks/app-BAmF8pxb.js";

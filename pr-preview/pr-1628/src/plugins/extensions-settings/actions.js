@@ -1,1 +1,0 @@
-export{_r as openExtensionsSettingsAction}from"../../../chunks/app-BAmF8pxb.js";

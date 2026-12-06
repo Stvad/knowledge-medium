@@ -1,1 +1,0 @@
-export{s_ as blockInfoPlugin}from"../../../chunks/app-BAmF8pxb.js";

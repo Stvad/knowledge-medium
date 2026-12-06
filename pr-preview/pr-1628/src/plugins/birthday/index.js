@@ -1,1 +1,0 @@
-export{wn as birthdayPlugin}from"../../../chunks/app-BAmF8pxb.js";
