@@ -2,7 +2,6 @@ import { BlockComponent } from '@/components/BlockComponent.js'
 import { BlockRendererProps } from '@/types.js'
 import { NestedBlockContextProvider } from '@/context/block.js'
 import { useIsMobile } from '@/utils/react.js'
-import { isMobileViewport } from '@/utils/viewport.js'
 import { useHandle } from '@/hooks/block.js'
 import { useEffect, useMemo, useState } from 'react'
 import { ChangeScope, type BlockData } from '@/data/api'
@@ -203,14 +202,11 @@ function SlotView({
 }
 
 export function LayoutRenderer({block}: BlockRendererProps) {
-  // Subscribed for re-renders, but NOT used as the answer: react-use's
-  // `useMedia` returns the supplied default (`false`) on its first render and
-  // corrects in an effect, so a phone opening a `;max` link would spend one
-  // commit believing it is desktop — long enough for the coercion effect below
-  // to fire and make the flagged pane active, which is exactly what mobile
-  // must not do. The synchronous media read is right on every render.
-  useIsMobile()
-  const isMobile = isMobileViewport()
+  // The coercion effect below needs the right answer on the FIRST render: a
+  // phone opening a `;max` link must never spend a commit believing it is
+  // desktop, or the flagged pane is made active — which mobile must not do.
+  // `useIsMobile` reads the media query synchronously, so it gives that.
+  const isMobile = useIsMobile()
   const rows = useHandle(block.repo.query.subtree({id: block.id, propertyChildren: 'none'}), {
     selector: data => data ?? EMPTY_ROWS,
   })
