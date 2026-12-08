@@ -1,1 +1,1 @@
-export{C3 as CONTRIBUTOR_TYPE,w3 as attributionCreatorsProp,T3 as attributionEditorsProp,E3 as contributorForProp,D3 as contributorKindOf,O3 as contributorKindProp,k3 as contributorPictureProp,A3 as contributorProfileType,j3 as contributorRoleProp}from"../../../chunks/app-DRb9QxYw.js";
+export{w3 as CONTRIBUTOR_TYPE,T3 as attributionCreatorsProp,E3 as attributionEditorsProp,D3 as contributorForProp,O3 as contributorKindOf,k3 as contributorKindProp,A3 as contributorPictureProp,j3 as contributorProfileType,M3 as contributorRoleProp}from"../../../chunks/app-C68QanCC.js";

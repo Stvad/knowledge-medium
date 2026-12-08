@@ -1,1 +1,1 @@
-export{syt as CHANGE_SCOPE_POLICIES,cyt as ChangeScope,lyt as isChangeScope,uyt as policyForScope,dyt as scopeAllowedInReadOnly,fyt as scopeIsUndoable,pyt as scopePoliciesEquivalent,myt as scopeUploadsToServer,hyt as sourceForScope}from"../../../chunks/app-DRb9QxYw.js";
+export{cyt as CHANGE_SCOPE_POLICIES,lyt as ChangeScope,uyt as isChangeScope,dyt as policyForScope,fyt as scopeAllowedInReadOnly,pyt as scopeIsUndoable,myt as scopePoliciesEquivalent,hyt as scopeUploadsToServer,gyt as sourceForScope}from"../../../chunks/app-C68QanCC.js";
