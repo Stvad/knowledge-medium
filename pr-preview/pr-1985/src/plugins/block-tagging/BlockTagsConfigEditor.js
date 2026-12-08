@@ -1,1 +1,0 @@
-export{ip as BlockTagsConfigEditor}from"../../../chunks/app-DYB284-5.js";

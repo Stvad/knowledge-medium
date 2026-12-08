@@ -1,1 +1,0 @@
-export{JM as Label}from"../../../chunks/app-DYB284-5.js";

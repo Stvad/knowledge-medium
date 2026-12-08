@@ -1,1 +1,0 @@
-export{Irt as agree,Lrt as pluralize}from"../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{bR as ClientLocalSettings,xR as clientLocalSettings}from"../../chunks/app-DYB284-5.js";

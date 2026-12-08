@@ -1,1 +1,0 @@
-export{Sq as MOBILE_BREAKPOINT_QUERY,Cq as POINTER_COARSE_QUERY,wq as isMobileViewport,Tq as isPointerCoarse}from"../../chunks/app-DYB284-5.js";

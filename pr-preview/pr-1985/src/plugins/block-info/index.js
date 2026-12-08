@@ -1,1 +1,0 @@
-export{jx as blockInfoPlugin}from"../../../chunks/app-DYB284-5.js";

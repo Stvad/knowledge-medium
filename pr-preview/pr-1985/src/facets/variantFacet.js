@@ -1,1 +1,0 @@
-export{TG as defineVariant,EG as defineVariantFacet}from"../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{AH as useIsMobile,jH as usePointerCoarse}from"../../chunks/app-DYB284-5.js";

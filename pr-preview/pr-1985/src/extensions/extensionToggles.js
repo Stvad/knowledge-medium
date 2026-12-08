@@ -1,1 +1,0 @@
-export{PR as extensionDisplayName,FR as extensionName,IR as shownExtensionSource,LR as userExtensionShellToggle,RR as userExtensionToggle}from"../../chunks/app-DYB284-5.js";

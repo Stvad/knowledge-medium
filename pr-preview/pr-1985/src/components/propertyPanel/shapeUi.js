@@ -1,1 +1,0 @@
-export{kX as PropertyShapeButton,AX as PropertyShapeGlyph}from"../../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{ZI as chipStyle}from"../../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{BG as BlockProperties}from"../../chunks/app-DYB284-5.js";

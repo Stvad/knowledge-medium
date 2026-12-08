@@ -1,1 +1,0 @@
-export{Ur as extensionsDataExtension}from"../../../chunks/app-DYB284-5.js";

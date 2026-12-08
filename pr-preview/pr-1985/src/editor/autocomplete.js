@@ -1,1 +1,0 @@
-export{yL as editorAutocompleteExtension}from"../../chunks/app-DYB284-5.js";

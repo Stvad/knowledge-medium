@@ -1,1 +1,0 @@
-export{QS as remarkWikilinks}from"../../../../../chunks/app-DYB284-5.js";

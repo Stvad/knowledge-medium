@@ -1,1 +1,0 @@
-export{gvt as defineQuery}from"../../../chunks/app-DYB284-5.js";

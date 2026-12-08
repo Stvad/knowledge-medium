@@ -1,1 +1,0 @@
-export{gu as parsePropertiesJson}from"../../../chunks/app-DYB284-5.js";

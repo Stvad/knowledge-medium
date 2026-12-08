@@ -1,1 +1,0 @@
-export{Wc as MigrationGate}from"../../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{L$ as preferredSpanReplacement}from"../../../chunks/app-DYB284-5.js";

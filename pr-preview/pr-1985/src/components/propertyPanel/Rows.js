@@ -1,1 +1,0 @@
-export{VG as MetadataRow,HG as PropertySectionLabel}from"../../../chunks/app-DYB284-5.js";

@@ -1,1 +1,0 @@
-export{XA as usePendingInvitations}from"../../chunks/app-DYB284-5.js";

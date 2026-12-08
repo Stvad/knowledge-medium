@@ -1,1 +1,0 @@
-export{BS as geoContentDecoratorContribution}from"../../../chunks/app-DYB284-5.js";

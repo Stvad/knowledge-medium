@@ -1,1 +1,0 @@
-export{GF as commandPaletteToggle}from"../../../chunks/app-DYB284-5.js";

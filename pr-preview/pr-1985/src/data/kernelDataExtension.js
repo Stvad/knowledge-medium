@@ -1,1 +1,0 @@
-export{lnt as kernelDataExtension}from"../../chunks/app-DYB284-5.js";

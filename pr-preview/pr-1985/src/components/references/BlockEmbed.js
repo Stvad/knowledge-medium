@@ -1,1 +1,0 @@
-export{VI as BlockEmbed}from"../../../chunks/app-DYB284-5.js";

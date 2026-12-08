@@ -1,1 +1,0 @@
-export{jX as propertyShapeLabel}from"../../../chunks/app-DYB284-5.js";

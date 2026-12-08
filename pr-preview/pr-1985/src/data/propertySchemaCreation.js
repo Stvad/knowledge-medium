@@ -1,1 +1,0 @@
-export{MX as adoptOrCreatePropertySchema}from"../../chunks/app-DYB284-5.js";

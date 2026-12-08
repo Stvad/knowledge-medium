@@ -1,1 +1,0 @@
-"use client";export{IG as Collapsible,LG as CollapsibleContent,RG as CollapsibleTrigger}from"../../../chunks/app-DYB284-5.js";
