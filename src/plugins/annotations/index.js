@@ -1,1 +1,1 @@
-export{Nm as annotationsPlugin}from"../../../chunks/app-C68QanCC.js";
+export{Pm as annotationsPlugin}from"../../../chunks/app-BB0-iy1A.js";

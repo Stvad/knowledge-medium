@@ -1,1 +1,1 @@
-export{AX as propertyShapeLabel}from"../../../chunks/app-C68QanCC.js";
+export{jX as propertyShapeLabel}from"../../../chunks/app-BB0-iy1A.js";

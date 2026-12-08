@@ -1,1 +1,1 @@
-export{ac as showTableAsOutline,oc as turnIntoTable}from"../../../chunks/app-C68QanCC.js";
+export{oc as showTableAsOutline,sc as turnIntoTable}from"../../../chunks/app-BB0-iy1A.js";

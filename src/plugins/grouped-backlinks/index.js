@@ -1,1 +1,1 @@
-export{Bx as groupedBacklinksPlugin}from"../../../chunks/app-C68QanCC.js";
+export{Vx as groupedBacklinksPlugin}from"../../../chunks/app-BB0-iy1A.js";

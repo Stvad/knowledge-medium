@@ -1,1 +1,1 @@
-export{ZL as appUpdate,QL as useAppUpdateAvailable}from"../chunks/app-C68QanCC.js";
+export{QL as appUpdate,$L as useAppUpdateAvailable}from"../chunks/app-BB0-iy1A.js";

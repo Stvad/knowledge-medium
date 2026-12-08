@@ -1,1 +1,1 @@
-export{pn as hasScripts,mn as useDocumentScripts}from"../../../chunks/app-C68QanCC.js";
+export{pn as hasScripts,mn as useDocumentScripts}from"../../../chunks/app-BB0-iy1A.js";
