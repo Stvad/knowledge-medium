@@ -115,11 +115,11 @@ const SelectionGestures = ({selection, gestures, running, onRun, onDismiss}: {
 /** The frame, with comments on its text through the annotations surface
  *  around its block (`annotations/surface.ts`). Where there is none, the frame
  *  reports no selection and draws nothing. */
-export const AnnotatedFrame = ({blockId, source, scripts, showGestures = true}: {
+export const AnnotatedFrame = ({blockId, source, scripts, expanded = false}: {
   blockId: string
   source: string
   scripts: FrameScripts
-  showGestures?: boolean
+  expanded?: boolean
 }) => {
   const surface = useAnnotationSurface(blockId)
   const highlights = useMemo(() => surface?.highlightsIn(source) ?? NO_HIGHLIGHTS, [surface, source])
@@ -156,10 +156,11 @@ export const AnnotatedFrame = ({blockId, source, scripts, showGestures = true}: 
         ref={frame}
         source={source}
         scripts={scripts}
+        expanded={expanded}
         marks={marks}
         onSelection={surface ? setSelection : undefined}
       />
-      {showGestures && surface && selection && surface.gestures.length > 0 && (
+      {!expanded && surface && selection && surface.gestures.length > 0 && (
         <SelectionGestures
           selection={selection}
           gestures={surface.gestures}

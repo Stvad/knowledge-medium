@@ -35,9 +35,15 @@ it.each([true, false])('expands the same HTML embed and restores it (native full
     const id = await fixtureCall(page, 'seedHtmlEmbed')
     const embed = page.locator(`[data-block-shell][data-block-id="${id}"]`)
     const frame = embed.locator('iframe')
-    const input = frame.contentFrame().frameLocator('iframe').getByRole('textbox', {name: 'Draft'})
+    const documentFrame = frame.contentFrame().frameLocator('iframe')
+    const input = documentFrame.getByRole('textbox', {name: 'Draft'})
     const enter = embed.getByRole('button', {name: 'Full screen', exact: true})
     const exit = embed.getByRole('button', {name: 'Exit full screen'})
+
+    await enter.press('ControlOrMeta+k', {timeout: 5_000})
+    expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(false)
 
     await input.fill('Keep this draft', {timeout: 5_000})
     await expect.poll(async () => (await frame.boundingBox())?.height, {timeout: 5_000}).toBeLessThan(100)
@@ -50,6 +56,8 @@ it.each([true, false])('expands the same HTML embed and restores it (native full
     expect(expanded?.width).toBe(viewport.width)
     expect(expanded?.height).toBeGreaterThan(viewport.height - 75)
     expect(await input.inputValue()).toBe('Keep this draft')
+    await exit.press('ControlOrMeta+k', {timeout: 5_000})
+    expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(false)
 
     await exit.click()
     await enter.waitFor({timeout: 5_000})
@@ -58,10 +66,16 @@ it.each([true, false])('expands the same HTML embed and restores it (native full
 
     await enter.click()
     await exit.waitFor({timeout: 5_000})
+    await documentFrame.getByText('Details', {exact: true}).click({timeout: 5_000})
+    await exit.focus()
     if (native) await page.evaluate(() => document.exitFullscreen())
     else await page.keyboard.press('Escape')
     await enter.waitFor({timeout: 5_000})
+    await expect.poll(async () => (await frame.boundingBox())?.height, {timeout: 5_000}).toBeGreaterThan(175)
+    expect((await frame.boundingBox())?.height).toBeLessThan(300)
     expect(await input.inputValue()).toBe('Keep this draft')
+    await enter.press('ControlOrMeta+k', {timeout: 5_000})
+    expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(true)
   } finally {
     await page.context().close()
   }

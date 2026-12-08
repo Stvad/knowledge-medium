@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
 import {deleteCharBackward, deleteCharForward, insertNewlineAndIndent} from '@codemirror/commands'
 import {html} from '@codemirror/lang-html'
 import {keymap} from '@codemirror/view'
@@ -73,6 +73,8 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
     if (confirmed) run()
   }
   const fullscreenLabel = expanded ? 'Exit full screen' : 'Full screen'
+  // Global workspace shortcuts still run in app modals. Fullscreen covers their UI.
+  const containKey = expanded ? (event: KeyboardEvent) => event.stopPropagation() : undefined
   return (
     // Keep the dialog visible inline so either top-layer API can expand the same frame.
     <dialog
@@ -80,6 +82,8 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
       role={fullscreen === 'dialog' ? undefined : 'presentation'}
       aria-label={fullscreen === 'dialog' ? 'HTML document' : undefined}
       onClose={() => setFullscreen(null)}
+      onKeyDown={containKey}
+      onKeyUp={containKey}
       style={{display: 'block'}}
       className={cn(
         'static m-0 w-full max-w-none border-0 bg-transparent p-0 text-foreground',
@@ -88,7 +92,7 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
     >
       <div ref={box} className={cn(
         'w-full scroll-mt-16 overflow-hidden rounded-md border border-border',
-        expanded && 'grid h-full grid-rows-[auto_minmax(0,1fr)] rounded-none border-0 bg-background [&_iframe]:h-full!',
+        expanded && 'grid h-full grid-rows-[auto_minmax(0,1fr)] rounded-none border-0 bg-background',
         expanded && 'pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]',
         asking && 'ring-4 ring-primary',
       )}>
@@ -111,7 +115,7 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
             </button>
           </span>
         </div>
-        <AnnotatedFrame blockId={block.id} source={source} scripts={mode} showGestures={!expanded}/>
+        <AnnotatedFrame blockId={block.id} source={source} scripts={mode} expanded={expanded}/>
       </div>
     </dialog>
   )
