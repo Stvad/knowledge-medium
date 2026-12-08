@@ -1,1 +1,1 @@
-export{Ept as getOrCreatePropertiesPage,Dpt as propertiesPageBlockId,Opt as propertiesPageSpec}from"../../chunks/app-DluG1icr.js";
+export{Dpt as getOrCreatePropertiesPage,Opt as propertiesPageBlockId,kpt as propertiesPageSpec}from"../../chunks/app-a5VIvVxb.js";

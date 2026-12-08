@@ -1,1 +1,1 @@
-export{OV as ExtensionLoadErrorStore,kV as ExtensionLoadErrorsProvider,AV as useExtensionLoadError,jV as useExtensionLoadErrors}from"../../chunks/app-DluG1icr.js";
+export{kV as ExtensionLoadErrorStore,AV as ExtensionLoadErrorsProvider,jV as useExtensionLoadError,MV as useExtensionLoadErrors}from"../../chunks/app-a5VIvVxb.js";

@@ -1,1 +1,1 @@
-export{xL as ExtensionPromptSurface,SL as extensionPromptsExtension}from"../../../chunks/app-DluG1icr.js";
+export{SL as ExtensionPromptSurface,CL as extensionPromptsExtension}from"../../../chunks/app-a5VIvVxb.js";

@@ -1,1 +1,1 @@
-export{IS as LocationPropertyEditor}from"../../../chunks/app-DluG1icr.js";
+export{LS as LocationPropertyEditor}from"../../../chunks/app-a5VIvVxb.js";
