@@ -1,1 +1,0 @@
-export{kx as blockInfoPlugin}from"../../../chunks/app-DZfYIZPR.js";

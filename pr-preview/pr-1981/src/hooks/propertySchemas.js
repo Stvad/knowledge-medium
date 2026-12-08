@@ -1,1 +1,0 @@
-export{NX as usePropertySchemas}from"../../chunks/app-DZfYIZPR.js";

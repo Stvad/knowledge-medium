@@ -1,1 +1,0 @@
-export{FX as PropertyShapeButton,IX as PropertyShapeGlyph}from"../../../chunks/app-DZfYIZPR.js";

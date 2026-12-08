@@ -1,1 +1,0 @@
-export{dk as Breadcrumbs}from"../../../chunks/app-DZfYIZPR.js";

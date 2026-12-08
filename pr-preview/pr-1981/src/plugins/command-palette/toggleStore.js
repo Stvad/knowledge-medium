@@ -1,1 +1,0 @@
-export{UF as commandPaletteToggle}from"../../../chunks/app-DZfYIZPR.js";

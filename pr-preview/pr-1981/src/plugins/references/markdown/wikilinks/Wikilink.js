@@ -1,1 +1,0 @@
-export{YS as Wikilink}from"../../../../../chunks/app-DZfYIZPR.js";

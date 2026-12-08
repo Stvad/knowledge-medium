@@ -1,1 +1,0 @@
-export{hnt as kernelDataExtension}from"../../chunks/app-DZfYIZPR.js";

@@ -1,1 +1,0 @@
-export{uk as getBreadcrumbContentPreview}from"../../../chunks/app-DZfYIZPR.js";

@@ -1,1 +1,0 @@
-export{S3 as contributorsDataExtension}from"../../../chunks/app-DZfYIZPR.js";

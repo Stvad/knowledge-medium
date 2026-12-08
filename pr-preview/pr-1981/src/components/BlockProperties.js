@@ -1,1 +1,0 @@
-export{HG as BlockProperties}from"../../chunks/app-DZfYIZPR.js";

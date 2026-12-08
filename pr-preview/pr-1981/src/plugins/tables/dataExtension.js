@@ -1,1 +1,0 @@
-export{NQ as tablesDataExtension}from"../../../chunks/app-DZfYIZPR.js";

@@ -1,1 +1,0 @@
-export{gmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DZfYIZPR.js";

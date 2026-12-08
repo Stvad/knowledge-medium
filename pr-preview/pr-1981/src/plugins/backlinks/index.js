@@ -1,1 +1,0 @@
-export{Gx as backlinksPlugin}from"../../../chunks/app-DZfYIZPR.js";

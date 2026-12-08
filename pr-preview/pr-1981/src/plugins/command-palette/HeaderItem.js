@@ -1,1 +1,0 @@
-export{HF as CommandPaletteHeaderItem}from"../../../chunks/app-DZfYIZPR.js";

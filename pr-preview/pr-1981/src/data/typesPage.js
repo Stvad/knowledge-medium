@@ -1,1 +1,0 @@
-export{Apt as getOrCreateTypesPage,jpt as typesPageBlockId,Mpt as typesPageSpec}from"../../chunks/app-DZfYIZPR.js";

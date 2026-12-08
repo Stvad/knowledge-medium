@@ -1,1 +1,0 @@
-export{Oz as LazyBlockComponent}from"../../chunks/app-DZfYIZPR.js";
