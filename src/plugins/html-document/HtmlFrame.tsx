@@ -6,6 +6,7 @@ import {
   FRAME_SANDBOX,
   INITIAL_FRAME_HEIGHT,
   MARKS_MESSAGE_TYPE,
+  MEASURE_HEIGHT_MESSAGE_TYPE,
   NO_MARKS,
   readFrameReport,
   type FrameMarks,
@@ -21,6 +22,7 @@ export interface HtmlFrameHandle {
 interface HtmlFrameProps {
   source: string
   scripts: FrameScripts
+  expanded?: boolean
   /** Drawn only while scripts are held: a running document could read them. */
   marks?: FrameMarks
   /** The reader's selection in the document, or null once there is none. */
@@ -32,7 +34,7 @@ interface HtmlFrameProps {
  *  protocol with the one window that may: any other frame on the page can post
  *  here too. Reports apply once per frame of the page's own rendering, so a
  *  document posting in a loop can't drive React. */
-export const HtmlFrame = ({source, scripts, marks = NO_MARKS, onSelection, ref}: HtmlFrameProps) => {
+export const HtmlFrame = ({source, scripts, expanded = false, marks = NO_MARKS, onSelection, ref}: HtmlFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const themeCss = useFrameThemeCss()
   const srcDoc = useMemo(() => buildFrameDocument(source, themeCss, scripts), [source, themeCss, scripts])
@@ -40,7 +42,7 @@ export const HtmlFrame = ({source, scripts, marks = NO_MARKS, onSelection, ref}:
   /** Null for a running document, which is sent no marks at all. */
   const sent = scripts === 'hold' ? marks : null
   /** What the message listener reads, set after each commit. */
-  const latest = useRef({marks: sent, onSelection})
+  const latest = useRef({marks: sent, onSelection, expanded})
   /** The window that said it is ready for marks; a new frame has to say so again. */
   const ready = useRef<Window | null>(null)
 
@@ -61,7 +63,9 @@ export const HtmlFrame = ({source, scripts, marks = NO_MARKS, onSelection, ref}:
   useImperativeHandle(ref, () => ({clearSelection: () => post({type: CLEAR_SELECTION_MESSAGE_TYPE})}), [post])
 
   useLayoutEffect(() => {
-    latest.current = {marks: sent, onSelection}
+    const returningInline = latest.current.expanded && !expanded
+    latest.current = {marks: sent, onSelection, expanded}
+    if (returningInline) post({type: MEASURE_HEIGHT_MESSAGE_TYPE})
   })
 
   useEffect(sendMarks, [sendMarks, sent])
@@ -94,8 +98,11 @@ export const HtmlFrame = ({source, scripts, marks = NO_MARKS, onSelection, ref}:
         sendMarks()
         return
       }
-      if (report.kind === 'height') pendingHeight = report.height
-      else pendingSelection = {selection: report.selection}
+      if (report.kind === 'height') {
+        // Viewport-relative content can otherwise lock the inline frame at fullscreen height.
+        if (latest.current.expanded) return
+        pendingHeight = report.height
+      } else pendingSelection = {selection: report.selection}
       scheduled ??= requestAnimationFrame(apply)
     }
     window.addEventListener('message', onMessage)
@@ -115,7 +122,7 @@ export const HtmlFrame = ({source, scripts, marks = NO_MARKS, onSelection, ref}:
       sandbox={FRAME_SANDBOX}
       srcDoc={srcDoc}
       title="HTML document"
-      style={{display: 'block', width: '100%', border: 0, height}}
+      style={{display: 'block', width: '100%', border: 0, height: expanded ? '100%' : height}}
     />
   )
 }
