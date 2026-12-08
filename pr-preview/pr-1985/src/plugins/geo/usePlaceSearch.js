@@ -1,1 +1,1 @@
-export{RS as usePlaceSearch}from"../../../chunks/app-a5VIvVxb.js";
+export{RS as usePlaceSearch}from"../../../chunks/app-DYB284-5.js";

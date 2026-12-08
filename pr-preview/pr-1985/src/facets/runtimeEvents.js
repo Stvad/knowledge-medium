@@ -1,1 +1,1 @@
-export{FX as appRuntimeUpdateEvent,IX as refreshAppRuntime}from"../../chunks/app-a5VIvVxb.js";
+export{FX as appRuntimeUpdateEvent,IX as refreshAppRuntime}from"../../chunks/app-DYB284-5.js";

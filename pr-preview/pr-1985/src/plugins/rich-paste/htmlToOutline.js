@@ -1,1 +1,1 @@
-export{mw as convertClipboardHtml}from"../../../chunks/app-a5VIvVxb.js";
+export{mw as convertClipboardHtml}from"../../../chunks/app-DYB284-5.js";

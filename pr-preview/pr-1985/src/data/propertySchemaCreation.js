@@ -1,1 +1,1 @@
-export{MX as adoptOrCreatePropertySchema}from"../../chunks/app-a5VIvVxb.js";
+export{MX as adoptOrCreatePropertySchema}from"../../chunks/app-DYB284-5.js";

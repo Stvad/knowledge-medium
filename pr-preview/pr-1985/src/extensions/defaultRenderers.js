@@ -1,1 +1,1 @@
-export{Vz as defaultRegistry,Hz as defaultRendererContributions,Uz as defaultRenderersExtension}from"../../chunks/app-a5VIvVxb.js";
+export{Vz as defaultRegistry,Hz as defaultRendererContributions,Uz as defaultRenderersExtension}from"../../chunks/app-DYB284-5.js";
