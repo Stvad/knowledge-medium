@@ -90,7 +90,7 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
         fullscreen === 'dialog' && 'fixed inset-0 h-dvh max-h-none overflow-hidden',
       )}
     >
-      <div ref={box} className={cn(
+      <div ref={box} data-block-interaction={expanded ? 'ignore' : undefined} className={cn(
         'w-full scroll-mt-16 overflow-hidden rounded-md border border-border',
         expanded && 'grid h-full grid-rows-[auto_minmax(0,1fr)] rounded-none border-0 bg-background',
         expanded && 'pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]',

@@ -59,7 +59,8 @@ it.each([true, false])('expands the same HTML embed and restores it (native full
     await exit.press('ControlOrMeta+k', {timeout: 5_000})
     expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(false)
 
-    await exit.click()
+    await embed.getByRole('img', {name: 'HTML document'}).click({timeout: 5_000})
+    await exit.click({timeout: 5_000})
     await enter.waitFor({timeout: 5_000})
     await expect.poll(async () => (await frame.boundingBox())?.height, {timeout: 5_000}).toBeLessThan(100)
     expect(await input.inputValue()).toBe('Keep this draft')
@@ -76,6 +77,10 @@ it.each([true, false])('expands the same HTML embed and restores it (native full
     expect(await input.inputValue()).toBe('Keep this draft')
     await enter.press('ControlOrMeta+k', {timeout: 5_000})
     expect(await fixtureCall(page, 'isCommandPaletteOpen')).toBe(true)
+
+    await page.keyboard.press('Escape')
+    await embed.getByText('Edit source', {exact: true}).click({timeout: 5_000})
+    await embed.locator('.cm-content').waitFor({timeout: 5_000})
   } finally {
     await page.context().close()
   }
