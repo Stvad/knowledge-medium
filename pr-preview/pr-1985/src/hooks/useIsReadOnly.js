@@ -1,0 +1,1 @@
+export{IC as useIsReadOnly}from"../../chunks/app-DluG1icr.js";

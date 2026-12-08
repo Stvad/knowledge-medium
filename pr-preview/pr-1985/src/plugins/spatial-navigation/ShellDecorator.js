@@ -1,0 +1,1 @@
+export{BD as SpatialNavigationShellDecorator}from"../../../chunks/app-DluG1icr.js";

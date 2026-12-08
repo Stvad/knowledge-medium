@@ -1,0 +1,1 @@
+export{YL as checkForAppUpdate,XL as registerServiceWorker}from"../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{Fr as keybindingsOverridesUi}from"../../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{oP as CompactReferenceLink}from"../../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{np as blockTagsConfigUi}from"../../../chunks/app-DluG1icr.js";

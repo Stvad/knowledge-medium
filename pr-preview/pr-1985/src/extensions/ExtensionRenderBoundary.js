@@ -1,0 +1,1 @@
+export{yW as ExtensionRenderBoundary}from"../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{OB as DialogHost,kB as dialogAppMountExtension}from"../../chunks/app-DluG1icr.js";

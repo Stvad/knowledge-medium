@@ -1,0 +1,1 @@
+export{my as authorIdOf}from"../../../chunks/app-DluG1icr.js";

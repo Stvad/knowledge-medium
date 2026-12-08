@@ -1,0 +1,1 @@
+export{T1 as geoDataExtension}from"../../../chunks/app-DluG1icr.js";

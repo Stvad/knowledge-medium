@@ -1,0 +1,1 @@
+export{ER as dynamicExtensionsExtension,DR as isExtensionContribution}from"../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{cP as BlockLink}from"../../../chunks/app-DluG1icr.js";

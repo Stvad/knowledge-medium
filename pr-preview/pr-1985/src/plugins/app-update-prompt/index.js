@@ -1,0 +1,1 @@
+export{BL as appUpdatePromptExtension}from"../../../chunks/app-DluG1icr.js";

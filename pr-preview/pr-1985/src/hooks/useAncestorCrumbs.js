@@ -1,0 +1,1 @@
+export{gM as useAncestorCrumbs}from"../../chunks/app-DluG1icr.js";

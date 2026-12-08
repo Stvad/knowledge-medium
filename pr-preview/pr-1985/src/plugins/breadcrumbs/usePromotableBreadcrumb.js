@@ -1,0 +1,1 @@
+export{ck as usePromotableBreadcrumb}from"../../../chunks/app-DluG1icr.js";

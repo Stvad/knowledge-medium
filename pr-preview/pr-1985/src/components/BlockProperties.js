@@ -1,0 +1,1 @@
+export{zG as BlockProperties}from"../../chunks/app-DluG1icr.js";

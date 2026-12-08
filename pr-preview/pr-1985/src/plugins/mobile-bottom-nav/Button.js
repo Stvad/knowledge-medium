@@ -1,0 +1,1 @@
+export{nk as MobileBottomNavButton}from"../../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{kb as boundDisplayId,Ab as idMark}from"../../../../chunks/app-DluG1icr.js";

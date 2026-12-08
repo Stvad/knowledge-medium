@@ -1,0 +1,1 @@
+export{TU as useShortcutSurfaceActivations}from"../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{EQ as tablesDataExtension}from"../../../chunks/app-DluG1icr.js";

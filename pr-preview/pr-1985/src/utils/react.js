@@ -1,0 +1,1 @@
+export{kH as useIsMobile,AH as usePointerCoarse}from"../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{hu as parsePropertiesJson}from"../../../chunks/app-DluG1icr.js";

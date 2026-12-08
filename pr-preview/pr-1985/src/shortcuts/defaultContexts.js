@@ -1,0 +1,1 @@
+export{QB as defaultActionContextConfigs}from"../../chunks/app-DluG1icr.js";

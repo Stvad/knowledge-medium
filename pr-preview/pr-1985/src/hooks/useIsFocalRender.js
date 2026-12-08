@@ -1,0 +1,1 @@
+export{EG as isFocalRender,DG as useIsFocalRender}from"../../chunks/app-DluG1icr.js";

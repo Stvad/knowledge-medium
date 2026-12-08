@@ -1,0 +1,1 @@
+export{U4 as annotationMarginOpenProp,W4 as annotationMarginShareProp}from"../../../chunks/app-DluG1icr.js";

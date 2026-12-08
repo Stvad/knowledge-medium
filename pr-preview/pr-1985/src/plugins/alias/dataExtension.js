@@ -1,0 +1,1 @@
+export{C8 as aliasDataExtension}from"../../../chunks/app-DluG1icr.js";

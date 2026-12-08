@@ -1,0 +1,1 @@
+export{wG as defineVariant,TG as defineVariantFacet}from"../../chunks/app-DluG1icr.js";

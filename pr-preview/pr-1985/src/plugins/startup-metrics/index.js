@@ -1,0 +1,1 @@
+export{La as startupMetricsPlugin}from"../../../chunks/app-DluG1icr.js";

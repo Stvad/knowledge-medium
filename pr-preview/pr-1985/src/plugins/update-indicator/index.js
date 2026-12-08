@@ -1,0 +1,1 @@
+export{Mx as updateIndicatorPlugin}from"../../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{Kx as backlinksPlugin}from"../../../chunks/app-DluG1icr.js";

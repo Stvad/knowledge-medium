@@ -1,0 +1,1 @@
+export{vU as BlockEditor}from"../../chunks/app-DluG1icr.js";

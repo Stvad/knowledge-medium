@@ -1,0 +1,1 @@
+export{OF as useCommandPaletteActions}from"../../../chunks/app-DluG1icr.js";

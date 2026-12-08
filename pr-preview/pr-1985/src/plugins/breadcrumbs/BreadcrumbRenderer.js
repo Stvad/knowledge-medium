@@ -1,0 +1,1 @@
+export{uk as BreadcrumbRenderer}from"../../../chunks/app-DluG1icr.js";

@@ -1,0 +1,1 @@
+export{rk as mobileBottomNavItemsFacet}from"../../../chunks/app-DluG1icr.js";

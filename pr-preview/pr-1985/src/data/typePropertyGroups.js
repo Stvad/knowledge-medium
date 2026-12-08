@@ -1,0 +1,1 @@
+export{uK as typePropertyGroups}from"../../chunks/app-DluG1icr.js";

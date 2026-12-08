@@ -1,0 +1,1 @@
+export{B9 as applySyncInvalidation}from"../../../../chunks/app-DluG1icr.js";

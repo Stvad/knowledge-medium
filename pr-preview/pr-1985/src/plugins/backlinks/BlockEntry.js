@@ -1,0 +1,1 @@
+export{fS as LazyBlockEntry}from"../../../chunks/app-DluG1icr.js";
