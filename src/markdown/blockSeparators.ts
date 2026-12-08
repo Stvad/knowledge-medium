@@ -1,5 +1,6 @@
 import type { ElementContent, Nodes, Root, RootContent } from 'hast'
 import { visit } from 'unist-util-visit'
+import { sourceSpanOf } from '@/markdown/sourceSpan.js'
 
 type Child = RootContent | ElementContent
 
@@ -45,22 +46,6 @@ const isSerializerBreak = (node: Child, before: Child | undefined, after: Child 
   node.value.trim() === '' && node.value.includes('\n') &&
   (isBlock(before) || isBlock(after))
 
-/** The source lines a node covers — its own span, or its descendants' when
- *  the node itself was generated around authored content (mdast-to-hast wraps
- *  footnote definitions in a `<section>` of its own making). */
-const spanOf = (node: Child | undefined): {start: number, end: number} | undefined => {
-  if (!node) return undefined
-  if (node.position) return {start: node.position.start.line, end: node.position.end.line}
-
-  const spans = 'children' in node
-    ? node.children.map(spanOf).filter(span => span !== undefined)
-    : []
-
-  return spans.length === 0
-    ? undefined
-    : {start: Math.min(...spans.map(s => s.start)), end: Math.max(...spans.map(s => s.end))}
-}
-
 /** Whether the source had a blank line between these two nodes. Nodes with no
  *  span anywhere beneath them are wholly synthesized and report none.
  *
@@ -70,10 +55,10 @@ const spanOf = (node: Child | undefined): {start: number, end: number} | undefin
  *  rather than guessed at: the question is ill-posed, and the cost is one
  *  blank line above a footnote list. */
 const blankLineBetween = (before: Child | undefined, after: Child | undefined) => {
-  const from = spanOf(before)
-  const to = spanOf(after)
+  const from = sourceSpanOf(before)
+  const to = sourceSpanOf(after)
 
-  return from !== undefined && to !== undefined && to.start - from.end > 1
+  return from !== undefined && to !== undefined && to.start.line - from.end.line > 1
 }
 
 const keptChildren = <T extends Child>(children: T[]): T[] =>
