@@ -1,1 +1,0 @@
-export{d1 as TypeTagger,f1 as applyTypeTagInTx}from"../../chunks/app-DRQ7Aizm.js";

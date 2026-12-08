@@ -1,1 +1,0 @@
-export{zot as defineQuery}from"../../../chunks/app-DRQ7Aizm.js";

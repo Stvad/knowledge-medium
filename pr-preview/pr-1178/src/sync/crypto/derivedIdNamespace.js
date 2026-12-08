@@ -1,1 +1,0 @@
-export{mrt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DRQ7Aizm.js";

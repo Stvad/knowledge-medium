@@ -1,1 +1,0 @@
-export{FA as CommandPaletteHeaderItem}from"../../../chunks/app-DRQ7Aizm.js";

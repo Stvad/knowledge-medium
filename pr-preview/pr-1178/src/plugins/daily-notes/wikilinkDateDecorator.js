@@ -1,1 +1,0 @@
-export{zO as dailyDateWikilinkDecorator}from"../../../chunks/app-DRQ7Aizm.js";

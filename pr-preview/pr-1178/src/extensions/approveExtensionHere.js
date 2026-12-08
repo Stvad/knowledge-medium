@@ -1,1 +1,0 @@
-export{WM as approveExtensionHere}from"../../chunks/app-DRQ7Aizm.js";

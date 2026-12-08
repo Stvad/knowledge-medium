@@ -1,1 +1,0 @@
-export{ZE as useMinuteClock}from"../../chunks/app-DRQ7Aizm.js";

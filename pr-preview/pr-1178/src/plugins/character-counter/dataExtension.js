@@ -1,1 +1,0 @@
-export{CY as characterCounterDataExtension}from"../../../chunks/app-DRQ7Aizm.js";

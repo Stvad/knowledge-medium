@@ -1,1 +1,0 @@
-export{uA as useCommandPaletteActions}from"../../../chunks/app-DRQ7Aizm.js";

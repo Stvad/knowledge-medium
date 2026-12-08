@@ -1,1 +1,0 @@
-export{IA as commandPaletteToggle}from"../../../chunks/app-DRQ7Aizm.js";

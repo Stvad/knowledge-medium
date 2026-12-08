@@ -1,1 +1,0 @@
-export{py as useIsReadOnly}from"../../chunks/app-DRQ7Aizm.js";

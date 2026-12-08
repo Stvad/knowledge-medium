@@ -1,1 +1,0 @@
-export{$I as readClipboardContent}from"../../chunks/app-DRQ7Aizm.js";

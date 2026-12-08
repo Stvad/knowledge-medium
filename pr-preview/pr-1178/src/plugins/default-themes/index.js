@@ -1,1 +1,0 @@
-export{NE as DEFAULT_THEME_ID_DARK,PE as DEFAULT_THEME_ID_LIGHT,vE as defaultThemeContributions,_E as defaultThemesPlugin}from"../../../chunks/app-DRQ7Aizm.js";

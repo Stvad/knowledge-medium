@@ -1,1 +1,0 @@
-export{tQ as SYNCED_TABLES,nQ as syncedWriteTarget,rQ as writeTargets}from"../../chunks/app-DRQ7Aizm.js";

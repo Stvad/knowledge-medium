@@ -1,1 +1,0 @@
-export{YM as appUpdatePromptExtension}from"../../../chunks/app-DRQ7Aizm.js";

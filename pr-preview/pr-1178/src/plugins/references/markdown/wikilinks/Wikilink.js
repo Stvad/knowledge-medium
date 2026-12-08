@@ -1,1 +1,0 @@
-export{Nv as Wikilink}from"../../../../../chunks/app-DRQ7Aizm.js";

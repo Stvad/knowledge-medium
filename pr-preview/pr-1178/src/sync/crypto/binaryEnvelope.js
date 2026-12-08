@@ -1,1 +1,0 @@
-export{OT as BINARY_ENVELOPE_MAGIC,kT as BINARY_ENVELOPE_MIN_BYTES,AT as BINARY_ENVELOPE_OVERHEAD_BYTES,jT as BINARY_MAGIC_BYTES,MT as decodeBinaryEnvelope,NT as encodeBinaryEnvelope,PT as hasBinaryEnvelopeMagic}from"../../../chunks/app-DRQ7Aizm.js";

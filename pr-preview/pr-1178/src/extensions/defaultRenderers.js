@@ -1,1 +1,0 @@
-export{xP as defaultRegistry,SP as defaultRendererContributions,CP as defaultRenderersExtension}from"../../chunks/app-DRQ7Aizm.js";

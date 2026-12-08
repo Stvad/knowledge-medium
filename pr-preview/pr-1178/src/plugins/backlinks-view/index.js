@@ -1,1 +1,0 @@
-export{g_ as backlinksViewPlugin}from"../../../chunks/app-DRQ7Aizm.js";

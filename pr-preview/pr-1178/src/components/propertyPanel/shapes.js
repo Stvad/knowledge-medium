@@ -1,1 +1,0 @@
-export{MU as propertyShapeLabel}from"../../../chunks/app-DRQ7Aizm.js";

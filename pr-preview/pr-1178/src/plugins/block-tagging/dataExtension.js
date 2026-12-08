@@ -1,1 +1,0 @@
-export{Tl as blockTaggingDataExtension}from"../../../chunks/app-DRQ7Aizm.js";

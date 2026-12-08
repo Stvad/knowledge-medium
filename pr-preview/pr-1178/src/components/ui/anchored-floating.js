@@ -1,1 +1,0 @@
-export{EU as floatingAnchorFromRect,DU as useAnchoredFloating}from"../../../chunks/app-DRQ7Aizm.js";

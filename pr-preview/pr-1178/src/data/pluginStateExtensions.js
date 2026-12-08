@@ -1,1 +1,0 @@
-export{fX as pluginPrefsExtension,pX as pluginUIStateExtension}from"../../chunks/app-DRQ7Aizm.js";

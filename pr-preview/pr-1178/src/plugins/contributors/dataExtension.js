@@ -1,1 +1,0 @@
-export{rY as contributorsDataExtension}from"../../../chunks/app-DRQ7Aizm.js";

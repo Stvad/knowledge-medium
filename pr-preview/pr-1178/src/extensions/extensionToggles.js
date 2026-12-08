@@ -1,1 +1,0 @@
-export{BN as extensionDisplayName,VN as extensionName,HN as userExtensionShellToggle,UN as userExtensionToggle}from"../../chunks/app-DRQ7Aizm.js";

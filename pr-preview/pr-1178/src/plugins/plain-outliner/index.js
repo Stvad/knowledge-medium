@@ -1,1 +1,0 @@
-export{vw as plainOutlinerPlugin}from"../../../chunks/app-DRQ7Aizm.js";

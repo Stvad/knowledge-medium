@@ -1,1 +1,0 @@
-export{K2 as kernelDataExtension}from"../../chunks/app-DRQ7Aizm.js";

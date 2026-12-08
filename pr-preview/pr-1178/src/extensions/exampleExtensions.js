@@ -1,1 +1,0 @@
-export{uM as exampleExtensions,dM as insertExampleExtensionsUnder}from"../../chunks/app-DRQ7Aizm.js";

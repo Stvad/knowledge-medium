@@ -1,1 +1,0 @@
-export{vP as BlockLoadingPlaceholder}from"../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{fM as resolveStructuralEditPolicy,pM as structuralEditPolicyForBlock}from"../../chunks/app-DRQ7Aizm.js";

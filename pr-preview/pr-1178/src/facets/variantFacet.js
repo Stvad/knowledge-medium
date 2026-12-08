@@ -1,1 +1,0 @@
-export{UR as defineVariant,WR as defineVariantFacet}from"../../chunks/app-DRQ7Aizm.js";

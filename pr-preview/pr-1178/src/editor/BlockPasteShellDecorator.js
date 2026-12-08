@@ -1,1 +1,0 @@
-export{SM as BlockPasteShellDecorator,CM as blockPasteShellDecorator}from"../../chunks/app-DRQ7Aizm.js";

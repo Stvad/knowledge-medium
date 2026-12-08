@@ -1,1 +1,0 @@
-export{Pnt as getOrCreatePropertiesPage,Fnt as propertiesPageBlockId,Int as propertiesPageSpec}from"../../chunks/app-DRQ7Aizm.js";

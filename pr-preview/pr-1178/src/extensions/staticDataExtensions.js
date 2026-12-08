@@ -1,1 +1,0 @@
-export{jW as staticDataExtensions}from"../../chunks/app-DRQ7Aizm.js";

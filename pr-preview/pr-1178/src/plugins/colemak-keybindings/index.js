@@ -1,1 +1,0 @@
-export{RS as COLEMAK_KEYBINDINGS_PLUGIN_ID,zS as colemakKeybindingsPlugin,BS as colemakMovementKeybindingOverrides}from"../../../chunks/app-DRQ7Aizm.js";

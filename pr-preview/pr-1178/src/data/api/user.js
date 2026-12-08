@@ -1,1 +1,0 @@
-export{Not as SYSTEM_AUTHOR_PREFIX,Pot as isSystemAuthor,Fot as systemAuthor}from"../../../chunks/app-DRQ7Aizm.js";

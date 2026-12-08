@@ -1,1 +1,0 @@
-export{iN as checkForAppUpdate,aN as registerServiceWorker}from"../chunks/app-DRQ7Aizm.js";

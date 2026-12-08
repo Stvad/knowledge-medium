@@ -1,1 +1,0 @@
-export{QJ as annotationMarginOpenProp}from"../../../chunks/app-DRQ7Aizm.js";

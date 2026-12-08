@@ -1,1 +1,0 @@
-export{_w as BreadcrumbList,mw as BreadcrumbRenderer,gw as Breadcrumbs,pw as PromotableBreadcrumbList,uw as breadcrumbRendererContribution,dw as breadcrumbsPlugin,hw as getBreadcrumbContentPreview,fw as usePromotableBreadcrumb}from"../../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{DB as MOBILE_BREAKPOINT_QUERY,OB as POINTER_COARSE_QUERY,kB as isMobileViewport,AB as isPointerCoarse}from"../../chunks/app-DRQ7Aizm.js";

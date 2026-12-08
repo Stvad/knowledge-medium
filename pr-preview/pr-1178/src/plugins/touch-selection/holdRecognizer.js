@@ -1,1 +1,0 @@
-export{ey as BLOCK_HOLD_GESTURE,ty as BLOCK_HOLD_RECOGNIZER_ID,ny as blockHoldRecognizer}from"../../../chunks/app-DRQ7Aizm.js";

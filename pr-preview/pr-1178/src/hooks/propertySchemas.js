@@ -1,1 +1,0 @@
-export{OU as usePropertySchemas}from"../../chunks/app-DRQ7Aizm.js";

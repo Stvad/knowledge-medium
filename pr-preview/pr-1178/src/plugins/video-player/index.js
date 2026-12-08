@@ -1,1 +1,0 @@
-export{Gx as videoPlayerPlugin}from"../../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{iz as BlockProperties}from"../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{TF as GESTURE_ACTIVE,EF as GESTURE_CANCEL,DF as GESTURE_IDLE,OF as TOUCH_HOLD_MS,kF as TOUCH_SLOP_PX,AF as continuousGestureRecognizersFacet,jF as createBlockGestureController,MF as enabledTouchAction,NF as suppressNextClick,PF as unionTouchAction,FF as useContinuousGestures}from"../../chunks/app-DRQ7Aizm.js";

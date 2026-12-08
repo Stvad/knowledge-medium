@@ -1,1 +1,0 @@
-export{pI as ExtensionRenderBoundary}from"../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{tV as blockAfterSubtreeRemoval,nV as blockIdsInOrderedSelectionRange,rV as commitSelectionRange,iV as extendSelection,aV as findBestSelectionAnchorIndex,oV as getBlocksInRange,sV as getLastVisibleDescendant,cV as getRootBlock,lV as insertInDocumentOrder,uV as nextVisibleBlock,dV as previousVisibleBlock,fV as validateSelectionHierarchy}from"../../chunks/app-DRQ7Aizm.js";

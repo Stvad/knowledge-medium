@@ -1,1 +1,0 @@
-export{Mv as wikilinkMarkdownExtension}from"../../../../../chunks/app-DRQ7Aizm.js";

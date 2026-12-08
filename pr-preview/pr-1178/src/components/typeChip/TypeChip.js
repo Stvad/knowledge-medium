@@ -1,1 +1,0 @@
-export{Lj as TypeChip}from"../../../chunks/app-DRQ7Aizm.js";

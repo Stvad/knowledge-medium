@@ -1,1 +1,0 @@
-export{Wk as EXTENSIONS_PAGE_TITLE,Gk as TUTORIAL_DEFAULT_TITLE,Kk as TUTORIAL_VIM_TITLE,xS as onboardingPlugin,Uk as seedTutorial}from"../../../chunks/app-DRQ7Aizm.js";

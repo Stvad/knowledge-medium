@@ -1,1 +1,0 @@
-export{fw as usePromotableBreadcrumb}from"../../../chunks/app-DRQ7Aizm.js";

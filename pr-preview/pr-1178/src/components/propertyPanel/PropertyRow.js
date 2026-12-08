@@ -1,1 +1,0 @@
-export{uz as PropertyRow}from"../../../chunks/app-DRQ7Aizm.js";

@@ -1,1 +1,0 @@
-export{G2 as ProcessorRunner}from"../../../chunks/app-DRQ7Aizm.js";

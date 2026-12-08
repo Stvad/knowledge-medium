@@ -1,1 +1,0 @@
-export{qA as SWIPE_QUICK_ACTIONS_GESTURE_ID,JA as SWIPE_TRIGGER_PX,YA as swipeRecognizer}from"../../../chunks/app-DRQ7Aizm.js";

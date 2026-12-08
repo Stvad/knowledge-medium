@@ -1,1 +1,0 @@
-export{gK as geoDataExtension}from"../../../chunks/app-DRQ7Aizm.js";

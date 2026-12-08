@@ -1,1 +1,0 @@
-export{Hy as richPastePlugin}from"../../../chunks/app-DRQ7Aizm.js";

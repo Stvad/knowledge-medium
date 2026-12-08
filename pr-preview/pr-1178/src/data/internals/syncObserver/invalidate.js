@@ -1,1 +1,0 @@
-export{P2 as applySyncInvalidation}from"../../../../chunks/app-DRQ7Aizm.js";

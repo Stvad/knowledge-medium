@@ -1,1 +1,0 @@
-export{FM as ExtensionPromptSurface,IM as extensionPromptsExtension}from"../../../chunks/app-DRQ7Aizm.js";
