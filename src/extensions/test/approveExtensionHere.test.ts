@@ -1,5 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {approveExtensionHere} from '@/extensions/approveExtensionHere.js'
+import {extensionsUnderReview} from '@/extensions/extensionsUnderReview.js'
 import type {Repo} from '@/data/repo'
 
 const approveExtension = vi.hoisted(() => vi.fn())
@@ -39,11 +40,39 @@ describe('approveExtensionHere', () => {
     confirmExtensionApproval.mockResolvedValue(false)
 
     expect(await approveExtensionHere(repo, 'ext', {...revision, ...variant})).toBe(false)
-    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', kind: variant.kind, source: 'SRC'})
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', source: 'SRC', approvedSource: undefined})
     expect(approveExtension).not.toHaveBeenCalled()
     expect(pinExtensionImports).not.toHaveBeenCalled()
     expect(tx).not.toHaveBeenCalled()
     expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('hands the review the source this device approved before, so it can show what changed', async () => {
+    lookupApproval.mockResolvedValue({status: 'approved', record: {approvedSource: 'OLD'}})
+    const repo = makeRepo(vi.fn().mockResolvedValue({content: 'SRC'}))
+    confirmExtensionApproval.mockResolvedValue(false)
+
+    await approveExtensionHere(repo, 'ext', {...revision, kind: 'update-available'})
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', source: 'SRC', approvedSource: 'OLD'})
+  })
+
+  // Surfaces that nag about the pending approval (the toast) step aside until the
+  // approval is written, and a second click meanwhile opens no second review.
+  it('holds the extension under review from the click to the approval write, refusing a second run', async () => {
+    const repo = makeRepo(vi.fn().mockResolvedValue({content: 'SRC'}))
+    let finishWrite!: () => void
+    approveExtension.mockReturnValue(new Promise<void>(resolve => { finishWrite = resolve }))
+
+    const first = approveExtensionHere(repo, 'ext', revision)
+    expect(extensionsUnderReview.has('ext')).toBe(true)
+    expect(await approveExtensionHere(repo, 'ext', revision)).toBe(false)
+    await vi.waitFor(() => expect(approveExtension).toHaveBeenCalled())
+    expect(extensionsUnderReview.has('ext')).toBe(true)
+
+    finishWrite()
+    expect(await first).toBe(true)
+    expect(extensionsUnderReview.has('ext')).toBe(false)
+    expect(confirmExtensionApproval).toHaveBeenCalledTimes(1)
   })
 
   it('fails closed (no load, no approve) when the approval store is unreadable', async () => {

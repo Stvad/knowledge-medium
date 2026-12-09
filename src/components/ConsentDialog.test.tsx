@@ -1,37 +1,50 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ConsentDialog, revealHiddenCharacters } from './ConsentDialog.tsx'
+import { ConsentDialog, textReview } from './ConsentDialog.tsx'
+import { revealHiddenCharacters } from './hiddenCharacters.ts'
 
 const confirmButton = () => screen.getByRole('button', {name: 'Approve'})
 
-const renderDialog = (reviewed?: string) => render(
+const renderDialog = (text?: string, {showLabel}: {showLabel?: string} = {}) => render(
   <ConsentDialog
     title="Approve?"
     description="Read it first."
     confirmLabel="Approve"
-    reviewed={reviewed}
+    review={text === undefined ? undefined : {...textReview(text), showLabel}}
     onConfirm={vi.fn()}
     onCancel={vi.fn()}
   />,
 )
 
-/** happy-dom does no layout, and the fit is judged as the box attaches, so the
- *  geometry of a long or short text has to exist before render. */
-const withGeometry = (geometry: {scrollHeight: number, clientHeight: number}, run: () => void) => {
-  const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(geometry.scrollHeight)
-  const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(geometry.clientHeight)
-  try {
-    run()
-  } finally {
-    scrollHeight.mockRestore()
-    clientHeight.mockRestore()
-  }
+/** happy-dom does no layout: the box's geometry is whatever this says, and a size
+ *  change reaches the dialog only through `resize()`, as a browser's ResizeObserver would. */
+let geometry = {scrollHeight: 0, clientHeight: 0}
+const observers = new Set<() => void>()
+const resize = (next: typeof geometry) => {
+  geometry = next
+  act(() => { for (const notify of observers) notify() })
 }
 
 describe('ConsentDialog', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  beforeEach(() => {
+    vi.useFakeTimers()
+    geometry = {scrollHeight: 0, clientHeight: 0}
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => geometry.scrollHeight)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => geometry.clientHeight)
+    vi.stubGlobal('ResizeObserver', class {
+      private readonly notify: () => void
+      constructor(callback: () => void) { this.notify = () => callback() }
+      observe() { observers.add(this.notify) }
+      disconnect() { observers.delete(this.notify) }
+    })
+  })
+  afterEach(() => {
+    observers.clear()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
 
   it('arms the confirm only after a delay, so a click already in flight cannot land on it', () => {
     renderDialog()
@@ -41,16 +54,15 @@ describe('ConsentDialog', () => {
   })
 
   it('arms the confirm only once the reviewed text has been scrolled to its end', () => {
-    withGeometry({scrollHeight: 5000, clientHeight: 200}, () => {
-      renderDialog('line\n'.repeat(500))
-      act(() => { vi.advanceTimersByTime(600) })
-      expect(confirmButton()).toBeDisabled()
+    renderDialog('line\n'.repeat(500))
+    resize({scrollHeight: 5000, clientHeight: 200})
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(confirmButton()).toBeDisabled()
 
-      const box = screen.getByTestId('consent-reviewed')
-      box.scrollTop = 4800
-      fireEvent.scroll(box)
-      expect(confirmButton()).toBeEnabled()
-    })
+    const box = screen.getByTestId('consent-reviewed')
+    box.scrollTop = 4800
+    fireEvent.scroll(box)
+    expect(confirmButton()).toBeEnabled()
   })
 
   it('shows the reviewed text whole, with a size summary', () => {
@@ -61,11 +73,35 @@ describe('ConsentDialog', () => {
   })
 
   it('arms for a reviewed text that fits without scrolling', () => {
-    withGeometry({scrollHeight: 40, clientHeight: 200}, () => {
-      renderDialog('short')
-      act(() => { vi.advanceTimersByTime(600) })
-      expect(confirmButton()).toBeEnabled()
-    })
+    renderDialog('short')
+    resize({scrollHeight: 40, clientHeight: 200})
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(confirmButton()).toBeEnabled()
+  })
+
+  it('judges fit only once laid out, and again when the review grows past the box', () => {
+    geometry = {scrollHeight: 40, clientHeight: 200}
+    renderDialog('short')
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(confirmButton()).toBeDisabled()
+
+    resize({scrollHeight: 40, clientHeight: 200})
+    expect(confirmButton()).toBeEnabled()
+    resize({scrollHeight: 2400, clientHeight: 200})
+    expect(confirmButton()).toBeDisabled()
+  })
+
+  it('arms without reading an optional review, which stays one click away', () => {
+    renderDialog('line\n'.repeat(500), {showLabel: 'Show code'})
+    resize({scrollHeight: 5000, clientHeight: 200})
+    act(() => { vi.advanceTimersByTime(600) })
+    expect(confirmButton()).toBeEnabled()
+    expect(screen.queryByTestId('consent-reviewed')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', {name: /Show code/}))
+    resize({scrollHeight: 5000, clientHeight: 200})
+    expect(screen.getByTestId('consent-reviewed')).toBeTruthy()
+    expect(confirmButton()).toBeEnabled()
   })
 })
 
