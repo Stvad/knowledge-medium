@@ -1,1 +1,0 @@
-export{GI as kernelPropertyUiExtension,KI as typesPropertyUi,qI as typesPropertyUiExtension}from"../../../chunks/app-KZAixYRx.js";

@@ -1,1 +1,0 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-KZAixYRx.js";

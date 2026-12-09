@@ -1,1 +1,0 @@
-export{Nx as updateIndicatorPlugin}from"../../../chunks/app-KZAixYRx.js";

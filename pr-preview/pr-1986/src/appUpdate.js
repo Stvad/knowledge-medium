@@ -1,1 +1,0 @@
-export{QL as appUpdate,$L as useAppUpdateAvailable}from"../chunks/app-KZAixYRx.js";
