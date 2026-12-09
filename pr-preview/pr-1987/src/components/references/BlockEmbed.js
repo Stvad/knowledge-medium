@@ -1,1 +1,1 @@
-export{VI as BlockEmbed}from"../../../chunks/app-bjy5p_YK.js";
+export{VI as BlockEmbed}from"../../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,1 @@
-export{Dv as extensionsOverridesPresetCore,Ov as extensionsOverridesProp,kv as extensionsPrefsType,Av as overridesCodec}from"../../../chunks/app-bjy5p_YK.js";
+export{Dv as extensionsOverridesPresetCore,Ov as extensionsOverridesProp,kv as extensionsPrefsType,Av as overridesCodec}from"../../../chunks/app-DVsYu6es.js";
