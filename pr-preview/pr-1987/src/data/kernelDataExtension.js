@@ -1,1 +1,0 @@
-export{mnt as kernelDataExtension}from"../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,0 @@
-export{ik as mobileBottomNavItemsFacet}from"../../../chunks/app-DVsYu6es.js";

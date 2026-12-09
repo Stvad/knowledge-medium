@@ -1,1 +1,0 @@
-export{GG as BlockProperties}from"../../chunks/app-DVsYu6es.js";

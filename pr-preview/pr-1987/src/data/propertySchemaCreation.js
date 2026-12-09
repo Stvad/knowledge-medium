@@ -1,1 +1,0 @@
-export{LX as adoptOrCreatePropertySchema}from"../../chunks/app-DVsYu6es.js";

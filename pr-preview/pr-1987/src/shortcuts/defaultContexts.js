@@ -1,1 +1,0 @@
-export{QB as defaultActionContextConfigs}from"../../chunks/app-DVsYu6es.js";

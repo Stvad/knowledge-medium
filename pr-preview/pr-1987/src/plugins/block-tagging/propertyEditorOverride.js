@@ -1,1 +1,0 @@
-export{rp as blockTagsConfigUi}from"../../../chunks/app-DVsYu6es.js";

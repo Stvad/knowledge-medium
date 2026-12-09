@@ -1,1 +1,0 @@
-export{SL as ExtensionPromptSurface,CL as extensionPromptsExtension}from"../../../chunks/app-DVsYu6es.js";

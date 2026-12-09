@@ -1,1 +1,0 @@
-export{IX as propertyShapeLabel}from"../../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,0 @@
-export{Urt as NAMES_IN_A_SENTENCE,Wrt as describeNames,Grt as firstFew}from"../../chunks/app-DVsYu6es.js";

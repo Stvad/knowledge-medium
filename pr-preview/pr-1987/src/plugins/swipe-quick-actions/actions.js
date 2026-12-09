@@ -1,1 +1,0 @@
-export{TI as DEFAULT_QUICK_ACTION_ITEMS,EI as SWIPE_RIGHT_BLOCK_ACTION_ID,DI as isQuickActionItem,OI as quickActionItemsFacet}from"../../../chunks/app-DVsYu6es.js";

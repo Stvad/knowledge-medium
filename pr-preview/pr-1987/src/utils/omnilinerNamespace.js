@@ -1,1 +1,0 @@
-export{GZ as omnilinerNamespace}from"../../chunks/app-DVsYu6es.js";

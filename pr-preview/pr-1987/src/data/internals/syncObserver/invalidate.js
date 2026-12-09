@@ -1,1 +1,0 @@
-export{K9 as applySyncInvalidation}from"../../../../chunks/app-DVsYu6es.js";

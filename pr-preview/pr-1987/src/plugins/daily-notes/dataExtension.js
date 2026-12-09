@@ -1,1 +1,0 @@
-export{B0 as dailyNotesDataExtension}from"../../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,0 @@
-export{Wc as MigrationGate}from"../../../chunks/app-DVsYu6es.js";

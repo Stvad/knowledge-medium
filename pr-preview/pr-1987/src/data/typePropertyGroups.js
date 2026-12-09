@@ -1,1 +1,0 @@
-export{gK as typePropertyGroups}from"../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,0 @@
-export{kpt as getOrCreateTypesPage,Apt as typesPageBlockId,jpt as typesPageSpec}from"../../chunks/app-DVsYu6es.js";

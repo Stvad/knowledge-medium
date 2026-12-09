@@ -1,1 +1,0 @@
-export{bR as ClientLocalSettings,xR as clientLocalSettings}from"../../chunks/app-DVsYu6es.js";

@@ -1,1 +1,0 @@
-export{YA as PendingInvitations}from"../../../chunks/app-DVsYu6es.js";

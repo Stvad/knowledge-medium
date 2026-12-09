@@ -1,1 +1,0 @@
-export{k8 as aliasDataExtension}from"../../../chunks/app-DVsYu6es.js";

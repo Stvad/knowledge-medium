@@ -1,1 +1,0 @@
-export{MX as usePropertySchemas}from"../../chunks/app-DVsYu6es.js";
