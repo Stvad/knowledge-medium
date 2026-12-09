@@ -1,1 +1,0 @@
-export{K0 as dailyNotesDataExtension}from"../../../chunks/app-2GINiA0P.js";

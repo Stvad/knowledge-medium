@@ -1,1 +1,0 @@
-export{op as blockTaggingDataExtension}from"../../../chunks/app-2GINiA0P.js";

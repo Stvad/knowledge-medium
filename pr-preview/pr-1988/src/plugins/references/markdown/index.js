@@ -1,1 +1,0 @@
-export{JS as referencesMarkdownExtension}from"../../../../chunks/app-2GINiA0P.js";

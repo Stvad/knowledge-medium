@@ -1,1 +1,0 @@
-export{F8 as aliasDataExtension}from"../../../chunks/app-2GINiA0P.js";

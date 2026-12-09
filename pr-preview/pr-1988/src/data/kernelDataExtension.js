@@ -1,1 +1,0 @@
-export{bnt as kernelDataExtension}from"../../chunks/app-2GINiA0P.js";

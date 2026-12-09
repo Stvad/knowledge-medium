@@ -1,1 +1,0 @@
-export{NL as confirmExtensionApproval}from"../../chunks/app-2GINiA0P.js";

@@ -1,1 +1,0 @@
-export{kL as approveExtensionHere}from"../../chunks/app-2GINiA0P.js";

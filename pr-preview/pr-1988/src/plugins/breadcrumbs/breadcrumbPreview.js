@@ -1,1 +1,0 @@
-export{fk as getBreadcrumbContentPreview}from"../../../chunks/app-2GINiA0P.js";

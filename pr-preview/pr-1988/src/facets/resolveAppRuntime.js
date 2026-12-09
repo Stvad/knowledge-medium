@@ -1,1 +1,0 @@
-export{kR as resolveAppRuntime,AR as resolveAppRuntimeSync}from"../../chunks/app-2GINiA0P.js";

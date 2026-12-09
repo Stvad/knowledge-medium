@@ -1,1 +1,0 @@
-export{Ij as RecentsList,Lj as RecentsPageBlockRenderer}from"../../../chunks/app-2GINiA0P.js";
