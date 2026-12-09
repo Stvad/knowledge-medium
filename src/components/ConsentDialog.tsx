@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { revealHiddenCharacters } from './hiddenCharacters.js'
+import { changeSummary, SourceReview, type ReviewedCode } from './SourceReview.js'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
@@ -16,19 +18,11 @@ const ARM_DELAY_MS = 500
 /** Slack for subpixel rounding when deciding the reviewed box is scrolled to its end. */
 const END_SLACK_PX = 2
 
-/** Characters that hide or reorder what a reader sees: controls (newline and tab are
- *  kept by the replacer), format characters (bidi controls, zero-width, tags), surrogates,
- *  private-use and unassigned code points, line/paragraph separators, and the invisible
- *  fillers and variation selectors that no general category covers. */
-// eslint-disable-next-line no-misleading-character-class -- variation selectors are matched on their own, deliberately
-const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u034F\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu
+export type Reviewed = string | ReviewedCode
 
-export const revealHiddenCharacters = (text: string): string =>
-  text.replace(HIDDEN_CHARACTERS, char => char === '\n' || char === '\t'
-    ? char
-    : `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`)
-
-const sizeSummary = (text: string): string => {
+const sizeSummary = (reviewed: Reviewed): string => {
+  if (typeof reviewed !== 'string' && reviewed.original !== undefined) return changeSummary(reviewed.original, reviewed.code)
+  const text = typeof reviewed === 'string' ? reviewed : reviewed.code
   const lines = text.split('\n').length
   return `${lines} ${lines === 1 ? 'line' : 'lines'} · ${text.length} characters`
 }
@@ -39,10 +33,13 @@ interface ConsentDialogProps {
   confirmLabel: string
   onConfirm: () => void
   onCancel: () => void
-  /** Text the user is consenting to (code, shared content). Shown whole, wrapped,
-   *  with hidden characters made visible; confirm stays disarmed until it has been
-   *  scrolled to its end, so nothing in it goes unseen. */
-  reviewed?: string
+  /** What the user is consenting to: text (shared content) or code, shown whole with
+   *  hidden characters made visible, or as a diff from code approved before. Confirm
+   *  stays disarmed until it has been scrolled to its end, so nothing in it goes unseen. */
+  reviewed?: Reviewed
+  /** Offer `reviewed` behind a toggle and arm without it: for a grant the user decides
+   *  on what it is, not on reading it (enabling a new extension). */
+  optionalReview?: boolean
   /** Context that is not itself consented to (e.g. the endpoint being paired). */
   children?: ReactNode
   contentClassName?: string
@@ -51,7 +48,7 @@ interface ConsentDialogProps {
 
 /** The one shape for a prompt whose confirm grants something: the confirm is armed
  *  only after a delay (a click already in flight can't land on it) and, when there
- *  is reviewed text, only once all of it has been on screen. */
+ *  is reviewed text the review is not optional for, only once all of it has been on screen. */
 export const ConsentDialog = ({
   title,
   description,
@@ -59,12 +56,14 @@ export const ConsentDialog = ({
   onConfirm,
   onCancel,
   reviewed,
+  optionalReview = false,
   children,
   contentClassName,
   hideOverlay,
 }: ConsentDialogProps) => {
   const [delayPassed, setDelayPassed] = useState(false)
-  const [reviewedToEnd, setReviewedToEnd] = useState(reviewed === undefined)
+  const [reviewedToEnd, setReviewedToEnd] = useState(reviewed === undefined || optionalReview)
+  const [reviewShown, setReviewShown] = useState(!optionalReview)
 
   useEffect(() => {
     const timer = setTimeout(() => setDelayPassed(true), ARM_DELAY_MS)
@@ -89,7 +88,12 @@ export const ConsentDialog = ({
         </DialogHeader>
         <DialogDescription>{description}</DialogDescription>
         {children}
-        {reviewed !== undefined && (
+        {reviewed !== undefined && !reviewShown && (
+          <Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => setReviewShown(true)}>
+            Show code ({sizeSummary(reviewed)})
+          </Button>
+        )}
+        {reviewed !== undefined && reviewShown && (
           <div className="min-w-0 space-y-1">
             <div
               // Checked as the box attaches (the dialog portal mounts after this component's
@@ -97,9 +101,12 @@ export const ConsentDialog = ({
               ref={checkReviewedToEnd}
               data-testid="consent-reviewed"
               onScroll={event => checkReviewedToEnd(event.currentTarget)}
-              className="max-h-[50vh] overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs"
+              className={cn(
+                'max-h-[50vh] overflow-auto rounded border text-xs',
+                typeof reviewed === 'string' && 'whitespace-pre-wrap break-all p-2 font-mono',
+              )}
             >
-              {revealHiddenCharacters(reviewed)}
+              {typeof reviewed === 'string' ? revealHiddenCharacters(reviewed) : <SourceReview {...reviewed}/>}
             </div>
             <p className="text-xs text-muted-foreground">
               {sizeSummary(reviewed)}{reviewedToEnd ? '' : ' · scroll to the end to continue'}

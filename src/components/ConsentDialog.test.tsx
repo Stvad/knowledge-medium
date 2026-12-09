@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ConsentDialog, revealHiddenCharacters } from './ConsentDialog.tsx'
+import { ConsentDialog, type Reviewed } from './ConsentDialog.tsx'
+import { revealHiddenCharacters } from './hiddenCharacters.ts'
 
 const confirmButton = () => screen.getByRole('button', {name: 'Approve'})
 
-const renderDialog = (reviewed?: string) => render(
+const renderDialog = (reviewed?: Reviewed, {optionalReview = false} = {}) => render(
   <ConsentDialog
     title="Approve?"
     description="Read it first."
     confirmLabel="Approve"
     reviewed={reviewed}
+    optionalReview={optionalReview}
     onConfirm={vi.fn()}
     onCancel={vi.fn()}
   />,
@@ -64,6 +66,19 @@ describe('ConsentDialog', () => {
     withGeometry({scrollHeight: 40, clientHeight: 200}, () => {
       renderDialog('short')
       act(() => { vi.advanceTimersByTime(600) })
+      expect(confirmButton()).toBeEnabled()
+    })
+  })
+
+  it('arms without reading an optional review, which stays one click away', () => {
+    withGeometry({scrollHeight: 5000, clientHeight: 200}, () => {
+      renderDialog('line\n'.repeat(500), {optionalReview: true})
+      act(() => { vi.advanceTimersByTime(600) })
+      expect(confirmButton()).toBeEnabled()
+      expect(screen.queryByTestId('consent-reviewed')).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', {name: /Show/}))
+      expect(screen.getByTestId('consent-reviewed')).toBeTruthy()
       expect(confirmButton()).toBeEnabled()
     })
   })

@@ -29,6 +29,7 @@ import {useEffect, useMemo, useRef} from 'react'
 import {useRepo} from '@/context/repo.js'
 import {dynamicImportPinInstruction, extensionApprovalAction, useExtensionApprovalStatuses} from '@/extensions/extensionApprovalStatus.js'
 import {approveExtensionHere} from '@/extensions/approveExtensionHere.js'
+import {useExtensionsUnderReview} from '@/extensions/extensionsUnderReview.js'
 import {
   extensionPromptDismissals,
   useExtensionPromptDismissals,
@@ -75,7 +76,8 @@ const showPromptToast = (repo: Repo, prompt: PendingExtensionPrompt): void => {
         // own dismissal — on success the runtime refresh clears the status and
         // the reconcile effect dismisses the toast; on failure it simply stays
         // put as the retry affordance (the error was already surfaced by
-        // approveExtensionHere).
+        // approveExtensionHere). While the review dialog is open the toast is
+        // hidden (see `underReview`) and comes back if the user declines.
         event?.preventDefault()
         void approveExtensionHere(repo, prompt.blockId, prompt).then((ok) => {
           if (!ok) return
@@ -101,14 +103,19 @@ export const ExtensionPromptSurface = () => {
   const repo = useRepo()
   const statuses = useExtensionApprovalStatuses()
   const dismissals = useExtensionPromptDismissals()
+  const underReview = useExtensionsUnderReview()
 
   // Every pending prompt, tagged with whether it's been dismissed.
   const pending = useMemo(
     () => pendingExtensionPrompts(statuses, dismissals),
     [statuses, dismissals],
   )
-  // Toasts are the loud nag — only the non-dismissed prompts get one.
-  const toasts = useMemo(() => pending.filter((p) => !p.dismissed), [pending])
+  // Toasts are the loud nag — only the non-dismissed prompts get one, and none
+  // while its review dialog is open (it would sit on top of the dialog).
+  const toasts = useMemo(
+    () => pending.filter((p) => !p.dismissed && !underReview.has(p.blockId)),
+    [pending, underReview],
+  )
 
   // Feed the status-chip diagnostic (which has no React context to reach the
   // per-provider approval store) the FULL set: a dismissed prompt still shows

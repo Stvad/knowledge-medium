@@ -39,11 +39,20 @@ describe('approveExtensionHere', () => {
     confirmExtensionApproval.mockResolvedValue(false)
 
     expect(await approveExtensionHere(repo, 'ext', {...revision, ...variant})).toBe(false)
-    expect(confirmExtensionApproval).toHaveBeenCalledWith({name: 'Ext', kind: variant.kind, source: 'SRC'})
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({blockId: 'ext', name: 'Ext', source: 'SRC', approvedSource: undefined})
     expect(approveExtension).not.toHaveBeenCalled()
     expect(pinExtensionImports).not.toHaveBeenCalled()
     expect(tx).not.toHaveBeenCalled()
     expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('hands the review the source this device approved before, so it can show what changed', async () => {
+    lookupApproval.mockResolvedValue({status: 'approved', record: {approvedSource: 'OLD'}})
+    const repo = makeRepo(vi.fn().mockResolvedValue({content: 'SRC'}))
+    confirmExtensionApproval.mockResolvedValue(false)
+
+    await approveExtensionHere(repo, 'ext', {...revision, kind: 'update-available'})
+    expect(confirmExtensionApproval).toHaveBeenCalledWith({blockId: 'ext', name: 'Ext', source: 'SRC', approvedSource: 'OLD'})
   })
 
   it('fails closed (no load, no approve) when the approval store is unreadable', async () => {

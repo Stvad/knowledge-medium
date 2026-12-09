@@ -17,7 +17,8 @@ export const approveExtensionHere = async (
 ): Promise<boolean> => {
   try {
     // A read failure may hide an existing pin.
-    if ((await lookupApproval(blockId)).status === 'unreadable') {
+    const approval = await lookupApproval(blockId)
+    if (approval.status === 'unreadable') {
       showError(
         `Couldn't enable "${name}" — couldn't read its approval state. Try again.`,
       )
@@ -34,7 +35,8 @@ export const approveExtensionHere = async (
       return false
     }
     if (block.content !== liveSource || await hashExtensionSource(liveSource) !== liveHash) return changed()
-    if (!await confirmExtensionApproval({name, kind, source: liveSource})) return false
+    const approvedSource = approval.status === 'approved' ? approval.record.approvedSource : undefined
+    if (!await confirmExtensionApproval({blockId, name, source: liveSource, approvedSource})) return false
     if (kind === 'imports-unpinned') {
       const {pinExtensionImports} = await import('@knowledge-medium/agent-cli/freezeExtensionImports')
       const pinned = await pinExtensionImports(liveSource)
