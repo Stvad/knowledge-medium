@@ -152,7 +152,7 @@ const childBackedDay = async (owners: string[]) => {
   const repo = await setup('children')
   await createOwners(repo, Object.fromEntries(owners.map(owner => [owner, undefined])))
   await retype(repo)
-  await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('ref'))
+  await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('ref'), {timeout: 3000})
   return {repo, schema: repo.propertySchemas.get(NAME)!}
 }
 

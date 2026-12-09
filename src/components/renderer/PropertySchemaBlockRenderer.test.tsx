@@ -388,7 +388,7 @@ describe('PropertySchemaContentRenderer read-only for code-owned seeds', () => {
     configInput.focus()
     await user.keyboard('page{Enter}')
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(repo.block('user-ref-schema').peek()?.properties['property-schema:config'])
         .toEqual({targetTypes: ['page']})
     })
