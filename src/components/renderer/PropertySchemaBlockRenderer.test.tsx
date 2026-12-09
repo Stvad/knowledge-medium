@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { ChangeScope, codecs, type AnyValuePresetCore } from '@/data/api'
 import { definitionSeedsFacet, valuePresetCoresFacet } from '@/data/facets'
+import { queueDefinitionChange } from '@/data/propertyDefinitionFanout'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -374,6 +375,9 @@ describe('PropertySchemaContentRenderer read-only for code-owned seeds', () => {
     const configInput = screen.getByPlaceholderText('Add a block type…')
     configInput.focus()
     await user.keyboard('page{Enter}')
+    // A keystroke that reached `writeConfig` has queued its change by now, so
+    // this resolves only once any such write has committed.
+    await queueDefinitionChange(async () => {})
 
     expect(txSpy).not.toHaveBeenCalled()
   })
