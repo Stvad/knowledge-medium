@@ -1,1 +1,1 @@
-export{kj as DEFAULT_THEME_ID_DARK,Aj as DEFAULT_THEME_ID_LIGHT,mj as defaultThemeContributions,pj as defaultThemesPlugin}from"../../../chunks/app-JXpMzpSD.js";
+export{kj as DEFAULT_THEME_ID_DARK,Aj as DEFAULT_THEME_ID_LIGHT,mj as defaultThemeContributions,pj as defaultThemesPlugin}from"../../../chunks/app-F-4Kgo3l.js";
