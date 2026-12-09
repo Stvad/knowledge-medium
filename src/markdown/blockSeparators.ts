@@ -52,7 +52,7 @@ const isSerializerBreak = (node: Child, before: Child | undefined, after: Child 
  *  so there is no authored boundary here to read and the break goes. Accepted
  *  rather than guessed at: the question is ill-posed, and the cost is one
  *  blank line above a footnote list. */
-export const blankLinesBetween = (before: Child | undefined, after: Child | undefined) => {
+const blankLinesBetween = (before: Child | undefined, after: Child | undefined) => {
   const from = sourceLinesOf(before)
   const to = sourceLinesOf(after)
 

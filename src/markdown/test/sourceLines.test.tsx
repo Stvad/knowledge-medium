@@ -52,6 +52,14 @@ describe('rehypeDrawSourceLines', () => {
     expect(render('a[^1]\n\n[^1]: note\n\n')).toMatch(/<\/section>\n\n$/)
   })
 
+  // A link definition renders nothing, but it is no blank line either.
+  it('draws only blank lines, not lines that render nothing', () => {
+    expect(render('text\n\n[id]: https://example.com')).toBe('<p>text</p>\n')
+    expect(render('text\n\n[a]: https://a.example\n[b]: https://b.example')).toBe('<p>text</p>\n')
+    expect(render('a\n\n[id]: https://example.com\n\nb')).toBe('<p>a</p>\n\n<p>b</p>')
+    expect(render('[id]: https://example.com\n\n')).toBe('\n\n')
+  })
+
   it('does not count lines a node already holds', () => {
     // An unclosed fence runs to the end of the content, so its trailing lines
     // are its own; a closed one leaves them to the edge.
