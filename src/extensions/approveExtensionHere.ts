@@ -9,11 +9,26 @@ import {
 import type {Repo} from '@/data/repo'
 import {showError} from '@/utils/toast.js'
 import {confirmExtensionApproval} from './confirmExtensionApproval.js'
+import {extensionsUnderReview} from './extensionsUnderReview.js'
 
-export const approveExtensionHere = async (
+type Revision = Pick<ExtensionApprovalStatus, 'name' | 'kind' | 'liveSource' | 'liveHash'>
+
+/** One approval per extension at a time: a second click while one runs (a double click
+ *  lands before the dialog opens) does nothing. */
+export const approveExtensionHere = async (repo: Repo, blockId: string, revision: Revision): Promise<boolean> => {
+  if (extensionsUnderReview.has(blockId)) return false
+  extensionsUnderReview.add(blockId)
+  try {
+    return await reviewAndApprove(repo, blockId, revision)
+  } finally {
+    extensionsUnderReview.delete(blockId)
+  }
+}
+
+const reviewAndApprove = async (
   repo: Repo,
   blockId: string,
-  {name, kind, liveSource, liveHash}: Pick<ExtensionApprovalStatus, 'name' | 'kind' | 'liveSource' | 'liveHash'>,
+  {name, kind, liveSource, liveHash}: Revision,
 ): Promise<boolean> => {
   try {
     // A read failure may hide an existing pin.
@@ -36,7 +51,7 @@ export const approveExtensionHere = async (
     }
     if (block.content !== liveSource || await hashExtensionSource(liveSource) !== liveHash) return changed()
     const approvedSource = approval.status === 'approved' ? approval.record.approvedSource : undefined
-    if (!await confirmExtensionApproval({blockId, name, source: liveSource, approvedSource})) return false
+    if (!await confirmExtensionApproval({name, source: liveSource, approvedSource})) return false
     if (kind === 'imports-unpinned') {
       const {pinExtensionImports} = await import('@knowledge-medium/agent-cli/freezeExtensionImports')
       const pinned = await pinExtensionImports(liveSource)

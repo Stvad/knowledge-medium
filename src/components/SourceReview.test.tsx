@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { changeSummary, SourceReview } from './SourceReview.tsx'
+import { changeCount, SourceReview } from './SourceReview.tsx'
 
 describe('SourceReview', () => {
   it('makes hidden characters in the code visible', () => {
@@ -18,9 +18,16 @@ describe('SourceReview', () => {
   })
 })
 
-describe('changeSummary', () => {
+describe('changeCount', () => {
   it('counts the separate places that changed', () => {
-    expect(changeSummary('a\nb\nc\nd\ne', 'a\nB\nc\nd\ne\nf')).toMatch(/^2 changes /)
-    expect(changeSummary('a\nc', 'a\nb\nc')).toMatch(/^1 change /)
+    expect(changeCount('a\nb\nc\nd\ne', 'a\nB\nc\nd\ne\nf')).toBe(2)
+    expect(changeCount('a\nc', 'a\nb\nc')).toBe(1)
+  })
+
+  it('stays quick on a full rewrite of a large source', () => {
+    const source = (tag: string) => Array.from({length: 3000}, (_, i) => `const ${tag}${i} = compute(${i}, '${tag.repeat(20)}')`).join('\n')
+    const started = performance.now()
+    expect(changeCount(source('a'), source('b'))).toBeGreaterThan(0)
+    expect(performance.now() - started).toBeLessThan(2000)
   })
 })

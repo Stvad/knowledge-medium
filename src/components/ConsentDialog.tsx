@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { revealHiddenCharacters } from './hiddenCharacters.js'
-import { changeSummary, SourceReview, type ReviewedCode } from './SourceReview.js'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
@@ -18,13 +17,53 @@ const ARM_DELAY_MS = 500
 /** Slack for subpixel rounding when deciding the reviewed box is scrolled to its end. */
 const END_SLACK_PX = 2
 
-export type Reviewed = string | ReviewedCode
+/** What the user is consenting to, shown in a scroll box under the description. */
+export interface Review {
+  content: ReactNode
+  /** Its size, e.g. "120 lines · 4000 characters". */
+  summary: string
+  /** Offer the review behind a button with this label and arm without it: for a grant
+   *  the user decides on what it is, not on reading it. */
+  showLabel?: string
+}
 
-const sizeSummary = (reviewed: Reviewed): string => {
-  if (typeof reviewed !== 'string' && reviewed.original !== undefined) return changeSummary(reviewed.original, reviewed.code)
-  const text = typeof reviewed === 'string' ? reviewed : reviewed.code
+/** Text shown whole and wrapped, with hidden characters made visible. */
+export const textReview = (text: string): Review => {
   const lines = text.split('\n').length
-  return `${lines} ${lines === 1 ? 'line' : 'lines'} · ${text.length} characters`
+  return {
+    content: <div className="whitespace-pre-wrap break-all p-2 font-mono">{revealHiddenCharacters(text)}</div>,
+    summary: `${lines} ${lines === 1 ? 'line' : 'lines'} · ${text.length} characters`,
+  }
+}
+
+const atEnd = (box: HTMLElement): boolean => box.scrollTop + box.clientHeight >= box.scrollHeight - END_SLACK_PX
+
+/** Whether the review has been on screen whole. Scrolling to the end latches; fitting
+ *  without scrolling does not, because content that lays itself out late (an editor
+ *  that measures after mounting) can fit at first and grow past the box. So fit is
+ *  judged on every size change, never as the box attaches. */
+const useSeenToEnd = (required: boolean) => {
+  const [scrolledToEnd, setScrolledToEnd] = useState(false)
+  const [fits, setFits] = useState(false)
+  const observer = useRef<ResizeObserver | null>(null)
+
+  const attach = useCallback((box: HTMLDivElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    if (!box) return
+    const judge = () => setFits(box.scrollHeight <= box.clientHeight + END_SLACK_PX)
+    observer.current = new ResizeObserver(judge)
+    observer.current.observe(box)
+    if (box.firstElementChild) observer.current.observe(box.firstElementChild)
+  }, [])
+
+  useEffect(() => () => observer.current?.disconnect(), [])
+
+  return {
+    seen: !required || scrolledToEnd || fits,
+    attach,
+    onScroll: (box: HTMLElement) => { if (atEnd(box)) setScrolledToEnd(true) },
+  }
 }
 
 interface ConsentDialogProps {
@@ -33,13 +72,9 @@ interface ConsentDialogProps {
   confirmLabel: string
   onConfirm: () => void
   onCancel: () => void
-  /** What the user is consenting to: text (shared content) or code, shown whole with
-   *  hidden characters made visible, or as a diff from code approved before. Confirm
-   *  stays disarmed until it has been scrolled to its end, so nothing in it goes unseen. */
-  reviewed?: Reviewed
-  /** Offer `reviewed` behind a toggle and arm without it: for a grant the user decides
-   *  on what it is, not on reading it (enabling a new extension). */
-  optionalReview?: boolean
+  /** Unless it has a `showLabel`, confirm stays disarmed until all of it has been on
+   *  screen, so nothing in it goes unseen. */
+  review?: Review
   /** Context that is not itself consented to (e.g. the endpoint being paired). */
   children?: ReactNode
   contentClassName?: string
@@ -47,31 +82,26 @@ interface ConsentDialogProps {
 }
 
 /** The one shape for a prompt whose confirm grants something: the confirm is armed
- *  only after a delay (a click already in flight can't land on it) and, when there
- *  is reviewed text the review is not optional for, only once all of it has been on screen. */
+ *  only after a delay (a click already in flight can't land on it) and, when there is
+ *  a required review, only once all of it has been on screen. */
 export const ConsentDialog = ({
   title,
   description,
   confirmLabel,
   onConfirm,
   onCancel,
-  reviewed,
-  optionalReview = false,
+  review,
   children,
   contentClassName,
   hideOverlay,
 }: ConsentDialogProps) => {
   const [delayPassed, setDelayPassed] = useState(false)
-  const [reviewedToEnd, setReviewedToEnd] = useState(reviewed === undefined || optionalReview)
-  const [reviewShown, setReviewShown] = useState(!optionalReview)
+  const [reviewShown, setReviewShown] = useState(review?.showLabel === undefined)
+  const {seen, attach, onScroll} = useSeenToEnd(review !== undefined && review.showLabel === undefined)
 
   useEffect(() => {
     const timer = setTimeout(() => setDelayPassed(true), ARM_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [])
-
-  const checkReviewedToEnd = useCallback((box: HTMLElement | null) => {
-    if (box && box.scrollTop + box.clientHeight >= box.scrollHeight - END_SLACK_PX) setReviewedToEnd(true)
   }, [])
 
   return (
@@ -88,34 +118,30 @@ export const ConsentDialog = ({
         </DialogHeader>
         <DialogDescription>{description}</DialogDescription>
         {children}
-        {reviewed !== undefined && !reviewShown && (
+        {review && !reviewShown && (
           <Button type="button" variant="link" className="h-auto self-start p-0" onClick={() => setReviewShown(true)}>
-            Show code ({sizeSummary(reviewed)})
+            {review.showLabel} ({review.summary})
           </Button>
         )}
-        {reviewed !== undefined && reviewShown && (
+        {review && reviewShown && (
           <div className="min-w-0 space-y-1">
             <div
-              // Checked as the box attaches (the dialog portal mounts after this component's
-              // effects): a text short enough to fit has been seen whole without scrolling.
-              ref={checkReviewedToEnd}
+              ref={attach}
               data-testid="consent-reviewed"
-              onScroll={event => checkReviewedToEnd(event.currentTarget)}
-              className={cn(
-                'max-h-[50vh] overflow-auto rounded border text-xs',
-                typeof reviewed === 'string' && 'whitespace-pre-wrap break-all p-2 font-mono',
-              )}
+              onScroll={event => onScroll(event.currentTarget)}
+              className="max-h-[50vh] overflow-auto rounded border text-xs"
             >
-              {typeof reviewed === 'string' ? revealHiddenCharacters(reviewed) : <SourceReview {...reviewed}/>}
+              {/* One child, so its size changes are what the fit judgement observes. */}
+              <div>{review.content}</div>
             </div>
             <p className="text-xs text-muted-foreground">
-              {sizeSummary(reviewed)}{reviewedToEnd ? '' : ' · scroll to the end to continue'}
+              {review.summary}{seen ? '' : ' · scroll to the end to continue'}
             </p>
           </div>
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button type="button" disabled={!delayPassed || !reviewedToEnd} onClick={onConfirm}>{confirmLabel}</Button>
+          <Button type="button" disabled={!delayPassed || !seen} onClick={onConfirm}>{confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

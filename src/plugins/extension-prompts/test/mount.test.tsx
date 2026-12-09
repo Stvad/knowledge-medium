@@ -16,7 +16,7 @@ import {
   ExtensionApprovalStatusProvider,
   ExtensionApprovalStatusStore,
 } from '@/extensions/extensionApprovalStatus.js'
-import {markUnderReview} from '@/extensions/extensionsUnderReview.js'
+import {extensionsUnderReview} from '@/extensions/extensionsUnderReview.js'
 import {extensionPromptDismissals} from '../dismissals.js'
 import {ExtensionPromptSurface} from '../index.js'
 import {extensionPromptStore} from '../store.js'
@@ -230,19 +230,18 @@ describe('ExtensionPromptSurface', () => {
     ).toHaveLength(1)
   })
 
-  it('hides an extension’s toast while its review dialog is open, and brings it back when declined', async () => {
+  it('hides an extension’s toast while its approval runs, and brings it back if that fails', async () => {
     const store = new ExtensionApprovalStatusStore()
     store.report('matrix', {kind: 'needs-approval', name: 'Matrix', liveSource: 'SRC', liveHash: 'hm'})
     store.report('readwise', {kind: 'needs-approval', name: 'Readwise', liveSource: 'SRC', liveHash: 'hr'})
     renderSurface(store)
     await waitFor(() => expect(showInfo).toHaveBeenCalledTimes(2))
 
-    let release!: () => void
-    act(() => { release = markUnderReview('matrix') })
+    act(() => extensionsUnderReview.add('matrix'))
     await waitFor(() => expect(dismissToast).toHaveBeenCalledWith('ext-approval:matrix'))
     expect(dismissToast).not.toHaveBeenCalledWith('ext-approval:readwise')
 
-    act(() => release())
+    act(() => extensionsUnderReview.delete('matrix'))
     await waitFor(() =>
       expect(showInfo.mock.calls.filter((c) => c[1]?.id === 'ext-approval:matrix')).toHaveLength(2),
     )

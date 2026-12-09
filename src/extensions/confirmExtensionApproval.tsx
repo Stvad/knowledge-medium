@@ -1,17 +1,34 @@
-import {ConsentDialog} from '@/components/ConsentDialog.js'
+import {useMemo} from 'react'
+import {ConsentDialog, type Review} from '@/components/ConsentDialog.js'
+import {changeCount, SourceReview} from '@/components/SourceReview.js'
 import {openDialog, type DialogContextProps} from '@/utils/dialogs.js'
-import {markUnderReview} from './extensionsUnderReview.js'
 
 interface ApprovalReview {
-  blockId: string
   name: string
   source: string
   /** The source this device approved before, if any. */
   approvedSource: string | undefined
 }
 
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+/** A change to code approved here must be read, as a diff. Code never approved here is
+ *  the user's call on what it is: its source is one click away, not required reading. */
+const approvalReview = (source: string, approvedSource: string | undefined): Review =>
+  approvedSource !== undefined && approvedSource !== source
+    ? {
+      content: <SourceReview code={source} original={approvedSource}/>,
+      summary: `${plural(changeCount(approvedSource, source), 'change')} since your approval · unchanged lines collapsed`,
+    }
+    : {
+      content: <SourceReview code={source}/>,
+      summary: `${plural(source.split('\n').length, 'line')} · ${source.length} characters`,
+      showLabel: 'Show code',
+    }
+
 const ConfirmExtensionApprovalDialog = ({resolve, cancel, name, source, approvedSource}: DialogContextProps<true> & ApprovalReview) => {
-  const isUpdate = approvedSource !== undefined && approvedSource !== source
+  const review = useMemo(() => approvalReview(source, approvedSource), [source, approvedSource])
+  const isUpdate = review.showLabel === undefined
   return (
     <ConsentDialog
       contentClassName="max-w-3xl"
@@ -21,8 +38,7 @@ const ConfirmExtensionApprovalDialog = ({resolve, cancel, name, source, approved
         so approve it only if you wrote it or trust whoever did.
         {isUpdate && ' Below is what changed since you approved it here.'}
       </>}
-      reviewed={isUpdate ? {code: source, original: approvedSource} : {code: source}}
-      optionalReview={!isUpdate}
+      review={review}
       confirmLabel={isUpdate ? 'Approve update' : 'Approve'}
       onConfirm={() => resolve(true)}
       onCancel={cancel}
@@ -30,15 +46,6 @@ const ConfirmExtensionApprovalDialog = ({resolve, cancel, name, source, approved
   )
 }
 
-/** The source is synced, so the click that asked for approval is not consent to run
- *  it. A change to code approved here must be read: the user approves only after being
- *  shown all of it, as a diff. Code never approved here is the user's call on what it
- *  is, so its source is one click away but not required reading. */
-export const confirmExtensionApproval = async (review: ApprovalReview): Promise<boolean> => {
-  const release = markUnderReview(review.blockId)
-  try {
-    return await openDialog(ConfirmExtensionApprovalDialog, review) === true
-  } finally {
-    release()
-  }
-}
+/** The source is synced, so the click that asked for approval is not consent to run it. */
+export const confirmExtensionApproval = async (review: ApprovalReview): Promise<boolean> =>
+  await openDialog(ConfirmExtensionApprovalDialog, review) === true
