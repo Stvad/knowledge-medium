@@ -1,0 +1,1 @@
+export{XI as TypeChip}from"../../../chunks/app-BHvvt_NG.js";

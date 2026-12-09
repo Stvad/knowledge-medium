@@ -1,0 +1,1 @@
+export{AG as defineVariant,jG as defineVariantFacet}from"../../chunks/app-BHvvt_NG.js";

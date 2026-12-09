@@ -1,0 +1,1 @@
+export{l1 as htmlDocumentTypeSeed}from"../../../chunks/app-BHvvt_NG.js";

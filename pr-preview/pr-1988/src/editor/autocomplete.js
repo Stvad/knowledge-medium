@@ -1,0 +1,1 @@
+export{yL as editorAutocompleteExtension}from"../../chunks/app-BHvvt_NG.js";

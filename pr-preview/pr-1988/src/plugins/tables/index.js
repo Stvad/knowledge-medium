@@ -1,0 +1,1 @@
+export{vo as tablesPlugin}from"../../../chunks/app-BHvvt_NG.js";

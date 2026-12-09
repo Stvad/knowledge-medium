@@ -1,0 +1,1 @@
+export{xm as resolveDailyPage}from"../../../chunks/app-BHvvt_NG.js";

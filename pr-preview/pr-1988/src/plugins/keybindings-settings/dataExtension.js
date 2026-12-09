@@ -1,0 +1,1 @@
+export{Fr as keybindingsSettingsDataExtension}from"../../../chunks/app-BHvvt_NG.js";

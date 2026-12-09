@@ -1,0 +1,1 @@
+export{Fpt as getOrCreateTypesPage,Ipt as typesPageBlockId,Lpt as typesPageSpec}from"../../chunks/app-BHvvt_NG.js";

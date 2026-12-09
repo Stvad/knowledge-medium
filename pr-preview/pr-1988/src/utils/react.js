@@ -1,0 +1,1 @@
+export{FH as useIsMobile,IH as usePointerCoarse}from"../../chunks/app-BHvvt_NG.js";

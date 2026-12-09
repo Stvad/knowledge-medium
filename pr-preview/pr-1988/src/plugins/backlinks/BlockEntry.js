@@ -1,0 +1,1 @@
+export{pS as LazyBlockEntry}from"../../../chunks/app-BHvvt_NG.js";

@@ -1,0 +1,1 @@
+export{TW as ExtensionRenderBoundary}from"../../chunks/app-BHvvt_NG.js";

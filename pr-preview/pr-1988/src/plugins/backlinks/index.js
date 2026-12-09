@@ -1,0 +1,1 @@
+export{qx as backlinksPlugin}from"../../../chunks/app-BHvvt_NG.js";

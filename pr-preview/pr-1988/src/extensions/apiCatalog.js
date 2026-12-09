@@ -1,0 +1,1 @@
+export{Tv as extensionApiCatalog,Ev as extensionApiRuntimeExports}from"../../chunks/app-BHvvt_NG.js";

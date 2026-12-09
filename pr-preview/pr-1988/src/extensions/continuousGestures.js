@@ -1,0 +1,1 @@
+export{$V as GESTURE_ACTIVE,eH as GESTURE_CANCEL,tH as GESTURE_IDLE,nH as NO_BLOCK_GESTURES_ATTRIBUTE,rH as TOUCH_HOLD_MS,iH as TOUCH_SLOP_PX,aH as allowsBlockGestures,oH as continuousGestureRecognizersFacet,sH as createBlockGestureController,cH as enabledTouchAction,lH as suppressNextClick,uH as unionTouchAction,dH as useContinuousGestures}from"../../chunks/app-BHvvt_NG.js";

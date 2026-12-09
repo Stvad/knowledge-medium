@@ -1,0 +1,1 @@
+export{JV as ConfirmBulkDeleteDialog}from"../../chunks/app-BHvvt_NG.js";

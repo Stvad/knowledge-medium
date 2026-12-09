@@ -1,0 +1,1 @@
+export{gw as attachmentsPlugin}from"../../../chunks/app-BHvvt_NG.js";

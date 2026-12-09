@@ -1,0 +1,1 @@
+export{ZI as chipStyle}from"../../../chunks/app-BHvvt_NG.js";

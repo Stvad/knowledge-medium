@@ -1,0 +1,1 @@
+export{jx as blockInfoPlugin}from"../../../chunks/app-BHvvt_NG.js";

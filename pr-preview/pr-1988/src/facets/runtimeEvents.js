@@ -1,0 +1,1 @@
+export{KX as appRuntimeUpdateEvent,qX as refreshAppRuntime}from"../../chunks/app-BHvvt_NG.js";

@@ -1,0 +1,1 @@
+export{sa as interactionMetricsPlugin}from"../../../chunks/app-BHvvt_NG.js";

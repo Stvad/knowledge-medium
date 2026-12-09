@@ -1,0 +1,1 @@
+export{J$ as preferredSpanReplacement}from"../../../chunks/app-BHvvt_NG.js";

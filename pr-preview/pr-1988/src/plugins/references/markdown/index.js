@@ -1,0 +1,1 @@
+export{JS as referencesMarkdownExtension}from"../../../../chunks/app-BHvvt_NG.js";

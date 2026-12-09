@@ -1,0 +1,1 @@
+export{pw as richPasteDecisionContribution}from"../../../chunks/app-BHvvt_NG.js";

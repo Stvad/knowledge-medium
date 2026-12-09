@@ -1,0 +1,1 @@
+export{ML as confirmExtensionApproval}from"../../chunks/app-BHvvt_NG.js";

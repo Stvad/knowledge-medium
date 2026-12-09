@@ -1,0 +1,1 @@
+export{RQ as tablesDataExtension}from"../../../chunks/app-BHvvt_NG.js";

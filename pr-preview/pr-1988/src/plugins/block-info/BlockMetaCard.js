@@ -1,0 +1,1 @@
+export{Mx as BlockMetaCard}from"../../../chunks/app-BHvvt_NG.js";

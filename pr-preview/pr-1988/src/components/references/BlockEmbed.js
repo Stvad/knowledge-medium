@@ -1,0 +1,1 @@
+export{VI as BlockEmbed}from"../../../chunks/app-BHvvt_NG.js";

@@ -1,0 +1,1 @@
+export{Vpt as aliasSeatNamespacesInTx,Hpt as resolveAliasSeatNamespaces}from"../../chunks/app-BHvvt_NG.js";

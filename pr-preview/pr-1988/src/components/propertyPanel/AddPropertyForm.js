@@ -1,0 +1,1 @@
+export{OK as AddPropertyForm}from"../../../chunks/app-BHvvt_NG.js";

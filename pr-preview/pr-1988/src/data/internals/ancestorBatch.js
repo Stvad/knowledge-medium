@@ -1,0 +1,1 @@
+export{alt as ancestorWalk}from"../../../chunks/app-BHvvt_NG.js";
