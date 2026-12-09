@@ -1,7 +1,8 @@
-import type { ElementContent, Nodes, Root, RootContent } from 'hast'
+import type { ElementContent, Nodes, Root, RootContent, Text } from 'hast'
 import { visit } from 'unist-util-visit'
+import { sourceLinesOf } from '@/markdown/sourceSpan.js'
 
-type Child = RootContent | ElementContent
+export type Child = RootContent | ElementContent
 
 /** Tags `mdast-util-to-hast` can emit as a container's BLOCK children — the
  *  only positions where it pretty-prints, and so the test for whether a break
@@ -11,7 +12,7 @@ type Child = RootContent | ElementContent
  *  stray blank line is cosmetic and a deletion is not. */
 const BLOCK_TAGS = new Set([
   'blockquote', 'div', 'dl', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'hr', 'li', 'ol', 'p', 'pre', 'table', 'ul',
+  'hr', 'li', 'ol', 'p', 'pre', 'section', 'table', 'ul',
 ])
 
 const RAW_TAG = /^\s*<\/?([a-z][a-z0-9-]*)/i
@@ -28,9 +29,7 @@ const isBlockRaw = (value: string) => {
 }
 
 const isBlock = (node: Child | undefined) =>
-  node?.type === 'raw'
-    ? isBlockRaw(node.value)
-    : node?.type === 'element' && BLOCK_TAGS.has(node.tagName)
+  node?.type === 'raw' ? isBlockRaw(node.value) : drawsAsBlockBox(node)
 
 /** A line break the serializer inserted between block children.
  *
@@ -40,28 +39,12 @@ const isBlock = (node: Child | undefined) =>
  *  line. They also say directly what makes a break the serializer's: authored
  *  whitespace carries a position, and a plugin's own synthesized whitespace is
  *  a space rather than a break. */
-const isSerializerBreak = (node: Child, before: Child | undefined, after: Child | undefined) =>
+const isSerializerBreak = (node: Child, before: Child | undefined, after: Child | undefined): node is Text =>
   node.type === 'text' && !node.position &&
   node.value.trim() === '' && node.value.includes('\n') &&
   (isBlock(before) || isBlock(after))
 
-/** The source lines a node covers — its own span, or its descendants' when
- *  the node itself was generated around authored content (mdast-to-hast wraps
- *  footnote definitions in a `<section>` of its own making). */
-const spanOf = (node: Child | undefined): {start: number, end: number} | undefined => {
-  if (!node) return undefined
-  if (node.position) return {start: node.position.start.line, end: node.position.end.line}
-
-  const spans = 'children' in node
-    ? node.children.map(spanOf).filter(span => span !== undefined)
-    : []
-
-  return spans.length === 0
-    ? undefined
-    : {start: Math.min(...spans.map(s => s.start)), end: Math.max(...spans.map(s => s.end))}
-}
-
-/** Whether the source had a blank line between these two nodes. Nodes with no
+/** How many blank lines the source had between these two nodes. Nodes with no
  *  span anywhere beneath them are wholly synthesized and report none.
  *
  *  A node the serializer MOVED reports a span from before its new neighbour
@@ -69,20 +52,40 @@ const spanOf = (node: Child | undefined): {start: number, end: number} | undefin
  *  so there is no authored boundary here to read and the break goes. Accepted
  *  rather than guessed at: the question is ill-posed, and the cost is one
  *  blank line above a footnote list. */
-const blankLineBetween = (before: Child | undefined, after: Child | undefined) => {
-  const from = spanOf(before)
-  const to = spanOf(after)
+const blankLinesBetween = (before: Child | undefined, after: Child | undefined) => {
+  const from = sourceLinesOf(before)
+  const to = sourceLinesOf(after)
 
-  return from !== undefined && to !== undefined && to.start - from.end > 1
+  return from === undefined || to === undefined ? 0 : Math.max(0, to.start - from.end - 1)
 }
 
-const keptChildren = <T extends Child>(children: T[]): T[] =>
-  children.filter((child, index) => {
+/** Whether the node draws as a block box, rather than in a line of text. Raw
+ *  HTML is never parsed into elements here, so it draws as its own text. */
+export const drawsAsBlockBox = (node: Child | undefined) =>
+  node?.type === 'element' && BLOCK_TAGS.has(node.tagName)
+
+type BreaksFor = (before: Child | undefined, after: Child | undefined) => number
+
+const resizedChildren = <T extends Child>(children: T[], breaksFor: BreaksFor): T[] =>
+  children.flatMap((child, index) => {
     const before = children[index - 1]
     const after = children[index + 1]
+    if (!isSerializerBreak(child, before, after)) return [child]
 
-    return !isSerializerBreak(child, before, after) || blankLineBetween(before, after)
+    const count = breaksFor(before, after)
+    return count === 0 ? [] : [{...child, value: '\n'.repeat(count)}]
   })
+
+/** Rewrites every serializer break to `breaksFor(before, after)` newlines,
+ *  dropping it at 0. The one walk both the trim and a block surface's line
+ *  drawing size breaks with, so both read the same breaks as the serializer's. */
+export const resizeSerializerBreaks = (tree: Root, breaksFor: BreaksFor) => {
+  visit(tree, (node: Nodes) => {
+    if (node.type === 'root' || node.type === 'element') {
+      node.children = resizedChildren(node.children, breaksFor)
+    }
+  })
+}
 
 /** `mdast-util-to-hast` pretty-prints, separating a container's block children
  *  with `"\n"` text nodes of its own. Content renders with `white-space:
@@ -93,14 +96,11 @@ const keptChildren = <T extends Child>(children: T[]): T[] =>
  *  apart: WHICH breaks are the serializer's is structural, WHETHER a blank
  *  line belongs is answered by the source positions. Never infer the second
  *  from the tags either side — intent is in the source, not in what happens
- *  to sit around it.
+ *  to sit around it. How MANY lines to draw is a block surface's question
+ *  (`rehypeDrawSourceLines`); here a kept break stays one line, so an inline
+ *  surface never breaks its sentence more than once.
  *
  *  Preflight zeroes block margins, so a kept break is the only thing drawing
  *  the line the author wrote. */
-export const rehypeTrimBlockSeparators = () => (tree: Root) => {
-  visit(tree, (node: Nodes) => {
-    if (node.type === 'root' || node.type === 'element') {
-      node.children = keptChildren(node.children)
-    }
-  })
-}
+export const rehypeTrimBlockSeparators = () => (tree: Root) =>
+  resizeSerializerBreaks(tree, (before, after) => Math.min(1, blankLinesBetween(before, after)))

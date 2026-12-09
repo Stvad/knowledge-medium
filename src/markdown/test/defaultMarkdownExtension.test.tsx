@@ -205,6 +205,14 @@ describe('gfm markdown extension', () => {
       .toEqual(['P', '#text', 'P'])
   })
 
+  // How many lines a run draws is a block surface's question; the extension
+  // also renders inline surfaces, where one break is all a sentence can take.
+  it('keeps one break for a run of blank lines', () => {
+    const {container} = renderMarkdown('para one\n\n\n\npara two')
+
+    expect(container.childNodes[1]?.nodeValue).toBe('\n')
+  })
+
   it('drops a top-level separator the author did not write', () => {
     const {container} = renderMarkdown('text\n- item')
 
@@ -219,6 +227,14 @@ describe('gfm markdown extension', () => {
 
     expect([...container.childNodes].map(node => node.nodeName))
       .toEqual(['P', '#text', 'SECTION'])
+  })
+
+  // A definition written ABOVE its reference is emitted below it, so the
+  // section's span starts before its new neighbour ends: no boundary to read.
+  it('drops the separator before a footnotes section it moved up from', () => {
+    const {container} = renderMarkdown('[^1]: note\n\ntext[^1]')
+
+    expect([...container.childNodes].map(node => node.nodeName)).toEqual(['P', 'SECTION'])
   })
 
   // Authored whitespace has a source position; the pretty-printer's does not.

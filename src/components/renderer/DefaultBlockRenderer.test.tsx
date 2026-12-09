@@ -19,6 +19,8 @@ import { outlineRenderScopeId } from '@/utils/renderScope'
 import { kernelPropertyUiExtension } from '@/components/propertyEditors/typesPropertyUi'
 import { kernelValuePresetsExtension } from '@/components/propertyEditors/kernelValuePresets'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
+import { markdownExtensionsFacet } from '@/markdown/extensions'
+import { gfmMarkdownExtension } from '@/markdown/defaultMarkdownExtension'
 import { BlockContextProvider } from '@/context/block'
 import {
   blockBelowContentFacet,
@@ -723,6 +725,8 @@ describe('title typography', () => {
       newId: () => crypto.randomUUID(),
       extensions: [
         defaultEditorInteractionExtension,
+        // The app's markdown, so its plugins run in the order a block surface runs them.
+        markdownExtensionsFacet.of(gfmMarkdownExtension, {source: 'test'}),
         blockLayoutFacet.of(
           () => ({id: 'content-shell', label: 'Content + shell', render: ContentShellLayout}),
           {source: 'test'},
@@ -823,6 +827,22 @@ describe('title typography', () => {
 
     await screen.findByText('Page title')
     expect(document.querySelector('.markdown-content-inline')).not.toBeNull()
+  })
+
+  it('draws a block surface\'s blank lines', async () => {
+    await repo.block('block-1').setContent('Body text\n\n\nmore\n\n')
+    renderBlock('block-1')
+
+    await screen.findByText('Body text')
+    expect(document.querySelector('.markdown-content')?.textContent).toBe('Body text\n\nmore\n\n')
+  })
+
+  it('keeps an inline surface\'s blank lines to one break', async () => {
+    await repo.block('block-1').setContent('Body text\n\n\nmore\n\n')
+    renderBlock('block-1', InlineTextRenderer)
+
+    await waitFor(() =>
+      expect(document.querySelector('.markdown-content-inline')?.textContent).toBe('Body text\nmore'))
   })
 
   it('still reaches a surface that composes the text renderer', async () => {
