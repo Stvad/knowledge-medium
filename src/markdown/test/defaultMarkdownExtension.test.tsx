@@ -205,6 +205,23 @@ describe('gfm markdown extension', () => {
       .toEqual(['P', '#text', 'P'])
   })
 
+  // Each `\n` in a separator draws one line, so a kept separator holds one per
+  // blank line in the source; markdown alone would collapse them to one.
+  it('keeps every blank line the author wrote between two blocks', () => {
+    const separator = (content: string) => renderMarkdown(content).container.childNodes[1]?.nodeValue
+
+    expect(separator('para one\n\npara two')).toBe('\n')
+    expect(separator('para one\n\n\n\npara two')).toBe('\n\n\n')
+    expect(separator('para one\n  \n\t\npara two')).toBe('\n\n')
+  })
+
+  it('keeps every blank line between nested blocks', () => {
+    const {container} = renderMarkdown('> first\n>\n>\n> second\n\n- one\n\n\n- two')
+
+    expect(container.querySelector('blockquote')?.childNodes[1]?.nodeValue).toBe('\n\n')
+    expect(container.querySelector('ul')?.childNodes[1]?.nodeValue).toBe('\n\n')
+  })
+
   it('drops a top-level separator the author did not write', () => {
     const {container} = renderMarkdown('text\n- item')
 
@@ -219,6 +236,14 @@ describe('gfm markdown extension', () => {
 
     expect([...container.childNodes].map(node => node.nodeName))
       .toEqual(['P', '#text', 'SECTION'])
+  })
+
+  // A definition written ABOVE its reference is emitted below it, so the
+  // section's span starts before its new neighbour ends: no boundary to read.
+  it('drops the separator before a footnotes section it moved up from', () => {
+    const {container} = renderMarkdown('[^1]: note\n\ntext[^1]')
+
+    expect([...container.childNodes].map(node => node.nodeName)).toEqual(['P', 'SECTION'])
   })
 
   // Authored whitespace has a source position; the pretty-printer's does not.

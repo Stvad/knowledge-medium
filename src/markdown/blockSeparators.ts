@@ -1,4 +1,4 @@
-import type { ElementContent, Nodes, Root, RootContent } from 'hast'
+import type { ElementContent, Nodes, Root, RootContent, Text } from 'hast'
 import { visit } from 'unist-util-visit'
 import { sourceSpanOf } from '@/markdown/sourceSpan.js'
 
@@ -41,12 +41,12 @@ const isBlock = (node: Child | undefined) =>
  *  line. They also say directly what makes a break the serializer's: authored
  *  whitespace carries a position, and a plugin's own synthesized whitespace is
  *  a space rather than a break. */
-const isSerializerBreak = (node: Child, before: Child | undefined, after: Child | undefined) =>
+const isSerializerBreak = (node: Child, before: Child | undefined, after: Child | undefined): node is Text =>
   node.type === 'text' && !node.position &&
   node.value.trim() === '' && node.value.includes('\n') &&
   (isBlock(before) || isBlock(after))
 
-/** Whether the source had a blank line between these two nodes. Nodes with no
+/** How many blank lines the source had between these two nodes. Nodes with no
  *  span anywhere beneath them are wholly synthesized and report none.
  *
  *  A node the serializer MOVED reports a span from before its new neighbour
@@ -54,19 +54,21 @@ const isSerializerBreak = (node: Child, before: Child | undefined, after: Child 
  *  so there is no authored boundary here to read and the break goes. Accepted
  *  rather than guessed at: the question is ill-posed, and the cost is one
  *  blank line above a footnote list. */
-const blankLineBetween = (before: Child | undefined, after: Child | undefined) => {
+const blankLinesBetween = (before: Child | undefined, after: Child | undefined) => {
   const from = sourceSpanOf(before)
   const to = sourceSpanOf(after)
 
-  return from !== undefined && to !== undefined && to.start.line - from.end.line > 1
+  return from === undefined || to === undefined ? 0 : Math.max(0, to.start.line - from.end.line - 1)
 }
 
 const keptChildren = <T extends Child>(children: T[]): T[] =>
-  children.filter((child, index) => {
+  children.flatMap((child, index) => {
     const before = children[index - 1]
     const after = children[index + 1]
+    if (!isSerializerBreak(child, before, after)) return [child]
 
-    return !isSerializerBreak(child, before, after) || blankLineBetween(before, after)
+    const blankLines = blankLinesBetween(before, after)
+    return blankLines === 0 ? [] : [{...child, value: '\n'.repeat(blankLines)}]
   })
 
 /** `mdast-util-to-hast` pretty-prints, separating a container's block children
@@ -75,8 +77,9 @@ const keptChildren = <T extends Child>(children: T[]): T[] =>
  *  list rows.
  *
  *  Drop the serializer's, keep the author's, and keep those two questions
- *  apart: WHICH breaks are the serializer's is structural, WHETHER a blank
- *  line belongs is answered by the source positions. Never infer the second
+ *  apart: WHICH breaks are the serializer's is structural, HOW MANY blank
+ *  lines belong is answered by the source positions — one `\n` each, as
+ *  markdown alone would collapse them to one. Never infer the second
  *  from the tags either side — intent is in the source, not in what happens
  *  to sit around it.
  *
