@@ -1,1 +1,1 @@
-export{Kit as mergeProperties}from"../../chunks/app-BHvvt_NG.js";
+export{Kit as mergeProperties}from"../../chunks/app-2GINiA0P.js";

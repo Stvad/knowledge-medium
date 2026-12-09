@@ -1,1 +1,1 @@
-export{Am as confirmSharedContent}from"../../../chunks/app-BHvvt_NG.js";
+export{Am as confirmSharedContent}from"../../../chunks/app-2GINiA0P.js";

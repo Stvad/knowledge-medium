@@ -1,1 +1,1 @@
-export{WB as withRowSlide}from"../../chunks/app-BHvvt_NG.js";
+export{WB as withRowSlide}from"../../chunks/app-2GINiA0P.js";

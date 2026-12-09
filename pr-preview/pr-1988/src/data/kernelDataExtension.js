@@ -1,1 +1,1 @@
-export{bnt as kernelDataExtension}from"../../chunks/app-BHvvt_NG.js";
+export{bnt as kernelDataExtension}from"../../chunks/app-2GINiA0P.js";

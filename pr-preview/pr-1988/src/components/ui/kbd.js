@@ -1,1 +1,1 @@
-export{QF as Kbd}from"../../../chunks/app-BHvvt_NG.js";
+export{XF as Kbd}from"../../../chunks/app-2GINiA0P.js";

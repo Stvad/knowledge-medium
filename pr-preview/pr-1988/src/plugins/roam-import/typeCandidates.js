@@ -1,1 +1,1 @@
-export{Tp as collectTypeCandidates,Ep as formatTypeCandidateReport}from"../../../chunks/app-BHvvt_NG.js";
+export{Tp as collectTypeCandidates,Ep as formatTypeCandidateReport}from"../../../chunks/app-2GINiA0P.js";

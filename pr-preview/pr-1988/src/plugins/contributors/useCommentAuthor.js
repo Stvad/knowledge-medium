@@ -1,1 +1,1 @@
-export{A_ as useCommentAuthor}from"../../../chunks/app-BHvvt_NG.js";
+export{A_ as useCommentAuthor}from"../../../chunks/app-2GINiA0P.js";

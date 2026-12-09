@@ -1,1 +1,1 @@
-export{f9 as FacetBridge}from"../../chunks/app-BHvvt_NG.js";
+export{f9 as FacetBridge}from"../../chunks/app-2GINiA0P.js";

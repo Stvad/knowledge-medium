@@ -1,1 +1,1 @@
-export{TW as ExtensionRenderBoundary}from"../../chunks/app-BHvvt_NG.js";
+export{TW as ExtensionRenderBoundary}from"../../chunks/app-2GINiA0P.js";

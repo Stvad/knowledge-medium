@@ -1,1 +1,1 @@
-export{zP as actionSourcesFromRuntime,BP as buildShortcutHelpModel,VP as describeHandler}from"../../../chunks/app-BHvvt_NG.js";
+export{zP as actionSourcesFromRuntime,BP as buildShortcutHelpModel,VP as describeHandler}from"../../../chunks/app-2GINiA0P.js";
