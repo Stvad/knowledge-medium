@@ -1,1 +1,1 @@
-export{OF as CommandPalette}from"../../../chunks/app-C82fNlJx.js";
+export{OF as CommandPalette}from"../../../chunks/app-BAu6Fstg.js";
