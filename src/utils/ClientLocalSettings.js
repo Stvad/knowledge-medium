@@ -1,1 +1,1 @@
-export{bR as ClientLocalSettings,xR as clientLocalSettings}from"../../chunks/app-BB0-iy1A.js";
+export{bR as ClientLocalSettings,xR as clientLocalSettings}from"../../chunks/app-C82fNlJx.js";

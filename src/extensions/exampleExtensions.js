@@ -1,1 +1,1 @@
-export{VB as exampleExtensions,HB as insertExampleExtensionsUnder}from"../../chunks/app-BB0-iy1A.js";
+export{VB as exampleExtensions,HB as insertExampleExtensionsUnder}from"../../chunks/app-C82fNlJx.js";
