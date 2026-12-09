@@ -1,0 +1,1 @@
+export{lP as BlockLink}from"../../../chunks/app-KZAixYRx.js";

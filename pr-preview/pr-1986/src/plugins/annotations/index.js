@@ -1,0 +1,1 @@
+export{Pm as annotationsPlugin}from"../../../chunks/app-KZAixYRx.js";

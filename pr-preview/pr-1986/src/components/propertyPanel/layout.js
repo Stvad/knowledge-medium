@@ -1,0 +1,1 @@
+export{vK as METADATA_ROW_GRID_STYLE,yK as PROPERTY_ROW_GRID_STYLE}from"../../../chunks/app-KZAixYRx.js";

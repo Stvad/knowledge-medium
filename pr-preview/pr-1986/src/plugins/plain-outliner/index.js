@@ -1,0 +1,1 @@
+export{hk as plainOutlinerPlugin}from"../../../chunks/app-KZAixYRx.js";

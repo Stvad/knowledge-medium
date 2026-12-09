@@ -1,0 +1,1 @@
+export{Mx as BlockMetaCard}from"../../../chunks/app-KZAixYRx.js";

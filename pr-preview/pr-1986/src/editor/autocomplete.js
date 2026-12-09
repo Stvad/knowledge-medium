@@ -1,0 +1,1 @@
+export{yL as editorAutocompleteExtension}from"../../chunks/app-KZAixYRx.js";

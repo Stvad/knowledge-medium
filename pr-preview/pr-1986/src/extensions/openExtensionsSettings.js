@@ -1,0 +1,1 @@
+export{rB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,iB as openExtensionsSettings}from"../../chunks/app-KZAixYRx.js";
