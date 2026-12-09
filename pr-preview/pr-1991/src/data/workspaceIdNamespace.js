@@ -1,0 +1,1 @@
+export{Upt as DerivedIdNamespaceUnavailableError,Wpt as derivedIdNamespaceInTx,Gpt as resolveDerivedIdNamespace}from"../../chunks/app-JXpMzpSD.js";

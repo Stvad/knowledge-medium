@@ -1,0 +1,1 @@
+export{Dv as extensionsOverridesPresetCore,Ov as extensionsOverridesProp,kv as extensionsPrefsType,Av as overridesCodec}from"../../../chunks/app-JXpMzpSD.js";

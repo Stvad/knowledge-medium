@@ -1,0 +1,1 @@
+export{rK as PropertyRow,iK as PropertyValueCell}from"../../../chunks/app-JXpMzpSD.js";

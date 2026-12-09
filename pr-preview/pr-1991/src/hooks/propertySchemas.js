@@ -1,0 +1,1 @@
+export{RX as usePropertySchemas}from"../../chunks/app-JXpMzpSD.js";

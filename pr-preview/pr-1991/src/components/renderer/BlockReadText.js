@@ -1,0 +1,1 @@
+export{gW as BlockReadText}from"../../../chunks/app-JXpMzpSD.js";

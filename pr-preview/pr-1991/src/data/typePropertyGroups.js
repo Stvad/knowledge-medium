@@ -1,0 +1,1 @@
+export{SK as typePropertyGroups}from"../../chunks/app-JXpMzpSD.js";
