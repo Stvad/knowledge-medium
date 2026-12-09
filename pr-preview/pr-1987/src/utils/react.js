@@ -1,0 +1,1 @@
+export{AH as useIsMobile,jH as usePointerCoarse}from"../../chunks/app-DVGD4jxm.js";

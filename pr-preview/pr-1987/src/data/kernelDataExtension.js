@@ -1,0 +1,1 @@
+export{fnt as kernelDataExtension}from"../../chunks/app-DVGD4jxm.js";

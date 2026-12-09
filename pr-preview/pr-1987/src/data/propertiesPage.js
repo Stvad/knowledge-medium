@@ -1,0 +1,1 @@
+export{Apt as getOrCreatePropertiesPage,jpt as propertiesPageBlockId,Mpt as propertiesPageSpec}from"../../chunks/app-DVGD4jxm.js";

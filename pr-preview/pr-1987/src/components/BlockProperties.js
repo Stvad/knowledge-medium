@@ -1,0 +1,1 @@
+export{UG as BlockProperties}from"../../chunks/app-DVGD4jxm.js";

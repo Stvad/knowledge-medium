@@ -1,0 +1,1 @@
+export{Ur as extensionsDataExtension}from"../../../chunks/app-DVGD4jxm.js";

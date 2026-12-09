@@ -1,0 +1,1 @@
+export{QL as appUpdate,$L as useAppUpdateAvailable}from"../chunks/app-DVGD4jxm.js";

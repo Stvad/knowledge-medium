@@ -1,0 +1,1 @@
+export{U3 as CHAR_COUNTER_TYPE,J3 as RAW_CHARACTER_COUNT_PROFILE_ID,Y3 as WORDS_COUNT_PROFILE_ID,K3 as WORD_COUNTER_TYPE,ir as charCountDisplay,X3 as charExcludeProp,Z3 as charLimitProp,Q3 as charProfileProp,$3 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-DVGD4jxm.js";

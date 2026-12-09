@@ -1,0 +1,1 @@
+export{j5 as LOCAL_DB_VFS_OVERRIDE_KEY,M5 as LocalDbVfsHandoffError,N5 as asLostWriteAheadSupport,P5 as handoffErrorUserId,F5 as isLocalDbVfsHandoffError,I5 as markDbOpenFailure,L5 as prepareLocalDbForVfs,R5 as readLocalDbFileSizes,z5 as readLocalDbVfsOverride,B5 as resolveLocalDbVfs,V5 as supportsWriteAheadVfs,H5 as tagHandoffErrorUserId}from"../../chunks/app-DVGD4jxm.js";

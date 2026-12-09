@@ -1,0 +1,1 @@
+export{VL as appUpdatePromptExtension}from"../../../chunks/app-DVGD4jxm.js";

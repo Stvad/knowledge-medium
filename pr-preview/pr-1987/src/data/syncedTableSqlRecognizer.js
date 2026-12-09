@@ -1,0 +1,1 @@
+export{O5 as SYNCED_TABLES,k5 as syncedWriteTarget,A5 as writeTargets}from"../../chunks/app-DVGD4jxm.js";

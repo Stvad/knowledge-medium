@@ -1,0 +1,1 @@
+export{ZI as chipStyle}from"../../../chunks/app-DVGD4jxm.js";

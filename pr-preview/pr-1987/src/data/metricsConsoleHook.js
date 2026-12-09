@@ -1,0 +1,1 @@
+export{MB as ensureMetricsConsoleHook}from"../../chunks/app-DVGD4jxm.js";

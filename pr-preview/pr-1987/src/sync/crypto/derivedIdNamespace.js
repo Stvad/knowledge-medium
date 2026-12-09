@@ -1,0 +1,1 @@
+export{pmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{XS as wikilinkMarkdownExtension}from"../../../../../chunks/app-DVGD4jxm.js";

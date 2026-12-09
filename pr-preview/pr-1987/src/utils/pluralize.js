@@ -1,0 +1,1 @@
+export{zrt as agree,Brt as pluralize}from"../../chunks/app-DVGD4jxm.js";

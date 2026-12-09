@@ -1,0 +1,1 @@
+export{WG as MetadataRow,GG as PropertySectionLabel}from"../../../chunks/app-DVGD4jxm.js";

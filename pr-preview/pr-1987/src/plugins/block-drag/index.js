@@ -1,0 +1,1 @@
+export{DC as blockDragPlugin}from"../../../chunks/app-DVGD4jxm.js";

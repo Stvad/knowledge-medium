@@ -1,0 +1,1 @@
+export{Az as LazyBlockComponent}from"../../chunks/app-DVGD4jxm.js";

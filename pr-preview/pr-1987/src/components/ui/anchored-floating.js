@@ -1,0 +1,1 @@
+export{OX as floatingAnchorFromRect,kX as useAnchoredFloating}from"../../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{DR as dynamicExtensionsExtension,OR as isExtensionContribution}from"../../chunks/app-DVGD4jxm.js";

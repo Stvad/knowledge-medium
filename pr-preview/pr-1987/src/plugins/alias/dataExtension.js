@@ -1,0 +1,1 @@
+export{D8 as aliasDataExtension}from"../../../chunks/app-DVGD4jxm.js";

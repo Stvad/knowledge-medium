@@ -1,0 +1,1 @@
+export{hQ as staticDataExtensions}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{sP as CompactReferenceLink}from"../../../chunks/app-DVGD4jxm.js";

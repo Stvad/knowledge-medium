@@ -1,0 +1,1 @@
+export{vK as declarationOnlyDefinitionForName,yK as declarationOnlyStatusText}from"../../../chunks/app-DVGD4jxm.js";

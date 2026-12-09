@@ -1,0 +1,1 @@
+export{_M as useAncestorCrumbs}from"../../chunks/app-DVGD4jxm.js";

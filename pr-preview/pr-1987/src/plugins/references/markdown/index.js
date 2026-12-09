@@ -1,0 +1,1 @@
+export{JS as referencesMarkdownExtension}from"../../../../chunks/app-DVGD4jxm.js";

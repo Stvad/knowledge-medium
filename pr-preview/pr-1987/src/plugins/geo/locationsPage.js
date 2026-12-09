@@ -1,0 +1,1 @@
+export{B1 as getOrCreateLocationsPage,V1 as locationsPageBlockId,H1 as locationsPageSpec}from"../../../chunks/app-DVGD4jxm.js";

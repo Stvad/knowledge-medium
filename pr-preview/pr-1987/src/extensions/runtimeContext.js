@@ -1,0 +1,1 @@
+export{IX as AppRuntimeContextProvider,LX as useAppRuntime}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{AQ as tablesDataExtension}from"../../../chunks/app-DVGD4jxm.js";

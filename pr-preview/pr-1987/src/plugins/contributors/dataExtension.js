@@ -1,0 +1,1 @@
+export{y3 as contributorsDataExtension}from"../../../chunks/app-DVGD4jxm.js";

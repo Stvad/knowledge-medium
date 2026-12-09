@@ -1,0 +1,1 @@
+export{pY as isIOS,mY as isMacPlatform}from"../../chunks/app-DVGD4jxm.js";

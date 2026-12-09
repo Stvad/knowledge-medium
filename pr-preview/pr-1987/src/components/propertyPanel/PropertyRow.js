@@ -1,0 +1,1 @@
+export{YG as PropertyRow,XG as PropertyValueCell}from"../../../chunks/app-DVGD4jxm.js";

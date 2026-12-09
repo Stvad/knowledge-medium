@@ -1,0 +1,1 @@
+export{kF as useCommandPaletteActions}from"../../../chunks/app-DVGD4jxm.js";

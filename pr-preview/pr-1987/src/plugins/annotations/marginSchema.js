@@ -1,0 +1,1 @@
+export{q4 as annotationMarginOpenProp,J4 as annotationMarginShareProp}from"../../../chunks/app-DVGD4jxm.js";

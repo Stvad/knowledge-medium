@@ -1,0 +1,1 @@
+export{e1 as htmlDocumentDataExtension}from"../../../chunks/app-DVGD4jxm.js";

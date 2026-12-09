@@ -1,0 +1,1 @@
+export{sA as createEncryptedWorkspace}from"../../../../chunks/app-DVGD4jxm.js";

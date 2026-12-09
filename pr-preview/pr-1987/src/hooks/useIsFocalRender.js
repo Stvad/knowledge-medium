@@ -1,0 +1,1 @@
+export{DG as isFocalRender,OG as useIsFocalRender}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{bft as getOrCreateKernelPage,xft as kernelPageBlockId}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{gft as MIGRATIONS_PAGE_ALIAS,_ft as getOrCreateMigrationsPage,vft as migrationsPageBlockId,yft as migrationsPageSpec}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{Rz as BlockLoadingPlaceholder}from"../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{FX as adoptOrCreatePropertySchema}from"../../chunks/app-DVGD4jxm.js";

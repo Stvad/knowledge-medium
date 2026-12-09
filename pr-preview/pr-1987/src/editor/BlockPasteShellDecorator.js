@@ -1,0 +1,1 @@
+export{cL as BlockPasteShellDecorator,lL as blockPasteShellDecorator}from"../../chunks/app-DVGD4jxm.js";

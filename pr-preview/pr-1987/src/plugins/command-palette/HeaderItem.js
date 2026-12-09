@@ -1,0 +1,1 @@
+export{WF as CommandPaletteHeaderItem}from"../../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{u5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DVGD4jxm.js";

@@ -1,0 +1,1 @@
+export{S4 as adoptTypedBlock,C4 as createTypedChild,Umt as derivedBlockId,w4 as getOrCreateTypedChild}from"../../chunks/app-DVGD4jxm.js";

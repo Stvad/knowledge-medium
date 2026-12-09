@@ -1,0 +1,1 @@
+export{fw as richPastePlugin}from"../../../chunks/app-DVGD4jxm.js";

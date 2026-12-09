@@ -1,0 +1,1 @@
+export{B$ as preferredSpanReplacement}from"../../../chunks/app-DVGD4jxm.js";

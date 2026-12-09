@@ -1,0 +1,1 @@
+export{t1 as htmlDocumentTypeSeed}from"../../../chunks/app-DVGD4jxm.js";

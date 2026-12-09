@@ -1,0 +1,1 @@
+export{XL as checkForAppUpdate,ZL as registerServiceWorker}from"../chunks/app-DVGD4jxm.js";

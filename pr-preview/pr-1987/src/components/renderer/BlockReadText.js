@@ -1,0 +1,1 @@
+export{dW as BlockReadText}from"../../../chunks/app-DVGD4jxm.js";

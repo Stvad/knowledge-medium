@@ -1,0 +1,1 @@
+export{k1 as geoDataExtension}from"../../../chunks/app-DVGD4jxm.js";
