@@ -93,10 +93,16 @@ export const HtmlDocumentView = ({block}: BlockRendererProps) => {
       <div ref={box} data-block-interaction={expanded ? 'ignore' : undefined} className={cn(
         'w-full scroll-mt-16 overflow-hidden rounded-md border border-border',
         expanded && 'grid h-full grid-rows-[auto_minmax(0,1fr)] rounded-none border-0 bg-background',
-        expanded && 'pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]',
+        expanded && 'pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]',
+        // Native fullscreen hides the status bar, so the top inset is only a camera cutout and the
+        // header sits in it; under the dialog fallback a real status bar still covers that band.
+        fullscreen === 'dialog' && 'pt-[env(safe-area-inset-top)]',
         asking && 'ring-4 ring-primary',
       )}>
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground select-none">
+        <div className={cn(
+          'flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2 py-0.5 text-xs text-muted-foreground select-none',
+          fullscreen === 'native' && 'min-h-[env(safe-area-inset-top)]',
+        )}>
           <span role="img" aria-label="HTML document" title="HTML document" className="flex">
             <CodeXml className="size-3.5"/>
           </span>
