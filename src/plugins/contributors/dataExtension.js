@@ -1,1 +1,1 @@
-export{x3 as contributorsDataExtension}from"../../../chunks/app-BAu6Fstg.js";
+export{D3 as contributorsDataExtension}from"../../../chunks/app-CGFmeSMn.js";

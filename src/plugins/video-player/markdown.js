@@ -1,1 +1,1 @@
-export{SE as videoPlayerMarkdownExtension}from"../../../chunks/app-BAu6Fstg.js";
+export{SE as videoPlayerMarkdownExtension}from"../../../chunks/app-CGFmeSMn.js";

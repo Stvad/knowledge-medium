@@ -1,1 +1,1 @@
-export{MQ as tablesDataExtension}from"../../../chunks/app-BAu6Fstg.js";
+export{RQ as tablesDataExtension}from"../../../chunks/app-CGFmeSMn.js";
