@@ -7,7 +7,7 @@ import { useHandle } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { markdownExtensionsFacet, type MarkdownRenderData } from '@/markdown/extensions.js'
 import { MarkdownSourceContext, useMarkdownInput } from '@/markdown/context.js'
-import { rehypeKeepEdgeLines } from '@/markdown/edgeLines.js'
+import { rehypeDrawSourceLines } from '@/markdown/sourceLines.js'
 import { BlockReadText } from './BlockReadText.js'
 
 // Force the inner Markdown render to stay inline — block-level elements
@@ -65,8 +65,8 @@ export function MarkdownContentRenderer({
   // descendant selector would still match through that outer ancestor. The
   // span container IS the inline contract (a `div` can't sit in inline flow),
   // so it covers the reference path and a caller that asks for one outright.
-  const inlineFlow = Container === 'span'
-  const className = inlineFlow ? 'markdown-content markdown-content-inline' : 'markdown-content'
+  const spanContainer = Container === 'span'
+  const className = spanContainer ? 'markdown-content markdown-content-inline' : 'markdown-content'
 
   const resolveMarkdownConfig = runtime.read(markdownExtensionsFacet)
   // Pass the reactive `renderData` as `data` so the (React-Compiler-memoized)
@@ -74,10 +74,10 @@ export function MarkdownContentRenderer({
   // `block.peek()` inside an extension would be captured once and never
   // refreshed — see the `data` doc on MarkdownRenderContext.
   const markdownConfig = resolveMarkdownConfig({block, blockContext, input, data: renderData})
-  // Last, after every extension's: see `rehypeKeepEdgeLines` on the order.
-  const rehypePlugins = inlineFlow
+  // Last, after every extension's: see `rehypeDrawSourceLines` on the order.
+  const rehypePlugins = spanContainer
     ? markdownConfig.rehypePlugins
-    : [...markdownConfig.rehypePlugins, rehypeKeepEdgeLines]
+    : [...markdownConfig.rehypePlugins, rehypeDrawSourceLines]
   const components = inline
     ? {...markdownConfig.components, ...inlineComponents}
     : markdownConfig.components

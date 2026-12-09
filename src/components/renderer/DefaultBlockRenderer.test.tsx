@@ -829,20 +829,20 @@ describe('title typography', () => {
     expect(document.querySelector('.markdown-content-inline')).not.toBeNull()
   })
 
-  it('draws a block surface\'s trailing newlines as lines', async () => {
-    await repo.block('block-1').setContent('Body text\n\n')
+  it('draws a block surface\'s blank lines', async () => {
+    await repo.block('block-1').setContent('Body text\n\n\nmore\n\n')
     renderBlock('block-1')
 
     await screen.findByText('Body text')
-    expect(document.querySelector('.markdown-content')?.textContent).toBe('Body text\n\n')
+    expect(document.querySelector('.markdown-content')?.textContent).toBe('Body text\n\nmore\n\n')
   })
 
-  it('keeps an inline surface\'s trailing newlines out of the line', async () => {
-    await repo.block('block-1').setContent('Body text\n\n')
+  it('keeps an inline surface\'s blank lines to one break', async () => {
+    await repo.block('block-1').setContent('Body text\n\n\nmore\n\n')
     renderBlock('block-1', InlineTextRenderer)
 
-    await screen.findByText('Body text')
-    expect(document.querySelector('.markdown-content-inline')?.textContent).toBe('Body text')
+    await waitFor(() =>
+      expect(document.querySelector('.markdown-content-inline')?.textContent).toBe('Body text\nmore'))
   })
 
   it('still reaches a surface that composes the text renderer', async () => {

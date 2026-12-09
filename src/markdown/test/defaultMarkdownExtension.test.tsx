@@ -205,21 +205,12 @@ describe('gfm markdown extension', () => {
       .toEqual(['P', '#text', 'P'])
   })
 
-  // Each `\n` in a separator draws one line, so a kept separator holds one per
-  // blank line in the source; markdown alone would collapse them to one.
-  it('keeps every blank line the author wrote between two blocks', () => {
-    const separator = (content: string) => renderMarkdown(content).container.childNodes[1]?.nodeValue
+  // How many lines a run draws is a block surface's question; the extension
+  // also renders inline surfaces, where one break is all a sentence can take.
+  it('keeps one break for a run of blank lines', () => {
+    const {container} = renderMarkdown('para one\n\n\n\npara two')
 
-    expect(separator('para one\n\npara two')).toBe('\n')
-    expect(separator('para one\n\n\n\npara two')).toBe('\n\n\n')
-    expect(separator('para one\n  \n\t\npara two')).toBe('\n\n')
-  })
-
-  it('keeps every blank line between nested blocks', () => {
-    const {container} = renderMarkdown('> first\n>\n>\n> second\n\n- one\n\n\n- two')
-
-    expect(container.querySelector('blockquote')?.childNodes[1]?.nodeValue).toBe('\n\n')
-    expect(container.querySelector('ul')?.childNodes[1]?.nodeValue).toBe('\n\n')
+    expect(container.childNodes[1]?.nodeValue).toBe('\n')
   })
 
   it('drops a top-level separator the author did not write', () => {
