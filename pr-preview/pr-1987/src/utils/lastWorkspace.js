@@ -1,1 +1,1 @@
-export{KA as forgetRememberedWorkspace,qA as recallRememberedWorkspace,JA as rememberWorkspace}from"../../chunks/app-DVGD4jxm.js";
+export{KA as forgetRememberedWorkspace,qA as recallRememberedWorkspace,JA as rememberWorkspace}from"../../chunks/app-bjy5p_YK.js";

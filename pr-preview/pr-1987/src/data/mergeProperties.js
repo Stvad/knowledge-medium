@@ -1,1 +1,1 @@
-export{Rit as mergeProperties}from"../../chunks/app-DVGD4jxm.js";
+export{Vit as mergeProperties}from"../../chunks/app-bjy5p_YK.js";
