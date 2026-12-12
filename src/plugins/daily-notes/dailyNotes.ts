@@ -8,8 +8,8 @@ import type { Repo } from '@/data/repo'
 import { aliasesProp, getAliases, hasBlockType } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
 import { keyAtEnd } from '@/data/orderKey'
+import { appendDerivedAliasClaims } from '@/data/aliasClaim'
 import { createOrRestoreTargetBlock, partitionClaimableAliases, restorePropertiesStrippingAliases } from '@/data/targets'
-import { parseAliasCollisionError } from '@/data/internals/raiseProtocol.js'
 import { decodeRowProperty, safeDecodeRowProperty } from '@/data/rowProperty'
 import { formatRoamDate, formatIsoDate, isIsoDayShape, isValidIsoDay } from '@/utils/dailyPage'
 import { DAILY_NOTE_TYPE, dailyNoteDateProp } from './schema.ts'
@@ -328,29 +328,9 @@ export const ensureDailyNoteTarget = async (
     // (found by referencesRecompute.fuzz.test.ts). The in-tx `aliasLookup`
     // above proved the ISO is unclaimed here, so re-assert it if missing —
     // append (not replace), since the seat may hold long-form literals
-    // claimed via claimDailyNoteAliases.
-    await claimDailyNoteAliases(tx, result.id, [date])
+    // claimed by the reference parser.
+    await appendDerivedAliasClaims(tx, result.id, [date])
   }
   return result
 }
 
-/** Append only unclaimed spellings checked by the caller in this tx. Keep malformed alias bags intact. */
-export const claimDailyNoteAliases = async (tx: Tx, id: string, aliases: readonly string[]): Promise<void> => {
-  if (!aliases.length) return
-  const seat = await tx.get(id)
-  if (!seat || seat.deleted) return
-  let existing: readonly string[]
-  try {
-    existing = decodeRowProperty(seat, aliasesProp)
-  } catch {
-    return
-  }
-  const next = appendMissing(existing, [...new Set(aliases)])
-  if (next.length === existing.length) return
-  try {
-    await tx.setProperty(id, aliasesProp, next, {skipMetadata: true})
-  } catch (err) {
-    // Rewriting the array rechecks its existing aliases too. A synced duplicate can refuse the claim.
-    if (parseAliasCollisionError(err) === null) throw err
-  }
-}

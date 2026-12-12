@@ -11,7 +11,8 @@ import { faithfulWikilinkReplacement } from '@/plugins/references/referenceParse
 import { hasBlockType } from '@/data/properties'
 import { referenceBlockContentForId } from '@/data/referenceBlock'
 import type { ScalarPresetConversion, AnyValuePresetCore } from '@/data/api'
-import { claimDailyNoteAliases, dailyNoteTitle, getOrCreateDailyNoteInTx, isValidDateAlias, journalPageSpec } from './dailyNotes.ts'
+import { dailyNoteTitle, getOrCreateDailyNoteInTx, isValidDateAlias, journalPageSpec } from './dailyNotes.ts'
+import { appendDerivedAliasClaims } from '@/data/aliasClaim'
 import { dailyNotesLocalSchema } from './localSchema.ts'
 import { DAILY_NOTE_TYPE, dailyNoteDateProp, dailyNoteType, dayValuePresetCore, isDayReferenceSchema } from './schema.ts'
 
@@ -46,7 +47,7 @@ const dayValueReference: NonNullable<AnyValuePresetCore['valueChildReference']> 
     if (!link) return referenceBlockContentForId(id)
     let owner = await tx.aliasLookup(link.refAlias, workspaceId)
     if (!owner && isIsoSeat) {
-      await claimDailyNoteAliases(tx, id, [link.refAlias])
+      await appendDerivedAliasClaims(tx, id, [link.refAlias])
       owner = await tx.aliasLookup(link.refAlias, workspaceId)
     }
     return owner?.id === id ? link.text : referenceBlockContentForId(id)
