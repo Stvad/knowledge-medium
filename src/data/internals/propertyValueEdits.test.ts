@@ -5,7 +5,8 @@ import {ChangeScope, CodecError, codecs, defineProperty, type AnyPropertySchema,
 import {projectedPropertyDefinitionsFacet} from '@/data/facets'
 import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo} from '@/data/test/createTestRepo'
-import {PropertyEditRefusedError, clearPropertyValue, finishPropertyValueEdit, isPropertyValueEditable, openPropertyValue, writePropertyText, type PropertyEditRefusalReason} from './propertyValueEdits'
+import {PropertyEditRefusedError, type PropertyEditRefusalReason} from './propertyEditRefusal'
+import {clearPropertyValue, finishPropertyValueEdit, isPropertyValueEditable, openPropertyValue, writePropertyText} from './propertyValueEdits'
 
 const workspaceId = 'ws-property-cell'
 const fieldId = 'definition'

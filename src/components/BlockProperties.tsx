@@ -30,6 +30,7 @@ import { AddPropertyForm } from './propertyPanel/AddPropertyForm'
 import {
   addProperty,
   deleteProperty,
+  reportPropertyEditRefusal,
   writeProperty,
 } from './propertyPanel/actions'
 import {
@@ -249,7 +250,7 @@ export function BlockProperties({block}: BlockPropertiesProps) {
         recentlyMaterialized={recentlyMaterializedName === row.name}
         onNavigate={handlePropertyRowKeyDown}
         onConfigure={() => void handleConfigure(row)}
-        onChange={next => void writeProperty(block, row.schema, next)}
+        onChange={next => void writeProperty(block, row.schema, next).catch(reportPropertyEditRefusal)}
         onDelete={() => void deleteProperty({
           block,
           properties,
