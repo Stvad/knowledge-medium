@@ -175,6 +175,7 @@ describe('blocksSyncedObserver — drain', () => {
   it('invalidates the cache and handles for an applied row', async () => {
     await put(data({ content: 'fresh' }))
     const { observer, cache, notifications } = start({ getMaterializability: constMat('copy') })
+    cache.subscribe('b1', () => {}) // sync writes only a row a reader holds or watches
 
     await observer.flush()
 
@@ -574,6 +575,7 @@ describe('blocksSyncedObserver — robustness', () => {
       getMaterializability: constMat('copy'),
       getInvalidationRules: () => [flakyRule],
     })
+    cache.subscribe('b1', () => {}) // sync writes only a row a reader holds or watches
 
     await observer.flush()
     // A second flush would re-run the rule if the row were still queued.
@@ -883,6 +885,7 @@ describe('blocksSyncedObserver — handle invalidation during a backlog', () => 
     const { observer, notifications, staleMarks, cache } = start({
       getMaterializability: constMat('copy'), drainChunkSize: 2, backlogInvalidationIntervalMs: 60_000,
     })
+    cache.subscribe('b4', () => {}) // sync writes only a row a reader holds or watches
     await observer.flush()
 
     expect(notifications.map(rowIds)).toEqual([['b0', 'b1'], ['b2', 'b3', 'b4']])
