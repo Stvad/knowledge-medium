@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { acquireSlot, loadVerdict, placeOrder, unaccounted, type SlotHolder } from './check.mjs'
+import { acquireSlot, loadVerdict, placeOrder, unaccounted, watchForStalls, type SlotHolder } from './check.mjs'
 
 // Far past what a pipe holds before the reader takes it: at 200 lines a gate
 // that exits on its own output still delivers all of them, and the test loses
@@ -65,6 +65,18 @@ if (script === 'test' && mode === 'many') {
   for (let i = 0; i < 26; i++) process.stdout.write(\` FAIL  scripts/f\${i}.test.ts > a test\\n\`)
   summary(26, 26)
   process.exitCode = 1
+}
+if (script === 'test' && mode === 'stalled' && !files.length) {
+  // The full run holds until the test has frozen and thawed the gate, then
+  // fails one file. Its re-run, which names files, passes.
+  ready()
+  const wait = setInterval(() => {
+    if (!existsSync(shimFile('release'))) return
+    clearInterval(wait)
+    process.stdout.write(' FAIL  scripts/slow.test.ts > a test\\n')
+    summary(1, 1)
+    process.exitCode = 1
+  }, 10)
 }
 if (mode === 'interrupt-install' && process.argv[2] === 'install') {
   // Outlives the gate's SIGTERM and exits 0, as pnpm does when its script does.
@@ -315,6 +327,30 @@ describe.skipIf(process.platform === 'win32')('the check gate', () => {
     expect([status, lastLine(out)]).toEqual([130, 'check: FAIL (interrupted)'])
   }, 30_000)
 
+  it('says the machine stalled when its own clock stopped during the full run', async () => {
+    const shim = shimFiles()
+    const drive = async (gate: Gate) => {
+      if (!(await until(gate, shim.ready))) return
+      // Frozen like a descheduled runner: every timer in the gate comes due late.
+      gate.kill('SIGSTOP')
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      gate.kill('SIGCONT')
+      shim.release()
+    }
+    const { status, out } = await runGate({ SHIM_MODE: 'stalled', ...shim.env }, { onSpawn: (gate) => void drive(gate) })
+    expect(out).toMatch(/verdict: failed only in the full run, during which this machine stalled \(a timer fired \d+\.\d+s late[^)]*\), passed alone: scripts\/slow\.test\.ts/)
+    expect([status, lastLine(out)]).toEqual([1, 'check: FAIL (test)'])
+  }, 30_000)
+
+  it('says it saw no stall when the full run fails and every file passes alone', async () => {
+    const shim = shimFiles()
+    const drive = async (gate: Gate) => {
+      if (await until(gate, shim.ready)) shim.release()
+    }
+    const { out } = await runGate({ SHIM_MODE: 'stalled', ...shim.env }, { onSpawn: (gate) => void drive(gate) })
+    expect(out).toContain('verdict: failed only in the full run (load, or state another file left in a shared worker; the gate saw no stall of 1.00s or more), passed alone: scripts/slow.test.ts')
+  }, 30_000)
+
   it('gives no verdict for an interrupted re-run', async () => {
     const { status, out } = await runGate({ SHIM_MODE: 'interrupt' }, { onSpawn: interruptOn('stdout', 'failing files, alone') })
     expect(out).not.toContain('verdict')
@@ -516,6 +552,26 @@ describe('loadVerdict', () => {
     expect(loadVerdict(failed, { code: 1, output })).toBe('fails alone too: b.test.ts; passed alone: a.test.ts')
   })
 
+  it('names a stall the gate measured during the full run', () => {
+    expect(loadVerdict(failed, { code: 0, output: '' }, { lateMs: 3_400, syncMs: 2_900 }))
+      .toBe('failed only in the full run, during which this machine stalled (a timer fired 3.40s late; a disk sync took 2.90s), passed alone: a.test.ts, b.test.ts')
+  })
+
+  it('names only the probe that stalled', () => {
+    expect(loadVerdict(failed, { code: 0, output: '' }, { lateMs: 40, syncMs: 1_000 }))
+      .toBe('failed only in the full run, during which this machine stalled (a disk sync took 1.00s), passed alone: a.test.ts, b.test.ts')
+  })
+
+  it('says the gate saw no stall when both probes stayed under a second', () => {
+    expect(loadVerdict(failed, { code: 0, output: '' }, { lateMs: 999, syncMs: 120 }))
+      .toBe('failed only in the full run (load, or state another file left in a shared worker; the gate saw no stall of 1.00s or more), passed alone: a.test.ts, b.test.ts')
+  })
+
+  it('leaves a stall out of the verdict for a file that fails alone too', () => {
+    expect(loadVerdict(failed, { code: 1, output: ' FAIL  b.test.ts > it\n Test Files  1 failed | 1 passed (2)\n' }, { lateMs: 3_400, syncMs: 0 }))
+      .toBe('fails alone too: b.test.ts; passed alone: a.test.ts')
+  })
+
   it('names the files that fail alone, and the rest separately', () => {
     expect(loadVerdict(failed, { code: 1, output: ' FAIL  b.test.ts > it\n Test Files  1 failed | 1 passed (2)\n' }))
       .toBe('fails alone too: b.test.ts; passed alone: a.test.ts')
@@ -539,4 +595,60 @@ describe('loadVerdict', () => {
   it('blames every file when the re-run fails without naming one', () => {
     expect(loadVerdict(failed, { code: 1, output: 'Unhandled Rejection\n' })).toBe('fails alone too: a.test.ts, b.test.ts')
   })
+})
+
+describe('watchForStalls', () => {
+  const block = (ms: number) => {
+    const until = performance.now() + ms
+    while (performance.now() < until) { /* hold the event loop */ }
+  }
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  // Each case waits out real time: ~1.3s at most alone.
+  it('measures how late its timer fires while the event loop is held', async () => {
+    const watch = watchForStalls({ intervalMs: 50, dir: tempDir('check-stall-') })
+    await pause(120)
+    block(1_100)
+    await pause(120)
+    expect(watch.stop().lateMs).toBeGreaterThanOrEqual(1_000)
+  }, 10_000)
+
+  it('counts a tick that never came before the watch stopped', () => {
+    const watch = watchForStalls({ intervalMs: 50, dir: tempDir('check-stall-') })
+    block(1_100)
+    expect(watch.stop().lateMs).toBeGreaterThanOrEqual(1_000)
+  }, 10_000)
+
+  it('measures how long a disk sync takes, one at a time', async () => {
+    let inFlight = 0
+    let most = 0
+    const watch = watchForStalls({
+      intervalMs: 20,
+      dir: tempDir('check-stall-'),
+      sync: async () => {
+        most = Math.max(most, ++inFlight)
+        await pause(300)
+        inFlight--
+      },
+    })
+    await pause(700)
+    const { syncMs } = watch.stop()
+    expect(syncMs).toBeGreaterThanOrEqual(290)
+    expect(most).toBe(1)
+  }, 10_000)
+
+  it('counts a sync still running when the watch stops', async () => {
+    const watch = watchForStalls({ intervalMs: 20, dir: tempDir('check-stall-'), sync: () => new Promise(() => {}) })
+    await pause(400)
+    expect(watch.stop().syncMs).toBeGreaterThanOrEqual(300)
+  }, 10_000)
+
+  it('syncs a real file in its own directory and leaves nothing behind', async () => {
+    const dir = tempDir('check-stall-')
+    const watch = watchForStalls({ intervalMs: 20, dir })
+    await pause(200)
+    const { syncMs } = watch.stop()
+    expect(syncMs).toBeGreaterThan(0)
+    expect(readdirSync(dir)).toEqual([])
+  }, 10_000)
 })

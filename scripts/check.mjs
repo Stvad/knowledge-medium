@@ -2,8 +2,9 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { availableParallelism, loadavg } from 'node:os'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { availableParallelism, loadavg, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -297,6 +298,68 @@ const takeGateSlot = async signal => {
   }
 }
 
+const STALL_PROBE_MS = 250
+const SYNC_BYTES = Buffer.alloc(4096)
+
+const syncOnce = async file => {
+  const handle = await open(file, 'w')
+  try {
+    await handle.write(SYNC_BYTES)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+// Whether the MACHINE stalled while the tests ran, measured from outside them:
+// how late this process's own timer fires (the process went unscheduled), and
+// how long a small write takes to reach the disk the test databases live on
+// (os.tmpdir()). A failure that passes alone can be load, another file's
+// leftovers, or a stall, and only the stall leaves a trace here. One sync at a
+// time, so a stuck disk is one long sample rather than a pile of them.
+export const watchForStalls = ({intervalMs = STALL_PROBE_MS, dir = tmpdir(), sync = syncOnce} = {}) => {
+  const scratch = mkdtempSync(join(dir, 'km-check-stall-'))
+  const file = join(scratch, 'probe')
+  let lateMs = 0
+  let syncMs = 0
+  let syncStartedAt = null
+  let due = performance.now() + intervalMs
+  const timer = setInterval(() => {
+    const now = performance.now()
+    lateMs = Math.max(lateMs, now - due)
+    due = now + intervalMs
+    if (syncStartedAt !== null) return
+    const startedAt = syncStartedAt = now
+    sync(file).catch(() => {}).finally(() => {
+      syncMs = Math.max(syncMs, performance.now() - startedAt)
+      syncStartedAt = null
+    })
+  }, intervalMs)
+  timer.unref()
+  return {
+    // Counts the tick and the sync still outstanding, so a stall that runs up
+    // to the end of the watch is not lost.
+    stop: () => {
+      clearInterval(timer)
+      const now = performance.now()
+      lateMs = Math.max(lateMs, now - due)
+      if (syncStartedAt !== null) syncMs = Math.max(syncMs, now - syncStartedAt)
+      rmSync(scratch, {recursive: true, force: true})
+      return {lateMs, syncMs}
+    },
+  }
+}
+
+// Never fails the gate: a probe it cannot set up is a verdict without it.
+const startStallWatch = () => {
+  try {
+    return watchForStalls()
+  } catch (error) {
+    console.log(`[check] not watching for stalls: ${error.message}`)
+    return null
+  }
+}
+
 // Why a vitest run's failures cannot all be pinned on the files it names, or
 // null when they can: it finished (vitest prints the summary last), nothing
 // failed outside a file, and it named every file it counted as failed.
@@ -310,13 +373,32 @@ export const unaccounted = (output, named) => {
   return null
 }
 
+// A stall this long stretches a test that costs 150ms past vitest's 5000ms
+// budget in a few rounds, and none of the gate's own work takes it.
+const STALL_REPORT_MS = 1_000
+
+// Null when neither probe of `watchForStalls` reached STALL_REPORT_MS.
+const describeStall = ({lateMs, syncMs}) => {
+  const parts = []
+  if (lateMs >= STALL_REPORT_MS) parts.push(`a timer fired ${formatDuration(lateMs)} late`)
+  if (syncMs >= STALL_REPORT_MS) parts.push(`a disk sync took ${formatDuration(syncMs)}`)
+  return parts.length ? parts.join('; ') : null
+}
+
 // `rerun` is the failing files' second run, alone. One whose failures it does
 // not account for blames all of them: never claim load without a pass to show.
-export const loadVerdict = (failed, rerun) => {
+// `stalls` is what `watchForStalls` measured over the full run, when it ran.
+export const loadVerdict = (failed, rerun, stalls = null) => {
   const named = extractFailingFiles(rerun.output)
   const failedAlone = rerun.code === 0 ? [] : named.length && !unaccounted(rerun.output, named) ? named : failed
   const passedAlone = failed.filter(file => !failedAlone.includes(file))
-  if (failedAlone.length === 0) return `failed only in the full run (load, or state another file left in a shared worker), passed alone: ${passedAlone.join(', ')}`
+  if (failedAlone.length === 0) {
+    const stalled = stalls && describeStall(stalls)
+    const cause = stalled
+      ? `, during which this machine stalled (${stalled})`
+      : ` (load, or state another file left in a shared worker${stalls ? `; the gate saw no stall of ${formatDuration(STALL_REPORT_MS)} or more` : ''})`
+    return `failed only in the full run${cause}, passed alone: ${passedAlone.join(', ')}`
+  }
   const rest = passedAlone.length ? `; passed alone: ${passedAlone.join(', ')}` : ''
   return `fails alone too: ${failedAlone.join(', ')}${rest}`
 }
@@ -328,7 +410,7 @@ const outputText = result => result.output.map(chunk => chunk.text).join('')
 // its own worker, so a verdict is about that file alone and not the load or the
 // leftovers of the others. On stdout, beside the last line, for a reader piping
 // through `tail`.
-const diagnoseTestFailure = async result => {
+const diagnoseTestFailure = async (result, stalls) => {
   const output = outputText(result)
   const failed = extractFailingFiles(output)
   const noVerdict = unaccounted(output, failed)
@@ -342,7 +424,7 @@ const diagnoseTestFailure = async result => {
   if (rerun.canceled) return
   // Other gates may still be running, so the verdict says what load it ran under.
   const load = `re-run at load average ${loadavg()[0].toFixed(1)} on ${availableParallelism()} cores`
-  console.log(`[check] verdict: ${loadVerdict(failed, {code: rerun.code, output: outputText(rerun)})} (${load})`)
+  console.log(`[check] verdict: ${loadVerdict(failed, {code: rerun.code, output: outputText(rerun)}, stalls)} (${load})`)
 }
 
 // Returns the exit code rather than taking it: every failure path here has
@@ -377,11 +459,13 @@ const runGate = async signal => {
   if (signal.aborted) return finish()
 
   console.log(`[check] running ${parallelTasks.map(task => task.name).join(', ')} in parallel`)
+  const stallWatch = startStallWatch()
   const results = await runParallel(parallelTasks)
+  const stalls = stallWatch?.stop() ?? null
   const failures = results.filter(isFailure)
   const testResult = failures.find(result => result.task === testTask)
   // Aborted while the other tasks wound down: the re-run would start anyway.
-  if (testResult && !signal.aborted) await diagnoseTestFailure(testResult)
+  if (testResult && !signal.aborted) await diagnoseTestFailure(testResult, stalls)
   slot?.release()
   return finish(failures)
 }
