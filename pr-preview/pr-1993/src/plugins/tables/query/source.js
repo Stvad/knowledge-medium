@@ -1,1 +1,1 @@
-export{Ls as queryResolver,Rs as useParsedBlockQuery,zs as useQueryFieldId,Bs as useTableQuery}from"../../../../chunks/app-CfBQJw2l.js";
+export{Ls as queryResolver,Rs as useParsedBlockQuery,zs as useQueryFieldId,Bs as useTableQuery}from"../../../../chunks/app-DT0HixVa.js";

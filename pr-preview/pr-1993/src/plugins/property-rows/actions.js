@@ -1,1 +1,1 @@
-export{yc as blockSetting,bc as cyclePropertyDisplayActions,xc as propertyDisplayActions,Sc as setBlockPropertyDisplay,Cc as setWorkspacePropertyDisplay}from"../../../chunks/app-CfBQJw2l.js";
+export{yc as blockSetting,bc as cyclePropertyDisplayActions,xc as propertyDisplayActions,Sc as setBlockPropertyDisplay,Cc as setWorkspacePropertyDisplay}from"../../../chunks/app-DT0HixVa.js";
