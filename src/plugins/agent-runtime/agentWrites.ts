@@ -1,4 +1,4 @@
-import { ChangeScope, type Mutator } from '@/data/api'
+import { ChangeScope, type Mutator, type TxMeta } from '@/data/api'
 import type { Repo } from '@/data/repo'
 
 /** Attribution of agent-bridge writes. `command_events.source` is `'user'` for
@@ -11,6 +11,9 @@ import type { Repo } from '@/data/repo'
  *  bootstrapped on the way to its first entry, and the follow-up txs post-commit
  *  processors open for an agent write. */
 export const AGENT_TX_DESCRIPTION_PREFIX = 'agent runtime '
+
+export const isAgentTx = (meta: Pick<TxMeta, 'description'>): boolean =>
+  meta.description?.startsWith(AGENT_TX_DESCRIPTION_PREFIX) === true
 
 /** `undoable: false` keeps the write off the user's undo stack (`skipUndo`):
  *  the caller's write is not the user's action. It stays a `BlockDefault`
