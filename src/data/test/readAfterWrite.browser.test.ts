@@ -31,3 +31,9 @@ it('reads back every row its awaited write transaction committed', async () => {
   expect(await fixtureCall(page, 'readAfterWrite', 8, 250)).toEqual({reads: 2000, misses: 0, missesTheWriterSaw: 0})
   // Boot plus the 2,000 rounds took about 47 s on a heavily loaded machine.
 }, APP_BOOT_WAIT_MS + 180_000)
+
+it('gives the writer three quarters of the page cache and the reader the rest', async () => {
+  const page = await open()
+  expect(await fixtureCall(page, 'usesWriteAheadVfs')).toBe(true)
+  expect(await fixtureCall(page, 'cacheSizeByConnection')).toEqual({writer: -196608, reader: -65536})
+}, APP_BOOT_WAIT_MS + 30_000)
