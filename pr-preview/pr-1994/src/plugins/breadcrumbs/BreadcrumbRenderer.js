@@ -1,1 +1,1 @@
-export{dk as BreadcrumbRenderer}from"../../../chunks/app-l-JKR24P.js";
+export{dk as BreadcrumbRenderer}from"../../../chunks/app-Bb826esX.js";
