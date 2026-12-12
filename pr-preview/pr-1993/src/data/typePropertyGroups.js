@@ -1,0 +1,1 @@
+export{SK as typePropertyGroups}from"../../chunks/app-CfBQJw2l.js";

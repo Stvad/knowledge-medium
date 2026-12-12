@@ -1,0 +1,1 @@
+export{iR as appUpdate,aR as useAppUpdateAvailable}from"../chunks/app-CfBQJw2l.js";
