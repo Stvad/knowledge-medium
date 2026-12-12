@@ -1,1 +1,1 @@
-export{qz as defaultRegistry,Jz as defaultRendererContributions,Yz as defaultRenderersExtension}from"../../chunks/app-Bb826esX.js";
+export{qz as defaultRegistry,Jz as defaultRendererContributions,Yz as defaultRenderersExtension}from"../../chunks/app-DCM0xZwH.js";

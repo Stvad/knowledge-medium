@@ -1,1 +1,1 @@
-export{W8 as attachmentCleanerIOContribution,G8 as attachmentsDataExtension}from"../../../chunks/app-Bb826esX.js";
+export{W8 as attachmentCleanerIOContribution,G8 as attachmentsDataExtension}from"../../../chunks/app-DCM0xZwH.js";

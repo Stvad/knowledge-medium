@@ -1,1 +1,1 @@
-export{ER as ClientLocalSettings,DR as clientLocalSettings}from"../../chunks/app-Bb826esX.js";
+export{ER as ClientLocalSettings,DR as clientLocalSettings}from"../../chunks/app-DCM0xZwH.js";

@@ -1,1 +1,1 @@
-export{Ru as REQUEST_PERSISTENCE_ACTION_ID,Iu as storagePersistencePlugin}from"../../../chunks/app-Bb826esX.js";
+export{Ru as REQUEST_PERSISTENCE_ACTION_ID,Iu as storagePersistencePlugin}from"../../../chunks/app-DCM0xZwH.js";

@@ -1,1 +1,1 @@
-export{WF as CommandPaletteHeaderItem}from"../../../chunks/app-Bb826esX.js";
+export{WF as CommandPaletteHeaderItem}from"../../../chunks/app-DCM0xZwH.js";
