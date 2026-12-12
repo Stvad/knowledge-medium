@@ -1,1 +1,1 @@
-export{pF as openKeybindingsSettingsAction}from"../../../chunks/app-CGFmeSMn.js";
+export{pF as openKeybindingsSettingsAction}from"../../../chunks/app-CrOsGNhV.js";

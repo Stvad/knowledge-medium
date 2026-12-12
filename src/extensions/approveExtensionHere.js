@@ -1,1 +1,1 @@
-export{kL as approveExtensionHere}from"../../chunks/app-CGFmeSMn.js";
+export{kL as approveExtensionHere}from"../../chunks/app-CrOsGNhV.js";

@@ -1,1 +1,1 @@
-export{Uj as useMinuteClock}from"../../chunks/app-CGFmeSMn.js";
+export{Uj as useMinuteClock}from"../../chunks/app-CrOsGNhV.js";

@@ -1,1 +1,1 @@
-export{UX as adoptOrCreatePropertySchema}from"../../chunks/app-CGFmeSMn.js";
+export{UX as adoptOrCreatePropertySchema}from"../../chunks/app-CrOsGNhV.js";

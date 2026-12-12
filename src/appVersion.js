@@ -1,1 +1,1 @@
-export{fd as appVersion}from"../chunks/app-CGFmeSMn.js";
+export{fd as appVersion}from"../chunks/app-CrOsGNhV.js";

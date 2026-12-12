@@ -1,1 +1,1 @@
-export{wft as MIGRATIONS_PAGE_ALIAS,Tft as getOrCreateMigrationsPage,Eft as migrationsPageBlockId,Dft as migrationsPageSpec}from"../../chunks/app-CGFmeSMn.js";
+export{wft as MIGRATIONS_PAGE_ALIAS,Tft as getOrCreateMigrationsPage,Eft as migrationsPageBlockId,Dft as migrationsPageSpec}from"../../chunks/app-CrOsGNhV.js";

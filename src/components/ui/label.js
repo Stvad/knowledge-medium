@@ -1,1 +1,1 @@
-export{JM as Label}from"../../../chunks/app-CGFmeSMn.js";
+export{JM as Label}from"../../../chunks/app-CrOsGNhV.js";

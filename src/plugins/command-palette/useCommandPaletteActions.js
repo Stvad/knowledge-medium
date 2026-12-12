@@ -1,1 +1,1 @@
-export{kF as useCommandPaletteActions}from"../../../chunks/app-CGFmeSMn.js";
+export{kF as useCommandPaletteActions}from"../../../chunks/app-CrOsGNhV.js";
