@@ -2506,21 +2506,17 @@ const unreadableMessageFilesReport = (files, cmd, cwd) =>
     'A KM_ISSUE_REFS_OK=1 prefix attests the references and skips this read.',
   ].join('\n')
 
-// The session's own transcript. A subagent's sits in <session>/subagents/,
-// and its session is the main transcript's, beside that directory.
-const mainTranscriptPath = ({ transcript_path: p }) => {
-  if (typeof p !== 'string' || !p) return undefined
-  return basename(dirname(p)) === 'subagents' ? `${dirname(dirname(p))}.jsonl` : p
-}
 // When this session began: the earliest timestamp in its transcript's head —
 // not the first, since a resumed transcript of some versions opens with a
 // queue entry stamped at resume, ahead of the history it copies. Not the
 // file's birth time either, which Linux can report as its ctime: for a
-// transcript, the last append. Unknown without a readable transcript.
+// transcript, the last append. A subagent's transcript sits in
+// <session>/subagents/, and its session began with the main transcript beside
+// that directory. Unknown without a readable transcript.
 const TRANSCRIPT_HEAD_BYTES = 1024 * 1024
-const sessionStartedMs = payload => {
-  const main = mainTranscriptPath(payload)
-  if (main === undefined) return undefined
+const sessionStartedMs = ({ transcript_path: p }) => {
+  if (typeof p !== 'string' || !p) return undefined
+  const main = basename(dirname(p)) === 'subagents' ? `${dirname(dirname(p))}.jsonl` : p
   let head
   try {
     const fd = openSync(main, 'r')
@@ -2543,47 +2539,16 @@ const sessionStartedMs = payload => {
 // a file older than this session was written by none of its calls. Either way
 // it is what a retry of a blocked compound ships: the compound that would have
 // rewritten it never ran. A payload naming no session is held to any
-// session's scratchpad.
+// session's scratchpad: <project>/<session-id>/ or the host's short s/<n>/.
 const SHARED_TMP = /^\/(?:private\/)?tmp\/claude-[^/]+\//
-// The long layout names the session: <project>/<session-id>/scratchpad/. The
-// short one (/s/<n>/scratchpad/) does not, so which <n> is this session's is
-// read from the environment records its transcript holds (one per start or
-// resume; a fork's copied history carries the other session's id).
-const longScratchpad = sessionId =>
-  new RegExp(String.raw`^\/(?:private\/)?tmp\/claude-[^/]+\/[^/]+\/${sessionId}\/scratchpad\/`)
-// Either layout: <project>/<session-id> or s/<n>.
-const ANY_SCRATCHPAD = /^\/(?:private\/)?tmp\/claude-[^/]+\/[^/]+\/[^/]+\/scratchpad\//
+const longScratchpad = sessionId => new RegExp(String.raw`^\/(?:private\/)?tmp\/claude-[^/]+\/[^/]+\/${sessionId}\/scratchpad\/`)
 const withoutPrivate = path => path.replace(/^\/private(?=\/tmp\/)/, '')
-const SCRATCHPAD_KEY = Buffer.from('"scratchpadDirectory"')
-const recordedScratchpads = payload => {
-  const main = mainTranscriptPath(payload)
-  if (main === undefined) return []
-  let buf
-  try {
-    buf = readFileSync(main)
-  } catch {
-    return []
-  }
-  const dirs = []
-  for (let at = buf.indexOf(SCRATCHPAD_KEY); at !== -1; at = buf.indexOf(SCRATCHPAD_KEY, at + 1)) {
-    const end = buf.indexOf(0x0a, at)
-    let record
-    try {
-      record = JSON.parse(buf.toString('utf8', buf.lastIndexOf(0x0a, at) + 1, end === -1 ? buf.length : end))
-    } catch {
-      continue
-    }
-    const dir = record?.attachment?.snapshot?.scratchpadDirectory
-    if (typeof dir === 'string' && record.sessionId === payload.session_id) dirs.push(`${withoutPrivate(dir)}/`)
-  }
-  return dirs
-}
-// The transcript is read last, for a path the cheap tests leave in doubt: it
-// can run to hundreds of MB.
-const isOwnScratchpadPath = (path, payload) => {
-  if (!isPlainId(payload.session_id)) return ANY_SCRATCHPAD.test(path)
-  if (longScratchpad(payload.session_id).test(path)) return true
-  return recordedScratchpads(payload).some(dir => withoutPrivate(path).startsWith(dir))
+// The short layout's <n> is not the session id, so this session's is the
+// payload's scratchpad_dir: the path its system prompt names.
+const isOwnScratchpadPath = (path, { session_id: sessionId, scratchpad_dir: dir }) => {
+  if (!isPlainId(sessionId)) return longScratchpad('[^/]+').test(path)
+  if (longScratchpad(sessionId).test(path)) return true
+  return typeof dir === 'string' && dir !== '' && withoutPrivate(path).startsWith(`${withoutPrivate(dir)}/`)
 }
 // A variable, a substitution, a glob, a brace list, or a tilde form past `~`
 // and `~/` (`~+`, `~-`, `~user`): the file it names is decided by the shell
