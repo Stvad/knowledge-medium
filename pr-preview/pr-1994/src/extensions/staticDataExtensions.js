@@ -1,0 +1,1 @@
+export{CQ as staticDataExtensions}from"../../chunks/app-l-JKR24P.js";

@@ -1,0 +1,1 @@
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-l-JKR24P.js";

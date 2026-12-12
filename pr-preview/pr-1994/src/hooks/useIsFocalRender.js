@@ -1,0 +1,1 @@
+export{MG as isFocalRender,NG as useIsFocalRender}from"../../chunks/app-l-JKR24P.js";

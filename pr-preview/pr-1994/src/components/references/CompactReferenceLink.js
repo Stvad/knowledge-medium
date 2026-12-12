@@ -1,0 +1,1 @@
+export{sP as CompactReferenceLink}from"../../../chunks/app-l-JKR24P.js";

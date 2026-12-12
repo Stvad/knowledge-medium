@@ -1,0 +1,1 @@
+export{nr as countCharacters,rr as countWords}from"../../../chunks/app-l-JKR24P.js";

@@ -1,0 +1,1 @@
+export{vo as tablesPlugin}from"../../../chunks/app-l-JKR24P.js";

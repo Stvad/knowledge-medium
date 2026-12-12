@@ -1,0 +1,1 @@
+export{ls as tableRowVerbs}from"../../../chunks/app-l-JKR24P.js";

@@ -1,0 +1,1 @@
+export{Q9 as applySyncInvalidation}from"../../../../chunks/app-l-JKR24P.js";

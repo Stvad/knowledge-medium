@@ -1,0 +1,1 @@
+export{zI as BlockEmbed}from"../../../chunks/app-l-JKR24P.js";

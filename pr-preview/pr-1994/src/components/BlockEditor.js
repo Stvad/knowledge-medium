@@ -1,0 +1,1 @@
+export{wU as BlockEditor}from"../../chunks/app-l-JKR24P.js";

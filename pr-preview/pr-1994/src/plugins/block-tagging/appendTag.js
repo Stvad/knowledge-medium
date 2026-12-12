@@ -1,0 +1,1 @@
+export{ep as appendTagToBlocks,tp as appendTagToContent}from"../../../chunks/app-l-JKR24P.js";

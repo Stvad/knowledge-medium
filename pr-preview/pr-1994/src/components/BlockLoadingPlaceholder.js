@@ -1,0 +1,1 @@
+export{Wz as BlockLoadingPlaceholder}from"../../chunks/app-l-JKR24P.js";

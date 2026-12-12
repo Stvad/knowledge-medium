@@ -1,0 +1,1 @@
+export{rp as blockTagsConfigUi}from"../../../chunks/app-l-JKR24P.js";

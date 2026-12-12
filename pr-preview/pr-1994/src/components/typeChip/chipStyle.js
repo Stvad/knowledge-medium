@@ -1,0 +1,1 @@
+export{YI as chipStyle}from"../../../chunks/app-l-JKR24P.js";

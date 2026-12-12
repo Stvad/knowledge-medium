@@ -1,0 +1,1 @@
+export{qx as backlinksPlugin}from"../../../chunks/app-l-JKR24P.js";

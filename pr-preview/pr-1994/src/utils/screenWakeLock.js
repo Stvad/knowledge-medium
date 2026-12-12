@@ -1,0 +1,1 @@
+export{d as holdScreenWakeLock}from"../../chunks/app-l-JKR24P.js";

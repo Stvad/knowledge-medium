@@ -1,0 +1,1 @@
+export{F8 as aliasDataExtension}from"../../../chunks/app-l-JKR24P.js";

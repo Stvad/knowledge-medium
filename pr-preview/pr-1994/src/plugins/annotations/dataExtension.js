@@ -1,0 +1,1 @@
+export{x2 as annotationsDataExtension}from"../../../chunks/app-l-JKR24P.js";

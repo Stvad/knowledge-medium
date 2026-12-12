@@ -1,0 +1,1 @@
+export{c1 as htmlDocumentDataExtension}from"../../../chunks/app-l-JKR24P.js";

@@ -1,0 +1,1 @@
+export{xmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-l-JKR24P.js";

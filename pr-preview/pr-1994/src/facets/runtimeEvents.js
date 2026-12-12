@@ -1,0 +1,1 @@
+export{KX as appRuntimeUpdateEvent,qX as refreshAppRuntime}from"../../chunks/app-l-JKR24P.js";

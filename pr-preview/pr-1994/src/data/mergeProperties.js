@@ -1,0 +1,1 @@
+export{Kit as mergeProperties}from"../../chunks/app-l-JKR24P.js";

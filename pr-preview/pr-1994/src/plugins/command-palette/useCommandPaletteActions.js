@@ -1,0 +1,1 @@
+export{kF as useCommandPaletteActions}from"../../../chunks/app-l-JKR24P.js";

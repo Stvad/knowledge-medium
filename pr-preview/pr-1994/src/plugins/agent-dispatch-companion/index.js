@@ -1,0 +1,1 @@
+export{M_ as agentDispatchCompanionPlugin}from"../../../chunks/app-l-JKR24P.js";

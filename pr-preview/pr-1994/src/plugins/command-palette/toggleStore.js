@@ -1,0 +1,1 @@
+export{GF as commandPaletteToggle}from"../../../chunks/app-l-JKR24P.js";

@@ -1,0 +1,1 @@
+export{JV as ConfirmBulkDeleteDialog}from"../../chunks/app-l-JKR24P.js";

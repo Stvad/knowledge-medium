@@ -1,0 +1,1 @@
+export{RQ as tablesDataExtension}from"../../../chunks/app-l-JKR24P.js";

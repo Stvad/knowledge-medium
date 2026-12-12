@@ -1,0 +1,1 @@
+export{Oft as getOrCreateKernelPage,kft as kernelPageBlockId}from"../../chunks/app-l-JKR24P.js";

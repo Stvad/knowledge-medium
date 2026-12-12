@@ -1,0 +1,1 @@
+export{rI as SwipeActionMenu}from"../../../chunks/app-l-JKR24P.js";
