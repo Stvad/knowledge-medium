@@ -1,1 +1,0 @@
-export{l1 as htmlDocumentTypeSeed}from"../../../chunks/app-F-4Kgo3l.js";

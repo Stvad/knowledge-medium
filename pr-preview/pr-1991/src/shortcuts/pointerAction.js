@@ -1,1 +1,0 @@
-export{_R as dispatchPointerAction,vR as setPointerActionDispatcher}from"../../chunks/app-F-4Kgo3l.js";

@@ -1,1 +1,0 @@
-export{Ur as extensionsDataExtension}from"../../../chunks/app-F-4Kgo3l.js";

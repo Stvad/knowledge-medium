@@ -1,1 +1,0 @@
-export{fw as richPastePlugin}from"../../../chunks/app-F-4Kgo3l.js";

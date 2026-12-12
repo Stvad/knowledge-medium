@@ -1,1 +1,0 @@
-export{sP as CompactReferenceLink}from"../../../chunks/app-F-4Kgo3l.js";
