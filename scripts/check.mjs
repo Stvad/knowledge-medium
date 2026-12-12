@@ -334,9 +334,7 @@ const fullRunCause = stalls => {
   if (lateMs >= STALL_REPORT_MS || lateTotalMs >= STALL_REPORT_MS) {
     parts.push(`its clock stopped for up to ${formatDuration(lateMs)}, ${formatDuration(lateTotalMs)} in all`)
   }
-  // A frozen process delays the sync's answer too: only the time beyond the
-  // clock's is the disk's.
-  if (syncMs - lateMs >= STALL_REPORT_MS) parts.push(`a temp-disk sync took ${formatDuration(syncMs)}`)
+  if (syncMs >= STALL_REPORT_MS) parts.push(`a temp-disk sync took ${formatDuration(syncMs)}`)
   if (parts.length) return `, during which this machine stalled (${parts.join('; ')})`
   const limit = formatDuration(STALL_REPORT_MS)
   const checked = syncFailed

@@ -575,9 +575,9 @@ describe('loadVerdict', () => {
       .toBe('failed only in the full run, during which this machine stalled (its clock stopped for up to 0.60s, 6.00s in all), passed alone: a.test.ts, b.test.ts')
   })
 
-  it('does not blame the disk for a sync that only waited out a frozen clock', () => {
-    expect(verdict({ lateMs: 1_500, lateTotalMs: 1_500, syncMs: 2_400 }))
-      .toBe('failed only in the full run, during which this machine stalled (its clock stopped for up to 1.50s, 1.50s in all), passed alone: a.test.ts, b.test.ts')
+  it('names a slow sync even when the clock stalled at another time', () => {
+    expect(verdict({ lateMs: 600, lateTotalMs: 600, syncMs: 1_400 }))
+      .toBe('failed only in the full run, during which this machine stalled (a temp-disk sync took 1.40s), passed alone: a.test.ts, b.test.ts')
   })
 
   it('says what it checked when neither probe stalled', () => {
@@ -674,6 +674,60 @@ describe('startProbe', () => {
     await sleep(500)
     probe.stop()
     expect(syncs).toBe(1)
+  }, 10_000)
+
+  it('keeps a slow sync whole when the clock stalled at another time', async () => {
+    let slow = false
+    const probe = startProbe({
+      tickMs: 20,
+      syncEveryMs: 0,
+      sync: async () => {
+        if (!slow) return
+        slow = false
+        await sleep(1_100)
+      },
+    })
+    await sleep(60)
+    holdThread(600)
+    // The hold is over, and every sync it overlapped is settled, before the slow one starts.
+    await sleep(60)
+    slow = true
+    await sleep(1_400)
+    const { lateMs, syncMs } = probe.stop()
+    expect(lateMs).toBeGreaterThanOrEqual(500)
+    expect(syncMs).toBeGreaterThanOrEqual(1_000)
+  }, 10_000)
+
+  it('does not count the time a sync only waited out a held thread', async () => {
+    const probe = startProbe({ tickMs: 20, syncEveryMs: 0, sync: () => sleep(50) })
+    await sleep(30)
+    holdThread(1_100)
+    await sleep(200)
+    const { lateMs, syncMs } = probe.stop()
+    expect(lateMs).toBeGreaterThanOrEqual(1_000)
+    expect(syncMs).toBeLessThan(500)
+  }, 10_000)
+
+  it('does not count the time a sync waited out a held thread when its answer comes back first', async () => {
+    let held = false
+    const probe = startProbe({
+      tickMs: 50,
+      syncEveryMs: 0,
+      sync: async () => {
+        // Its timer expires before the next tick's, so after the hold the sync
+        // answers before the overdue tick runs.
+        const answer = sleep(5)
+        if (!held) {
+          held = true
+          holdThread(1_100)
+        }
+        await answer
+      },
+    })
+    await sleep(1_400)
+    const { lateMs, syncMs } = probe.stop()
+    expect(lateMs).toBeGreaterThanOrEqual(1_000)
+    expect(syncMs).toBeLessThan(500)
   }, 10_000)
 
   it('counts a sync still running when the probe stops', async () => {

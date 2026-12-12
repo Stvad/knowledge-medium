@@ -29,39 +29,49 @@ const syncFd = fd => new Promise((resolve, reject) => {
 
 // The measuring half, on whatever thread calls it. One sync at a time, so a
 // stuck disk is one long sample rather than a pile of them.
+//
+// `syncMs` is the disk's share only: the clock delay that overlapped a sync is
+// taken off it, since a held or frozen thread delays the sync's answer too.
+// That includes the delay of a tick not yet run, because after a freeze the
+// sync's answer can arrive before the overdue tick that carries the freeze.
 export const startProbe = ({tickMs = TICK_MS, syncEveryMs = SYNC_EVERY_MS, sync}) => {
   let lateMs = 0
   let lateTotalMs = 0
   let syncMs = 0
   let syncFailed = false
-  let syncStartedAt = null
   let lastSyncAt = -Infinity
+  // The sync in flight: when it started, and the clock delay seen since.
+  let current = null
   let due = performance.now() + tickMs
+  const stalled = late => (late >= LATE_COUNTS_FROM_MS ? late : 0)
   const noteLate = late => {
     lateMs = Math.max(lateMs, late)
-    if (late >= LATE_COUNTS_FROM_MS) lateTotalMs += late
+    lateTotalMs += stalled(late)
+    if (current) current.lateMs += stalled(late)
+  }
+  const settle = timed => {
+    const now = performance.now()
+    syncMs = Math.max(syncMs, now - timed.startedAt - timed.lateMs - stalled(now - due))
+    current = null
   }
   const timer = setInterval(() => {
     const now = performance.now()
     noteLate(now - due)
     due = now + tickMs
-    if (syncStartedAt !== null || now - lastSyncAt < syncEveryMs) return
-    const startedAt = syncStartedAt = lastSyncAt = now
-    sync().then(
-      () => { syncMs = Math.max(syncMs, performance.now() - startedAt) },
-      () => { syncFailed = true },
-    ).finally(() => { syncStartedAt = null })
+    if (current || now - lastSyncAt < syncEveryMs) return
+    const timed = current = {startedAt: now, lateMs: 0}
+    lastSyncAt = now
+    sync().catch(() => { syncFailed = true }).finally(() => settle(timed))
   }, tickMs)
   timer.unref()
   return {
-    syncing: () => syncStartedAt !== null,
+    syncing: () => current !== null,
     // Counts the tick and the sync still outstanding, so a stall that runs up
     // to the end of the watch is not lost.
     stop: () => {
       clearInterval(timer)
-      const now = performance.now()
-      noteLate(now - due)
-      if (syncStartedAt !== null) syncMs = Math.max(syncMs, now - syncStartedAt)
+      if (current) settle(current)
+      noteLate(performance.now() - due)
       return {lateMs, lateTotalMs, syncMs, syncFailed}
     },
   }
