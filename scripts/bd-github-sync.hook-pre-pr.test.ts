@@ -947,6 +947,33 @@ describe('hookPrePr process behavior', { timeout: 20_000 }, () => {
     expect(shimCalls()).toBe('')
   })
 
+  // A host on the short layout names /tmp/claude-<uid>/s/<n>/scratchpad/,
+  // whose <n> is not the session id; the payload's scratchpad_dir says which.
+  it("passes a body file in the short-layout scratchpad the payload names, and no other session's", () => {
+    const { hook } = makeRepo({ dbReady: true })
+    const own = { session_id: 'sess-a', scratchpad_dir: '/private/tmp/claude-501/s/111/scratchpad' }
+    const publish = (path: string, payload: Record<string, unknown> = own) => hook(`gh pr create --title t --body-file ${path}`, payload)
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md').status).toBe(0)
+    expect(publish('/tmp/claude-501/s/111/scratchpad/pr-body.md').status).toBe(0)
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md', { ...own, scratchpad_dir: '/tmp/claude-501/s/111/scratchpad' }).status).toBe(0)
+    for (const path of [
+      '/private/tmp/claude-501/s/222/scratchpad/pr-body.md',
+      '/private/tmp/claude-501/s/111/scratchpad-other/pr-body.md',
+      // naming a short scratchpad does not widen the long layout to another session's
+      '/private/tmp/claude-501/-Users-x-wt/sess-b/scratchpad/pr-body.md',
+    ]) {
+      const r = publish(path)
+      expect(r.status, path).toBe(2)
+      expect(r.stderr, path).toContain("outside this session's scratchpad")
+    }
+    // without a scratchpad_dir, only the session's own long-layout scratchpad is its own
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md', { session_id: 'sess-a' }).status).toBe(2)
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md', { ...own, scratchpad_dir: '' }).status).toBe(2)
+    // a payload naming no session is held to any session's scratchpad, as on the long layout
+    expect(publish('/private/tmp/claude-501/s/666/scratchpad/pr-body.md', {}).status).toBe(0)
+    expect(publish('/private/tmp/claude-501/s/666/pr-body.md', {}).status).toBe(2)
+  })
+
   it('refuses a body file written before the session started', () => {
     const { hook, repo } = makeRepo({ dbReady: true })
     const hourAgo = new Date(Date.now() - 3_600_000)

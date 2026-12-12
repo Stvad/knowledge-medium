@@ -2539,10 +2539,17 @@ const sessionStartedMs = ({ transcript_path: p }) => {
 // a file older than this session was written by none of its calls. Either way
 // it is what a retry of a blocked compound ships: the compound that would have
 // rewritten it never ran. A payload naming no session is held to any
-// session's scratchpad.
+// session's scratchpad: <project>/<session-id>/ or the host's short s/<n>/.
 const SHARED_TMP = /^\/(?:private\/)?tmp\/claude-[^/]+\//
-const sessionScratchpad = sessionId =>
-  new RegExp(String.raw`^\/(?:private\/)?tmp\/claude-[^/]+\/[^/]+\/${isPlainId(sessionId) ? sessionId : '[^/]+'}\/scratchpad\/`)
+const longScratchpad = sessionId => new RegExp(String.raw`^\/(?:private\/)?tmp\/claude-[^/]+\/[^/]+\/${sessionId}\/scratchpad\/`)
+const withoutPrivate = path => path.replace(/^\/private(?=\/tmp\/)/, '')
+// The short layout's <n> is not the session id, so this session's is the
+// payload's scratchpad_dir: the path its system prompt names.
+const isOwnScratchpadPath = (path, { session_id: sessionId, scratchpad_dir: dir }) => {
+  if (!isPlainId(sessionId)) return longScratchpad('[^/]+').test(path)
+  if (longScratchpad(sessionId).test(path)) return true
+  return typeof dir === 'string' && dir !== '' && withoutPrivate(path).startsWith(`${withoutPrivate(dir)}/`)
+}
 // A variable, a substitution, a glob, a brace list, or a tilde form past `~`
 // and `~/` (`~+`, `~-`, `~user`): the file it names is decided by the shell
 // after this gate has run, so it is refused, never passed.
@@ -2578,7 +2585,6 @@ const staleBodyFiles = (cmd, cwd, payload) => {
   const base = dir === undefined ? cwd : resolveBodyPath(dir, cwd, homedir())
   const compound = isCompound(cmd)
   const word = commandWordOf(cmd)
-  const scratchpad = sessionScratchpad(payload.session_id)
   const startedMs = sessionStartedMs(payload)
   return values.flatMap(value => {
     if (SHELL_EXPANDED.test(value)) return [`${value}: a name the shell expands, so this gate cannot tell which file it names`]
@@ -2586,7 +2592,7 @@ const staleBodyFiles = (cmd, cwd, payload) => {
     if (!runsInPlace(word) && !isAbsolute(value) && !isHomePath(value))
       return [`${value}: relative, behind \`${word}\`, which can run the publish in another directory`]
     const path = realPath(resolveBodyPath(value, base, homedir()))
-    if (SHARED_TMP.test(path) && !scratchpad.test(path))
+    if (SHARED_TMP.test(path) && !isOwnScratchpadPath(path, payload))
       return [`${path}: in ${path.match(SHARED_TMP)[0]}, which every session shares, and outside this session's scratchpad`]
     if (startedMs === undefined) return []
     let mtimeMs
