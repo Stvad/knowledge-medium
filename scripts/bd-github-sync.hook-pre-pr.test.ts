@@ -947,6 +947,57 @@ describe('hookPrePr process behavior', { timeout: 20_000 }, () => {
     expect(shimCalls()).toBe('')
   })
 
+  // A host on the short layout names /tmp/claude-<uid>/s/<n>/scratchpad/,
+  // whose <n> is not the session id; the transcript's environment record is
+  // what says which one this session was given.
+  it("passes a body file in the short-layout scratchpad its transcript names, and no other session's", () => {
+    const { hook, repo } = makeRepo({ dbReady: true })
+    const env = (sessionId: string, dir: string) =>
+      JSON.stringify({ type: 'attachment', sessionId, attachment: { type: 'environment', snapshot: { scratchpadDirectory: dir } } })
+    const transcript = join(repo, 'sess-a.jsonl')
+    writeFileSync(
+      transcript,
+      [
+        // history a fork copied from another session
+        env('sess-b', '/private/tmp/claude-501/s/333/scratchpad'),
+        env('sess-a', '/private/tmp/claude-501/s/111/scratchpad'),
+        // a mention of another session's scratchpad in a tool call is not a record
+        JSON.stringify({
+          type: 'assistant',
+          sessionId: 'sess-a',
+          message: { content: [{ type: 'text', text: '"scratchpadDirectory":"/private/tmp/claude-501/s/555/scratchpad"' }] },
+        }),
+        // a resume can give the session another one
+        env('sess-a', '/private/tmp/claude-501/s/444/scratchpad'),
+      ].join('\n') + '\n',
+    )
+    const own = { session_id: 'sess-a', transcript_path: transcript }
+    const publish = (path: string, payload: Record<string, unknown> = own) => hook(`gh pr create --title t --body-file ${path}`, payload)
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md').status).toBe(0)
+    expect(publish('/tmp/claude-501/s/444/scratchpad/pr-body.md').status).toBe(0)
+    // a subagent's session is the main transcript's
+    mkdirSync(join(repo, 'sess-a', 'subagents'), { recursive: true })
+    writeFileSync(join(repo, 'sess-a', 'subagents', 'agent-1.jsonl'), '')
+    const sub = { ...own, agent_id: 'a1', transcript_path: join(repo, 'sess-a', 'subagents', 'agent-1.jsonl') }
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md', sub).status).toBe(0)
+    for (const path of [
+      '/private/tmp/claude-501/s/222/scratchpad/pr-body.md',
+      '/private/tmp/claude-501/s/333/scratchpad/pr-body.md',
+      '/private/tmp/claude-501/s/555/scratchpad/pr-body.md',
+      '/private/tmp/claude-501/s/111/scratchpad-other/pr-body.md',
+      '/private/tmp/claude-501/s/111/scratchpad/../../222/scratchpad/pr-body.md',
+    ]) {
+      const r = publish(path)
+      expect(r.status, path).toBe(2)
+      expect(r.stderr, path).toContain("outside this session's scratchpad")
+    }
+    // with no transcript to read, only the session's own long-layout scratchpad is its own
+    expect(publish('/private/tmp/claude-501/s/111/scratchpad/pr-body.md', { session_id: 'sess-a' }).status).toBe(2)
+    // a payload naming no session is held to any session's scratchpad, as on the long layout
+    expect(publish('/private/tmp/claude-501/s/666/scratchpad/pr-body.md', {}).status).toBe(0)
+    expect(publish('/private/tmp/claude-501/s/666/pr-body.md', {}).status).toBe(2)
+  })
+
   it('refuses a body file written before the session started', () => {
     const { hook, repo } = makeRepo({ dbReady: true })
     const hourAgo = new Date(Date.now() - 3_600_000)
