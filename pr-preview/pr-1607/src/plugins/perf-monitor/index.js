@@ -1,1 +1,1 @@
-export{Qr as perfMonitorPlugin}from"../../../chunks/app-tRxVs4EP.js";
+export{ti as perfMonitorPlugin}from"../../../chunks/app-Ck6YKcwT.js";

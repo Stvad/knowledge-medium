@@ -1,1 +1,1 @@
-export{ept as classifyOccupant,tpt as derivedBlockId,npt as propertyChildBlockId,rpt as stateChildBlockId,ipt as userStateRootBlockIds}from"../../chunks/app-tRxVs4EP.js";
+export{tht as PROMOTION_NAMESPACE,nht as classifyOccupant,rht as derivedBlockId,iht as promotedPropertyDefinitionId,aht as propertyChildBlockId,oht as stateChildBlockId,sht as userStateRootBlockIds}from"../../chunks/app-Ck6YKcwT.js";

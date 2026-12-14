@@ -1,1 +1,1 @@
-export{OQ as preferredSpanReplacement}from"../../../chunks/app-tRxVs4EP.js";
+export{$$ as preferredSpanReplacement}from"../../../chunks/app-Ck6YKcwT.js";

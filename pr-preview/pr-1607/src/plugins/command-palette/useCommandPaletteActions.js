@@ -1,1 +1,1 @@
-export{WP as useCommandPaletteActions}from"../../../chunks/app-tRxVs4EP.js";
+export{kF as useCommandPaletteActions}from"../../../chunks/app-Ck6YKcwT.js";

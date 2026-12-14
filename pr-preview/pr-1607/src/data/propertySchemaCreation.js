@@ -1,1 +1,1 @@
-export{CY as adoptOrCreatePropertySchema}from"../../chunks/app-tRxVs4EP.js";
+export{JX as adoptOrCreatePropertySchema}from"../../chunks/app-Ck6YKcwT.js";

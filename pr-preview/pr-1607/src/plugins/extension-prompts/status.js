@@ -1,1 +1,1 @@
-export{TL as extensionPromptDiagnosticContribution,EL as extensionPromptDiagnosticSource}from"../../../chunks/app-tRxVs4EP.js";
+export{SL as extensionPromptDiagnosticContribution,CL as extensionPromptDiagnosticSource}from"../../../chunks/app-Ck6YKcwT.js";

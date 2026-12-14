@@ -1,1 +1,1 @@
-export{XC as richPasteDecisionContribution}from"../../../chunks/app-tRxVs4EP.js";
+export{pw as richPasteDecisionContribution}from"../../../chunks/app-Ck6YKcwT.js";
