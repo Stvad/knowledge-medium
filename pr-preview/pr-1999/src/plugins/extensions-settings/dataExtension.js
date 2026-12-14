@@ -1,1 +1,1 @@
-export{Ur as extensionsDataExtension}from"../../../chunks/app-B585qyEO.js";
+export{Ur as extensionsDataExtension}from"../../../chunks/app-OZHabBZw.js";
