@@ -88,16 +88,20 @@ describe('focusBlock', () => {
   })
 })
 
-/** Holds the repo's write lock until `release`, so focus requests made
- *  meanwhile all queue behind it — the state a burst of key presses meets
- *  while an earlier write is still committing. */
-const holdWriteLock = (repo: Repo) => {
+/** Issues `requests` while a tx holds the repo's write lock, so they all
+ *  queue behind it — the state a burst of key presses meets while an earlier
+ *  write is still committing — then lets them through and waits for them. */
+const behindHeldWriteLock = async (repo: Repo, requests: () => Promise<unknown>[]): Promise<void> => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   let entered!: () => void
   const held = new Promise<void>(resolve => { entered = resolve })
-  const done = repo.tx(async () => { entered(); await gate }, {scope: ChangeScope.UiState, description: 'hold write lock'})
-  return {held, release: async () => { release(); await done }}
+  const holder = repo.tx(async () => { entered(); await gate }, {scope: ChangeScope.UiState, description: 'hold write lock'})
+  await held
+  const issued = requests()
+  release()
+  await holder
+  await Promise.all(issued)
 }
 
 const focusTxCount = (repo: Repo): number =>
@@ -106,14 +110,10 @@ const focusTxCount = (repo: Repo): number =>
 describe('focusBlock under a burst of requests', () => {
   it('writes requests that queue behind an unstarted focus write in one transaction, ending on the last', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
     const before = focusTxCount(env.repo)
 
-    const targets = ['note-1', 'note-2', 'note-1', 'note-2', 'note-1']
-    const writes = targets.map(id => focusBlock(uiStateBlock, id, {renderScopeId: NOTE_SCOPE}))
-    await lock.release()
-    await Promise.all(writes)
+    await behindHeldWriteLock(env.repo, () => ['note-1', 'note-2', 'note-1', 'note-2', 'note-1']
+      .map(id => focusBlock(uiStateBlock, id, {renderScopeId: NOTE_SCOPE})))
 
     expect(focusTxCount(env.repo) - before).toBe(1)
     expect(uiStateBlock.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note-1', renderScopeId: NOTE_SCOPE})
@@ -121,79 +121,56 @@ describe('focusBlock under a burst of requests', () => {
 
   it('resolves every joined request only once the shared write has committed', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
     const seen: unknown[] = []
-    const first = focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE})
-      .then(() => seen.push(uiStateBlock.peekProperty(focusedBlockLocationProp)))
-    const last = focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE})
-    await lock.release()
-    await Promise.all([first, last])
+    await behindHeldWriteLock(env.repo, () => [
+      focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE})
+        .then(() => seen.push(uiStateBlock.peekProperty(focusedBlockLocationProp))),
+      focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE}),
+    ])
 
     expect(seen).toEqual([{blockId: 'note-2', renderScopeId: NOTE_SCOPE}])
   })
 
   it('keeps edit mode that an earlier joined request entered when a later one refocuses the same location', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
-    const writes = [
+    await behindHeldWriteLock(env.repo, () => [
       focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE}),
       focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE}),
-    ]
-    await lock.release()
-    await Promise.all(writes)
+    ])
 
     expect(uiStateBlock.peekProperty(isEditingProp)).toBe(true)
   })
 
   it('leaves edit mode when a later joined request moves focus elsewhere', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
-    const writes = [
+    await behindHeldWriteLock(env.repo, () => [
       focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE}),
       focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE}),
-    ]
-    await lock.release()
-    await Promise.all(writes)
+    ])
 
     expect(uiStateBlock.peekProperty(isEditingProp)).toBe(false)
   })
 
   it('keeps the caret placement of the last joined request that carried one', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
-    const writes = [
+    await behindHeldWriteLock(env.repo, () => [
       focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE, selection: {start: 1, end: 1}}),
       focusBlock(uiStateBlock, 'note-2', {edit: true, renderScopeId: NOTE_SCOPE, selection: {start: 3, end: 3}}),
       focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE}),
-    ]
-    await lock.release()
-    await Promise.all(writes)
+    ])
 
     expect(uiStateBlock.peekProperty(editorSelection)).toEqual({blockId: 'note-2', start: 3, end: 3})
   })
 
   it('does not join a request across another write requested in between', async () => {
     const uiStateBlock = env.repo.block('ui')
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
     // j, Enter, j while an earlier write holds the lock: Enter's edit flag
     // must land on the block it was pressed on, not the one the second j reached.
-    const writes = [
+    await behindHeldWriteLock(env.repo, () => [
       focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE}),
       uiStateBlock.set(isEditingProp, true),
       focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE}),
-    ]
-    await lock.release()
-    await Promise.all(writes)
+    ])
 
     expect(uiStateBlock.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note-2', renderScopeId: NOTE_SCOPE})
     expect(uiStateBlock.peekProperty(isEditingProp)).toBe(false)
@@ -202,16 +179,11 @@ describe('focusBlock under a burst of requests', () => {
   it('keeps edit mode across a handoff whose outgoing exit was requested between two focus writes', async () => {
     const uiStateBlock = env.repo.block('ui')
     await focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE})
-    const lock = holdWriteLock(env.repo)
-    await lock.held
-
-    const writes = [
+    await behindHeldWriteLock(env.repo, () => [
       focusBlock(uiStateBlock, 'note-2', {edit: true, renderScopeId: NOTE_SCOPE}),
       exitEditModeForBlock(uiStateBlock, 'note-1', NOTE_SCOPE),
       focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE}),
-    ]
-    await lock.release()
-    await Promise.all(writes)
+    ])
 
     expect(uiStateBlock.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note-1', renderScopeId: NOTE_SCOPE})
     expect(uiStateBlock.peekProperty(isEditingProp)).toBe(true)
