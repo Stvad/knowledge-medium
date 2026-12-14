@@ -1,1 +1,0 @@
-export{Qx as runSingleOwner}from"../../../chunks/app-BedcnQBa.js";

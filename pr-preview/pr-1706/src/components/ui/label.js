@@ -1,1 +1,0 @@
-export{QO as Label}from"../../../chunks/app-BedcnQBa.js";

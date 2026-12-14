@@ -1,1 +1,0 @@
-export{NG as propertyShapeLabel}from"../../../chunks/app-BedcnQBa.js";

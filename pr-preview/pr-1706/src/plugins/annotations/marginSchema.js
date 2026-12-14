@@ -1,1 +1,0 @@
-export{nZ as annotationMarginOpenProp,rZ as annotationMarginShareProp}from"../../../chunks/app-BedcnQBa.js";

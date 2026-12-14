@@ -1,1 +1,0 @@
-export{nY as matchCharTrigger}from"../../chunks/app-BedcnQBa.js";

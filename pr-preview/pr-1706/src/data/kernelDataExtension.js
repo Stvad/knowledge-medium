@@ -1,1 +1,0 @@
-export{$3 as kernelDataExtension}from"../../chunks/app-BedcnQBa.js";

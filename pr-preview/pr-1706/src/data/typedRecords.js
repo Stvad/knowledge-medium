@@ -1,1 +1,0 @@
-export{uj as adoptTypedBlock,dj as createTypedChild,mot as derivedBlockId,fj as getOrCreateTypedChild}from"../../chunks/app-BedcnQBa.js";
