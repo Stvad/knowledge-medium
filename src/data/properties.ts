@@ -705,6 +705,47 @@ export const uiStateRenderScopeId = (uiStateBlock: Block, blockId: string): stri
     : outlineRenderScopeId(blockId)
 }
 
+interface FocusRequest {
+  location: FocusedBlockLocation
+  targetEdit: boolean
+  selection?: Omit<EditorSelectionState, 'blockId'>
+}
+
+type FocusRequests = [FocusRequest, ...FocusRequest[]]
+
+interface FocusState {
+  location: FocusedBlockLocation | undefined
+  editing: boolean
+  selection: EditorSelectionState | undefined
+}
+
+type FocusedState = FocusState & {location: FocusedBlockLocation}
+
+const applyFocusRequest = (state: FocusState, request: FocusRequest): FocusedState => ({
+  location: request.location,
+  // A normal-mode refocus of the location already editing keeps edit mode.
+  editing: request.targetEdit || (sameFocusedBlockLocation(state.location, request.location) && state.editing),
+  selection: request.selection ? {...request.selection, blockId: request.location.blockId} : state.selection,
+})
+
+/** The state writing the requests one tx each, in order, would leave behind. */
+const foldFocusRequests = (start: FocusState, [first, ...rest]: FocusRequests): FocusedState =>
+  rest.reduce(applyFocusRequest, applyFocusRequest(start, first))
+
+
+interface QueuedFocusWrite {
+  requests: FocusRequests
+  committed: Promise<void>
+  /** `repo.writesRequested` just after this write's tx was requested. */
+  requestedAt: number
+}
+
+/** Per repo, per ui-state block: the focus write queued but not yet begun.
+ *  Requests made while it waits join it, so a burst of key presses behind a
+ *  slow commit costs one more write rather than one per press. Keyed by repo
+ *  because two repos can hold the same ui-state block id. */
+const queuedFocusWrites = new WeakMap<Block['repo'], Map<string, QueuedFocusWrite>>()
+
 /** Atomically move focus to `blockId` and set the edit flag in one tx.
  *
  *  Focus is a rendered location, not just a logical block id: the
@@ -719,6 +760,12 @@ export const uiStateRenderScopeId = (uiStateBlock: Block, blockId: string): stri
  *  replace it, because focus has not moved yet (see
  *  `storeEditorSelectionIfFocused`).
  *
+ *  A request made while an earlier one for the same ui-state block is still
+ *  waiting to begin, with no other tx requested since, joins that tx: it
+ *  writes what the joined requests would have written one tx each
+ *  (`foldFocusRequests`), and every joined caller's promise settles with that
+ *  commit, so an awaiting caller observes the newest focus rather than its own.
+ *
  *  Returns the tx-commit promise so callers that need to observe
  *  focus-derived state next can `await` instead of racing propagation. */
 export const focusBlock = async (
@@ -731,29 +778,55 @@ export const focusBlock = async (
   } = {},
 ): Promise<void> => {
   const {edit = false, renderScopeId, selection} = options
+  const repo = uiStateBlock.repo
   // Match the legacy `setIsEditing` read-only gate: a viewer can't
   // transition into edit mode, but it can still mark focus (highlight,
   // nav anchor).
-  const targetEdit = edit && !uiStateBlock.repo.isReadOnly ? true : false
+  const targetEdit = edit && !repo.isReadOnly
   const currentLocation = peekFocusedBlockLocation(uiStateBlock)
   const fallbackRenderScopeId = currentLocation?.blockId === blockId
     ? currentLocation.renderScopeId
     : uiStateRenderScopeId(uiStateBlock, blockId)
-  const location: FocusedBlockLocation = {
-    blockId,
-    renderScopeId: renderScopeId ?? fallbackRenderScopeId,
+  const request: FocusRequest = {
+    location: {blockId, renderScopeId: renderScopeId ?? fallbackRenderScopeId},
+    targetEdit,
+    selection,
   }
   flushPendingEditorContent()
-  await uiStateBlock.repo.tx(async tx => {
-    const current = targetEdit ? null : await tx.get(uiStateBlock.id)
-    const preserveCurrentEditMode = !targetEdit &&
-      sameFocusedBlockLocation(focusedBlockLocationFromProperties(current?.properties), location) &&
-      isEditingFromProperties(current?.properties)
 
-    if (selection) await tx.setProperty(uiStateBlock.id, editorSelection, {...selection, blockId})
-    await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, location)
-    await tx.setProperty(uiStateBlock.id, isEditingProp, preserveCurrentEditMode || targetEdit)
+  let queued = queuedFocusWrites.get(repo)
+  if (!queued) queuedFocusWrites.set(repo, queued = new Map())
+  const waiting = queued.get(uiStateBlock.id)
+  // Only while no other tx was requested since: a write requested in between
+  // (an edit-mode exit, `setIsEditing`) must still land between the two.
+  if (waiting && waiting.requestedAt === repo.writesRequested) {
+    waiting.requests.push(request)
+    return waiting.committed
+  }
+
+  const write: QueuedFocusWrite = {requests: [request], committed: Promise.resolve(), requestedAt: 0}
+  // Released when the tx BEGINS, before it reads `requests`: a request made
+  // after that would miss the fold, so it needs a write of its own.
+  const release = () => { if (queued.get(uiStateBlock.id) === write) queued.delete(uiStateBlock.id) }
+  queued.set(uiStateBlock.id, write)
+  write.committed = repo.tx(async tx => {
+    release()
+    // An edit request sets both fields outright, so a batch opening with one
+    // never reads what it replaces.
+    const current = write.requests[0].targetEdit ? undefined : (await tx.get(uiStateBlock.id))?.properties
+    const next = foldFocusRequests({
+      location: focusedBlockLocationFromProperties(current),
+      editing: isEditingFromProperties(current),
+      selection: undefined,
+    }, write.requests)
+    if (next.selection) await tx.setProperty(uiStateBlock.id, editorSelection, next.selection)
+    await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, next.location)
+    await tx.setProperty(uiStateBlock.id, isEditingProp, next.editing)
   }, {scope: ChangeScope.UiState, description: 'focus block'})
+    // A tx refused before it began must not leave every later request joining it.
+    .finally(release)
+  write.requestedAt = repo.writesRequested
+  return write.committed
 }
 
 /** Store an editor's own selection — but only if its block (in
