@@ -1,1 +1,1 @@
-export{BS as geoContentDecoratorContribution}from"../../../chunks/app-4nJ8waCm.js";
+export{BS as geoContentDecoratorContribution}from"../../../chunks/app-BsxHPrpJ.js";

@@ -1,1 +1,1 @@
-export{Bx as backlinksViewPlugin}from"../../../chunks/app-4nJ8waCm.js";
+export{Bx as backlinksViewPlugin}from"../../../chunks/app-BsxHPrpJ.js";

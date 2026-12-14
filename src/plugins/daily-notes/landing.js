@@ -1,1 +1,1 @@
-export{QN as todayDailyNoteLanding}from"../../../chunks/app-4nJ8waCm.js";
+export{QN as todayDailyNoteLanding}from"../../../chunks/app-BsxHPrpJ.js";
