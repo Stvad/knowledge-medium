@@ -1,0 +1,1 @@
+export{UX as adoptOrCreatePropertySchema}from"../../chunks/app-B585qyEO.js";

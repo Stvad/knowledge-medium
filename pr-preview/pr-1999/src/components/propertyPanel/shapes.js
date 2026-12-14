@@ -1,0 +1,1 @@
+export{HX as propertyShapeLabel}from"../../../chunks/app-B585qyEO.js";
