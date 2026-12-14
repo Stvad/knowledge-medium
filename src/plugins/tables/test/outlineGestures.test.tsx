@@ -1,19 +1,20 @@
 // @vitest-environment happy-dom
 import { Suspense, useEffect } from 'react'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
 import * as structuralEdits from '@/data/structuralEditPolicy'
 import { ChangeScope, seedProperty, type User } from '@/data/api'
-import { definitionSeedsFacet } from '@/data/facets'
+import { definitionSeedsFacet, queryableFieldsFacet, refTargetValuePropertiesFacet } from '@/data/facets'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
-import { editorSelection, focusBlock, isCollapsedProp, isEditingProp, typesProp, peekFocusedBlockLocation, selectionStateProp } from '@/data/properties'
+import { aliasesProp, editorFocusRequestProp, editorSelection, focusBlock, isCollapsedProp, isEditingProp, typesProp, peekFocusedBlockLocation, selectionStateProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { resolveFacetRuntimeSync, type AppExtension, type FacetRuntime } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
 import { actionContextsFacet, actionsFacet } from '@/extensions/core'
+import { DialogHost } from '@/extensions/dialogAppMount'
 import { defaultRenderersExtension } from '@/extensions/defaultRenderers'
 import { defaultEditorInteractionExtension } from '@/editor/defaultInteractions'
 import { ActiveContextsProvider, useActiveContextsState, type ActiveContextsMap } from '@/shortcuts/ActiveContexts'
@@ -35,13 +36,21 @@ import { __resetLazyMountRegistryForTesting } from '@/components/util/lazyMountR
 import { kernelPropertyUiExtension } from '@/components/propertyEditors/typesPropertyUi'
 import { kernelValuePresetsExtension } from '@/components/propertyEditors/kernelValuePresets'
 import { plainOutlinerPlugin } from '@/plugins/plain-outliner'
+import { referencesPlugin } from '@/plugins/references'
 import { vimNormalModePlugin } from '@/plugins/vim-normal-mode'
+import { dailyNotesPlugin } from '@/plugins/daily-notes'
+import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
+import { dailyNoteBlockId, getOrCreateDailyNote } from '@/plugins/daily-notes/dailyNotes'
+import { DAILY_NOTE_TYPE, dayValuePresetCore } from '@/plugins/daily-notes/schema'
 import * as toast from '@/utils/toast'
+import { __resetDialogsForTests } from '@/utils/dialogs'
 import { disarmCut, getArmedCut } from '@/paste/armedCut'
 import { pasteArmedCut } from '@/paste/operations'
 import { HTML_DOCUMENT_TYPE } from '@/data/blockTypes'
 import { propertyDisplayProp } from '@/data/propertyDisplayMode'
 import { turnIntoTable } from '../convert'
+import { addColumn } from '../columns'
+import { viewQuery } from '../model'
 import { openQueryValue } from '../query/queryValue'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { tablesPlugin } from '../index'
@@ -87,6 +96,7 @@ afterEach(async () => {
   window.removeEventListener('selectionchange', swallowSelectionChange, true)
   vi.restoreAllMocks()
   cleanup()
+  __resetDialogsForTests()
   // An unmounted cell editor finishes its edit on a timer; let it write before the reset.
   await act(() => new Promise(resolve => setTimeout(resolve)))
   vi.unstubAllGlobals()
@@ -130,16 +140,17 @@ const ContextProbe = () => {
 }
 const GlobalShortcuts = () => { useActionContext(ActionContextTypes.GLOBAL); return null }
 
-const mount = () => render(
+const mount = (childBacked = true, showDialogs = false) => render(
   <RepoContext value={repo}>
     <AppRuntimeContextProvider value={runtime}>
       <ActiveContextsProvider>
         <HotkeyReconciler/>
+        {showDialogs && <DialogHost/>}
         <ContextProbe/>
         <Suspense fallback={null}>
           <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId: PARENT_SCOPE, scopeRootId: HOST}}>
             <GlobalShortcuts/>
-            <PropertyDisplayScopeContext value={{childBacked: true, workspace: 'non-hidden', panel: 'inherit'}}>
+            <PropertyDisplayScopeContext value={{childBacked, workspace: 'non-hidden', panel: 'inherit'}}>
               <BlockComponent blockId={HOST}/>
             </PropertyDisplayScopeContext>
           </BlockContextProvider>
@@ -201,7 +212,244 @@ const press = (view: EditorView, key: string, options: {shiftKey?: boolean} = {}
   fireEvent.keyDown(view.contentDOM, {key, code: key, ...options})
 }
 
+const pressTabAndWaitForEditorFocus = async (view: EditorView) => {
+  const focusRequest = ui().peekProperty(editorFocusRequestProp) ?? 0
+  press(view, 'Tab')
+  // The panel focus request follows the indent. Let it commit before resetting the shared DB.
+  await waitFor(() => expect(ui().peekProperty(editorFocusRequestProp)).toBeGreaterThan(focusRequest))
+}
+
 const focused = () => peekFocusedBlockLocation(ui())
+
+it.each([
+  {storage: 'old property bags', childBacked: false, readOnly: false, alias: null},
+  {storage: 'editable ID value blocks', childBacked: true, readOnly: false, alias: null},
+  {storage: 'editable named values after a rename', childBacked: true, readOnly: false, alias: 'Trip planning'},
+  {storage: 'editable named values with a date-shaped alias different from the actual day', childBacked: true, readOnly: false, alias: 'January 8th, 2026'},
+  {storage: 'read-only value blocks', childBacked: true, readOnly: true, alias: null},
+])('renders note links and exact stale day text in $storage', async ({childBacked, readOnly, alias}) => {
+  const day = seedProperty({
+    seedKey: 'test/property/tables-gesture-day', revision: 1, name: 'gesture:day',
+    preset: dayValuePresetCore, changeScope: ChangeScope.BlockDefault,
+  })
+  const legacy = seedProperty({
+    seedKey: 'test/property/tables-gesture-legacy-day', revision: 1, name: 'gesture:legacy-day',
+    preset: 'optional-ref', config: {targetTypes: [DAILY_NOTE_TYPE]}, changeScope: ChangeScope.BlockDefault,
+  })
+  const stale = seedProperty({
+    seedKey: 'test/property/tables-gesture-stale-day', revision: 1, name: 'gesture:stale-day',
+    preset: dayValuePresetCore, changeScope: ChangeScope.BlockDefault,
+  })
+  const seeds = [day, legacy, stale]
+  configureRuntime(dailyNotesPlugin({repo}), referencesPlugin, seeds.map(seed => definitionSeedsFacet.of(seed, {source: 'test'})))
+  await repo.whenPropertyDefinitionsReady(WS)
+  await materializePropertySeeds(repo, WS, seeds)
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  for (const seed of seeds) await addColumn(repo, viewId!, propertyDefinitionBlockId(WS, seed.seedKey))
+  const target = await getOrCreateDailyNote(repo, WS, '2026-01-06')
+  if (!alias) await target.setContent('Trip planning')
+  const oldInstant = '2026-02-03T00:00:00.000Z'
+  const row = repo.block('row-0')
+  const staleField = propertyDefinitionBlockId(WS, stale.seedKey)
+  if (childBacked) {
+    await row.set(day, target.id)
+    if (alias) await target.set(aliasesProp, [alias, '2026-01-06'])
+    await row.set(legacy, target.id)
+    await row.set(stale, 'historical-placeholder')
+  }
+  if (alias) await target.setContent('Trip planning')
+  await repo.awaitProcessors()
+  const values = childBacked
+    ? (await repo.query.propertyRows({ownerId: row.id, fieldId: staleField}).load())?.fields[0]?.values
+    : undefined
+  const valueId = values?.[0]?.id
+  const properties = {[day.name]: target.id, [legacy.name]: target.id, [stale.name]: oldInstant}
+  await db.db.writeTransaction(async tx => {
+    if (!childBacked) await tx.execute("UPDATE workspaces SET properties_migration = 'cell' WHERE id = ?", [WS])
+    await tx.execute("UPDATE blocks SET properties_json = json_patch(properties_json, ?), updated_at = updated_at + 1 WHERE id = ?",
+      [JSON.stringify(properties), row.id])
+    if (valueId) {
+      await tx.execute("UPDATE blocks SET content = ?, reference_target_id = NULL, references_json = '[]', updated_at = updated_at + 1 WHERE id = ?",
+        [oldInstant, valueId])
+    }
+  })
+  await repo.load(row.id)
+  if (valueId) {
+    await repo.load(valueId)
+    expect(repo.block(valueId).peek()?.content).toBe(oldInstant)
+  }
+  expect(row.peek()?.properties).toMatchObject(properties)
+  repo.setReadOnly(readOnly)
+
+  await act(async () => { mount(childBacked, childBacked && !readOnly) })
+  const cells = await waitFor(() => {
+    const cells = document.querySelector<HTMLElement>('[data-table-row="row-0"]')
+    expect(cells).not.toBeNull()
+    return within(cells!)
+  })
+  await waitFor(() => {
+    const links = cells.getAllByRole('link').filter(link => link.getAttribute('href') === `#${WS}/${target.id}`)
+    expect(links).toHaveLength(2)
+    expect(links[0]).toHaveTextContent(alias ?? 'Trip planning')
+    expect(links[1]).toHaveTextContent('Trip planning')
+  })
+  if (childBacked && !readOnly) {
+    const link = cells.getAllByRole('link').find(link => link.getAttribute('href') === `#${WS}/${target.id}`)!
+    const value = link.closest<HTMLElement>('[data-table-value]')!
+    const id = value.dataset.blockId!
+    const button = await within(value).findByRole('button', {name: 'Reschedule date'})
+    expect(within(value).getAllByRole('button', {name: 'Reschedule date'})).toHaveLength(1)
+    expect(await repo.load(id)).toMatchObject({content: alias ? `[[${alias}]]` : `((${target.id}))`, referenceTargetId: target.id})
+    fireEvent.click(button)
+    const picker = await within(document.body).findByRole('dialog', {name: 'Reschedule block'})
+    expect(within(picker).getByRole('button', {name: /Jan(?:uary)? 6, 2026/})).toHaveAttribute('aria-pressed', 'true')
+    const next = dailyNoteBlockId(WS, '2026-01-07')
+    expect(await repo.load(next)).toBeNull()
+    await act(async () => fireEvent.click(within(picker).getByRole('button', {name: /Jan(?:uary)? 7, 2026/})))
+    await waitFor(async () => expect(await repo.load(id)).toMatchObject({content: '[[January 7th, 2026]]', referenceTargetId: next}))
+    properties[day.name] = next
+  } else {
+    expect(cells.queryByRole('button', {name: 'Reschedule date'})).toBeNull()
+  }
+  const text = await cells.findByText(oldInstant)
+  expect(text.closest('a')).toBeNull()
+  expect(await repo.load(dailyNoteBlockId(WS, '2026-02-03'))).toBeNull()
+  expect(row.peek()?.properties).toMatchObject(properties)
+  if (childBacked) {
+    expect(text.closest('[data-table-value]')).toHaveAttribute('data-block-id', valueId)
+    expect((await repo.load(valueId!))?.content).toBe(oldInstant)
+    if (!readOnly) {
+      const editor = await editAt(valueId!, 'end')
+      expect(editor.state.doc.toString()).toBe(oldInstant)
+    }
+  } else {
+    expect(text.closest('[data-table-value]')).toBeNull()
+  }
+}, 20_000)
+
+it('shows a pending day reference in a table value cell while its target is missing', async () => {
+  const day = seedProperty({
+    seedKey: 'test/property/tables-gesture-pending-day', revision: 1, name: 'gesture:pending-day',
+    preset: dayValuePresetCore, changeScope: ChangeScope.BlockDefault,
+  })
+  configureRuntime(dailyNotesPlugin({repo}), referencesPlugin, definitionSeedsFacet.of(day))
+  await materializePropertySeeds(repo, WS, [day])
+  const fieldId = propertyDefinitionBlockId(WS, day.seedKey)
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  await addColumn(repo, viewId!, fieldId)
+  const initial = await getOrCreateDailyNote(repo, WS, '2026-07-02')
+  await repo.block('row-0').set(day, initial.id)
+  await repo.awaitProcessors()
+  const values = (await repo.query.propertyRows({ownerId: 'row-0', fieldId}).load())?.fields[0]?.values
+  const id = values?.[0]?.id
+  expect(id).toBeDefined()
+  await db.db.writeTransaction(tx => tx.execute(
+    "UPDATE blocks SET content = ?, reference_target_id = NULL, references_json = '[]', updated_at = updated_at + 1 WHERE id = ?",
+    ['[[July 3rd, 2026]]', id]))
+  expect(await repo.load(id!)).toMatchObject({content: '[[July 3rd, 2026]]', referenceTargetId: null})
+
+  mount()
+  const cell = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>(`[data-table-value][data-block-id="${id}"]`)
+    expect(element).not.toBeNull()
+    return within(element!)
+  })
+  expect(await cell.findByRole('status', {name: 'Waiting for reference target'})).toBeInTheDocument()
+  expect(cell.getByText(/July 3rd, 2026/)).toBeInTheDocument()
+  expect(cell.queryByLabelText('Invalid property value')).toBeNull()
+})
+
+// The mounted grid and all three sort transitions take about a second locally.
+it('cycles the daily note reference header through date order and outline order', async () => {
+  const planned = seedProperty({
+    seedKey: 'test/property/tables-gesture-planned', revision: 1,
+    name: 'gesture:planned', preset: 'optional-ref', changeScope: ChangeScope.BlockDefault,
+    config: {targetTypes: [DAILY_NOTE_TYPE]},
+  })
+  configureRuntime(dailyNotesDataExtension, definitionSeedsFacet.of(planned, {source: 'test'}))
+  await repo.whenPropertyDefinitionsReady(WS)
+  await materializePropertySeeds(repo, WS, [planned])
+  const earlier = await getOrCreateDailyNote(repo, WS, '2026-01-04')
+  const later = await getOrCreateDailyNote(repo, WS, '2026-01-06')
+  await repo.tx(async tx => {
+    await tx.setProperty('row-0', planned, later.id)
+    await tx.setProperty('row-1', planned, earlier.id)
+    await tx.create({id: 'row-2', workspaceId: WS, parentId: HOST, orderKey: 'a0V', content: 'unscheduled'})
+  }, {scope: ChangeScope.BlockDefault})
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  const columnId = await addColumn(repo, viewId!, propertyDefinitionBlockId(WS, planned.seedKey))
+
+  mount()
+  const header = await waitFor(() => {
+    const column = document.querySelector(`[data-table-column="${columnId}"]`)
+    expect(column).not.toBeNull()
+    return column!
+  })
+  const label = header.querySelector('[data-table-column-drag]')!
+  const order = () => [...document.querySelectorAll<HTMLElement>('[data-table-row]')].map(row => row.dataset.tableRow)
+  await waitFor(() => expect(order()).toEqual(['row-0', 'row-2', 'row-1']))
+  const clickHeader = () => {
+    const pointer = {pointerId: 1, button: 0, clientX: 10}
+    fireEvent.pointerDown(label, pointer)
+    fireEvent.pointerUp(label, pointer)
+  }
+  clickHeader()
+  await waitFor(() => {
+    expect(header).toHaveAttribute('aria-sort', 'ascending')
+    expect(order()).toEqual(['row-1', 'row-0', 'row-2'])
+  })
+  const replaceTarget = (property: string | undefined) => act(() => {
+    repo.setRuntimeContributions(refTargetValuePropertiesFacet, 'test-override',
+      property ? [{targetType: DAILY_NOTE_TYPE, property}] : [], {workspaceId: WS})
+  })
+  replaceTarget(tags.name)
+  await waitFor(() => {
+    expect(header).not.toHaveAttribute('aria-sort')
+    expect(order()).toEqual(['row-0', 'row-2', 'row-1'])
+  })
+  replaceTarget(undefined)
+  await waitFor(() => {
+    expect(header).toHaveAttribute('aria-sort', 'ascending')
+    expect(order()).toEqual(['row-1', 'row-0', 'row-2'])
+  })
+  clickHeader()
+  await waitFor(() => {
+    expect(header).toHaveAttribute('aria-sort', 'descending')
+    expect(order()).toEqual(['row-0', 'row-1', 'row-2'])
+  })
+  clickHeader()
+  await waitFor(() => {
+    expect(header).not.toHaveAttribute('aria-sort')
+    expect(order()).toEqual(['row-0', 'row-2', 'row-1'])
+  })
+  await act(async () => {
+    await repo.block(HOST).set(queryProp, `childof=self ${planned.name}>=2026-01-05`)
+  })
+  await waitFor(() => expect(order()).toEqual(['row-0']))
+  replaceTarget(tags.name)
+  await waitFor(() => {
+    expect(document.querySelector('[data-table-query-errors]')).not.toBeNull()
+    expect(new Set(order())).toEqual(new Set(['row-0', 'row-1', 'row-2']))
+  })
+}, 20_000)
+
+it('reparses a mounted table when a queryable field becomes available', async () => {
+  await repo.block(HOST).set(queryProp, 'childof=self score>=1')
+  mount()
+  await waitFor(() => expect(document.querySelector('[data-table-query-errors]')).not.toBeNull())
+  act(() => {
+    repo.setRuntimeContributions(queryableFieldsFacet, 'test-override', [{
+      name: 'score',
+      value: alias => ({sql: `CASE WHEN ${alias}.id = ? THEN 1 ELSE 0 END`, params: ['row-1']}),
+      encode: operand => Number(operand),
+      dependencies: [workspaceId => ({kind: 'workspace', workspaceId})],
+    }], {workspaceId: WS})
+  })
+  await waitFor(() => {
+    expect(document.querySelector('[data-table-query-errors]')).toBeNull()
+    expect([...document.querySelectorAll<HTMLElement>('[data-table-row]')].map(row => row.dataset.tableRow)).toEqual(['row-1'])
+  })
+})
 
 describe('a list cell draws its members as outline blocks', () => {
   it('shows each member with a bullet, not as a bare cell value', async () => {
@@ -267,7 +515,7 @@ describe('a list cell draws its members as outline blocks', () => {
     mount()
     const [alpha, beta] = await memberIds()
     const view = await editAt(beta!, 'end')
-    press(view, 'Tab')
+    await pressTabAndWaitForEditorFocus(view)
     await waitFor(async () => expect((await repo.load(beta!))?.parentId).toBe(alpha))
     await waitFor(() => expect(document.querySelector(
       `[data-table-list] [data-block-id="${alpha}"] [data-block-id="${beta}"]`)).not.toBeNull())
@@ -422,7 +670,7 @@ describe('a row draws its children', () => {
       expect(blockId).not.toBe(id)
       return blockId!
     })
-    press(await editorOn(created), 'Tab')
+    await pressTabAndWaitForEditorFocus(await editorOn(created))
     await waitFor(async () => expect((await repo.load(created))?.parentId).toBe(id))
   })
 })
@@ -650,7 +898,7 @@ describe('the outline’s verbs between rows', () => {
 
   it('Tab nests a row under the row above, where it shows as its child', async () => {
     mount()
-    press(await editAt('row-1', 'end'), 'Tab')
+    await pressTabAndWaitForEditorFocus(await editAt('row-1', 'end'))
     await waitFor(async () => expect((await repo.load('row-1'))?.parentId).toBe('row-0'))
     await waitFor(() => expect(document.querySelector('[data-table-row="row-0"] [data-table-notes] [data-block-id="row-1"]')).not.toBeNull())
     expect(focused()).toEqual({blockId: 'row-1', renderScopeId: SCOPE})
@@ -660,9 +908,8 @@ describe('the outline’s verbs between rows', () => {
     mount()
     const view = await editAt('row-0', 'end')
     const nest = vi.spyOn(structuralEdits, 'indentDrawnBlock')
-    press(view, 'Tab')
-    await waitFor(() => expect(nest).toHaveBeenCalledWith(repo.block('row-0'), expect.anything()))
-    await act(() => nest.mock.results[0]!.value)
+    await pressTabAndWaitForEditorFocus(view)
+    expect(nest).toHaveBeenCalledWith(repo.block('row-0'), expect.anything())
     expect((await repo.load('row-0'))?.parentId).toBe(HOST)
   })
 

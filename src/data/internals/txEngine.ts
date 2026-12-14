@@ -27,6 +27,7 @@ import type {
   AnyMutator,
   AnyPostCommitProcessor,
   AnyPropertyAssignment,
+  AnyValuePresetCore,
   AnyPropertySchema,
   BlockData,
   BlockDataPatch,
@@ -87,6 +88,7 @@ import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL,
   SELECT_BLOCKS_BY_ALIAS_IN_WORKSPACE_SQL,
   readHasLiveReferrer,
+  readLiveRowsForIds,
 } from './kernelQueries'
 import { jsonValuesEqual } from './jsonCanonical'
 import { deepFreeze, type BlockCache } from '@/data/blockCache'
@@ -99,11 +101,9 @@ import {
 } from './propertySchemaResolution'
 import { readIsChildBackedWorkspace, readWorkspaceEncryptionMode } from '@/data/workspaceSchema'
 import { viewGapReadsOver, type ViewGapReads } from '@/data/internals/syncObserver/reconcile'
+import { readLivePropertyDefinitionNames } from '@/data/internals/propertyKeyScan'
 import {
-  definitionNameOf,
-  readPropertyDefinitionBags,
-} from '@/data/internals/propertyKeyScan'
-import {
+  encodedPropertyValueToChildContents,
   isLeftOutOfChildrenView,
   propertyCellValueRejection,
   type IsPropertyFieldDefinition,
@@ -280,6 +280,7 @@ export interface TxImplContext {
   propertyWritesAreSettled: () => boolean
   /** The write history the revival processor reads; see `revivedInThisTx`. */
   revivalHistory: RevivalHistory
+  valuePresets?: ReadonlyMap<string, AnyValuePresetCore>
   /** Content → the `references` it already implies, snapshotted at tx start
    *  from `contentReferencePrefillsFacet` — see `Tx.derivedReferencesFor`.
    *  Absent means no contributor, so nothing is prefilled and every row is
@@ -402,6 +403,7 @@ type EngineInsertOpts = TxInsertOpts & EngineWriteOpts
 
 export class TxImpl implements Tx {
   readonly meta: TxMeta
+  get readDb(): Tx['readDb'] { return this.ctx.txDb }
   private readonly userWrittenIds = new Set<string>()
   private readonly explicitlyUnsetProperties = new Map<string, Set<string>>()
   private userWritesFinished = false
@@ -545,14 +547,16 @@ export class TxImpl implements Tx {
     return !row.deleted && this.ctx.revivalHistory.tombstonedDuringTx(row.id)
   }
 
+  /** `previous` is the bag the write replaced: `{}` for a create. */
   private async writePropertyBagChildren(
     row: BlockData,
     schemas: PropertyBagWrites,
+    previous: BlockData['properties'],
   ): Promise<void> {
     if (schemas === null || schemas.size === 0) return
     await materializePropertyChildrenForExistingRow(
       this.propertyChildTx, row, {resolveNameSchema: name => schemas.get(name)}, [...schemas.keys()],
-      this.revivedInThisTx(row) ? {revive: this.ctx.revivalHistory} : {},
+      {previous, revive: this.revivedInThisTx(row) ? this.ctx.revivalHistory : undefined},
     )
   }
 
@@ -637,17 +641,7 @@ export class TxImpl implements Tx {
   }
 
   async liveRowsForIds(workspaceId: string, ids: readonly string[]): Promise<BlockData[]> {
-    if (ids.length === 0) return []
-    const out: BlockData[] = []
-    for (const chunk of chunksOf(ids, MAX_IDS_PER_IN_CLAUSE)) {
-      const rows = await this.ctx.txDb.getAll<BlockRow>(
-        `SELECT ${COLUMN_LIST} FROM blocks
-          WHERE workspace_id = ? AND deleted = 0 AND id IN (${buildInClause(chunk.length)})`,
-        [workspaceId, ...chunk],
-      )
-      out.push(...rows.map(parseBlockRow))
-    }
-    return out
+    return readLiveRowsForIds(this.ctx.txDb, workspaceId, ids)
   }
 
   async propertyFieldRowsForParents(
@@ -690,18 +684,7 @@ export class TxImpl implements Tx {
     workspaceId: string,
     names: readonly string[],
   ): Promise<Map<string, string[]>> {
-    if (names.length === 0) return new Map()
-    const rows = await readPropertyDefinitionBags(this.ctx.txDb, workspaceId)
-    const wanted = new Set(names)
-    const found = new Map<string, string[]>()
-    for (const row of rows) {
-      const name = definitionNameOf(row.bag)
-      if (name === undefined || !wanted.has(name)) continue
-      const ids = found.get(name) ?? []
-      ids.push(row.id)
-      found.set(name, ids)
-    }
-    return found
+    return readLivePropertyDefinitionNames(this.ctx.txDb, workspaceId, names)
   }
 
   /** §9 recognition, fieldId half, bound to this workspace's LIVE resolver. */
@@ -757,7 +740,7 @@ export class TxImpl implements Tx {
     this.markSystemMint(id, opts)
     this.pinWorkspace(data.workspaceId)
     this.record(id, null, row)
-    await this.writePropertyBagChildren(row, propertyWrites)
+    await this.writePropertyBagChildren(row, propertyWrites, {})
     return id
   }
 
@@ -885,7 +868,7 @@ export class TxImpl implements Tx {
         this.record(id, null, row)
       }
     }
-    for (const {row, propertyWrites} of built) await this.writePropertyBagChildren(row, propertyWrites)
+    for (const {row, propertyWrites} of built) await this.writePropertyBagChildren(row, propertyWrites, {})
     return built.map(({id}) => id)
   }
 
@@ -905,7 +888,7 @@ export class TxImpl implements Tx {
       this.markSystemMint(data.id, opts)
       this.pinWorkspace(data.workspaceId)
       this.record(data.id, null, row)
-      await this.writePropertyBagChildren(row, propertyWrites)
+      await this.writePropertyBagChildren(row, propertyWrites, {})
       return {id: data.id, inserted: true}
     }
 
@@ -974,8 +957,9 @@ export class TxImpl implements Tx {
       ...(patch?.properties !== undefined ? {properties: patch.properties} : {}),
       ...this.metadataPatch(id, beforeData, opts),
     }
-    // Revival reuses child tombstones; validate the patch here before changing liveness.
-    await this.preparePropertyBagWrite(beforeData, after)
+    // Validated before liveness changes; the children follow once the row is live,
+    // so the write reuses its tombstoned field rows.
+    const propertyWrites = await this.preparePropertyBagWrite(beforeData, after)
     await this.ctx.txDb.execute(
       `UPDATE blocks SET deleted = 0, content = ?, reference_target_id = ?, is_field_form = ?, references_json = ?, properties_json = ?, updated_at = ?, user_updated_at = ?, updated_by = ? WHERE id = ?`,
       [
@@ -992,6 +976,7 @@ export class TxImpl implements Tx {
     )
     this.pinWorkspace(beforeData.workspaceId)
     this.record(id, beforeData, after)
+    await this.writePropertyBagChildren(after, propertyWrites, beforeData.properties)
   }
 
   // ──── Data-field updates ────
@@ -1030,7 +1015,7 @@ export class TxImpl implements Tx {
     )
     this.pinWorkspace(before.workspaceId)
     this.record(id, before, after)
-    await this.writePropertyBagChildren(after, propertyWrites)
+    await this.writePropertyBagChildren(after, propertyWrites, before.properties)
   }
 
   /** See the `Tx.stampReferenceTarget` contract for the why. Impl notes: the
@@ -1063,6 +1048,20 @@ export class TxImpl implements Tx {
 
   derivedReferencesFor(content: string): BlockReference[] | undefined {
     return this.ctx.contentReferencePrefill?.(content)
+  }
+
+  async propertyValueChildContents(schema: AnyPropertySchema, encoded: unknown, workspaceId: string) {
+    const contents = encodedPropertyValueToChildContents(schema, encoded)
+    if (schema.codec.type === 'ref' && typeof encoded === 'string' && encoded !== '') {
+      for (const preset of this.ctx.valuePresets?.values() ?? []) {
+        const reference = preset.valueChildReference
+        if (reference?.matchesSchema(schema)) {
+          const content = await reference.resolve(this, workspaceId, encoded)
+          if (content) return [{content, referenceTargetId: encoded}]
+        }
+      }
+    }
+    return contents.map(content => ({content}))
   }
 
   // ──── Tree moves ────
@@ -1294,15 +1293,18 @@ export class TxImpl implements Tx {
       return
     }
     if (!unchanged) this.assertWritableWorkspace(before.workspaceId)
+    // Once per stored name: a list write removes against `before`, and a second
+    // pass over one name would spend that removal again on an unseen row.
+    const childWrites = new Map<string, AnyPropertySchema & {readonly fieldId: string}>()
     for (const {target} of sets) {
-      if (target.storage === 'children') {
-        const schema = target.schema
-        if (!unsetNames.has(schema.name)) {
-          // The bag above already holds this key's ENCODED value — encoding it
-          // a second time here is both waste and a chance to disagree.
-          await this.writePropertyValueChild(before, schema, properties[schema.name])
-        }
+      if (target.storage === 'children' && !unsetNames.has(target.schema.name)) {
+        childWrites.set(target.schema.name, target.schema)
       }
+    }
+    for (const schema of childWrites.values()) {
+      // The bag above already holds this key's ENCODED value — encoding it
+      // a second time here is both waste and a chance to disagree.
+      await this.writePropertyValueChild(before, schema, properties[schema.name])
     }
     if (unchanged) {
       this.recordPropertyUnsets(id, unsetNames)
@@ -1872,7 +1874,7 @@ export class TxImpl implements Tx {
         // The written name only: other names in the rows this revives are
         // untouched by the write, and the deferred revival owns those.
         {resolveNameSchema: name => name === schema.name ? schema : undefined},
-        [schema.name], {revive: this.ctx.revivalHistory},
+        [schema.name], {revive: this.ctx.revivalHistory, previous: parent.properties},
       )
       return
     }
@@ -1883,7 +1885,9 @@ export class TxImpl implements Tx {
     const fieldRow = await upsertFieldRow(
       this.propertyChildTx, parent, schema.fieldId, fieldRows.map(parseBlockRow),
     )
-    await reconcileFieldValueChildren(this.propertyChildTx, fieldRow, schema, encoded)
+    await reconcileFieldValueChildren(
+      this.propertyChildTx, fieldRow, schema, encoded, {previous: storedPropertyValue(parent.properties, schema.name)},
+    )
   }
 
   private async requireParentInWorkspace(

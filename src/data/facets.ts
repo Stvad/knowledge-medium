@@ -506,26 +506,21 @@ export const systemPagesFacet = defineFacet<SystemPage, readonly SystemPage[]>({
   validate: isSystemPage,
 })
 
-/** Default inner-property to use when filtering a `ref`/`refList`
- *  property whose target is of a given block type. Contributed by the
- *  *target* type's plugin (e.g. daily-notes contributes
- *  `{targetType: 'daily-note', property: 'daily-note:date'}`) so that
- *  filter UIs can present "filter this ref as a date" without baking
- *  daily-note knowledge into the filter component. The compiled
- *  predicate uses the typed-query `target` traversal — no
- *  query-engine extension required.
- *
- *  Lookup is by target type id; last-wins on collision. Keyed by
- *  target type (not ref property name) because the contract belongs to
- *  the target — any user-defined ref pointing at a daily note should
- *  get the same affordance without per-property registration. */
-export interface RefTargetFilterDefault {
+/** The property holding the value a block of this type stands for — a daily
+ *  note's day. A ref to such a block is compared through it (queries, filters,
+ *  sort) AND read as it (the agent views' `refs[].value`), so contribute only a
+ *  property that IS the block's value, never a mere sort key. Contributed by the
+ *  target type's plugin, so user-defined references get it without per-property
+ *  registration. Lookup is by target type, with the last contribution winning on
+ *  collision. Writes do not read it: accepting a calendar expression for a day
+ *  ref is the agent runtime's own rule. */
+export interface RefTargetValueProperty {
   readonly targetType: string
   /** Name of a registered `PropertySchema` on the target block type. */
   readonly property: string
 }
 
-export const refTargetFilterDefaultsFacet = keyedMapFacet<RefTargetFilterDefault>('data.refTargetFilterDefaults', d => d.targetType)
+export const refTargetValuePropertiesFacet = keyedMapFacet<RefTargetValueProperty>('data.refTargetValueProperties', d => d.targetType)
 
 export const invalidationRulesFacet = defineFacet<InvalidationRule, readonly InvalidationRule[]>({
   id: 'data.invalidationRules',

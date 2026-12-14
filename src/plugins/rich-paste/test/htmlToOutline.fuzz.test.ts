@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import type { Nodes } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { parse, serialize } from 'parse5'
 import { fuzzParams, fuzzTestTimeout, happyDomGcYield } from '@/test/fuzz'
 import type { OutlineNode } from '@/utils/markdownParser'
 import { convertClipboardHtml } from '../htmlToOutline'
@@ -38,7 +39,13 @@ const leafArb = fc.oneof(
   fc.constantFrom('é', '𝐀'),
   fc.string({maxLength: 6}),
 )
-const htmlArb = fc.array(fc.oneof(openTagArb, closeTagArb, leafArb), {maxLength: 24}).map(parts => parts.join(''))
+/** Tag soup as a browser's parser builds it. The converter parses with the
+ *  browser's `DOMParser`; happy-dom's departs from the HTML spec on soup (it
+ *  leaves `<table><td>`'s cell outside the table, a DOM no browser builds), so
+ *  each case goes through parse5, a spec parser, and the converter gets its
+ *  well-formed serialization, which happy-dom parses as a browser would. */
+const htmlArb = fc.array(fc.oneof(openTagArb, closeTagArb, leafArb), {maxLength: 24})
+  .map(parts => serialize(parse(parts.join(''))))
 
 const rendersSomething = (node: Nodes): boolean =>
   node.type === 'image' ||

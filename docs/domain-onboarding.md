@@ -35,10 +35,10 @@ Optional:
 - **Authentication → URL Configuration**:
   - **Site URL**: `https://your-domain.com`
   - **Redirect URLs** (allow-list): add `https://your-domain.com/**`. Keep the existing localhost entries while you still need dev auth to work; remove them when you no longer use Supabase auth from `localhost`.
-- If you use magic-link or OAuth: the redirect must match an entry exactly (including trailing slash).
+- The app signs in with an emailed code and never takes a session from a redirect URL, so these only matter if a redirect-based flow is added later; its redirect must then match an entry exactly (including trailing slash).
 
 ### Verify
-Sign in from production once. If you land on a localhost URL after clicking a magic link, the dashboard Site URL is still pointing at the old environment.
+Sign in from production once with the emailed code.
 
 ---
 

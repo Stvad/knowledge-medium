@@ -9,6 +9,7 @@ import {
 } from '@/plugins/srs-rescheduling/schema'
 import { parseLiteralDailyPageTitle } from '@/utils/relativeDate'
 import type { RoamBlock } from './types'
+import { keepOutermostReferences } from '@/plugins/references/referenceParser.js'
 import { parseRoamImportReferences } from './references'
 import { extractRoamTodoMarker, stripRoamTodoContent } from './todo'
 
@@ -27,7 +28,10 @@ const roamInlinePropertyValue = (text: string, name: string): string | undefined
 }
 
 const ROAM_SRS_INLINE_PROPERTY_RE = /\[\[\[\[(interval|factor)\]\]::?[^\]]+\]\]/gi
-const ROAM_HASH_PAGE_RE = /(^|[^\w/:])#\[\[[^\]]+\]\]/g
+/** A `#` starts a tag only at the start or after a character that cannot
+ *  belong to a word, path or URL (`a#b`, `x/#y`, `http://h#z` are not tags). */
+const TAG_BOUNDARY = /[\w/:]/
+const ROAM_HASH_TAG_RE = /(?<=^|[^\w/:])#[\w/-]+/g
 const REVIEW_STAR_RE = /(?:^|\s)\*(?=\s|$)/g
 
 const countReviewStars = (text: string): number => {
@@ -78,34 +82,26 @@ export const extractSrsScheduleMarker = (
 const scheduleDueIso = (schedule: PreparedSrsSchedule): string =>
   parseLiteralDailyPageTitle(schedule.nextReviewDateAlias)?.iso ?? ''
 
-const removeParsedDateRefs = (content: string): string => {
-  const refs = parseRoamImportReferences(content)
-    .filter(ref => parseLiteralDailyPageTitle(ref.alias) !== null)
-    .sort((a, b) => b.startIndex - a.startIndex)
+const isTagHash = (content: string, index: number): boolean =>
+  content[index] === '#' && !TAG_BOUNDARY.test(content[index - 1] ?? '')
 
-  let out = content
-  for (const ref of refs) {
-    out = out.slice(0, ref.startIndex) + out.slice(ref.endIndex)
-  }
-  return out
-}
-
+/** Cut every page ref, with its `#` when it is a `#[[tag]]`. Only outermost
+ *  spans: a nested ref lies inside its outer one, so cutting both would cut
+ *  text after the outer. The SRS inline properties and the date are refs too. */
 const removePageRefs = (content: string): string => {
-  const refs = parseRoamImportReferences(content)
-    .sort((a, b) => b.startIndex - a.startIndex)
-
-  let out = content
-  for (const ref of refs) {
-    out = out.slice(0, ref.startIndex) + out.slice(ref.endIndex)
+  let out = ''
+  let cursor = 0
+  for (const ref of keepOutermostReferences(parseRoamImportReferences(content))) {
+    const start = isTagHash(content, ref.startIndex - 1) ? ref.startIndex - 1 : ref.startIndex
+    out += content.slice(cursor, start) + ' '
+    cursor = ref.endIndex
   }
-  return out
+  return out + content.slice(cursor)
 }
 
 export const srsScheduleMarkerResidue = (rawContent: string): string =>
-  removePageRefs(removeParsedDateRefs(stripRoamTodoContent(rawContent))
-    .replace(ROAM_SRS_INLINE_PROPERTY_RE, ' ')
-    .replace(ROAM_HASH_PAGE_RE, ' ')
-    .replace(/(^|[^\w/:])#[\w/-]+/g, ' '))
+  removePageRefs(stripRoamTodoContent(rawContent))
+    .replace(ROAM_HASH_TAG_RE, ' ')
     .replace(REVIEW_STAR_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim()

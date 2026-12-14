@@ -14,6 +14,8 @@
  */
 
 import { z } from 'zod'
+import { chunk } from 'lodash-es'
+import { buildInClause, MAX_IDS_PER_IN_CLAUSE } from './sqlBinds'
 import {
   defineQuery,
   blockPredicateSchema,
@@ -30,7 +32,7 @@ import {
   type AnyPropertySchema,
   type PropertyChildrenView,
 } from '@/data/api'
-import { SELECT_BLOCK_COLUMNS_SQL, buildQualifiedBlockColumnsSql, editTimeSql, type BlockRow } from '@/data/blockSchema'
+import { SELECT_BLOCK_COLUMNS_SQL, buildQualifiedBlockColumnsSql, editTimeSql, parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import { declaresExtensionType, EXTENSION_TYPE, SYSTEM_BLOCK_TYPES, USER_TYPE } from '@/data/blockTypes'
 import { userStateRootBlockIds } from '@/data/derivedIds'
 import { seedKeyProp } from '@/data/properties'
@@ -108,6 +110,22 @@ export const SELECT_BLOCK_BY_ID_SQL = `
   WHERE id = ?
     AND deleted = 0
 `
+
+export const readLiveRowsForIds = async (
+  db: Pick<ProcessorReadDb, 'getAll'>, workspaceId: string, ids: readonly string[],
+): Promise<BlockData[]> => {
+  if (ids.length === 0) return []
+  const out: BlockData[] = []
+  for (const batch of chunk(ids, MAX_IDS_PER_IN_CLAUSE)) {
+    const rows = await db.getAll<BlockRow>(
+      `SELECT ${SELECT_BLOCK_COLUMNS_SQL} FROM blocks
+        WHERE workspace_id = ? AND deleted = 0 AND id IN (${buildInClause(batch.length)})`,
+      [workspaceId, ...batch],
+    )
+    out.push(...rows.map(parseBlockRow))
+  }
+  return out
+}
 
 /** Type filter — array membership via the trigger-maintained block_types index. */
 export const SELECT_BLOCKS_BY_TYPE_SQL = `
@@ -1108,7 +1126,7 @@ export const byTypeQuery = defineQuery<{workspaceId: string; type: string}, Bloc
   },
 })
 
-const typedBlocksArgsSchema = z.object({
+export const typedBlocksArgsSchema = z.object({
   workspaceId: z.string(),
   types: z.array(z.string()).optional(),
   where: z.record(z.string(), z.unknown()).optional(),
@@ -1120,7 +1138,7 @@ const typedBlocksArgsSchema = z.object({
   propertyChildren: z.literal('none').optional(),
   order: z.union([
     z.enum(['created-asc', 'created-desc', 'outline']),
-    z.object({property: z.string(), direction: z.enum(['asc', 'desc'])}),
+    z.object({property: z.string(), direction: z.enum(['asc', 'desc']), target: z.string().optional()}),
   ]).optional(),
 })
 
@@ -1301,7 +1319,12 @@ const collectTypedBlockAxisDeps = (
     ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TIMESTAMP_CHANNEL, key: typedBlocksTimestampKey(workspaceId, 'created')})
   }
   if (typeof normalized.order === 'object') {
-    dependOnField(normalized.order.property, workspaceId, ctx, context)
+    const {property, target} = normalized.order
+    dependOnField(property, workspaceId, ctx, context)
+    if (target !== undefined && dependOnField(target, workspaceId, ctx, context)) {
+      // A virtual value can appear on a newly live row without a stored property write.
+      ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_LIVE_CHANNEL, key: typedBlocksLiveKey(workspaceId)})
+    }
   }
   const ancestorTargetProps = new Set<string>()
   // Top-level `where` is self scope — not enumerable (see collectWhereDeps).
@@ -1390,8 +1413,9 @@ const declareAncestorDeps = async (
   targetProps: ReadonlySet<string>,
   context: WhereContext,
   recognition: RecognitionParams | undefined,
+  candidateIds: readonly string[] | undefined,
 ): Promise<void> => {
-  const candidatesCte = buildCandidatesCte(normalized, context, recognition)
+  const candidatesCte = buildCandidatesCte(normalized, context, recognition, candidateIds)
   const rows = await ctx.db.getAll<{dep_kind: string; dep_id: string | null}>(
     ANCESTOR_DEP_NODES_SQL(
       candidatesCte.sql,
@@ -1418,6 +1442,7 @@ const prepareTypedBlockQuery = async (
   query: ResolvedTypedBlockQuery & {limit?: number},
   ctx: QueryCtx,
   projection: TypedBlockQueryProjection,
+  candidateIds?: readonly string[],
 ) => {
   const normalized = normalizeTypedBlockQuery(query, projection)
   const {workspaceId} = normalized
@@ -1441,10 +1466,10 @@ const prepareTypedBlockQuery = async (
     recognition = dependOnRecognitionParams(ctx, ctx.repo.propertyDefinitionsFor(workspaceId))
   }
   const context: WhereContext = {properties: schemas, fields: ctx.repo.facetRuntime?.read(queryableFieldsFacet, workspaceId)}
-  const compiled = compileTypedBlockQuery(normalized, context, {projection, limit: query.limit, recognition})
+  const compiled = compileTypedBlockQuery(normalized, context, {projection, limit: query.limit, recognition, candidateIds})
   const targetProps = collectTypedBlockAxisDeps(normalized, ctx, context)
   if (needsAncestorChain(normalized)) {
-    await declareAncestorDeps(normalized, ctx, projection === 'rows' ? 'row' : 'structure', targetProps, context, recognition)
+    await declareAncestorDeps(normalized, ctx, projection === 'rows' ? 'row' : 'structure', targetProps, context, recognition, candidateIds)
   }
   return compiled
 }
@@ -1466,13 +1491,15 @@ export const resolveTypedBlocks = async (
 /** Id projection for typed queries. Same typed-query semantics and
  *  membership invalidation as `resolveTypedBlocks`, but it intentionally
  *  avoids hydrating result rows, so content-only edits to current
- *  members do not invalidate collection consumers. */
+ *  members do not invalidate collection consumers. Callers supplying
+ *  candidate ids own the dependencies that determine that set. */
 export const resolveTypedBlockIds = async (
   query: ResolvedTypedBlockQuery & {limit?: number},
   ctx: QueryCtx,
+  candidateIds?: readonly string[],
 ): Promise<string[]> => {
-  if (!query.workspaceId) return []
-  const compiled = await prepareTypedBlockQuery(query, ctx, 'ids')
+  if (!query.workspaceId || candidateIds?.length === 0) return []
+  const compiled = await prepareTypedBlockQuery(query, ctx, 'ids', candidateIds)
   const rows = await ctx.db.getAll<{id: string}>(compiled.sql, [...compiled.params])
   return rows.map(row => row.id)
 }

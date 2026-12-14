@@ -129,7 +129,7 @@ const pastedInEditor = (from: Clipboard): Node[] => {
     ...content,
     intent: 'split',
     surface: 'editor',
-    caret: {line: 1, lineCount: 1, from: 0, to: 0},
+    caret: {line: 1, lineStart: 0, lineCount: 1, from: 0, to: 0},
   })
   if (decision.kind === 'media') throw new Error('unexpected media')
   if (decision.kind === 'single-block') {

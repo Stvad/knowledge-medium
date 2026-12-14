@@ -12,7 +12,7 @@
  * latency, never to missed work.
  */
 import { errorMessage, type BridgeClient } from '@knowledge-medium/agent-cli/client'
-import type { WatchEventsWatcher } from '@knowledge-medium/agent-cli/protocol'
+import { TAB_CONNECTED_EVENT_TYPE, type WatchEventsWatcher } from '@knowledge-medium/agent-cli/protocol'
 import type { DaemonConfig, Watcher } from './config.js'
 import type { Graph } from './graph.js'
 import { instanceName } from './instance.js'
@@ -78,7 +78,7 @@ export const buildRegistrationWatchers = async (
           sql: watcher.sql,
           params: watcher.params,
           tables: watcher.tables,
-          settleMs: QUERY_SETTLE_MS,
+          settleMs: watcher.rowTasks ? watcher.settleMs : QUERY_SETTLE_MS,
       },
   ))
 
@@ -137,7 +137,14 @@ export const startPushLoop = async (deps: PushDeps): Promise<void> => {
       }
       const relevant = response.events.filter(entry =>
         entry.event['type'] === 'watcher-settled' && entry.event['consumer'] === consumer)
-      if (relevant.length > 0) requestTick()
+      const tabConnected = response.events.some(entry => entry.event['type'] === TAB_CONNECTED_EVENT_TYPE)
+      if (tabConnected) {
+        // A new tab has no watchers: register with it now, and sweep for
+        // anything written while none were registered.
+        registeredAt = null
+        log('push: a tab connected — re-registering and sweeping')
+      }
+      if (tabConnected || relevant.length > 0) requestTick()
     } catch (error) {
       if (isStopping()) return
       registeredAt = null // whatever broke, re-register once it heals

@@ -21,6 +21,7 @@ import { projectedPropertyDefinitionsFacet } from '@/data/facets'
 import { aliasesProp, typesProp } from '@/data/properties'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes'
 import { REFERENCE_TARGET_STAMP_CHUNK, type Repo } from './repo'
+import { mergeBlocksInTx } from './blockMerge'
 
 const WS = 'ws-derive-pass'
 /** A real fieldId is the definition block's UUID. No assertion here turns on
@@ -390,6 +391,31 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     return schema
   }
 
+  it.each([
+    ['first', ['Waiting', 'Ready'], undefined],
+    ['second', ['Ready', 'Waiting'], 'ready-target'],
+  ] as const)('projects only the leading scalar reference when the %s row is awaiting its name', async (_position, names, expected) => {
+    await flipWorkspace()
+    const repo = setup()
+    const schema = defineProperty('named-ref', {codec: codecs.ref(), defaultValue: '', changeScope: ChangeScope.BlockDefault})
+    repo.setRuntimeContributions(projectedPropertyDefinitionsFacet, 'test-scalar', [{
+      metadata: {fieldId: 'named-ref-field', workspaceId: WS, createdAt: 1, name: schema.name,
+        changeScope: schema.changeScope, hidden: false, origin: 'user' as const}, schema,
+    }], {workspaceId: WS})
+    await seedRow({id: 'named-owner', properties: expected ? {[schema.name]: 'old-target'} : {}})
+    await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    for (const [index, name] of names.entries()) {
+      await seedRow({id: name, parentId: 'named-field', orderKey: `a${index}`, content: `[[${name}]]`})
+    }
+    await seedRow({id: 'ready-target', properties: {[aliasesProp.name]: ['Ready']}})
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('Ready')).toBe('ready-target')
+    expect(await readColumn('Waiting')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toBe(expected)
+  })
+
   it('leaves an old named-value projection alone on open, then refreshes on content edit', async () => {
     await flipWorkspace()
     const repo = setup()
@@ -543,21 +569,359 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     // Measured at 1.4–3.8s under a loaded machine: two stamp chunks.
   }, 20_000)
 
-  // The user-edit projection is outside this rule; whether it should hold a
-  // pending sibling is #1852. What it must keep doing either way is shown here.
-  it('a user removing a member still removes it while a sibling is pending', async () => {
+  /** A synced `[target-a, target-c]` list whose `[[Name C]]` row this device
+   *  cannot stamp, after the sweep has run. */
+  const seedWithPendingSibling = async () => {
     await flipWorkspace()
     const repo = setup()
     await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    await seedRow({id: 'target-b', properties: {[aliasesProp.name]: ['Name B']}})
     const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a', 'target-c'])
     await runPass(repo)
     await repo.awaitProcessors()
+    expect(await readColumn('named-value-0')).toBe('target-a')
     expect(await readColumn('named-value-1')).toBeNull()
+    return {repo, schema}
+  }
+
+  it("a user's removal lands at once while a sibling is pending", async () => {
+    const {repo, schema} = await seedWithPendingSibling()
 
     await repo.tx(tx => tx.delete('named-value-0'), {scope: ChangeScope.BlockDefault})
     await repo.awaitProcessors()
 
-    expect(await cellOf('named-owner', schema.name)).not.toContain('target-a')
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+  })
+
+  it('a user edit of one member keeps a pending sibling and replaces the edited one', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.update('named-value-0', {content: '[[Name B]]'}), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await readColumn('named-value-0')).toBe('target-b')
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c', 'target-b'])
+  })
+
+  it('an edit that keeps a member writes nothing while a sibling is pending', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.update('named-value-0', {content: '[[Name A]] '}), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await readColumn('named-value-0')).toBe('target-a')
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    expect(await ownerWrites()).toEqual([])
+  })
+
+  /** Two field rows for one definition under a `[target-a, target-c]` owner:
+   *  `named-field-2` holds the resolved `[[Name A]]`, the other the pending
+   *  `[[Name C]]`; `other-owner` is a block to move a field row to. */
+  const seedTwoFieldRows = async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    await seedRow({id: 'target-b', properties: {[aliasesProp.name]: ['Name B']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name C'], ['target-a', 'target-c'])
+    await seedRow({id: 'named-field-2', parentId: 'named-owner', orderKey: 'b0', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    await seedRow({id: 'moved-value', parentId: 'named-field-2', content: '[[Name A]]'})
+    await seedRow({id: 'other-owner', orderKey: 'zz', content: 'other'})
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('moved-value')).toBe('target-a')
+    expect(await readColumn('named-value-0')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    return {repo, schema}
+  }
+
+  it('moving a whole field row away removes its members while a sibling field row is pending', async () => {
+    const {repo, schema} = await seedTwoFieldRows()
+
+    await repo.tx(tx => tx.move('named-field-2', {parentId: 'other-owner', orderKey: 'a0'}),
+      {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+    expect(await cellOf('other-owner', schema.name)).toEqual(['target-a'])
+  })
+
+  // Both orders: which of a row's two states the departure set keeps must not
+  // depend on whether the value or its field row changed first.
+  it.each([
+    ['move, then rewrite', ['move', 'rewrite']],
+    ['rewrite, then move', ['rewrite', 'move']],
+  ] as const)('a field row moved with its value rewritten in one tx removes the value it held (%s)', async (_case, steps) => {
+    const {repo, schema} = await seedTwoFieldRows()
+
+    await repo.tx(async tx => {
+      for (const step of steps) {
+        if (step === 'move') await tx.move('named-field-2', {parentId: 'other-owner', orderKey: 'a0'})
+        else await tx.update('moved-value', {content: '[[Name B]]'})
+      }
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+    expect(await cellOf('other-owner', schema.name)).toEqual(['target-b'])
+  })
+
+  /** A user-declared scalar `ref` keyed `named-ref-scalar`, stored `stored`,
+   *  with value rows of `contents` in sibling order. */
+  const seedScalarRef = async (repo: Repo, contents: readonly string[], stored: string) => {
+    const schema = defineProperty('named-ref', {codec: codecs.ref(), defaultValue: '', changeScope: ChangeScope.BlockDefault})
+    repo.setRuntimeContributions(projectedPropertyDefinitionsFacet, 'test-named-ref', [{
+      metadata: {fieldId: 'named-ref-scalar', workspaceId: WS, createdAt: 1, name: schema.name,
+        changeScope: schema.changeScope, hidden: false, origin: 'user' as const}, schema,
+    }], {workspaceId: WS})
+    await seedRow({id: 'scalar-owner', properties: {[schema.name]: stored},
+      references: [{id: stored, alias: stored, sourceField: schema.name}]})
+    await seedRow({id: 'scalar-field', parentId: 'scalar-owner', content: '::((named-ref-scalar))',
+      referenceTargetId: 'named-ref-scalar', isFieldForm: true})
+    for (const [i, content] of contents.entries()) {
+      await seedRow({id: `scalar-value-${i}`, parentId: 'scalar-field', orderKey: `a${i}`, content})
+    }
+    return schema
+  }
+
+  it('a scalar edit lands while a later sibling is pending', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    await seedRow({id: 'target-b', properties: {[aliasesProp.name]: ['Name B']}})
+    const schema = await seedScalarRef(repo, ['[[Name A]]', '[[Name C]]'], 'target-a')
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('scalar-value-1')).toBeNull()
+
+    await repo.tx(tx => tx.update('scalar-value-0', {content: '[[Name B]]'}), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await readColumn('scalar-value-0')).toBe('target-b')
+    expect(await cellOf('scalar-owner', schema.name)).toBe('target-b')
+  })
+
+  it('a stamp still repairs a stale scalar while a later sibling is pending', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-b', properties: {[aliasesProp.name]: ['Name B']}})
+    const schema = await seedScalarRef(repo, ['[[Name B]]', '[[Name C]]'], 'target-a')
+
+    await runPass(repo)
+    await repo.awaitProcessors()
+
+    expect(await readColumn('scalar-value-0')).toBe('target-b')
+    expect(await readColumn('scalar-value-1')).toBeNull()
+    expect(await cellOf('scalar-owner', schema.name)).toBe('target-b')
+  })
+
+  it('a scalar keeps the stored value an earlier pending sibling may hold', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    await seedRow({id: 'target-b', properties: {[aliasesProp.name]: ['Name B']}})
+    const schema = await seedScalarRef(repo, ['[[Name C]]', '[[Name A]]'], 'target-c')
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('scalar-value-0')).toBeNull()
+    expect(await cellOf('scalar-owner', schema.name)).toBe('target-c')
+
+    await repo.tx(tx => tx.update('scalar-value-1', {content: '[[Name B]]'}), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await readColumn('scalar-value-1')).toBe('target-b')
+    expect(await cellOf('scalar-owner', schema.name)).toBe('target-c')
+  })
+
+  it('a field row moved with its value deleted in one tx removes the value from its old owner', async () => {
+    const {repo, schema} = await seedTwoFieldRows()
+
+    await repo.tx(async tx => {
+      await tx.move('named-field-2', {parentId: 'other-owner', orderKey: 'a0'})
+      await tx.delete('moved-value')
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+  })
+
+  /** The contents of an owner's live value rows, in the order its cell reads them. */
+  const liveValuesOf = async (ownerId: string): Promise<string[]> => (await sharedDb.db.getAll<{content: string}>(
+    `SELECT v.content FROM blocks v JOIN blocks f ON v.parent_id = f.id
+      WHERE f.parent_id = ? AND f.is_field_form = 1 AND f.deleted = 0 AND v.deleted = 0
+      ORDER BY f.order_key, f.id, v.order_key, v.id`, [ownerId])).map(row => row.content)
+
+  const resolveNameC = async (repo: Repo) => {
+    await repo.tx(async tx => {
+      await tx.create({id: 'target-c', workspaceId: WS, parentId: null, orderKey: 'a9', content: 'target'})
+      await tx.setProperty('target-c', aliasesProp, ['Name C'])
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+  }
+
+  // A cell write carries the pending member forward (the projection keeps it,
+  // so every list built from the cell holds it); only what it adds is new.
+  it.each(['setProperty', 'a raw cell write'] as const)('a list write through %s mints no second row for a pending member', async path => {
+    const {repo, schema} = await seedWithPendingSibling()
+    const list = ['target-a', 'target-c', 'target-b']
+
+    await repo.tx(async tx => {
+      if (path === 'setProperty') return tx.setProperty('named-owner', schema, list)
+      const owner = (await tx.get('named-owner'))!
+      await tx.update('named-owner', {properties: {...owner.properties, [schema.name]: list}})
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
+    expect(await cellOf('named-owner', schema.name)).toEqual(list)
+
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+      expect(await cellOf('named-owner', schema.name)).toEqual(list)
+    })
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
+  })
+
+  it('a pending row holds no copy of a member a readable row already backs', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-c', 'target-a']),
+      {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-a))'])
+  })
+
+  it('with no row pending, a stored member without a row is minted', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    const schema = registerNamedRefs(repo)
+    // The id form reads without a stamp, so nothing here awaits a target.
+    await seedRow({id: 'named-owner', properties: {[schema.name]: ['target-a', 'target-b']}})
+    await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    await seedRow({id: 'named-value-0', parentId: 'named-field', orderKey: 'a0', content: '((target-a))'})
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-b', 'target-x']),
+      {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['((target-a))', '((target-b))', '((target-x))'])
+  })
+
+  it('rewriting an unchanged list writes nothing while its first member is pending', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name C', 'Name A'], ['target-c', 'target-a'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBe('target-a')
+    const writesBefore = (await sharedDb.db.getAll('SELECT id FROM ps_crud')).length
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-c', 'target-a']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name C]]', '[[Name A]]'])
+    expect((await sharedDb.db.getAll('SELECT id FROM ps_crud')).length).toBe(writesBefore)
+  })
+
+  it.each(['setProperty', 'a raw cell write', 'a restore patch'] as const)('a list write through %s on a restored owner mints no second row for a pending member', async path => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await repo.tx(tx => tx.delete('named-owner'), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+    const list = ['target-a', 'target-c', 'target-b']
+
+    await repo.tx(async tx => {
+      const properties = {...(await tx.get('named-owner'))!.properties, [schema.name]: list}
+      if (path === 'a restore patch') return tx.restore('named-owner', {properties})
+      await tx.restore('named-owner')
+      if (path === 'setProperty') await tx.setProperty('named-owner', schema, list)
+      else await tx.update('named-owner', {properties})
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
+    expect(await cellOf('named-owner', schema.name)).toEqual(list)
+  })
+
+  it.each([
+    ['a reorder', ['target-c', 'target-a'], ['[[Name C]]', '[[Name A]]']],
+    ['an insertion before it', ['target-a', 'target-b', 'target-c'], ['[[Name A]]', '((target-b))', '[[Name C]]']],
+  ] as const)('%s around a pending member holds once its name resolves', async (_case, list, rows) => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, [...list]), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+    expect(await liveValuesOf('named-owner')).toEqual(rows)
+
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+      expect(await cellOf('named-owner', schema.name)).toEqual(list)
+    })
+  })
+
+  it('a second copy of a pending member is minted as the addition it is', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-c', 'target-c']),
+      {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    // The pending row takes the last copy, so the deferred pass pairs as the eager write did.
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '((target-c))', '[[Name C]]'])
+  })
+
+  it('a member a readable row backs leaves the pending row to the member it may hold', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    // The stored second `target-a` has no row: a pending row cannot be it.
+    const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a', 'target-a', 'target-c'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBeNull()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-b', 'target-c']),
+      {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '((target-b))', '[[Name C]]'])
+  })
+
+  it('a list write over a stored value the codec refuses still lands while a member is pending', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await sharedDb.db.execute(`UPDATE blocks SET properties_json = ? WHERE id = 'named-owner'`,
+      [JSON.stringify({[schema.name]: 'not a list'})])
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a', 'target-b']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
+  })
+
+  it('a block merge mints no duplicate for a pending member, and converges once it resolves', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await seedRow({id: 'into-owner', orderKey: 'zz', content: 'into'})
+
+    await repo.tx(async tx => {
+      await mergeBlocksInTx(tx, {into: (await tx.get('into-owner'))!, from: (await tx.get('named-owner'))!})
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('into-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+      expect(await cellOf('into-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    })
+    expect(await liveValuesOf('into-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
   })
 
   it('with nothing left pending, a stamp still repairs a stale member', async () => {
