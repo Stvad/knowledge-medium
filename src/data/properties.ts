@@ -806,7 +806,9 @@ export const focusBlock = async (
   queued.set(uiStateBlock.id, write)
   write.committed = repo.tx(async tx => {
     release()
-    const current = (await tx.get(uiStateBlock.id))?.properties
+    // An edit request sets both fields outright, so a batch opening with one
+    // never reads what it replaces.
+    const current = write.requests[0].targetEdit ? undefined : (await tx.get(uiStateBlock.id))?.properties
     const next = foldFocusRequests({
       location: focusedBlockLocationFromProperties(current),
       editing: isEditingFromProperties(current),
