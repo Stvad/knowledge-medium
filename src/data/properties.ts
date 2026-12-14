@@ -711,6 +711,8 @@ interface FocusRequest {
   selection?: Omit<EditorSelectionState, 'blockId'>
 }
 
+type FocusRequests = [FocusRequest, ...FocusRequest[]]
+
 interface FocusState {
   location: FocusedBlockLocation | undefined
   editing: boolean
@@ -730,11 +732,12 @@ const applyFocusRequest = (state: FocusState, request: FocusRequest): FocusedSta
 const foldFocusRequests = (start: FocusState, [first, ...rest]: FocusRequests): FocusedState =>
   rest.reduce(applyFocusRequest, applyFocusRequest(start, first))
 
-type FocusRequests = [FocusRequest, ...FocusRequest[]]
 
 interface QueuedFocusWrite {
   requests: FocusRequests
   committed: Promise<void>
+  /** `repo.writesRequested` just after this write's tx was requested. */
+  requestedAt: number
 }
 
 /** Per repo, per ui-state block: the focus write queued but not yet begun.
@@ -758,10 +761,10 @@ const queuedFocusWrites = new WeakMap<Block['repo'], Map<string, QueuedFocusWrit
  *  `storeEditorSelectionIfFocused`).
  *
  *  A request made while an earlier one for the same ui-state block is still
- *  waiting to begin joins that tx: it writes what the joined requests would
- *  have written one tx each (`foldFocusRequests`), and every joined caller's
- *  promise settles with that commit, so an awaiting caller observes the
- *  newest focus rather than its own.
+ *  waiting to begin, with no other tx requested since, joins that tx: it
+ *  writes what the joined requests would have written one tx each
+ *  (`foldFocusRequests`), and every joined caller's promise settles with that
+ *  commit, so an awaiting caller observes the newest focus rather than its own.
  *
  *  Returns the tx-commit promise so callers that need to observe
  *  focus-derived state next can `await` instead of racing propagation. */
@@ -779,7 +782,7 @@ export const focusBlock = async (
   // Match the legacy `setIsEditing` read-only gate: a viewer can't
   // transition into edit mode, but it can still mark focus (highlight,
   // nav anchor).
-  const targetEdit = edit && !repo.isReadOnly ? true : false
+  const targetEdit = edit && !repo.isReadOnly
   const currentLocation = peekFocusedBlockLocation(uiStateBlock)
   const fallbackRenderScopeId = currentLocation?.blockId === blockId
     ? currentLocation.renderScopeId
@@ -794,12 +797,14 @@ export const focusBlock = async (
   let queued = queuedFocusWrites.get(repo)
   if (!queued) queuedFocusWrites.set(repo, queued = new Map())
   const waiting = queued.get(uiStateBlock.id)
-  if (waiting) {
+  // Only while no other tx was requested since: a write requested in between
+  // (an edit-mode exit, `setIsEditing`) must still land between the two.
+  if (waiting && waiting.requestedAt === repo.writesRequested) {
     waiting.requests.push(request)
     return waiting.committed
   }
 
-  const write: QueuedFocusWrite = {requests: [request], committed: Promise.resolve()}
+  const write: QueuedFocusWrite = {requests: [request], committed: Promise.resolve(), requestedAt: 0}
   // Released when the tx BEGINS, before it reads `requests`: a request made
   // after that would miss the fold, so it needs a write of its own.
   const release = () => { if (queued.get(uiStateBlock.id) === write) queued.delete(uiStateBlock.id) }
@@ -820,6 +825,7 @@ export const focusBlock = async (
   }, {scope: ChangeScope.UiState, description: 'focus block'})
     // A tx refused before it began must not leave every later request joining it.
     .finally(release)
+  write.requestedAt = repo.writesRequested
   return write.committed
 }
 

@@ -180,6 +180,43 @@ describe('focusBlock under a burst of requests', () => {
     expect(uiStateBlock.peekProperty(editorSelection)).toEqual({blockId: 'note-2', start: 3, end: 3})
   })
 
+  it('does not join a request across another write requested in between', async () => {
+    const uiStateBlock = env.repo.block('ui')
+    const lock = holdWriteLock(env.repo)
+    await lock.held
+
+    // j, Enter, j while an earlier write holds the lock: Enter's edit flag
+    // must land on the block it was pressed on, not the one the second j reached.
+    const writes = [
+      focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE}),
+      uiStateBlock.set(isEditingProp, true),
+      focusBlock(uiStateBlock, 'note-2', {renderScopeId: NOTE_SCOPE}),
+    ]
+    await lock.release()
+    await Promise.all(writes)
+
+    expect(uiStateBlock.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note-2', renderScopeId: NOTE_SCOPE})
+    expect(uiStateBlock.peekProperty(isEditingProp)).toBe(false)
+  })
+
+  it('keeps edit mode across a handoff whose outgoing exit was requested between two focus writes', async () => {
+    const uiStateBlock = env.repo.block('ui')
+    await focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE})
+    const lock = holdWriteLock(env.repo)
+    await lock.held
+
+    const writes = [
+      focusBlock(uiStateBlock, 'note-2', {edit: true, renderScopeId: NOTE_SCOPE}),
+      exitEditModeForBlock(uiStateBlock, 'note-1', NOTE_SCOPE),
+      focusBlock(uiStateBlock, 'note-1', {edit: true, renderScopeId: NOTE_SCOPE}),
+    ]
+    await lock.release()
+    await Promise.all(writes)
+
+    expect(uiStateBlock.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note-1', renderScopeId: NOTE_SCOPE})
+    expect(uiStateBlock.peekProperty(isEditingProp)).toBe(true)
+  })
+
   it('gives a request made while a focus write is committing a write of its own', async () => {
     const uiStateBlock = env.repo.block('ui')
     const realTx = env.repo.tx.bind(env.repo)
