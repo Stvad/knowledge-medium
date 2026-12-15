@@ -1281,7 +1281,8 @@ const RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL = recordMarkerSql(BLOCKS_FTS_UI_STAT
  *  their children, reached through indexes only (`block_types`, the partial
  *  reference-target index, the live parent index) so it reads those rows rather
  *  than the table; the predicate decides, which keeps a plain `((ref))` to a
- *  definition and its children. Live referrers only, as that index holds; a
+ *  definition and its children. The definition's scope filter only narrows that
+ *  read. Live referrers only, as that index holds; a
  *  tombstoned field row's values leave the index at their next write. The type
  *  id is a frozen seed id (`seedIdentityLedger.ts`). */
 const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
