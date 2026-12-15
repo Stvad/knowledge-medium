@@ -1,1 +1,1 @@
-export{qu as REMATERIALIZE_WORKSPACE_ACTION_ID,Ju as rematerializeWorkspaceAction,Yu as rematerializeWorkspaceActionContribution}from"../../../chunks/app-Bcr3mXvF.js";
+export{qu as REMATERIALIZE_WORKSPACE_ACTION_ID,Ju as rematerializeWorkspaceAction,Yu as rematerializeWorkspaceActionContribution}from"../../../chunks/app-BHwueL-1.js";
