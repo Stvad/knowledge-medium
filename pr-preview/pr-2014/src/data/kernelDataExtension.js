@@ -1,1 +1,0 @@
-export{wnt as kernelDataExtension}from"../../chunks/app-BZcQ0w_w.js";

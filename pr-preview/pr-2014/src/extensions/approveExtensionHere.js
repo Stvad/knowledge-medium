@@ -1,1 +1,0 @@
-export{kL as approveExtensionHere}from"../../chunks/app-BZcQ0w_w.js";

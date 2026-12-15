@@ -1,1 +1,0 @@
-export{KB as exampleExtensions,qB as insertExampleExtensionsUnder}from"../../chunks/app-BZcQ0w_w.js";

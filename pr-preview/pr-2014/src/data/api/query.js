@@ -1,1 +1,0 @@
-export{Fvt as defineQuery}from"../../../chunks/app-BZcQ0w_w.js";
