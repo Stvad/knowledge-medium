@@ -1,1 +1,1 @@
-export{Idt as InvalidBlockIdError,Ldt as assertCanonicalBlockId}from"../../chunks/app--hvcVVyZ.js";
+export{Idt as InvalidBlockIdError,Ldt as assertCanonicalBlockId}from"../../chunks/app-CcHoVsMb.js";

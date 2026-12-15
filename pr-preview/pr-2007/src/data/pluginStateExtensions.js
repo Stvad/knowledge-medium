@@ -1,1 +1,1 @@
-export{H6 as pluginPrefsExtension,U6 as pluginUIStateExtension}from"../../chunks/app--hvcVVyZ.js";
+export{H6 as pluginPrefsExtension,U6 as pluginUIStateExtension}from"../../chunks/app-CcHoVsMb.js";

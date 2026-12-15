@@ -1,1 +1,1 @@
-export{gc as propertyRowsPlugin}from"../../../chunks/app--hvcVVyZ.js";
+export{gc as propertyRowsPlugin}from"../../../chunks/app-CcHoVsMb.js";
