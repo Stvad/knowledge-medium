@@ -1,0 +1,1 @@
+export{Yl as dataIntegrityPlugin}from"../../../chunks/app-BZcQ0w_w.js";

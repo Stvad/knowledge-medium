@@ -1,0 +1,1 @@
+export{LC as useIsReadOnly}from"../../chunks/app-BZcQ0w_w.js";

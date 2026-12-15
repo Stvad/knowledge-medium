@@ -1,0 +1,1 @@
+export{Ift as getOrCreateKernelPage,Lft as kernelPageBlockId}from"../../chunks/app-BZcQ0w_w.js";

@@ -1,0 +1,1 @@
+export{GX as AppRuntimeContextProvider,KX as useAppRuntime}from"../../chunks/app-BZcQ0w_w.js";
