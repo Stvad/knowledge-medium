@@ -55,6 +55,7 @@ import { fuzzParams } from '@/test/fuzz'
 import {
   ChangeScope,
   CodecError,
+  isPropertyChangeScope,
   isPropertySeedDeclaration,
   seedProperty,
   type AnyPropertySeedDeclaration,
@@ -86,7 +87,7 @@ const seedKeyArb = fc.tuple(
 ).map(([owner, key]) => `${owner}/property/${key}`)
 const revisionArb = fc.integer({ min: 1, max: 1000 })
 const nameArb = fc.constantFrom(...NAME_POOL)
-const changeScopeArb = fc.constantFrom(...Object.values(ChangeScope))
+const changeScopeArb = fc.constantFrom(...Object.values(ChangeScope).filter(isPropertyChangeScope))
 const hiddenArb = fc.boolean()
 const workspaceIdArb = fc.constantFrom(...WORKSPACE_POOL)
 
@@ -489,8 +490,9 @@ const CORRUPTIONS: readonly Corruption[] = [
   { label: 'codec: decode not a function', apply: d => ({ ...d, codec: { ...d.codec, decode: 'nope' } }) },
   // defaultValue: own-key required (propertySeeds.ts:118).
   { label: 'defaultValue: own-key deleted', apply: d => deleteKey(d, 'defaultValue') },
-  // changeScope: isChangeScope(...) (propertySeeds.ts:119).
+  // changeScope: isPropertyChangeScope(...).
   { label: 'changeScope: invalid enum member', apply: d => ({ ...d, changeScope: 'bogus-scope' }) },
+  { label: 'changeScope: transaction-only scope', apply: d => ({ ...d, changeScope: ChangeScope.UiEphemeral }) },
   // hidden: typeof === 'boolean' (propertySeeds.ts:120).
   { label: 'hidden: string', apply: d => ({ ...d, hidden: 'yes' }) },
   // hasExplicitDefault: typeof === 'boolean' (propertySeeds.ts:121).
