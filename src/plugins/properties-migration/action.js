@@ -1,1 +1,1 @@
-export{Kc as describeOutcome,qc as migratePropertiesToBlocksAction}from"../../../chunks/app-BBunBUmW.js";
+export{Kc as describeOutcome,qc as migratePropertiesToBlocksAction}from"../../../chunks/app-DxixWbD1.js";

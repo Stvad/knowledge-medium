@@ -1,1 +1,1 @@
-export{Snt as kernelDataExtension}from"../../chunks/app-BBunBUmW.js";
+export{wnt as kernelDataExtension}from"../../chunks/app-DxixWbD1.js";

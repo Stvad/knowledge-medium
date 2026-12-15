@@ -1,1 +1,1 @@
-export{lft as deviceSurface,uft as getClientId,dft as getDeviceLabel,fft as isClientIdPersistent,pft as resetClientIdCache}from"../../chunks/app-BBunBUmW.js";
+export{dft as deviceSurface,fft as getClientId,pft as getDeviceLabel,mft as isClientIdPersistent,hft as resetClientIdCache}from"../../chunks/app-DxixWbD1.js";
