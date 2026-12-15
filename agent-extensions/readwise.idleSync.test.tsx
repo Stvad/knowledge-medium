@@ -144,6 +144,9 @@ describe('readwise sync — a tick with nothing new', () => {
     expect(await unresolvedAliasConflicts(repo, WS)).toHaveLength(1)
 
     expect(await writesDuring(() => syncWith())).toBe(0)
+    // The silent tick swallows a throw, so "no writes" alone would also pass
+    // for a tick that died before the fetch.
+    expect(requestedSince).toHaveLength(2)
     // Still offered — the scan is a read now, not gone.
     expect(await writesDuring(async () => {
       expect(await unresolvedAliasConflicts(repo, WS)).toHaveLength(1)

@@ -1670,8 +1670,10 @@ type AliasReads = {
  *  these, and a write transaction opened only to read competes with the
  *  user's own writes for the one write lock. What they decide is a reason to
  *  open a transaction, never what it writes: a stale read costs a skipped tick
- *  or a transaction that re-decides and does nothing. `get` sees live rows
- *  only, where `tx.get` also returns a tombstone. */
+ *  or a transaction that re-decides and does nothing. That includes reading
+ *  while another write is in flight (`repo.hasWriteInFlight`), which these
+ *  readers deliberately do not wait on. `get` sees live rows only, where
+ *  `tx.get` also returns a tombstone. */
 const committedReads = (repo: any): AliasReads => ({
   get: id => repo.load(id),
   aliasClaimants: (alias, workspaceId) =>
