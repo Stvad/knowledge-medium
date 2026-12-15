@@ -1,1 +1,1 @@
-export{TZ as SuspenseFallback}from"../../../chunks/app-DXPM-Tyc.js";
+export{TZ as SuspenseFallback}from"../../../chunks/app-DVB7LZ5S.js";

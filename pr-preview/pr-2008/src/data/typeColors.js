@@ -1,1 +1,1 @@
-export{XI as DEFAULT_TYPE_COLORS,ZI as defaultTypeColor,QI as pickLeastUsedTypeColor}from"../../chunks/app-DXPM-Tyc.js";
+export{XI as DEFAULT_TYPE_COLORS,ZI as defaultTypeColor,QI as pickLeastUsedTypeColor}from"../../chunks/app-DVB7LZ5S.js";

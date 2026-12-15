@@ -1,1 +1,1 @@
-export{kR as resolveAppRuntime,AR as resolveAppRuntimeSync}from"../../chunks/app-DXPM-Tyc.js";
+export{kR as resolveAppRuntime,AR as resolveAppRuntimeSync}from"../../chunks/app-DVB7LZ5S.js";

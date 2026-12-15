@@ -1,1 +1,1 @@
-export{UI as kernelPropertyUiExtension,WI as typesPropertyUi,GI as typesPropertyUiExtension}from"../../../chunks/app-DXPM-Tyc.js";
+export{UI as kernelPropertyUiExtension,WI as typesPropertyUi,GI as typesPropertyUiExtension}from"../../../chunks/app-DVB7LZ5S.js";

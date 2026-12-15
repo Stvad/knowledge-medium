@@ -1,1 +1,1 @@
-export{LH as __resetDialogsForTests,RH as getDialogQueue,zH as isDialogOpenForWorkspace,BH as openDialog,VH as subscribeDialogs}from"../../chunks/app-DXPM-Tyc.js";
+export{LH as __resetDialogsForTests,RH as getDialogQueue,zH as isDialogOpenForWorkspace,BH as openDialog,VH as subscribeDialogs}from"../../chunks/app-DVB7LZ5S.js";

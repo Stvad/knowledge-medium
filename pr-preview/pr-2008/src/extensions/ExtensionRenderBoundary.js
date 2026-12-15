@@ -1,1 +1,1 @@
-export{TW as ExtensionRenderBoundary}from"../../chunks/app-DXPM-Tyc.js";
+export{TW as ExtensionRenderBoundary}from"../../chunks/app-DVB7LZ5S.js";

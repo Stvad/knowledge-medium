@@ -1,1 +1,1 @@
-export{W8 as attachmentCleanerIOContribution,G8 as attachmentsDataExtension}from"../../../chunks/app-DXPM-Tyc.js";
+export{W8 as attachmentCleanerIOContribution,G8 as attachmentsDataExtension}from"../../../chunks/app-DVB7LZ5S.js";

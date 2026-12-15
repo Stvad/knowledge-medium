@@ -1,1 +1,1 @@
-export{oc as showTableAsOutline,sc as turnIntoTable}from"../../../chunks/app-DXPM-Tyc.js";
+export{oc as showTableAsOutline,sc as turnIntoTable}from"../../../chunks/app-DVB7LZ5S.js";

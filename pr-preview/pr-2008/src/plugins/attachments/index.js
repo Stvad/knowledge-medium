@@ -1,1 +1,1 @@
-export{gw as attachmentsPlugin}from"../../../chunks/app-DXPM-Tyc.js";
+export{gw as attachmentsPlugin}from"../../../chunks/app-DVB7LZ5S.js";

@@ -1,1 +1,1 @@
-export{M_ as agentDispatchCompanionPlugin}from"../../../chunks/app-DXPM-Tyc.js";
+export{M_ as agentDispatchCompanionPlugin}from"../../../chunks/app-DVB7LZ5S.js";

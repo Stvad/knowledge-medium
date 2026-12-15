@@ -1,1 +1,1 @@
-export{s_ as AnnotationSurfaceContext,c_ as providedHere,l_ as useAnnotationSurface}from"../../../chunks/app-DXPM-Tyc.js";
+export{s_ as AnnotationSurfaceContext,c_ as providedHere,l_ as useAnnotationSurface}from"../../../chunks/app-DVB7LZ5S.js";

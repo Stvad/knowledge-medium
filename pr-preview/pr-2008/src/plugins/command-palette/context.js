@@ -1,1 +1,1 @@
-export{KF as COMMAND_PALETTE_ACTION_ID,qF as COMMAND_PALETTE_CONTEXT,JF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,YF as commandPaletteActionContext}from"../../../chunks/app-DXPM-Tyc.js";
+export{KF as COMMAND_PALETTE_ACTION_ID,qF as COMMAND_PALETTE_CONTEXT,JF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,YF as commandPaletteActionContext}from"../../../chunks/app-DVB7LZ5S.js";

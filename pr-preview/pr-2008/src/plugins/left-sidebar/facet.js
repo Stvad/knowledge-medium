@@ -1,1 +1,1 @@
-export{Rk as isLeftSidebarSectionContribution,zk as leftSidebarSectionsFacet}from"../../../chunks/app-DXPM-Tyc.js";
+export{Rk as isLeftSidebarSectionContribution,zk as leftSidebarSectionsFacet}from"../../../chunks/app-DVB7LZ5S.js";

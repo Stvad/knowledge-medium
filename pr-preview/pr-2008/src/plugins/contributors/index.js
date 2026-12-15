@@ -1,1 +1,1 @@
-export{x_ as contributorsPlugin}from"../../../chunks/app-DXPM-Tyc.js";
+export{x_ as contributorsPlugin}from"../../../chunks/app-DVB7LZ5S.js";

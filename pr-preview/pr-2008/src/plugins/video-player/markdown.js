@@ -1,1 +1,1 @@
-export{SE as videoPlayerMarkdownExtension}from"../../../chunks/app-DXPM-Tyc.js";
+export{SE as videoPlayerMarkdownExtension}from"../../../chunks/app-DVB7LZ5S.js";

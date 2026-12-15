@@ -1,1 +1,1 @@
-export{_L as editorAutocompleteExtension}from"../../chunks/app-DXPM-Tyc.js";
+export{_L as editorAutocompleteExtension}from"../../chunks/app-DVB7LZ5S.js";

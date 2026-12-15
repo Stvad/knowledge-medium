@@ -1,1 +1,1 @@
-export{fw as richPastePlugin}from"../../../chunks/app-DXPM-Tyc.js";
+export{fw as richPastePlugin}from"../../../chunks/app-DVB7LZ5S.js";

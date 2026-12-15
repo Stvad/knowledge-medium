@@ -1,1 +1,1 @@
-export{OR as AppRuntimeController}from"../../chunks/app-DXPM-Tyc.js";
+export{OR as AppRuntimeController}from"../../chunks/app-DVB7LZ5S.js";

@@ -1,1 +1,1 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-DXPM-Tyc.js";
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-DVB7LZ5S.js";
