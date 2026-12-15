@@ -98,7 +98,7 @@ export const dbMirrorDiagnostic = (
   if (state.status.lastOutcome === 'no-identity') {
     return warn('Database mirror cannot identify this database',
         'No copy is being written. If the app has just rebuilt its local database, this clears ' +
-        'itself at the first edit made here or synced from another device.')
+        'itself once it has finished syncing.')
   }
   if (!state.status.lastMirrorAt) {
     // Turned on, folder chosen, nothing copied yet. Runs wait for a genuinely

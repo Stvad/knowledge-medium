@@ -224,7 +224,7 @@ export function DbMirrorSettingsDialog({cancel}: DialogContextProps<void>) {
         case 'no-identity':
           showError(
             'This device could not tell which database it is holding, so no copy was written. ' +
-            'If the app has just rebuilt its local database, try again after the first edit made here or synced from another device.',
+            'If the app has just rebuilt its local database, try again once it has finished syncing.',
           )
           break
         case 'too-soon':
