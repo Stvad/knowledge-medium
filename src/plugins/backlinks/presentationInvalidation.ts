@@ -8,7 +8,14 @@ import {
 } from '@/data/invalidation'
 
 export const BACKLINK_PRESENTATION_CHANNEL = 'backlinks.presentation'
+/** Keys on the presentation channel. A target key: a value of the target
+ *  changed its canonical spelling or placement. A field key: the row may have
+ *  changed whether its children read as a field's values; the any-field key
+ *  fires with every field key. The workspace key: a definition changed. */
 export const backlinkPresentationTargetKey = typedBlocksReferenceKey
+export const backlinkPresentationAnyFieldKey = (workspaceId: string): string => `${workspaceId}\u0000field`
+export const backlinkPresentationFieldKey = (workspaceId: string, fieldId: string): string =>
+  `${backlinkPresentationAnyFieldKey(workspaceId)}\u0000${fieldId}`
 
 type Side = ChangeSnapshotSide | null
 const isDefinition = (side: Side): boolean => {
@@ -20,27 +27,28 @@ const isDefinition = (side: Side): boolean => {
  *  member moves out, a field is unmarked, or its definition changes. */
 export const backlinkPresentationInvalidation: InvalidationRule = {
   id: 'backlinks.presentation-invalidation',
-  collectFromSnapshots: (snapshots, emit, origin) => {
-    for (const {before, after} of snapshots.values()) {
+  collectFromSnapshots: (snapshots, emit) => {
+    for (const [id, {before, after}] of snapshots) {
       const placementChanged = before?.parentId !== after?.parentId
         || before?.workspaceId !== after?.workspaceId
         || before?.deleted !== after?.deleted
         || before?.isFieldForm !== after?.isFieldForm
-      // A field row only changes which of ITS values are hidden, and a local
-      // creation has none yet (`ChangeOrigin`): its values arrive as their own
-      // snapshots and are covered by the per-target emit below.
-      const createdLocally = origin === 'tx' && before === null
-      const fieldChanged = !createdLocally && (before?.isFieldForm || after?.isFieldForm)
+      // A field row only changes which of ITS values are hidden: the handles
+      // that read a value under it depend on its field key.
+      const fieldChanged = (before?.isFieldForm || after?.isFieldForm)
         && (placementChanged || before?.referenceTargetId !== after?.referenceTargetId)
       const definitionChanged = (isDefinition(before) || isDefinition(after))
         && (isDefinition(before) !== isDefinition(after) || placementChanged
           || before?.properties?.[propertyNameProp.name] !== after?.properties?.[propertyNameProp.name]
           || before?.properties?.[presetIdProp.name] !== after?.properties?.[presetIdProp.name]
           || !jsonValuesEqual(before?.properties?.[presetConfigProp.name], after?.properties?.[presetConfigProp.name]))
-      if (fieldChanged || definitionChanged) {
-        for (const side of [before, after]) {
-          if (side) emit(BACKLINK_PRESENTATION_CHANNEL, side.workspaceId)
+      for (const side of [before, after]) {
+        if (!side) continue
+        if (fieldChanged) {
+          emit(BACKLINK_PRESENTATION_CHANNEL, backlinkPresentationFieldKey(side.workspaceId, id))
+          emit(BACKLINK_PRESENTATION_CHANNEL, backlinkPresentationAnyFieldKey(side.workspaceId))
         }
+        if (definitionChanged) emit(BACKLINK_PRESENTATION_CHANNEL, side.workspaceId)
       }
       if (!placementChanged && before?.content === after?.content
         && before?.referenceTargetId === after?.referenceTargetId) continue

@@ -28,7 +28,12 @@ import {
 import { ReadBatcher, readBatcherPerDb } from '@/data/internals/readBatch'
 import { MAX_IDS_PER_IN_CLAUSE } from '@/data/internals/sqlBinds'
 import { edgePredicate, type BacklinkEdges, type EdgePredicate } from './edgeExclusions.ts'
-import { BACKLINK_PRESENTATION_CHANNEL, backlinkPresentationTargetKey } from './presentationInvalidation'
+import {
+  BACKLINK_PRESENTATION_CHANNEL,
+  backlinkPresentationAnyFieldKey,
+  backlinkPresentationFieldKey,
+  backlinkPresentationTargetKey,
+} from './presentationInvalidation'
 
 type Projection = 'ids' | 'count'
 type Answer<P extends Projection> = P extends 'ids' ? readonly string[] : number
@@ -53,6 +58,7 @@ const backlinkSourcesSql = (
   targetCount: number,
   projection: Projection,
   edges: EdgePredicate,
+  maxValueParents: number,
 ): string => {
   const preset = `json_extract(definition.properties_json, '$."${presetIdProp.name}"')`
   const targetTypes = `$."${presetConfigProp.name}".targetTypes`
@@ -61,6 +67,11 @@ const backlinkSourcesSql = (
     AND json_array_length(definition.properties_json, '${targetTypes}') = 1
     AND json_extract(definition.properties_json, '${targetTypes}[0]') = '${DAILY_NOTE_TYPE}'
   ))`
+  const bareId = `e.content = '((' || e.target_id || '))'`
+  const bareAlias = `(e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]')`
+  // An edge the NOT EXISTS below can hide: a bare value of its target. Whether
+  // it is hidden depends on its parent's row, which `resolveSources` depends on.
+  const valueShaped = `e.source_field = '' AND (${bareId} OR ${bareAlias})`
   const pairs = `eligible_edges AS (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
@@ -80,23 +91,44 @@ const backlinkSourcesSql = (
        JOIN eligible_edges owner_edge ON owner_edge.id = field.parent_id
          AND owner_edge.target_id = e.target_id
          AND owner_edge.source_field = json_extract(definition.properties_json, '$."${propertyNameProp.name}"')
-        WHERE e.source_field = ''
-          AND (e.content = '((' || e.target_id || '))' OR (
-            e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]' AND ${dayField}
-          ))
+        WHERE e.source_field = '' AND (${bareId} OR (${bareAlias} AND ${dayField}))
           AND field.id = e.parent_id AND field.is_field_form = 1 AND field.deleted = 0
           AND field.workspace_id = e.workspace_id
           AND field.workspace_id = definition.workspace_id
           AND definition.deleted = 0
      )
   )`
+  // One past the cap, so the reader can tell "at the cap" from "over it". Bounds
+  // the rows returned, not the grouping before it; the reader decides 'many'
+  // from the count either way.
+  const valueParents = `SELECT target_id, NULL, NULL, NULL, parent_id FROM (
+      SELECT e.target_id, e.parent_id, ROW_NUMBER() OVER (PARTITION BY e.target_id) AS n
+        FROM eligible_edges e WHERE ${valueShaped} AND e.parent_id IS NOT NULL
+       GROUP BY e.target_id, e.parent_id
+    ) WHERE n <= ${maxValueParents + 1}`
   return projection === 'count'
     ? `WITH ${pairs}
-       SELECT p.target_id, COUNT(*) AS count FROM pairs p GROUP BY p.target_id`
+       SELECT p.target_id AS target_id, NULL AS id, COUNT(*) AS count, NULL AS created_at, NULL AS value_parent
+         FROM pairs p GROUP BY p.target_id
+       UNION ALL ${valueParents}`
     : `WITH ${pairs}
-       SELECT p.target_id, p.id FROM pairs p JOIN blocks b ON b.id = p.id
-        ORDER BY p.target_id, b.created_at DESC, b.id`
+       SELECT p.target_id AS target_id, p.id AS id, NULL AS count, b.created_at AS created_at, NULL AS value_parent
+         FROM pairs p JOIN blocks b ON b.id = p.id
+       UNION ALL ${valueParents}
+       ORDER BY target_id, created_at DESC, id`
 }
+
+/** One target's sources, and the parents of the edges among them the batch
+ *  could hide as a field's value (`valueShaped`): a change to one of those
+ *  rows' field-ness, or to a definition, is what can change the answer without
+ *  a reference edge changing. `'many'` past the batcher's cap, where a dependency per parent
+ *  would cost more than re-reading on any field row's change. */
+export interface BacklinkSources<A> {
+  answer: A
+  valueParents: readonly string[] | 'many'
+}
+
+const MAX_VALUE_PARENTS = 100
 
 /** Requests one statement can answer: same workspace, projection and edges. */
 interface Key {
@@ -113,29 +145,42 @@ const sameStatement = (a: Key, b: Key): boolean =>
   a.edgesKey === b.edgesKey
 
 export class BacklinkSourceBatcher {
-  private readonly batch: ReadBatcher<Key, Answer<Projection>>
+  private readonly batch: ReadBatcher<Key, BacklinkSources<Answer<Projection>>>
 
   /** `maxTargets`: one bind per target, under the shared ceiling. */
-  constructor(db: QueryReadDb, maxTargets: number = MAX_IDS_PER_IN_CLAUSE) {
+  constructor(
+    db: QueryReadDb,
+    maxTargets: number = MAX_IDS_PER_IN_CLAUSE,
+    maxValueParents: number = MAX_VALUE_PARENTS,
+  ) {
     this.batch = new ReadBatcher(db, {
       sameGroup: sameStatement,
       maxIdsPerStatement: maxTargets,
       read: async ({workspaceId, projection, edges}, targets) => {
-        const rows = await db.getAll<{target_id: string; id?: string; count?: number}>(
-          backlinkSourcesSql(targets.length, projection, edges),
+        const rows = await db.getAll<{target_id: string; id?: string; count?: number; value_parent?: string | null}>(
+          backlinkSourcesSql(targets.length, projection, edges, maxValueParents),
           [workspaceId, ...targets, ...edges.params],
         )
         const answers = new Map<string, string[] | number>()
+        const parents = new Map<string, string[]>()
+        const append = (lists: Map<string, unknown>, key: string, value: string) => {
+          const list = lists.get(key) as string[] | undefined
+          if (list) list.push(value)
+          else lists.set(key, [value])
+        }
         for (const row of rows) {
-          if (projection === 'count') answers.set(row.target_id, row.count!)
-          else {
-            const ids = answers.get(row.target_id) as string[] | undefined
-            if (ids) ids.push(row.id!)
-            else answers.set(row.target_id, [row.id!])
-          }
+          if (row.value_parent != null) append(parents, row.target_id, row.value_parent)
+          else if (projection === 'count') answers.set(row.target_id, row.count!)
+          else append(answers, row.target_id, row.id!)
         }
         const none = projection === 'count' ? 0 : Object.freeze([]) as readonly string[]
-        return id => answers.get(id) ?? none
+        return (id): BacklinkSources<Answer<Projection>> => {
+          const valueParents = parents.get(id) ?? []
+          return {
+            answer: answers.get(id) ?? none,
+            valueParents: valueParents.length > maxValueParents ? 'many' : valueParents,
+          }
+        }
       },
     })
   }
@@ -145,10 +190,10 @@ export class BacklinkSourceBatcher {
     targetId: string,
     projection: P,
     edges: EdgePredicate,
-  ): Promise<Answer<P>> {
+  ): Promise<BacklinkSources<Answer<P>>> {
     return this.batch.request(targetId, {
       workspaceId, projection, edges, edgesKey: edgesKeyOf(edges),
-    }) as Promise<Answer<P>>
+    }) as Promise<BacklinkSources<Answer<P>>>
   }
 }
 
@@ -156,7 +201,8 @@ const batcherFor = readBatcherPerDb(db => new BacklinkSourceBatcher(db))
 
 /** Resolve one target through the batch and declare what its answer depends
  *  on: the target's reference channel, as `core.typedBlockIds` does for
- *  `referencedBy: {id}` (or, for one property's edges, that field's key). */
+ *  `referencedBy: {id}` (or, for one property's edges, that field's key), and
+ *  the presentation keys that could hide one of its values (`BacklinkSources`). */
 const resolveSources = async <P extends Projection>(
   ctx: QueryCtx,
   workspaceId: string,
@@ -169,12 +215,18 @@ const resolveSources = async <P extends Projection>(
   ctx.depend(edges === 'mentions'
     ? {kind: 'plugin', channel: TYPED_BLOCKS_REFERENCE_CHANNEL, key: typedBlocksReferenceKey(workspaceId, targetId)}
     : {kind: 'plugin', channel: TYPED_BLOCKS_REFERENCE_FIELD_CHANNEL, key: typedBlocksReferenceFieldKey(workspaceId, targetId, edges.field)})
-  ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL, key: workspaceId})
   ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL,
     key: backlinkPresentationTargetKey(workspaceId, targetId)})
-  return batcherFor(ctx.db).request(
+  const {answer, valueParents} = await batcherFor(ctx.db).request(
     workspaceId, targetId, projection, edgePredicate(ctx.repo, edges),
   )
+  const keys = valueParents === 'many'
+    ? [backlinkPresentationAnyFieldKey(workspaceId)]
+    : valueParents.map(parentId => backlinkPresentationFieldKey(workspaceId, parentId))
+  // A definition can hide a value only under one of these parents.
+  if (keys.length > 0) keys.push(workspaceId)
+  for (const key of keys) ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL, key})
+  return answer
 }
 
 /** Sources of `targetId` over `edges` (default: mentions), newest first, self
