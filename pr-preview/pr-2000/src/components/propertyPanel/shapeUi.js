@@ -1,1 +1,1 @@
-export{BX as PropertyShapeButton,VX as PropertyShapeGlyph}from"../../../chunks/app-1drLqrpE.js";
+export{BX as PropertyShapeButton,VX as PropertyShapeGlyph}from"../../../chunks/app-_5DuV5gB.js";

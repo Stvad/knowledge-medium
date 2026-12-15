@@ -1,1 +1,1 @@
-export{Yrt as NAMES_IN_A_SENTENCE,Xrt as describeNames,Zrt as firstFew}from"../../chunks/app-1drLqrpE.js";
+export{Yrt as NAMES_IN_A_SENTENCE,Xrt as describeNames,Zrt as firstFew}from"../../chunks/app-_5DuV5gB.js";
