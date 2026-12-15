@@ -1,1 +1,1 @@
-export{Hj as BlockRef}from"../../../chunks/app-DMG23gXy.js";
+export{Hj as BlockRef}from"../../../chunks/app-CMUfUOV-.js";
