@@ -12,6 +12,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataExtension.ts'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.ts'
 import { backlinksDataExtension } from '../dataExtension.ts'
+import { edgePredicate } from '../edgeExclusions.ts'
 import { BacklinkSourceBatcher } from '../sourceBatch.ts'
 
 const WS = 'ws-backlink-properties'
@@ -76,6 +77,9 @@ const fieldFor = async (seedKey: string): Promise<string> => {
   return field!.id
 }
 
+/** Raw read: a mounted children handle would count in the invalidation counter. */
+const rawFieldOf = (parentId: string) => sharedDb.db.getOptional<{id: string; deleted: number}>(
+  'SELECT id, deleted FROM blocks WHERE parent_id = ? AND is_field_form = 1', [parentId])
 const childIds = (id: string) => repo.query.childIds({id, propertyChildren: 'all'}).load()
 const mentions = (id = TARGET) => repo.query['backlinks.forBlock']({workspaceId: WS, id}).load()
 const rawMentions = () => repo.query['backlinks.forBlock']({...args, rawSources: true}).load()
@@ -268,7 +272,7 @@ describe('property value backlinks', () => {
   )
 })
 
-// ~1.1-1.4s per test measured at load average 18.
+// 0.06-0.45s per test measured at load average 16; the 101-owner test is the slowest.
 describe('presentation invalidation', {timeout: 20_000}, () => {
   it('hides a value once its parent becomes a field', async () => {
     await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)
@@ -327,8 +331,8 @@ describe('presentation invalidation', {timeout: 20_000}, () => {
     const field = await fieldFor(related.seedKey)
     const batcher = new BacklinkSourceBatcher(sharedDb.db)
     const [mentionEdges, fieldEdges] = await Promise.all([
-      batcher.request(WS, TARGET, 'ids', {sql: '1', params: []}),
-      batcher.request(WS, TARGET, 'ids', {sql: 'br.source_field = ?', params: [related.name]}),
+      batcher.request(WS, TARGET, 'ids', edgePredicate(repo, 'mentions')),
+      batcher.request(WS, TARGET, 'ids', edgePredicate(repo, {field: related.name})),
     ])
     expect(mentionEdges).toEqual({answer: ['prose', OWNER], valueParents: [field]})
     expect(fieldEdges).toEqual({answer: [OWNER], valueParents: []})
@@ -353,7 +357,7 @@ describe('presentation invalidation', {timeout: 20_000}, () => {
       },
     }
     const request = (maxValueParents: number) => new BacklinkSourceBatcher(db, undefined, maxValueParents)
-      .request(WS, TARGET, 'count', {sql: '1', params: []})
+      .request(WS, TARGET, 'count', edgePredicate(repo, 'mentions'))
 
     expect((await request(3)).valueParents).toHaveLength(3)
     expect(await request(1)).toEqual({answer: 3, valueParents: 'many'})
@@ -388,16 +392,13 @@ describe('presentation invalidation', {timeout: 20_000}, () => {
     }
   })
 
-  it('leaves a target alone when a field row under another target changes', async () => {
+  it.each(['created', 'deleted'] as const)('leaves a target alone when a field row under another target is %s', async change => {
     await repo.tx(async tx => {
       await tx.setProperty(OWNER, related, TARGET)
       await tx.create({id: 'other-owner', workspaceId: WS, parentId: null, orderKey: 'a5', content: 'Other owner'})
-      await tx.setProperty('other-owner', related, OTHER_TARGET)
+      if (change === 'deleted') await tx.setProperty('other-owner', related, OTHER_TARGET)
     }, scope)
     await repo.awaitProcessors()
-    // Raw read: a mounted children handle would count in the invalidation counter.
-    const {id: otherField} = await sharedDb.db.get<{id: string}>(
-      'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1', ['other-owner'])
 
     const count = repo.query['backlinks.countForBlock'](args)
     const unsubscribe = count.subscribe(() => {})
@@ -406,40 +407,20 @@ describe('presentation invalidation', {timeout: 20_000}, () => {
       // The counter, not a subscriber: a needless re-resolve to the same count
       // is deduped before it reaches one.
       const before = repo.handleStore.metrics.loaderInvalidations
-      await repo.tx(tx => tx.delete(otherField), scope)
+      if (change === 'created') {
+        await repo.tx(tx => tx.setProperty('other-owner', related, OTHER_TARGET), scope)
+      } else {
+        const {id} = (await rawFieldOf('other-owner'))!
+        await repo.tx(tx => tx.delete(id), scope)
+      }
       await repo.awaitProcessors()
-      expect(await sharedDb.db.get<{deleted: number}>('SELECT deleted FROM blocks WHERE id = ?', [otherField]))
-        .toEqual({deleted: 1})
+      expect((await rawFieldOf('other-owner'))?.deleted).toBe(change === 'created' ? 0 : 1)
       expect(repo.handleStore.metrics.loaderInvalidations).toBe(before)
 
       // Liveness: the field row the target's value sits under still reaches it.
-      const {id: ownField} = await sharedDb.db.get<{id: string}>(
-        'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1', [OWNER])
+      const {id: ownField} = (await rawFieldOf(OWNER))!
       await repo.tx(tx => tx.delete(ownField), scope)
       expect(repo.handleStore.metrics.loaderInvalidations).toBeGreaterThan(before)
-    } finally {
-      unsubscribe()
-    }
-  })
-
-
-  it('leaves other targets’ handles alone when a field row is created', async () => {
-    const count = repo.query['backlinks.countForBlock'](args)
-    const fired: number[] = []
-    const unsubscribe = count.subscribe(value => { fired.push(value) })
-    try {
-      await vi.waitFor(() => expect(fired).toEqual([0]))
-      // The counter, not `fired`: a needless re-resolve to the same count is
-      // deduped before it reaches a subscriber.
-      const before = repo.handleStore.metrics.loaderInvalidations
-      await repo.tx(tx => tx.setProperty(OWNER, related, OTHER_TARGET), scope)
-      await repo.awaitProcessors()
-      expect((await repo.load(await fieldFor(related.seedKey)))?.isFieldForm).toBe(true)
-      expect(repo.handleStore.metrics.loaderInvalidations).toBe(before)
-
-      // Liveness: a field row whose value names the target still reaches it.
-      await repo.tx(tx => tx.setProperty(OWNER, members, [TARGET]), scope)
-      await vi.waitFor(() => expect(fired).toEqual([0, 1]))
     } finally {
       unsubscribe()
     }

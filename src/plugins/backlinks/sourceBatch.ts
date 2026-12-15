@@ -67,10 +67,11 @@ const backlinkSourcesSql = (
     AND json_array_length(definition.properties_json, '${targetTypes}') = 1
     AND json_extract(definition.properties_json, '${targetTypes}[0]') = '${DAILY_NOTE_TYPE}'
   ))`
+  const bareId = `e.content = '((' || e.target_id || '))'`
+  const bareAlias = `(e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]')`
   // An edge the NOT EXISTS below can hide: a bare value of its target. Whether
   // it is hidden depends on its parent's row, which `resolveSources` depends on.
-  const valueShaped = `e.source_field = '' AND (e.content = '((' || e.target_id || '))'
-    OR (e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]'))`
+  const valueShaped = `e.source_field = '' AND (${bareId} OR ${bareAlias})`
   const pairs = `eligible_edges AS (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
@@ -90,16 +91,16 @@ const backlinkSourcesSql = (
        JOIN eligible_edges owner_edge ON owner_edge.id = field.parent_id
          AND owner_edge.target_id = e.target_id
          AND owner_edge.source_field = json_extract(definition.properties_json, '$."${propertyNameProp.name}"')
-        WHERE ${valueShaped}
-          AND (e.content = '((' || e.target_id || '))' OR ${dayField})
+        WHERE e.source_field = '' AND (${bareId} OR (${bareAlias} AND ${dayField}))
           AND field.id = e.parent_id AND field.is_field_form = 1 AND field.deleted = 0
           AND field.workspace_id = e.workspace_id
           AND field.workspace_id = definition.workspace_id
           AND definition.deleted = 0
      )
   )`
-  // One past the cap, so the reader can tell "at the cap" from "over it". A cost
-  // bound only: the reader decides 'many' from the count either way.
+  // One past the cap, so the reader can tell "at the cap" from "over it". Bounds
+  // the rows returned, not the grouping before it; the reader decides 'many'
+  // from the count either way.
   const valueParents = `SELECT target_id, NULL, NULL, NULL, parent_id FROM (
       SELECT e.target_id, e.parent_id, ROW_NUMBER() OVER (PARTITION BY e.target_id) AS n
         FROM eligible_edges e WHERE ${valueShaped} AND e.parent_id IS NOT NULL
@@ -119,8 +120,8 @@ const backlinkSourcesSql = (
 
 /** One target's sources, and the parents of the edges among them the batch
  *  could hide as a field's value (`valueShaped`): a change to one of those
- *  rows' field-ness is what can change the answer without a reference edge
- *  changing. `'many'` past the batcher's cap, where a dependency per parent
+ *  rows' field-ness, or to a definition, is what can change the answer without
+ *  a reference edge changing. `'many'` past the batcher's cap, where a dependency per parent
  *  would cost more than re-reading on any field row's change. */
 export interface BacklinkSources<A> {
   answer: A
@@ -162,17 +163,15 @@ export class BacklinkSourceBatcher {
         )
         const answers = new Map<string, string[] | number>()
         const parents = new Map<string, string[]>()
+        const append = (lists: Map<string, unknown>, key: string, value: string) => {
+          const list = lists.get(key) as string[] | undefined
+          if (list) list.push(value)
+          else lists.set(key, [value])
+        }
         for (const row of rows) {
-          if (row.value_parent != null) {
-            const list = parents.get(row.target_id)
-            if (list) list.push(row.value_parent)
-            else parents.set(row.target_id, [row.value_parent])
-          } else if (projection === 'count') answers.set(row.target_id, row.count!)
-          else {
-            const ids = answers.get(row.target_id) as string[] | undefined
-            if (ids) ids.push(row.id!)
-            else answers.set(row.target_id, [row.id!])
-          }
+          if (row.value_parent != null) append(parents, row.target_id, row.value_parent)
+          else if (projection === 'count') answers.set(row.target_id, row.count!)
+          else append(answers, row.target_id, row.id!)
         }
         const none = projection === 'count' ? 0 : Object.freeze([]) as readonly string[]
         return (id): BacklinkSources<Answer<Projection>> => {
@@ -203,10 +202,7 @@ const batcherFor = readBatcherPerDb(db => new BacklinkSourceBatcher(db))
 /** Resolve one target through the batch and declare what its answer depends
  *  on: the target's reference channel, as `core.typedBlockIds` does for
  *  `referencedBy: {id}` (or, for one property's edges, that field's key), and
- *  the presentation keys of what could hide one of its values: the value's
- *  own canonical spelling (the target key), each value parent's field-ness
- *  (a field key, or past the cap any field row's) and, while there is any
- *  value parent, the definitions (the workspace key). */
+ *  the presentation keys that could hide one of its values (`BacklinkSources`). */
 const resolveSources = async <P extends Projection>(
   ctx: QueryCtx,
   workspaceId: string,
@@ -224,13 +220,12 @@ const resolveSources = async <P extends Projection>(
   const {answer, valueParents} = await batcherFor(ctx.db).request(
     workspaceId, targetId, projection, edgePredicate(ctx.repo, edges),
   )
-  if (valueParents.length > 0) {
-    ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL, key: workspaceId})
-  }
-  const fieldKeys = valueParents === 'many'
+  const keys = valueParents === 'many'
     ? [backlinkPresentationAnyFieldKey(workspaceId)]
     : valueParents.map(parentId => backlinkPresentationFieldKey(workspaceId, parentId))
-  for (const key of fieldKeys) ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL, key})
+  // A definition can hide a value only under one of these parents.
+  if (keys.length > 0) keys.push(workspaceId)
+  for (const key of keys) ctx.depend({kind: 'plugin', channel: BACKLINK_PRESENTATION_CHANNEL, key})
   return answer
 }
 
