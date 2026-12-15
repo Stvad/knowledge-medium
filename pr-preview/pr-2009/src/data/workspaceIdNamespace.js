@@ -1,1 +1,0 @@
-export{Jpt as DerivedIdNamespaceUnavailableError,Ypt as derivedIdNamespaceInTx,Xpt as resolveDerivedIdNamespace}from"../../chunks/app-CMUfUOV-.js";

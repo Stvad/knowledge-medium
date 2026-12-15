@@ -1,1 +1,0 @@
-export{Tyt as CHANGE_SCOPE_POLICIES,Eyt as ChangeScope,Dyt as isChangeScope,Oyt as policyForScope,kyt as scopeAllowedInReadOnly,Ayt as scopeIsUndoable,jyt as scopePoliciesEquivalent,Myt as scopeUploadsToServer,Nyt as sourceForScope}from"../../../chunks/app-CMUfUOV-.js";

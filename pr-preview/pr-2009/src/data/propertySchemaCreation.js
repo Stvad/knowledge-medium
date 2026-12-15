@@ -1,1 +1,0 @@
-export{WX as adoptOrCreatePropertySchema}from"../../chunks/app-CMUfUOV-.js";

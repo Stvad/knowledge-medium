@@ -1,1 +1,0 @@
-export{$rt as NAMES_IN_A_SENTENCE,eit as describeNames,tit as firstFew}from"../../chunks/app-CMUfUOV-.js";

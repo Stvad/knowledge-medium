@@ -1,1 +1,0 @@
-export{Mvt as defineQuery}from"../../../chunks/app-CMUfUOV-.js";

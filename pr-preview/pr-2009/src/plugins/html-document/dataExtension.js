@@ -1,1 +1,0 @@
-export{l1 as htmlDocumentDataExtension}from"../../../chunks/app-CMUfUOV-.js";

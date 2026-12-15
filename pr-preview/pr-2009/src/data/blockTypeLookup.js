@@ -1,1 +1,0 @@
-export{Wnt as loadTypeIdsByBlock}from"../../chunks/app-CMUfUOV-.js";

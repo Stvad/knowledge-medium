@@ -1,1 +1,0 @@
-export{vnt as Block,ynt as requireLoadedBlock}from"../../chunks/app-CMUfUOV-.js";

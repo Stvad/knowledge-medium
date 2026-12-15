@@ -1,1 +1,0 @@
-export{R1 as geoDataExtension}from"../../../chunks/app-CMUfUOV-.js";

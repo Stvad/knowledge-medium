@@ -1,1 +1,0 @@
-export{wQ as staticDataExtensions}from"../../chunks/app-CMUfUOV-.js";

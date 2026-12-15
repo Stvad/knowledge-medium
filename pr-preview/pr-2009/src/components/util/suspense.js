@@ -1,1 +1,0 @@
-export{EZ as SuspenseFallback}from"../../../chunks/app-CMUfUOV-.js";

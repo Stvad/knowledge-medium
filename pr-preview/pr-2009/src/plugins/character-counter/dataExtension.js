@@ -1,1 +1,0 @@
-export{Y3 as characterCounterDataExtension}from"../../../chunks/app-CMUfUOV-.js";

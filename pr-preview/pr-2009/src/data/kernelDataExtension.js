@@ -1,1 +1,0 @@
-export{xnt as kernelDataExtension}from"../../chunks/app-CMUfUOV-.js";

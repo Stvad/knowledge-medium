@@ -1,1 +1,0 @@
-export{Kpt as aliasSeatNamespacesInTx,qpt as resolveAliasSeatNamespaces}from"../../chunks/app-CMUfUOV-.js";

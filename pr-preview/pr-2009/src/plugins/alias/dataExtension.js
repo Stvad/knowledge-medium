@@ -1,1 +1,0 @@
-export{I8 as aliasDataExtension}from"../../../chunks/app-CMUfUOV-.js";
