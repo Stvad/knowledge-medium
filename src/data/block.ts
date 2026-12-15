@@ -32,7 +32,7 @@ import {
   type Unsubscribe,
 } from '@/data/api'
 import type { Repo } from './repo'
-import { getBlockTypes, writeScopeForProperty } from './properties'
+import { getBlockTypes } from './properties'
 import type { LoaderHandle } from './internals/handleStore'
 import { getResolvedProperty, peekResolvedProperty } from './internals/propertySchemaResolution'
 
@@ -310,7 +310,7 @@ export class Block implements Handle<BlockData | null> {
     const updater = valueOrUpdater as (current: T | undefined) => T
     await this.repo.tx(async tx => {
       await tx.setProperty(this.id, schema, updater)
-    }, {scope: writeScopeForProperty(schema), description: `update property ${schema.name} on ${this.id}`})
+    }, {scope: schema.changeScope, description: `update property ${schema.name} on ${this.id}`})
   }
 
   async addType(typeId: string): Promise<void> {

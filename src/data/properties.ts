@@ -18,7 +18,7 @@ import { decodeRowProperty, safeDecodeRowProperty } from './rowProperty'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 import { propertyDisplayDefaultProp, propertyDisplayProp } from './propertyDisplayMode'
 
-// ──── UI-state schemas (changeScope: UiState) ────
+// ──── UI-state schemas (changeScope: UiState or UiEphemeral) ────
 
 export const showPropertiesProp = seedProperty({
   seedKey: 'system:kernel-data/property/show-properties',
@@ -34,7 +34,7 @@ export const isEditingProp = seedProperty({
   revision: 1,
   name: 'isEditing',
   preset: 'boolean',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -59,7 +59,7 @@ export const focusedBlockLocationProp = seedProperty<FocusedBlockLocation | unde
   revision: 1,
   name: 'focusedBlockLocation',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -76,7 +76,7 @@ export const scrollTopProp = seedProperty({
   revision: 1,
   name: 'scrollTop',
   preset: 'optional-number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
 })
 
 /** Per-panel view mode, persisted on the panel row. The layout URL
@@ -190,7 +190,7 @@ export const editorSelection = seedProperty<EditorSelectionState | undefined>({
   revision: 1,
   name: 'editorSelection',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -199,7 +199,7 @@ export const editorFocusRequestProp = seedProperty({
   revision: 1,
   name: 'editorFocusRequest',
   preset: 'number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -214,27 +214,9 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   name: 'blockSelectionState',
   preset: 'json',
   defaultValue: {selectedBlockIds: [], anchorBlockId: null},
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
-
-/** The UiState properties every gesture rewrites. Their writes open a
- *  `ChangeScope.UiEphemeral` tx, which `row_events` does not journal; panel
- *  layout and session state stay `UiState` and keep their history. By name:
- *  a registry-built schema is a copy, not the handle. */
-const EPHEMERAL_UI_STATE_PROPERTY_NAMES: ReadonlySet<string> = new Set([
-  focusedBlockLocationProp.name,
-  editorSelection.name,
-  isEditingProp.name,
-  selectionStateProp.name,
-  scrollTopProp.name,
-])
-
-/** The scope a write of `schema` alone opens its tx with. */
-export const writeScopeForProperty = (schema: Pick<PropertySchema<unknown>, 'name' | 'changeScope'>): ChangeScope =>
-  schema.changeScope === ChangeScope.UiState && EPHEMERAL_UI_STATE_PROPERTY_NAMES.has(schema.name)
-    ? ChangeScope.UiEphemeral
-    : schema.changeScope
 
 // ──── Block-content schemas (changeScope: BlockDefault) ────
 
@@ -366,6 +348,7 @@ export const propertyChangeScopeProp = seedProperty({
     // Kept user-choosable: a UI-state property's rows get no search entries
     // (clientSchema.ts), as declared.
     {value: ChangeScope.UiState, label: 'UI state'},
+    {value: ChangeScope.UiEphemeral, label: 'UI state, no history'},
     {value: ChangeScope.UserPrefs, label: 'User preferences'},
     {value: ChangeScope.Automation, label: 'Automation'},
     {value: ChangeScope.References, label: 'References'},

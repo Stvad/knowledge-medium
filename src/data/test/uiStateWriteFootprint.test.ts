@@ -12,7 +12,7 @@ import { materializePropertySeeds } from '@/data/definitionSeeds'
 import { definitionSeedsFacet } from '@/data/facets'
 import {
   editorSelection, exitEditModeForBlock, focusBlock, focusedBlockLocationProp, isEditingProp, scrollTopProp,
-  selectionStateProp, storeEditorSelectionIfFocused, topLevelBlockIdProp, writeScopeForProperty,
+  selectionStateProp, storeEditorSelectionIfFocused, topLevelBlockIdProp,
 } from '@/data/properties'
 import { commitSelectionRange } from '@/utils/selection'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -106,9 +106,21 @@ describe('a per-gesture UI-state write', () => {
     expect(await rowEventCount()).toBe(before)
   })
 
-  it('a property of the same name in another scope keeps that scope', () => {
-    expect(writeScopeForProperty({name: isEditingProp.name, changeScope: ChangeScope.BlockDefault}))
-      .toBe(ChangeScope.BlockDefault)
+  // A graph seeded before the property declared UiEphemeral keeps 'local-ui'
+  // on its definition: seeds are never repaired.
+  it('a focus move behaves the same against a definition stored as UiState', async () => {
+    await h.db.writeTransaction(tx => tx.execute(
+      `UPDATE blocks SET properties_json = json_set(properties_json, '$."property-schema:change-scope"', ?)
+        WHERE json_extract(properties_json, '$."property-schema:change-scope"') = ?`,
+      [ChangeScope.UiState, ChangeScope.UiEphemeral]))
+    const before = await rowEventCount()
+    await focusBlock(repo.block('owner'), 'owner')
+    await focusBlock(repo.block('owner'), 'owner', {edit: true, renderScopeId: 'r2'})
+    await repo.awaitProcessors()
+    const rows = await propertyRows(focusedBlockLocationProp.name)
+    expect(rows).toHaveLength(2)
+    expect(await rowEventCount()).toBe(before)
+    expect(await indexed(rows)).toEqual([])
   })
 })
 

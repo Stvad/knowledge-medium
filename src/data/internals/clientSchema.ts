@@ -12,7 +12,7 @@
  *      }
  */
 
-import { ChangeScope } from '@/data/api/changeScope.js'
+import { ChangeScope, UI_STATE_SCOPES } from '@/data/api/changeScope.js'
 import {
   ALIAS_COLLISION_RAISE_PREFIX,
   PARENT_DELETED_RAISE_PREFIX,
@@ -1043,12 +1043,14 @@ export const CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL = `
 // (`blocks_fts_insert_deferred`).
 // ============================================================================
 
-/** True for a property definition row of `ChangeScope.UiState`, read from its
- *  own cell as `parsePropertyDefinitionMetadata` reads it. The key is a frozen
- *  seed name (`seedIdentityLedger.ts`). No `json_valid` guard: the alias and
- *  type triggers already fail any write that would store a malformed cell. */
+/** True for a property definition row of a UI-state scope (`UI_STATE_SCOPES`),
+ *  read from its own cell as `parsePropertyDefinitionMetadata` reads it. The
+ *  key is a frozen seed name (`seedIdentityLedger.ts`). No `json_valid` guard:
+ *  the alias and type triggers already fail any write that would store a
+ *  malformed cell. */
 const uiStateScopedDefinitionSql = (definitionRef: string): string =>
-  `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"') = '${ChangeScope.UiState}'`
+  `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"')
+    IN (${UI_STATE_SCOPES.map(scope => `'${scope}'`).join(', ')})`
 
 const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
       SELECT 1 FROM blocks definition

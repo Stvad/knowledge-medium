@@ -20,6 +20,7 @@ import { useRepo } from '@/context/repo.js'
 import { useActiveWorkspaceId } from '@/hooks/useWorkspaces.js'
 import {
   ChangeScope,
+  UI_STATE_SCOPES,
   isSystemAuthor,
   type PropertySchema,
   type TypeContribution,
@@ -132,14 +133,14 @@ export function useUIStateProperty<T>(
   schema: PropertySchema<T>,
 ): [T, (value: T) => void] {
   const block = useUIStateBlock()
-  return usePropertyValue(block, requireSchemaScope(schema, ChangeScope.UiState, 'useUIStateProperty'))
+  return usePropertyValue(block, requireSchemaScope(schema, UI_STATE_SCOPES, 'useUIStateProperty'))
 }
 
 export function useRootUIStateProperty<T>(
   schema: PropertySchema<T>,
 ): [T, (value: T) => void] {
   const block = useRootUIStateBlock()
-  return usePropertyValue(block, requireSchemaScope(schema, ChangeScope.UiState, 'useRootUIStateProperty'))
+  return usePropertyValue(block, requireSchemaScope(schema, UI_STATE_SCOPES, 'useRootUIStateProperty'))
 }
 
 /** Resolve the per-plugin user-prefs sub-block for a given type
@@ -162,7 +163,7 @@ export const usePluginPrefsProperty = <T>(
 ): [T, (value: T) => void] =>
   usePropertyValue(
     usePluginPrefsBlock(type),
-    requireSchemaScope(schema, ChangeScope.UserPrefs, 'usePluginPrefsProperty'),
+    requireSchemaScope(schema, [ChangeScope.UserPrefs], 'usePluginPrefsProperty'),
   )
 
 /** Resolve the per-plugin ui-state sub-block for a given type
@@ -198,7 +199,7 @@ export const usePluginUIStateProperty = <T>(
 ): [T, (value: T) => void] =>
   usePropertyValue(
     usePluginUIStateBlock(type),
-    requireSchemaScope(schema, ChangeScope.UiState, 'usePluginUIStateProperty'),
+    requireSchemaScope(schema, UI_STATE_SCOPES, 'usePluginUIStateProperty'),
   )
 
 /** Sugar for the global editing flag — `[isEditing, setIsEditing]`. */

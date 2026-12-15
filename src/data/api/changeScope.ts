@@ -11,11 +11,10 @@ export const ChangeScope = {
    *  still load-bearing for undo bucketing and schema validation
    *  (`requireSchemaScope`). */
   UiState: 'local-ui',
-  /** Per-gesture UI state that is never read back as history: focus, editor
-   *  and block selection, edit mode, scroll position. UiState's policy, and
-   *  the one scope whose writes `row_events` does not journal. A TRANSACTION
-   *  scope: the properties keep `UiState` as their `changeScope`, and
-   *  `writeScopeForProperty` picks this one for their writes. */
+  /** UI state every gesture rewrites and nobody reads back as history: focus,
+   *  editor and block selection, edit mode, scroll position. UiState's policy,
+   *  and the one scope whose writes `row_events` does not journal. Layout and
+   *  session state stays `UiState`, which is journaled. */
   UiEphemeral: 'local-ui:ephemeral',
   /** User-owned preferences. Not undoable; uploads. */
   UserPrefs: 'user-prefs',
@@ -35,6 +34,13 @@ export const ChangeScope = {
 export type ChangeScope = (typeof ChangeScope)[keyof typeof ChangeScope]
 
 const CHANGE_SCOPE_VALUES = new Set<unknown>(Object.values(ChangeScope))
+
+/** UI state, journaled or not: one family for everything that asks "is this
+ *  UI state" (the UI-state hooks, the property panel, the search index). */
+export const UI_STATE_SCOPES: readonly ChangeScope[] = [ChangeScope.UiState, ChangeScope.UiEphemeral]
+
+export const isUiStateScope = (scope: ChangeScope | undefined): boolean =>
+  scope !== undefined && UI_STATE_SCOPES.includes(scope)
 
 /** Runtime guard for persisted/config-provided scope strings. */
 export const isChangeScope = (value: unknown): value is ChangeScope =>
