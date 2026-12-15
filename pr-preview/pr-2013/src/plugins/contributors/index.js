@@ -1,0 +1,1 @@
+export{x_ as contributorsPlugin}from"../../../chunks/app-BPXU18kP.js";

@@ -1,0 +1,1 @@
+export{wrt as KERNEL_PROCESSORS}from"../../../chunks/app-BPXU18kP.js";

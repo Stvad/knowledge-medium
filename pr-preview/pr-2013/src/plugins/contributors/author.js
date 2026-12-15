@@ -1,0 +1,1 @@
+export{hy as authorIdOf}from"../../../chunks/app-BPXU18kP.js";

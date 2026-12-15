@@ -1,0 +1,1 @@
+export{ZS as Wikilink}from"../../../../../chunks/app-BPXU18kP.js";

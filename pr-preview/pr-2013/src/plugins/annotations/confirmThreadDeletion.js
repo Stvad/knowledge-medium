@@ -1,0 +1,1 @@
+export{_g as confirmThreadDeletion}from"../../../chunks/app-BPXU18kP.js";

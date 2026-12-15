@@ -1,0 +1,1 @@
+export{_L as editorAutocompleteExtension}from"../../chunks/app-BPXU18kP.js";

@@ -1,0 +1,1 @@
+export{zX as usePropertySchemas}from"../../chunks/app-BPXU18kP.js";

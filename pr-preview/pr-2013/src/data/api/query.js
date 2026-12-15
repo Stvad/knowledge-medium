@@ -1,0 +1,1 @@
+export{Fvt as defineQuery}from"../../../chunks/app-BPXU18kP.js";

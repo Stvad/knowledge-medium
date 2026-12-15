@@ -1,0 +1,1 @@
+export{kmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-BPXU18kP.js";

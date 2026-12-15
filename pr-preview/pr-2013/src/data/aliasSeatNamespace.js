@@ -1,0 +1,1 @@
+export{Ypt as aliasSeatNamespacesInTx,Xpt as resolveAliasSeatNamespaces}from"../../chunks/app-BPXU18kP.js";

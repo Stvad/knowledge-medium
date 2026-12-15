@@ -1,0 +1,1 @@
+export{R1 as geoDataExtension}from"../../../chunks/app-BPXU18kP.js";

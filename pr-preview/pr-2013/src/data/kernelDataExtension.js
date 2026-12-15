@@ -1,0 +1,1 @@
+export{wnt as kernelDataExtension}from"../../chunks/app-BPXU18kP.js";

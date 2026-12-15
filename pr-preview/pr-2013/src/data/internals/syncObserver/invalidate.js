@@ -1,0 +1,1 @@
+export{tet as applySyncInvalidation}from"../../../../chunks/app-BPXU18kP.js";

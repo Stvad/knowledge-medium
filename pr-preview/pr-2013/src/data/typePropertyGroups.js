@@ -1,0 +1,1 @@
+export{SK as typePropertyGroups}from"../../chunks/app-BPXU18kP.js";

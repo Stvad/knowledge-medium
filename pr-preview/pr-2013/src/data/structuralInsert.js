@@ -1,0 +1,1 @@
+export{JB as insertDrawnBlock}from"../../chunks/app-BPXU18kP.js";

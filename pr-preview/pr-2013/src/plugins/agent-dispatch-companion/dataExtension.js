@@ -1,0 +1,1 @@
+export{x5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-BPXU18kP.js";
