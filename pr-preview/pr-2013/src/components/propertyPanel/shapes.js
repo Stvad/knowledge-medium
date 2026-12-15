@@ -1,1 +1,0 @@
-export{UX as propertyShapeLabel}from"../../../chunks/app-CpzlEPyM.js";

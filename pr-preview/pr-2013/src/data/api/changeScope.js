@@ -1,1 +1,0 @@
-export{Oyt as CHANGE_SCOPE_POLICIES,kyt as ChangeScope,Ayt as UI_STATE_SCOPES,jyt as isChangeScope,Myt as isUiStateScope,Nyt as policyForScope,Pyt as scopeAllowedInReadOnly,Fyt as scopeIsUndoable,Iyt as scopePoliciesEquivalent,Lyt as scopeUploadsToServer,Ryt as sourceForScope}from"../../../chunks/app-CpzlEPyM.js";

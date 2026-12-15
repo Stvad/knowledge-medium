@@ -1,1 +1,0 @@
-export{eit as agree,tit as pluralize}from"../../chunks/app-CpzlEPyM.js";

@@ -1,1 +1,0 @@
-export{zQ as tablesDataExtension}from"../../../chunks/app-CpzlEPyM.js";

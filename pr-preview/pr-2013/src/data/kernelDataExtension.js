@@ -1,1 +1,0 @@
-export{wnt as kernelDataExtension}from"../../chunks/app-CpzlEPyM.js";

@@ -1,1 +1,0 @@
-export{Kpt as getOrCreatePropertiesPage,qpt as propertiesPageBlockId,Jpt as propertiesPageSpec}from"../../chunks/app-CpzlEPyM.js";

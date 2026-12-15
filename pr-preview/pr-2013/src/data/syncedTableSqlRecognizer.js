@@ -1,1 +1,0 @@
-export{z5 as SYNCED_TABLES,B5 as syncedWriteTarget,V5 as writeTargets}from"../../chunks/app-CpzlEPyM.js";
