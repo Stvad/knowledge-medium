@@ -38,7 +38,7 @@ import {
 type Projection = 'ids' | 'count'
 type Answer<P extends Projection> = P extends 'ids' ? readonly string[] : number
 
-/** The candidate predicate is a COPY of the typed-query compiler's
+/** The `eligible_edges` predicate is a COPY of the typed-query compiler's
  *  `referencedBy` branch plus `backlinks.forBlock`'s self filter, ordered as
  *  `created-desc` orders, with the edge predicate added. Built from the
  *  compiler's own per-target SQL instead (one `UNION ALL` arm per target), a
@@ -50,10 +50,6 @@ type Answer<P extends Projection> = P extends 'ids' ? readonly string[] : number
  *  0` (the references trigger already keeps `block_references` to live
  *  sources) and the `b.id` tiebreak (a seeded `created_at` tie came out in id
  *  order without it). */
-// A canonical value reference repeats its owner's same-field edge. Other
-// content and edges keep their own source, including notes below value blocks.
-// An unresolved definition cannot establish that identity, so its values stay visible.
-// Day fields also store whole wikilinks as their canonical reference spelling.
 const backlinkSourcesSql = (
   targetCount: number,
   projection: Projection,
@@ -69,14 +65,22 @@ const backlinkSourcesSql = (
   ))`
   const bareId = `e.content = '((' || e.target_id || '))'`
   const bareAlias = `(e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]')`
-  // An edge the `hidden` check below can hide: a bare value of its target. Whether
-  // it is hidden depends on its parent's row, which `resolveSources` depends on.
+  // An edge `hidden` can hide: a bare value of its target. Whether it is hidden
+  // depends on its parent's row, which `resolveSources` depends on.
   const valueShaped = `e.source_field = '' AND (${bareId} OR ${bareAlias})`
-  // `eligible_edges` stays inlined: the owner lookup then seeks the
+  // `eligible_edges` stays inlined so the owner lookup can seek the
   // `block_references` primary key by (source, target); materialized, it scans
-  // every edge of the target per candidate. `candidates` is the one pass over
-  // a target's edges that both arms read.
-  const pairs = `eligible_edges AS NOT MATERIALIZED (
+  // every edge of the target per candidate. That seek also needs
+  // `block_references` statistics: without them, while `blocks` has some, the
+  // planner takes the target index there too, until the analyze pass runs.
+  // `candidates` is the one pass over a target's edges that both arms read.
+  //
+  // `hidden`: a canonical value reference repeats its owner's same-field edge.
+  // Other content and edges keep their own source, including notes below value
+  // blocks. An unresolved definition cannot establish that identity, so its
+  // values stay visible. Day fields also store whole wikilinks as their
+  // canonical reference spelling.
+  const ctes = `eligible_edges AS NOT MATERIALIZED (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
       JOIN blocks b ON b.id = br.source_id
@@ -86,7 +90,8 @@ const backlinkSourcesSql = (
        AND b.id != br.target_id
        AND (${edges.sql})
   ), candidates AS MATERIALIZED (
-    SELECT e.target_id, e.id, e.parent_id, ${valueShaped} AS value_shaped, EXISTS (
+    SELECT e.target_id, e.id, e.parent_id, ${valueShaped} AS value_shaped,
+      CASE WHEN ${valueShaped} THEN EXISTS (
        SELECT 1 FROM blocks field
        JOIN blocks definition ON definition.id = field.reference_target_id
        JOIN block_types definition_type ON definition_type.block_id = definition.id
@@ -94,12 +99,12 @@ const backlinkSourcesSql = (
        JOIN eligible_edges owner_edge ON owner_edge.id = field.parent_id
          AND owner_edge.target_id = e.target_id
          AND owner_edge.source_field = json_extract(definition.properties_json, '$."${propertyNameProp.name}"')
-        WHERE e.source_field = '' AND (${bareId} OR (${bareAlias} AND ${dayField}))
+        WHERE (${bareId} OR ${dayField})
           AND field.id = e.parent_id AND field.is_field_form = 1 AND field.deleted = 0
           AND field.workspace_id = e.workspace_id
           AND field.workspace_id = definition.workspace_id
           AND definition.deleted = 0
-     ) AS hidden
+      ) ELSE 0 END AS hidden
       FROM eligible_edges e
   ), pairs(target_id, id) AS (
     SELECT DISTINCT target_id, id FROM candidates WHERE NOT hidden
@@ -113,19 +118,19 @@ const backlinkSourcesSql = (
        GROUP BY target_id, parent_id
     ) WHERE n <= ${maxValueParents + 1}`
   return projection === 'count'
-    ? `WITH ${pairs}
+    ? `WITH ${ctes}
        SELECT p.target_id AS target_id, NULL AS id, COUNT(*) AS count, NULL AS created_at, NULL AS value_parent
          FROM pairs p GROUP BY p.target_id
        UNION ALL ${valueParents}`
-    : `WITH ${pairs}
+    : `WITH ${ctes}
        SELECT p.target_id AS target_id, p.id AS id, NULL AS count, b.created_at AS created_at, NULL AS value_parent
          FROM pairs p JOIN blocks b ON b.id = p.id
        UNION ALL ${valueParents}
        ORDER BY target_id, created_at DESC, id`
 }
 
-/** One target's sources, and the parents of the edges among them the batch
- *  could hide as a field's value (`valueShaped`): a change to one of those
+/** One target's sources, and the parents of its edges the batch could hide as
+ *  a field's value (`valueShaped`), hidden or not: a change to one of those
  *  rows' field-ness, or to a definition, is what can change the answer without
  *  a reference edge changing. `'many'` past the batcher's cap, where a dependency per parent
  *  would cost more than re-reading on any field row's change. */
