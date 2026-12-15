@@ -49,8 +49,10 @@ import {
 import {
   ALIAS_BACKFILL_MARKER_KEY,
   BACKFILL_BLOCK_ALIASES_SQL,
+  BACKFILL_BLOCKS_FTS_ROWIDS_SQL,
   BACKFILL_BLOCKS_FTS_SQL,
   BLOCKS_FTS_BACKFILL_MARKER_KEY,
+  pruneUiStateSearchIndexOnce,
   CLIENT_SCHEMA_STATEMENTS,
   CREATE_CLIENT_SCHEMA_STATE_TABLE_SQL,
   backfillBlockAliasesIfEmpty,
@@ -331,17 +333,6 @@ describe('row_events trigger — INSERT', () => {
     expect(events[0].after_json).toContain('"id":"b1"')
   })
 
-  it("tags source='user' for UI-state writes (no separate local-ephemeral sink)", () => {
-    // UI-state writes used to land with source='local-ephemeral' and
-    // bypass the upload triggers. Phase 2 dropped that distinction —
-    // every repo.tx write is tagged 'user'; the rejection quarantine
-    // catches anything the server refuses.
-    h.setTxContext({txId: 'tx-B', userId: 'user-1', scope: 'local-ui', source: 'user'})
-    h.insertBlock({id: 'b2'})
-    h.clearTxContext()
-    expect(h.rowEvents()[0]).toMatchObject({source: 'user', tx_id: 'tx-B'})
-  })
-
   it("COALESCEs NULL source to 'sync' and ZEROES tx_id (sync apply)", () => {
     // tx_context stays at its post-clear state: source IS NULL — the shape an
     // observer materialize of an incoming change leaves it in.
@@ -489,6 +480,57 @@ describe('row_events trigger — version-only UPDATE', () => {
     const events = h.rowEvents()
     expect(events).toHaveLength(2)
     expect(JSON.parse(events[1].after_json!).updatedAt).toBe(BUMPED)
+  })
+})
+
+// Undo excludes UiState, so its row history would serve nothing and costs pages
+// on every focus move.
+describe('row_events triggers — UiState transactions are not journaled', () => {
+  const UI_TX = {txId: 'tx-ui', txSeq: 1, userId: 'user-1', scope: 'local-ui', source: 'user'}
+
+  it('writes no create event for an insert in a UiState tx', () => {
+    h.setTxContext(UI_TX)
+    h.insertBlock({id: 'b1'})
+    h.clearTxContext()
+    expect(h.rowEvents()).toEqual([])
+  })
+
+  it('writes no update event for an update in a UiState tx', () => {
+    h.insertBlock({id: 'b1'})
+    h.setTxContext(UI_TX)
+    h.updateBlock('b1', {content: 'focus moved'})
+    h.clearTxContext()
+    expect(h.rowEvents().map(e => e.kind)).toEqual(['create'])
+  })
+
+  it('writes no delete event for a hard delete in a UiState tx', () => {
+    h.insertBlock({id: 'b1'})
+    h.setTxContext(UI_TX)
+    h.deleteBlock('b1')
+    h.clearTxContext()
+    expect(h.rowEvents().map(e => e.kind)).toEqual(['create'])
+  })
+
+  it('still journals every write of a BlockDefault tx', () => {
+    h.setTxContext({...UI_TX, scope: 'block-default'})
+    h.insertBlock({id: 'b1'})
+    h.updateBlock('b1', {content: 'edited'})
+    h.deleteBlock('b1')
+    h.clearTxContext()
+    expect(h.rowEvents().map(e => e.kind)).toEqual(['create', 'update', 'delete'])
+  })
+
+  // Defence in depth: only a local tx carries a scope, so a sync-applied write
+  // seeing 'local-ui' is reading a stale tx_context, and is logged regardless.
+  it('journals a sync-applied write even when tx_context still holds a UiState scope', () => {
+    h.setTxContext({scope: 'local-ui', source: null})
+    h.insertBlock({id: 'b1'})
+    h.updateBlock('b1', {content: 'from another device'})
+    h.deleteBlock('b1')
+    h.clearTxContext()
+    expect(h.rowEvents().map(e => [e.kind, e.source])).toEqual([
+      ['create', 'sync'], ['update', 'sync'], ['delete', 'sync'],
+    ])
   })
 })
 
@@ -868,6 +910,109 @@ describe('blocks_fts trigger — DELETE', () => {
     h.insertBlock({id: 'b1', content: 'soon gone'})
     h.deleteBlock('b1')
     expect(blocksFtsRows(h.db)).toEqual([])
+  })
+})
+
+// A UI-state property's rows hold an encoded value (focus, selection) rewritten
+// on every gesture: never a search hit, and costly to re-index.
+describe('blocks_fts — UI-state property rows', () => {
+  const UI_DEF = 'def-ui'
+  const USER_DEF = 'def-user'
+
+  /** A row as a local write leaves it: derived columns set by the INSERT. */
+  const insertRow = (row: {id: string; parent: string; content: string; fieldForm?: boolean; target?: string}) => {
+    h.db.prepare(`
+      INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, created_at, updated_at,
+                          created_by, updated_by, is_field_form, reference_target_id)
+      VALUES (?, 'ws1', ?, 'a0', ?, 1, 1, 'user-1', 'user-1', ?, ?)
+    `).run(row.id, row.parent, row.content, row.fieldForm ? 1 : null, row.target ?? null)
+  }
+
+  const seedDefinitions = () => {
+    h.insertBlock({
+      id: UI_DEF, content: 'focusedBlockLocation',
+      properties_json: '{"property-schema:change-scope":"local-ui","types":["property-schema"]}',
+    })
+    h.insertBlock({id: USER_DEF, content: 'status', properties_json: '{"types":["property-schema"]}'})
+    h.insertBlock({id: 'owner', content: 'Plan the launch'})
+  }
+
+  const indexedIds = () => blocksFtsRows(h.db).map(row => row.block_id)
+
+  beforeEach(seedDefinitions)
+
+  it('leaves a UiState field row and its value out of the index', () => {
+    insertRow({id: 'f-ui', parent: 'owner', content: `::((${UI_DEF}))`, fieldForm: true, target: UI_DEF})
+    insertRow({id: 'v-ui', parent: 'f-ui', content: '{"blockId":"b9","renderScopeId":"r1"}'})
+    expect(indexedIds()).not.toContain('f-ui')
+    expect(indexedIds()).not.toContain('v-ui')
+  })
+
+  it('keeps a UiState value out of the index when its content changes', () => {
+    insertRow({id: 'f-ui', parent: 'owner', content: `::((${UI_DEF}))`, fieldForm: true, target: UI_DEF})
+    insertRow({id: 'v-ui', parent: 'f-ui', content: '{"blockId":"b9","renderScopeId":"r1"}'})
+    h.updateBlock('v-ui', {content: '{"blockId":"b8","renderScopeId":"r1"}'})
+    expect(indexedIds()).not.toContain('v-ui')
+  })
+
+  it('indexes the field row and value of an ordinary user property', () => {
+    insertRow({id: 'f-user', parent: 'owner', content: `::((${USER_DEF}))`, fieldForm: true, target: USER_DEF})
+    insertRow({id: 'v-user', parent: 'f-user', content: 'in progress'})
+    expect(indexedIds()).toEqual(expect.arrayContaining(['f-user', 'v-user']))
+  })
+
+  it('indexes a plain reference to a UiState definition and its children', () => {
+    insertRow({id: 'ref', parent: 'owner', content: `((${UI_DEF}))`, target: UI_DEF})
+    insertRow({id: 'ref-child', parent: 'ref', content: 'why focus is persisted'})
+    expect(indexedIds()).toEqual(expect.arrayContaining(['ref', 'ref-child']))
+  })
+
+  it('the backfill leaves UiState property rows out', () => {
+    insertRow({id: 'f-ui', parent: 'owner', content: `::((${UI_DEF}))`, fieldForm: true, target: UI_DEF})
+    insertRow({id: 'v-ui', parent: 'f-ui', content: '{"blockId":"b9"}'})
+    insertRow({id: 'f-user', parent: 'owner', content: `::((${USER_DEF}))`, fieldForm: true, target: USER_DEF})
+    insertRow({id: 'v-user', parent: 'f-user', content: 'in progress'})
+    h.db.exec('DELETE FROM blocks_fts')
+    h.db.exec('DELETE FROM blocks_fts_rowids')
+
+    h.db.exec(BACKFILL_BLOCKS_FTS_ROWIDS_SQL)
+    h.db.exec(BACKFILL_BLOCKS_FTS_SQL)
+
+    expect(indexedIds().sort()).toEqual([UI_DEF, USER_DEF, 'f-user', 'owner', 'v-user'].sort())
+  })
+
+  describe('pruneUiStateSearchIndexOnce', () => {
+    const prune = () => pruneUiStateSearchIndexOnce({
+      execute: async (sql) => h.db.exec(sql),
+      getOptional: async <T,>(sql: string) => (h.db.prepare(sql).get() as T | undefined) ?? null,
+    })
+
+    /** The index as the triggers before this rule left it. */
+    const indexAsBefore = (id: string) => h.db.exec(`
+      INSERT INTO blocks_fts (rowid, content, workspace_id, block_id)
+      SELECT r.fts_rowid, b.content, b.workspace_id, b.id
+      FROM blocks b JOIN blocks_fts_rowids r ON r.block_id = b.id WHERE b.id = '${id}'`)
+
+    beforeEach(() => {
+      insertRow({id: 'f-ui', parent: 'owner', content: `::((${UI_DEF}))`, fieldForm: true, target: UI_DEF})
+      insertRow({id: 'v-ui', parent: 'f-ui', content: '{"blockId":"b9"}'})
+      insertRow({id: 'f-user', parent: 'owner', content: `::((${USER_DEF}))`, fieldForm: true, target: USER_DEF})
+      insertRow({id: 'v-user', parent: 'f-user', content: 'in progress'})
+      indexAsBefore('f-ui')
+      indexAsBefore('v-ui')
+    })
+
+    it('removes UiState property rows an earlier build indexed and keeps the rest', async () => {
+      await prune()
+      expect(indexedIds().sort()).toEqual([UI_DEF, USER_DEF, 'f-user', 'owner', 'v-user'].sort())
+    })
+
+    it('runs once', async () => {
+      await prune()
+      indexAsBefore('v-ui')
+      await prune()
+      expect(indexedIds()).toContain('v-ui')
+    })
   })
 })
 
