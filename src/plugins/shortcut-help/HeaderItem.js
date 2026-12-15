@@ -1,1 +1,1 @@
-export{yF as ShortcutHelpHeaderItem}from"../../../chunks/app-BsxHPrpJ.js";
+export{yF as ShortcutHelpHeaderItem}from"../../../chunks/app-DQQ6lnSJ.js";

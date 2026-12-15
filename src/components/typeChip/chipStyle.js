@@ -1,1 +1,1 @@
-export{YI as chipStyle}from"../../../chunks/app-BsxHPrpJ.js";
+export{YI as chipStyle}from"../../../chunks/app-DQQ6lnSJ.js";

@@ -1,1 +1,1 @@
-export{qL as appUpdatePromptExtension}from"../../../chunks/app-BsxHPrpJ.js";
+export{qL as appUpdatePromptExtension}from"../../../chunks/app-DQQ6lnSJ.js";

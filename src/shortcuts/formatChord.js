@@ -1,1 +1,1 @@
-export{xV as formatChord}from"../../chunks/app-BsxHPrpJ.js";
+export{xV as formatChord}from"../../chunks/app-DQQ6lnSJ.js";

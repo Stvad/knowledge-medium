@@ -1,1 +1,1 @@
-export{cn as htmlDocumentPlugin}from"../../../chunks/app-BsxHPrpJ.js";
+export{cn as htmlDocumentPlugin}from"../../../chunks/app-DQQ6lnSJ.js";

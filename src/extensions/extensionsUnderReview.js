@@ -1,1 +1,1 @@
-export{AL as extensionsUnderReview}from"../../chunks/app-BsxHPrpJ.js";
+export{AL as extensionsUnderReview}from"../../chunks/app-DQQ6lnSJ.js";
