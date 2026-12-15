@@ -1,6 +1,6 @@
 import type { ComponentType, JSX } from 'react'
 import type { Codec } from './codecs'
-import type { ChangeScope } from './changeScope'
+import type { PropertyChangeScope } from './changeScope'
 
 /** Data-layer schema. Pure data — usable from non-React surfaces (server,
  *  CLI, headless tests, future non-React UIs). React presentation lives
@@ -15,7 +15,7 @@ export interface PropertySchemaEntry<T> {
   /** Storage codec; runs at the four boundary call sites only. */
   readonly codec: Codec<T>
   readonly defaultValue: T
-  readonly changeScope: ChangeScope
+  readonly changeScope: PropertyChangeScope
 }
 
 /** Static, workspace-agnostic handle returned by seeded code declarations.

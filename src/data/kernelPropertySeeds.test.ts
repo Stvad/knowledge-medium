@@ -11,7 +11,7 @@ import {
   typesProp,
 } from './properties'
 import {kernelPropertyUiExtension} from '@/components/propertyEditors/typesPropertyUi'
-import {ChangeScope} from './api/changeScope'
+import {ChangeScope, type PropertyChangeScope} from './api/changeScope'
 
 const hiddenKernelPropertyNames = new Set([
   'createdAt',
@@ -97,7 +97,7 @@ describe('kernel property seed conversion', () => {
       .toEqual({targetTypes: ['property-schema']})
     expect(propertyChangeScopeProp.presetId).toBe('strict-enum')
     expect(propertyChangeScopeProp.defaultValue).toBe(ChangeScope.BlockDefault)
-    expect(() => propertyChangeScopeProp.codec.encode('' as ChangeScope)).toThrow()
+    expect(() => propertyChangeScopeProp.codec.encode('' as PropertyChangeScope)).toThrow()
   })
 
   it('preserves raw property-default null-versus-absence semantics', () => {

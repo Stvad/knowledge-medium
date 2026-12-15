@@ -1,4 +1,4 @@
-import { ChangeScope } from '@/data/api'
+import { ChangeScope, type PropertyChangeScope } from '@/data/api'
 import { seedProperty } from '@/data/propertySeeds'
 
 /**
@@ -15,7 +15,7 @@ import { seedProperty } from '@/data/propertySeeds'
 export const refTestSeed = <K extends 'ref' | 'refList'>(
   name: string,
   preset: K,
-  changeScope: ChangeScope = ChangeScope.BlockDefault,
+  changeScope: PropertyChangeScope = ChangeScope.BlockDefault,
 ) =>
   seedProperty({
     seedKey: `test:references/property/${name}`,

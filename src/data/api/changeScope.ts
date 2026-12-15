@@ -40,6 +40,13 @@ const CHANGE_SCOPE_VALUES = new Set<unknown>(Object.values(ChangeScope))
 export const isChangeScope = (value: unknown): value is ChangeScope =>
   CHANGE_SCOPE_VALUES.has(value)
 
+/** The scopes a property can declare: every one but the transaction-only
+ *  `UiEphemeral`. */
+export type PropertyChangeScope = Exclude<ChangeScope, typeof ChangeScope.UiEphemeral>
+
+export const isPropertyChangeScope = (value: unknown): value is PropertyChangeScope =>
+  isChangeScope(value) && value !== ChangeScope.UiEphemeral
+
 /** `tx_context.source` values written by `repo.tx`. Sync-applied writes leave
  *  `source = NULL`; row_events triggers `COALESCE` it to `'sync'`. The string
  *  `'sync'` is therefore reserved for the trigger output and is not assignable

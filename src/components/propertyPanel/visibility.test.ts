@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ChangeScope, codecs, defineProperty, type AnyPropertySchema } from '@/data/api'
+import { ChangeScope, codecs, defineProperty, type AnyPropertySchema, type PropertyChangeScope } from '@/data/api'
 import {buildPropertyDefinitionRegistry} from '@/data/propertyDefinitionRegistry'
 import type {PropertyDefinitionMetadata} from '@/data/propertyDefinitionMetadata'
 import {seedProperty} from '@/data/propertySeeds'
@@ -29,7 +29,7 @@ const hiddenSeed = (seedKey: string, name = 'secret') => seedProperty({
   hidden: true,
 })
 
-const prop = (name: string, changeScope: ChangeScope): AnyPropertySchema =>
+const prop = (name: string, changeScope: PropertyChangeScope): AnyPropertySchema =>
   defineProperty<string | undefined>(name, {
     codec: codecs.optionalString,
     defaultValue: undefined,

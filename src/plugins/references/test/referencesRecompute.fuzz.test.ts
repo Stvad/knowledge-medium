@@ -68,7 +68,7 @@ import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { assertLegalKernelRejection, pick, pickNonRoot } from '@/data/test/fuzzKernelHarness'
-import { ChangeScope, ProcessorRejection } from '@/data/api'
+import { ChangeScope, ProcessorRejection, isPropertyChangeScope, type PropertyChangeScope } from '@/data/api'
 import { aliasesProp } from '@/data/properties'
 import { definitionSeedsFacet } from '@/data/facets.js'
 import { refTestSeed } from './refTestSeeds.ts'
@@ -106,8 +106,8 @@ const ROOT = '00000000-0000-4000-8000-000000000000'
  * deterministic canaries below), unchanged from before this addition.
  */
 const refSchemasFor = (
-  reviewerScope: ChangeScope = ChangeScope.BlockDefault,
-  relatedScope: ChangeScope = ChangeScope.BlockDefault,
+  reviewerScope: PropertyChangeScope = ChangeScope.BlockDefault,
+  relatedScope: PropertyChangeScope = ChangeScope.BlockDefault,
 ) => {
   const reviewerProp = refTestSeed('reviewer', 'ref', reviewerScope)
   const relatedProp = refTestSeed('related', 'refList', relatedScope)
@@ -203,7 +203,7 @@ const opArb: fc.Arbitrary<OpSpec> = fc.oneof(
  *  separate identity) — is a legal choice for a ref-typed field's own
  *  scope; #435 item 6 is precisely that the merge retarget must converge
  *  regardless of which one `reviewerProp`/`relatedProp` declare. */
-const changeScopeArb: fc.Arbitrary<ChangeScope> = fc.constantFrom(...Object.values(ChangeScope))
+const changeScopeArb: fc.Arbitrary<PropertyChangeScope> = fc.constantFrom(...Object.values(ChangeScope).filter(isPropertyChangeScope))
 
 const caseArb = fc.record({
   batches: fc.array(fc.array(opArb, {minLength: 1, maxLength: 3}), {minLength: 1, maxLength: 12}),
@@ -415,8 +415,8 @@ const guard = statefulFuzzGuard()
 
 type CaseArgs = {
   batches: OpSpec[][]
-  reviewerScope: ChangeScope
-  relatedScope: ChangeScope
+  reviewerScope: PropertyChangeScope
+  relatedScope: PropertyChangeScope
   prngSeed: number
 }
 
@@ -442,8 +442,8 @@ const collectMintedIds = async (db: TestDb['db'], ids: string[]): Promise<void> 
 }
 
 const buildEnv = async (
-  reviewerScope: ChangeScope = ChangeScope.BlockDefault,
-  relatedScope: ChangeScope = ChangeScope.BlockDefault,
+  reviewerScope: PropertyChangeScope = ChangeScope.BlockDefault,
+  relatedScope: PropertyChangeScope = ChangeScope.BlockDefault,
 ): Promise<Env> => {
   await resetTestDb(sharedDb.db)
   const {reviewerProp, relatedProp, extension} = refSchemasFor(reviewerScope, relatedScope)
