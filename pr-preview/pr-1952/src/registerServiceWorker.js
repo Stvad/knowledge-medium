@@ -1,1 +1,1 @@
-export{UL as checkForAppUpdate,WL as registerServiceWorker}from"../chunks/app-DzUlFFXC.js";
+export{nR as checkForAppUpdate,rR as registerServiceWorker}from"../chunks/app-BWG2ywSQ.js";
