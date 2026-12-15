@@ -1,4 +1,4 @@
-import {isPropertyChangeScope, type BlockData, type PropertyChangeScope, type PropertySchemaOrigin} from '@/data/api'
+import {ChangeScope, isChangeScope, type BlockData, type PropertySchemaOrigin} from '@/data/api'
 import {PROPERTY_SCHEMA_TYPE} from '@/data/blockTypes'
 import {seededDefinitionKey, seedKeyOwner} from '@/data/definitionSeeds'
 import {isPropertySeedKey} from '@/data/propertySeeds'
@@ -18,7 +18,7 @@ export interface PropertyDefinitionMetadata {
   readonly workspaceId: string
   readonly createdAt: number
   readonly name: string
-  readonly changeScope: PropertyChangeScope
+  readonly changeScope: ChangeScope
   readonly hidden: boolean
   /** See `propertyHideInOutlineProp`. Present only when the row stores it;
    *  read it through `effectiveHideInOutline`. */
@@ -50,7 +50,7 @@ export const parsePropertyDefinitionMetadata = (
     const changeScope = decodeRowProperty(row, propertyChangeScopeProp)
     // Enum decode is deliberately membership-lenient for historical stored
     // strings; definition metadata still requires one of the real tx scopes.
-    if (!isPropertyChangeScope(changeScope)) return null
+    if (!isChangeScope(changeScope)) return null
     const hidden = decodeRowProperty(row, propertyHiddenProp)
     // Kept only when STORED, false included: unset falls back to the seed's
     // declaration (`effectiveHideInOutline`), a stored value does not.

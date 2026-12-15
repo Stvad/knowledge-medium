@@ -1,5 +1,5 @@
 import {assertNotGrammarShapedLabel, isGrammarShapedLabel} from './referenceBlock'
-import {isPropertyChangeScope, type PropertyChangeScope} from './api/changeScope'
+import {ChangeScope, isChangeScope} from './api/changeScope'
 import type {EnumOption} from './api/codecs'
 import type {PropertyHandle} from './api/propertySchema'
 import {normalizePresetDefault, type ValuePresetCore} from './api/valuePresetCore'
@@ -45,7 +45,7 @@ export interface SeedPropertyArgs<T, TConfig = void> {
   readonly preset: string | ValuePresetCore<T, TConfig>
   readonly config?: TConfig
   readonly defaultValue?: T
-  readonly changeScope: PropertyChangeScope
+  readonly changeScope: ChangeScope
   readonly hidden?: boolean
   readonly hideInOutline?: boolean
 }
@@ -125,7 +125,7 @@ export const isPropertySeedDeclaration = (
   typeof value.codec.encode === 'function' &&
   typeof value.codec.decode === 'function' &&
   own(value, 'defaultValue') &&
-  isPropertyChangeScope(value.changeScope) &&
+  isChangeScope(value.changeScope) &&
   typeof value.hidden === 'boolean' &&
   (value.hideInOutline === undefined || typeof value.hideInOutline === 'boolean') &&
   typeof value.hasExplicitDefault === 'boolean' &&
