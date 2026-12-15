@@ -438,7 +438,7 @@ export const CREATE_BLOCKS_SYNCED_CHANGES_DELETE_TRIGGER_SQL = `
 // record of incoming sync changes), read by the agent-runtime history views and
 // db-mirror's change marker. The exceptions are a bulk load's creates and the
 // derived-column stamps on its rows (`syncBulkLoadScope`), and every write of a
-// `ChangeScope.UiState` transaction (`IN_UI_STATE_TX_SQL`).
+// `ChangeScope.UiEphemeral` transaction (`IN_UI_EPHEMERAL_TX_SQL`).
 //
 // Soft-delete semantics (§4.3): tx.delete sets deleted = 1 (UPDATE), so it
 // fires the UPDATE trigger. The body inspects whether `deleted` transitioned
@@ -492,21 +492,21 @@ const IN_BULK_LOAD_SQL = `EXISTS (
       AND instr(scope, ':' || NEW.workspace_id || ':') > 0
   )`
 
-/** True inside a local `ChangeScope.UiState` transaction. Its writes are not
- *  journaled: undo excludes UiState, and its history is per-gesture churn
- *  (focus, selection, panel layout) that would otherwise be most of the log.
- *  The gate is the TRANSACTION's scope, so a UiState tx's write to any row —
- *  a content block's `showProperties` cell included — goes unlogged; one that
- *  arrives by sync from another device is still logged.
+/** True inside a local `ChangeScope.UiEphemeral` transaction (focus,
+ *  selection, edit mode, scroll position). Its writes are not journaled: undo
+ *  excludes them, and their history is per-gesture churn that would otherwise
+ *  be most of the log. Layout and session state (`UiState`) is journaled. The
+ *  gate is the TRANSACTION's scope; the same rows arriving by sync from another
+ *  device are still logged.
  *
  *  The `source IS NOT NULL` half is DEFENCE IN DEPTH, as in
  *  {@link IN_BULK_LOAD_SQL}: a sync-applied write must be logged whatever a
  *  stale `tx_context.scope` says. */
-const IN_UI_STATE_TX_SQL = `EXISTS (
+const IN_UI_EPHEMERAL_TX_SQL = `EXISTS (
     SELECT 1 FROM tx_context
     WHERE id = 1
       AND source IS NOT NULL
-      AND scope = '${ChangeScope.UiState}'
+      AND scope = '${ChangeScope.UiEphemeral}'
   )`
 
 /** A row a bulk load creates gets no 'create' event: it records that the row
@@ -516,7 +516,7 @@ const IN_UI_STATE_TX_SQL = `EXISTS (
 export const CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_insert
   AFTER INSERT ON blocks
-  WHEN NOT ${IN_BULK_LOAD_SQL} AND NOT ${IN_UI_STATE_TX_SQL}
+  WHEN NOT ${IN_BULK_LOAD_SQL} AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -561,7 +561,7 @@ export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
   AFTER UPDATE ON blocks
   WHEN ((${blockSyncedColumnsChangedSql})
     OR ((${blockLocalColumnsChangedSql}) AND NOT ${IN_BULK_LOAD_SQL}))
-    AND NOT ${IN_UI_STATE_TX_SQL}
+    AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -587,7 +587,7 @@ export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
 export const CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_delete
   AFTER DELETE ON blocks
-  WHEN NOT ${IN_UI_STATE_TX_SQL}
+  WHEN NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id

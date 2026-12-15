@@ -483,11 +483,11 @@ describe('row_events trigger — version-only UPDATE', () => {
   })
 })
 
-describe('row_events triggers — UiState transactions are not journaled', () => {
-  const UI_TX = {txId: 'tx-ui', txSeq: 1, userId: 'user-1', scope: 'local-ui', source: 'user'}
+describe('row_events triggers — UiEphemeral transactions are not journaled', () => {
+  const EPHEMERAL_TX = {txId: 'tx-ui', txSeq: 1, userId: 'user-1', scope: 'local-ui:ephemeral', source: 'user'}
 
-  it('writes no event for an insert, update or hard delete in a UiState tx', () => {
-    h.setTxContext(UI_TX)
+  it('writes no event for an insert, update or hard delete in a UiEphemeral tx', () => {
+    h.setTxContext(EPHEMERAL_TX)
     h.insertBlock({id: 'b1'})
     h.updateBlock('b1', {content: 'focus moved'})
     h.deleteBlock('b1')
@@ -495,8 +495,8 @@ describe('row_events triggers — UiState transactions are not journaled', () =>
     expect(h.rowEvents()).toEqual([])
   })
 
-  it('still journals every write of a BlockDefault tx', () => {
-    h.setTxContext({...UI_TX, scope: 'block-default'})
+  it.each(['block-default', 'local-ui'])('still journals every write of a %s tx', scope => {
+    h.setTxContext({...EPHEMERAL_TX, scope})
     h.insertBlock({id: 'b1'})
     h.updateBlock('b1', {content: 'edited'})
     h.deleteBlock('b1')
@@ -505,9 +505,9 @@ describe('row_events triggers — UiState transactions are not journaled', () =>
   })
 
   // Defence in depth: only a local tx carries a scope, so a sync-applied write
-  // seeing 'local-ui' is reading a stale tx_context, and is logged regardless.
-  it('journals a sync-applied write even when tx_context still holds a UiState scope', () => {
-    h.setTxContext({scope: 'local-ui', source: null})
+  // seeing one is reading a stale tx_context, and is logged regardless.
+  it('journals a sync-applied write even when tx_context still holds a UiEphemeral scope', () => {
+    h.setTxContext({scope: 'local-ui:ephemeral', source: null})
     h.insertBlock({id: 'b1'})
     h.updateBlock('b1', {content: 'from another device'})
     h.deleteBlock('b1')

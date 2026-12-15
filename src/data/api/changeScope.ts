@@ -11,6 +11,12 @@ export const ChangeScope = {
    *  still load-bearing for undo bucketing and schema validation
    *  (`requireSchemaScope`). */
   UiState: 'local-ui',
+  /** Per-gesture UI state that is never read back as history: focus, editor
+   *  and block selection, edit mode, scroll position. UiState's policy, and
+   *  the one scope whose writes `row_events` does not journal. A TRANSACTION
+   *  scope: the properties keep `UiState` as their `changeScope`, and
+   *  `writeScopeForProperty` picks this one for their writes. */
+  UiEphemeral: 'local-ui:ephemeral',
   /** User-owned preferences. Not undoable; uploads. */
   UserPrefs: 'user-prefs',
   /** App/automation-authored records (diagnostics, telemetry, automation
@@ -59,6 +65,11 @@ export const CHANGE_SCOPE_POLICIES = {
     readOnly: 'reject',
   },
   [ChangeScope.UiState]: {
+    undoable: false,
+    source: 'user',
+    readOnly: 'allow',
+  },
+  [ChangeScope.UiEphemeral]: {
     undoable: false,
     source: 'user',
     readOnly: 'allow',

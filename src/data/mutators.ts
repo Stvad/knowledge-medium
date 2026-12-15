@@ -29,7 +29,7 @@ import {
   keysImmediatelyAfter,
   keysImmediatelyBefore,
 } from './orderKeyPlacement'
-import { isCollapsedProp } from '@/data/properties'
+import { isCollapsedProp, writeScopeForProperty } from '@/data/properties'
 import { visibleChildrenOf } from '@/data/visibleChildren'
 import {
   displayScopeOf,
@@ -211,7 +211,7 @@ export const setProperty = defineMutator<
   // schema validation, not upload routing. Without this, every property
   // write would be tagged as a content edit regardless of how it was
   // declared.
-  scope: ({schema}) => schema.changeScope,
+  scope: ({schema}) => writeScopeForProperty(schema),
   describe: ({id, schema}) => `set property ${schema.name} on ${id}`,
   apply: async (tx, {id, schema, value}) => {
     await tx.setProperty(id, schema, value)

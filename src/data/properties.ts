@@ -218,6 +218,24 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   hidden: true,
 })
 
+/** The UiState properties every gesture rewrites. Their writes open a
+ *  `ChangeScope.UiEphemeral` tx, which `row_events` does not journal; panel
+ *  layout and session state stay `UiState` and keep their history. By name:
+ *  a registry-built schema is a copy, not the handle. */
+const EPHEMERAL_UI_STATE_PROPERTY_NAMES: ReadonlySet<string> = new Set([
+  focusedBlockLocationProp.name,
+  editorSelection.name,
+  isEditingProp.name,
+  selectionStateProp.name,
+  scrollTopProp.name,
+])
+
+/** The scope a write of `schema` alone opens its tx with. */
+export const writeScopeForProperty = (schema: Pick<PropertySchema<unknown>, 'name' | 'changeScope'>): ChangeScope =>
+  schema.changeScope === ChangeScope.UiState && EPHEMERAL_UI_STATE_PROPERTY_NAMES.has(schema.name)
+    ? ChangeScope.UiEphemeral
+    : schema.changeScope
+
 // ──── Block-content schemas (changeScope: BlockDefault) ────
 
 export const isCollapsedProp = seedProperty({
@@ -345,8 +363,8 @@ export const propertyChangeScopeProp = seedProperty({
   preset: 'strict-enum',
   config: {options: [
     {value: ChangeScope.BlockDefault, label: 'Block default'},
-    // Kept user-choosable: a UI-state property's values get no local history
-    // (`row_events`) and no search entries (clientSchema.ts), as declared.
+    // Kept user-choosable: a UI-state property's rows get no search entries
+    // (clientSchema.ts), as declared.
     {value: ChangeScope.UiState, label: 'UI state'},
     {value: ChangeScope.UserPrefs, label: 'User preferences'},
     {value: ChangeScope.Automation, label: 'Automation'},
@@ -824,7 +842,7 @@ export const focusBlock = async (
     if (next.selection) await tx.setProperty(uiStateBlock.id, editorSelection, next.selection)
     await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, next.location)
     await tx.setProperty(uiStateBlock.id, isEditingProp, next.editing)
-  }, {scope: ChangeScope.UiState, description: 'focus block'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'focus block'})
     // A tx refused before it began must not leave every later request joining it.
     .finally(release)
   write.requestedAt = repo.writesRequested
@@ -850,7 +868,7 @@ export const storeEditorSelectionIfFocused = async (
     const location = focusedBlockLocationFromProperties((await tx.get(uiStateBlock.id))?.properties)
     if (!isLocationOfBlock(location, selection.blockId, renderScopeId)) return
     await tx.setProperty(uiStateBlock.id, editorSelection, selection)
-  }, {scope: ChangeScope.UiState, description: 'store editor selection'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'store editor selection'})
 }
 
 /** Exit edit mode on behalf of `blockId` — but only if that block still
@@ -884,7 +902,7 @@ export const exitEditModeForBlock = async (
     if (location && location.blockId !== blockId) return
     if (location && renderScopeId !== undefined && location.renderScopeId !== renderScopeId) return
     await tx.setProperty(uiStateBlock.id, isEditingProp, false)
-  }, {scope: ChangeScope.UiState, description: 'exit edit mode'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'exit edit mode'})
 }
 
 export const requestEditorFocus = (uiStateBlock: Block): void => {
