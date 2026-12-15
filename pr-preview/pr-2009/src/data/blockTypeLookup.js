@@ -1,0 +1,1 @@
+export{Wnt as loadTypeIdsByBlock}from"../../chunks/app-DMG23gXy.js";

@@ -1,0 +1,1 @@
+export{xnt as kernelDataExtension}from"../../chunks/app-DMG23gXy.js";

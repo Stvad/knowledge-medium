@@ -1,0 +1,1 @@
+export{vT as useAssetObjectUrl}from"../../../chunks/app-DMG23gXy.js";

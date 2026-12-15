@@ -1,0 +1,1 @@
+export{jU as useShortcutSurfaceActivations}from"../../chunks/app-DMG23gXy.js";

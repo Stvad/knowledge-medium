@@ -1,0 +1,1 @@
+export{Im as quotedInFooterContribution}from"../../../chunks/app-DMG23gXy.js";

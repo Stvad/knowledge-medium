@@ -1,0 +1,1 @@
+export{Wz as BlockLoadingPlaceholder}from"../../chunks/app-DMG23gXy.js";

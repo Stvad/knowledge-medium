@@ -1,0 +1,1 @@
+export{EZ as SuspenseFallback}from"../../../chunks/app-DMG23gXy.js";

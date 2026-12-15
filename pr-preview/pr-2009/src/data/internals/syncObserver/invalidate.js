@@ -1,0 +1,1 @@
+export{$9 as applySyncInvalidation}from"../../../../chunks/app-DMG23gXy.js";

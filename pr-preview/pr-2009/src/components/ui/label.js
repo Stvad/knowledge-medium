@@ -1,0 +1,1 @@
+export{JM as Label}from"../../../chunks/app-DMG23gXy.js";

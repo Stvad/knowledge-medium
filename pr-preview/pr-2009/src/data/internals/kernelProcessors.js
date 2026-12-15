@@ -1,0 +1,1 @@
+export{vrt as KERNEL_PROCESSORS}from"../../../chunks/app-DMG23gXy.js";

@@ -1,0 +1,1 @@
+export{I8 as aliasDataExtension}from"../../../chunks/app-DMG23gXy.js";

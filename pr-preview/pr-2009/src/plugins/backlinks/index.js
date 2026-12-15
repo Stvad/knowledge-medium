@@ -1,0 +1,1 @@
+export{qx as backlinksPlugin}from"../../../chunks/app-DMG23gXy.js";

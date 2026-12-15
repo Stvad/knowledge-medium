@@ -1,0 +1,1 @@
+export{vnt as Block,ynt as requireLoadedBlock}from"../../chunks/app-DMG23gXy.js";

@@ -1,0 +1,1 @@
+export{xrt as getOrCreateRecentsPage,Srt as recentsPageBlockId,Crt as recentsPageSpec}from"../../chunks/app-DMG23gXy.js";

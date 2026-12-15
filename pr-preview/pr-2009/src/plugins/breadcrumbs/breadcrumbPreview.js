@@ -1,0 +1,1 @@
+export{fk as getBreadcrumbContentPreview}from"../../../chunks/app-DMG23gXy.js";

@@ -1,0 +1,1 @@
+export{Nx as updateIndicatorPlugin}from"../../../chunks/app-DMG23gXy.js";
