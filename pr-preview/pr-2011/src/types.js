@@ -1,0 +1,1 @@
+export{Xmt as isChildBackedPropertiesWorkspace}from"../chunks/app-Bcr3mXvF.js";

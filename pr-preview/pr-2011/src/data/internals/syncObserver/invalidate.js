@@ -1,0 +1,1 @@
+export{eet as applySyncInvalidation}from"../../../../chunks/app-Bcr3mXvF.js";

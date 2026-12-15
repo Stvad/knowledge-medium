@@ -1,0 +1,1 @@
+export{Gnt as loadTypeIdsByBlock}from"../../chunks/app-Bcr3mXvF.js";

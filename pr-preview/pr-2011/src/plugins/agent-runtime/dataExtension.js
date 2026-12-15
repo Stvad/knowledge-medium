@@ -1,0 +1,1 @@
+export{v5 as agentRuntimeDataExtension}from"../../../chunks/app-Bcr3mXvF.js";

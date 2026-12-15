@@ -1,0 +1,1 @@
+export{b5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-Bcr3mXvF.js";
