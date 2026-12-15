@@ -45,11 +45,13 @@ beforeEach(async () => {
 /** The owner's field row for `name` and that row's value children. */
 const propertyRows = async (name: string): Promise<string[]> => {
   const rows = await h.db.getAll<{id: string}>(`
-    SELECT f.id FROM blocks f JOIN blocks def ON def.id = f.reference_target_id
-     WHERE f.parent_id = 'owner' AND f.is_field_form = 1 AND def.content = ?
+    WITH field AS (
+      SELECT f.id FROM blocks f JOIN blocks def ON def.id = f.reference_target_id
+       WHERE f.parent_id = 'owner' AND f.is_field_form = 1 AND def.content = ?
+    )
+    SELECT id FROM field
     UNION ALL
-    SELECT v.id FROM blocks v JOIN blocks f ON f.id = v.parent_id JOIN blocks def ON def.id = f.reference_target_id
-     WHERE f.parent_id = 'owner' AND f.is_field_form = 1 AND def.content = ?`, [name, name])
+    SELECT v.id FROM blocks v JOIN field ON v.parent_id = field.id`, [name])
   return rows.map(row => row.id)
 }
 
@@ -62,18 +64,8 @@ const rowEventCount = async (): Promise<number> =>
   (await h.db.get<{n: number}>('SELECT count(*) AS n FROM row_events')).n
 
 describe('a UiState write', () => {
-  it('writes no row_events', async () => {
+  it('writes no row_events and indexes none of its property rows', async () => {
     const before = await rowEventCount()
-    await repo.tx(tx => tx.setProperty('owner', focusedBlockLocationProp, {blockId: 'b9', renderScopeId: 'r1'}),
-      {scope: ChangeScope.UiState})
-    await repo.tx(tx => tx.setProperty('owner', focusedBlockLocationProp, {blockId: 'b8', renderScopeId: 'r1'}),
-      {scope: ChangeScope.UiState})
-    await repo.awaitProcessors()
-    expect(await propertyRows(focusedBlockLocationProp.name)).toHaveLength(2)
-    expect(await rowEventCount()).toBe(before)
-  })
-
-  it('leaves its property rows out of the search index', async () => {
     await repo.tx(tx => tx.setProperty('owner', focusedBlockLocationProp, {blockId: 'b9', renderScopeId: 'r1'}),
       {scope: ChangeScope.UiState})
     await repo.tx(tx => tx.setProperty('owner', focusedBlockLocationProp, {blockId: 'b8', renderScopeId: 'r1'}),
@@ -81,6 +73,7 @@ describe('a UiState write', () => {
     await repo.awaitProcessors()
     const rows = await propertyRows(focusedBlockLocationProp.name)
     expect(rows).toHaveLength(2)
+    expect(await rowEventCount()).toBe(before)
     expect(await indexed(rows)).toEqual([])
   })
 })

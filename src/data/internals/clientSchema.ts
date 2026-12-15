@@ -1055,6 +1055,9 @@ const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
       WHERE definition.id = ${fieldIdRef} AND ${uiStateScopedDefinitionSql('definition')}
     )`
 
+const uiStateFieldRowSql = (rowRef: string): string =>
+  `(${rowRef}.is_field_form IS 1 AND ${uiStateDefinitionSql(`${rowRef}.reference_target_id`)})`
+
 /** A UiState property's field row, or a value row under one. Its content is an
  *  id or an encoded value (a focus location, a selection) rewritten on every
  *  gesture: never a search hit, and costly to re-index.
@@ -1068,13 +1071,8 @@ const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
  *  sync arrival stamps after it inserts) or when its definition's scope
  *  changes; re-indexing on a stamp would undo the bulk load's deferred build. */
 const uiStatePropertyRowSql = (rowRef: string): string => `(
-    (${rowRef}.is_field_form IS 1 AND ${uiStateDefinitionSql(`${rowRef}.reference_target_id`)})
-    OR EXISTS (
-      SELECT 1 FROM blocks field
-      WHERE field.id = ${rowRef}.parent_id
-        AND field.is_field_form = 1
-        AND ${uiStateDefinitionSql('field.reference_target_id')}
-    )
+    ${uiStateFieldRowSql(rowRef)}
+    OR EXISTS (SELECT 1 FROM blocks field WHERE field.id = ${rowRef}.parent_id AND ${uiStateFieldRowSql('field')})
   )`
 
 /** Which `blocks` rows `blocks_fts` holds — every writer of the index uses it,
@@ -1270,7 +1268,7 @@ export const BACKFILL_BLOCKS_FTS_SQL = `
     )
 `
 
-export const BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY = 'blocks_fts_ui_state_pruned_v1'
+const BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY = 'blocks_fts_ui_state_pruned_v1'
 
 const SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL = markerDoneSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
 
