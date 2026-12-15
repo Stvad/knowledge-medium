@@ -1045,7 +1045,8 @@ export const CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL = `
 
 /** True for a property definition row of `ChangeScope.UiState`, read from its
  *  own cell as `parsePropertyDefinitionMetadata` reads it. The key is a frozen
- *  seed name (`seedIdentityLedger.ts`). */
+ *  seed name (`seedIdentityLedger.ts`). No `json_valid` guard: the alias and
+ *  type triggers already fail any write that would store a malformed cell. */
 const uiStateScopedDefinitionSql = (definitionRef: string): string =>
   `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"') = '${ChangeScope.UiState}'`
 
@@ -1275,15 +1276,17 @@ const SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL = markerDoneSql(BLOCKS_FTS_UI_STATE_
 
 const RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL = recordMarkerSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
 
-/** Drop the entries earlier builds gave the rows {@link uiStatePropertyRowSql}
- *  now excludes: UiState field rows and their values, reached from the
- *  definitions (`block_types`, then the partial reference-target index) so it
- *  reads those rows rather than the table. Live field rows only, as that index
- *  holds; a tombstoned one's values leave the index at their next write. The
- *  type id is a frozen seed id (`seedIdentityLedger.ts`). */
+/** Drop the entries earlier builds gave the rows {@link searchIndexedRowSql}
+ *  now refuses. Candidates are the rows that refer to a UiState definition and
+ *  their children, reached through indexes only (`block_types`, the partial
+ *  reference-target index, the live parent index) so it reads those rows rather
+ *  than the table; the predicate decides, which keeps a plain `((ref))` to a
+ *  definition and its children. Live referrers only, as that index holds; a
+ *  tombstoned field row's values leave the index at their next write. The type
+ *  id is a frozen seed id (`seedIdentityLedger.ts`). */
 const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
   DELETE FROM blocks_fts WHERE rowid IN (
-    WITH field AS (
+    WITH referrer AS (
       SELECT f.id
       FROM block_types t
       JOIN blocks definition ON definition.id = t.block_id
@@ -1293,12 +1296,14 @@ const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
        AND f.deleted = 0
       WHERE t.type = 'property-schema' AND ${uiStateScopedDefinitionSql('definition')}
     ),
-    excluded AS (
-      SELECT id FROM field
-      UNION
-      SELECT child.id FROM blocks child JOIN field ON child.parent_id = field.id
+    candidate AS (
+      SELECT id FROM referrer
+      UNION ALL
+      SELECT child.id FROM blocks child JOIN referrer ON child.parent_id = referrer.id AND child.deleted = 0
     )
-    SELECT r.fts_rowid FROM excluded JOIN blocks_fts_rowids r ON r.block_id = excluded.id
+    SELECT r.fts_rowid
+    FROM candidate JOIN blocks b ON b.id = candidate.id JOIN blocks_fts_rowids r ON r.block_id = b.id
+    WHERE NOT (${searchIndexedRowSql('b')})
   )
 `
 

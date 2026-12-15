@@ -998,13 +998,16 @@ describe('blocks_fts — UI-state property rows', () => {
       insertRow({id: 'v-ui', parent: 'f-ui', content: '{"blockId":"b9"}'})
       insertRow({id: 'f-user', parent: 'owner', content: `::((${USER_DEF}))`, fieldForm: true, target: USER_DEF})
       insertRow({id: 'v-user', parent: 'f-user', content: 'in progress'})
+      insertRow({id: 'ref', parent: 'owner', content: `((${UI_DEF}))`, target: UI_DEF})
+      insertRow({id: 'ref-child', parent: 'ref', content: 'why focus is persisted'})
       indexAsBefore('f-ui')
       indexAsBefore('v-ui')
     })
 
     it('removes UiState property rows an earlier build indexed and keeps the rest', async () => {
       await prune()
-      expect(indexedIds().sort()).toEqual([UI_DEF, USER_DEF, 'f-user', 'owner', 'v-user'].sort())
+      expect(indexedIds().sort())
+        .toEqual([UI_DEF, USER_DEF, 'f-user', 'owner', 'ref', 'ref-child', 'v-user'].sort())
     })
 
     it('runs once', async () => {
