@@ -1,1 +1,1 @@
-export{Hk as WorkspaceSettingsDialog}from"../../../chunks/app-DMmI7E1Q.js";
+export{Hk as WorkspaceSettingsDialog}from"../../../chunks/app-BBunBUmW.js";

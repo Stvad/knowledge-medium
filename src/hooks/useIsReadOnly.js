@@ -1,1 +1,1 @@
-export{LC as useIsReadOnly}from"../../chunks/app-DMmI7E1Q.js";
+export{LC as useIsReadOnly}from"../../chunks/app-BBunBUmW.js";

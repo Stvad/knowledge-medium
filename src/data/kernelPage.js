@@ -1,1 +1,1 @@
-export{Nft as getOrCreateKernelPage,Pft as kernelPageBlockId}from"../../chunks/app-DMmI7E1Q.js";
+export{Pft as getOrCreateKernelPage,Fft as kernelPageBlockId}from"../../chunks/app-BBunBUmW.js";
