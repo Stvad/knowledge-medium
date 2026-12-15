@@ -64,7 +64,7 @@ describe('paneInteractionInvalidationRule', () => {
     paneInteractionInvalidationRule.collectFromSnapshots!(new Map([
       ['focused', change(row(), withProps({[scrollTopProp.name]: 40}))],
       ['moved', change(row(), {...withProps({[scrollTopProp.name]: 40}), parentId: 'other'})],
-    ]), (channel, key) => emitted.push([channel, key]), 'tx')
+    ]), (channel, key) => emitted.push([channel, key]))
     expect(emitted).toEqual([[KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, 'moved']])
   })
 })
