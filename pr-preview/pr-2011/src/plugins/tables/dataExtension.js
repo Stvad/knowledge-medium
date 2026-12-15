@@ -1,1 +1,0 @@
-export{RQ as tablesDataExtension}from"../../../chunks/app-BHwueL-1.js";

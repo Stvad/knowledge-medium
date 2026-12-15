@@ -1,1 +1,0 @@
-export{UI as kernelPropertyUiExtension,WI as typesPropertyUi,GI as typesPropertyUiExtension}from"../../../chunks/app-BHwueL-1.js";

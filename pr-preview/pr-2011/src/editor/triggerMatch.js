@@ -1,1 +1,0 @@
-export{_0 as matchCharTrigger}from"../../chunks/app-BHwueL-1.js";

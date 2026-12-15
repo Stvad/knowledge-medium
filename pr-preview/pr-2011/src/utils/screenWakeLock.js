@@ -1,1 +1,0 @@
-export{d as holdScreenWakeLock}from"../../chunks/app-BHwueL-1.js";

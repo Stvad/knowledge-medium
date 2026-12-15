@@ -1,1 +1,0 @@
-export{Upt as aliasSeatNamespacesInTx,Wpt as resolveAliasSeatNamespaces}from"../../chunks/app-BHwueL-1.js";

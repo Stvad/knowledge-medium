@@ -1,1 +1,0 @@
-export{JM as Label}from"../../../chunks/app-BHwueL-1.js";

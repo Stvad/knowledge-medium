@@ -1,1 +1,0 @@
-export{YI as chipStyle}from"../../../chunks/app-BHwueL-1.js";

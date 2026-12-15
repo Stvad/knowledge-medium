@@ -1,1 +1,0 @@
-export{gw as attachmentsPlugin}from"../../../chunks/app-BHwueL-1.js";

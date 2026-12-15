@@ -1,1 +1,0 @@
-export{pF as openKeybindingsSettingsAction}from"../../../chunks/app-BHwueL-1.js";

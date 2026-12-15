@@ -1,1 +1,0 @@
-export{qx as backlinksPlugin}from"../../../chunks/app-BHwueL-1.js";

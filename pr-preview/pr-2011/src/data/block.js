@@ -1,1 +1,0 @@
-export{ynt as Block,bnt as requireLoadedBlock}from"../../chunks/app-BHwueL-1.js";

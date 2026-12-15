@@ -1,1 +1,0 @@
-export{Bpt as getOrCreatePropertiesPage,Vpt as propertiesPageBlockId,Hpt as propertiesPageSpec}from"../../chunks/app-BHwueL-1.js";

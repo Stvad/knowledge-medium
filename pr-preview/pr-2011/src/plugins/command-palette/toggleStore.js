@@ -1,1 +1,0 @@
-export{GF as commandPaletteToggle}from"../../../chunks/app-BHwueL-1.js";

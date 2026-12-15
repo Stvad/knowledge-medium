@@ -1,1 +1,0 @@
-export{Gnt as loadTypeIdsByBlock}from"../../chunks/app-BHwueL-1.js";

@@ -1,1 +1,0 @@
-export{kF as useCommandPaletteActions}from"../../../chunks/app-BHwueL-1.js";

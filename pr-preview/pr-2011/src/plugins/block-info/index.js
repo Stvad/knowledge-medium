@@ -1,1 +1,0 @@
-export{jx as blockInfoPlugin}from"../../../chunks/app-BHwueL-1.js";

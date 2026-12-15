@@ -1,1 +1,0 @@
-export{UX as adoptOrCreatePropertySchema}from"../../chunks/app-BHwueL-1.js";

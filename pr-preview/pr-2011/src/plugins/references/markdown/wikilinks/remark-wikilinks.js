@@ -1,1 +1,0 @@
-export{QS as remarkWikilinks}from"../../../../../chunks/app-BHwueL-1.js";

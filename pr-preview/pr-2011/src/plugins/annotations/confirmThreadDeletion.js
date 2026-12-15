@@ -1,1 +1,0 @@
-export{_g as confirmThreadDeletion}from"../../../chunks/app-BHwueL-1.js";
