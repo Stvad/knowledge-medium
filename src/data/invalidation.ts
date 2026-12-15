@@ -38,14 +38,12 @@ export interface ChangeSnapshot {
 export type PluginInvalidationEmit = (channel: string, key: string) => void
 
 /** Where a batch of snapshots came from.
- *  - `'tx'`: one local write transaction. A row it CREATES (`before === null`)
+ *  - `'tx'`: one local write transaction. A row it creates (`before === null`)
  *    has no children outside this batch: the tx engine refuses a row under a
- *    missing parent, and local writes never hard-delete. (Accepted gap: a sync
- *    stream-exit that removed a parent but left its children, followed by a
- *    local re-mint at the same derived id.)
- *  - `'sync'`: rows applied from the sync stream. Promises nothing of the kind:
- *    a drain window can apply a child before its parent arrives.
- *  An unstated origin is `'sync'`, the one that promises nothing. */
+ *    missing parent, and local writes never hard-delete.
+ *    Accepted gap: undo/redo re-inserting a row a sync hard-delete removed.
+ *  - `'sync'`: rows applied from the sync stream; a drain window can apply a
+ *    child before its parent. */
 export type ChangeOrigin = 'tx' | 'sync'
 
 export interface InvalidationRule {
@@ -81,7 +79,7 @@ export const createPluginInvalidationEmitter = (
 export const collectPluginInvalidationsFromSnapshots = (
   rules: readonly InvalidationRule[],
   snapshots: ReadonlyMap<string, ChangeSnapshot>,
-  origin: ChangeOrigin = 'sync',
+  origin: ChangeOrigin,
 ): PluginInvalidationMap | undefined => {
   if (rules.length === 0 || snapshots.size === 0) return undefined
   const out: MutablePluginInvalidationMap = new Map()

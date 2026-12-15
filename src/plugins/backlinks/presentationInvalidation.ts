@@ -27,8 +27,8 @@ export const backlinkPresentationInvalidation: InvalidationRule = {
         || before?.deleted !== after?.deleted
         || before?.isFieldForm !== after?.isFieldForm
       // A field row only changes which of ITS values are hidden, and a local
-      // creation has none yet (`ChangeOrigin`): each value arrives in a snapshot
-      // of its own and emits its target's key below.
+      // creation has none yet (`ChangeOrigin`): its values arrive as their own
+      // snapshots and are covered by the per-target emit below.
       const createdLocally = origin === 'tx' && before === null
       const fieldChanged = !createdLocally && (before?.isFieldForm || after?.isFieldForm)
         && (placementChanged || before?.referenceTargetId !== after?.referenceTargetId)

@@ -305,6 +305,8 @@ describe('presentation invalidation when a field row is created', {timeout: 20_0
     const unsubscribe = list.subscribe(() => {})
     try {
       await vi.waitFor(() => expect(list.peek()?.toSorted()).toEqual([value!, OWNER].sort()))
+      // Newer than the snapshot the raw DELETE left in the block cache, which
+      // would otherwise reject the arrival.
       await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
         blockToSyncedRowParams({...field, updatedAt: field.updatedAt + 1}))
       await repo.flushSyncObserver()

@@ -13,7 +13,7 @@ const targetInvalidations = (
   snapshots: ReadonlyMap<string, ChangeSnapshot>,
 ): string[] =>
   Array.from(
-    collectPluginInvalidationsFromSnapshots([referencesInvalidationRule], snapshots)
+    collectPluginInvalidationsFromSnapshots([referencesInvalidationRule], snapshots, 'tx')
       ?.get(REFERENCES_TARGET_INVALIDATION_CHANNEL) ?? [],
   ).sort()
 
