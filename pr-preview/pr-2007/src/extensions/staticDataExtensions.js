@@ -1,1 +1,0 @@
-export{wQ as staticDataExtensions}from"../../chunks/app-B-yfWnC5.js";

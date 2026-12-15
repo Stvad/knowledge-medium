@@ -1,1 +1,0 @@
-export{Iz as LazyBlockComponent}from"../../chunks/app-B-yfWnC5.js";

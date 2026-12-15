@@ -1,1 +1,0 @@
-export{_L as editorAutocompleteExtension}from"../../chunks/app-B-yfWnC5.js";
