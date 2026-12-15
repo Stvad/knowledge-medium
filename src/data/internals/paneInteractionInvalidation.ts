@@ -39,17 +39,21 @@ const sameEncoded = (a: unknown, b: unknown): boolean =>
 
 const keysOf = (a: object, b: object): Set<string> => new Set([...Object.keys(a), ...Object.keys(b)])
 
-/** True only when the row exists on both sides and every difference is a
- *  write stamp or a pane-interaction property. Any other column, including
- *  one added later, counts as a change. */
+/** True only when the row exists on both sides, a pane-interaction property
+ *  moved, and every other difference is a write stamp or another of those
+ *  properties. Any other column, including one added later, counts as a
+ *  change. */
 export const isPaneInteractionOnlyChange = ({before, after}: ChangeSnapshot): boolean => {
   if (!before || !after) return false
+  const beforeProps = before.properties ?? {}
+  const afterProps = after.properties ?? {}
+  // First, and cheap: every changed row of every commit and sync batch comes
+  // through here, and almost none carry these properties.
+  if ([...PANE_INTERACTION_PROPERTY_NAMES].every(name => sameEncoded(beforeProps[name], afterProps[name]))) return false
   for (const key of keysOf(before, after)) {
     if (key === 'properties' || WRITE_STAMP_COLUMNS.has(key)) continue
     if (!sameEncoded(before[key as keyof typeof before], after[key as keyof typeof after])) return false
   }
-  const beforeProps = before.properties ?? {}
-  const afterProps = after.properties ?? {}
   for (const name of keysOf(beforeProps, afterProps)) {
     if (PANE_INTERACTION_PROPERTY_NAMES.has(name)) continue
     if (!sameEncoded(beforeProps[name], afterProps[name])) return false

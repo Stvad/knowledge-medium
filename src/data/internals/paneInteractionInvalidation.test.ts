@@ -37,19 +37,25 @@ describe('isPaneInteractionOnlyChange', () => {
     })))).toBe(true)
   })
 
+  it('a write that moved only write stamps', () => {
+    expect(isPaneInteractionOnlyChange(change(row(), row({updatedAt: 2, userUpdatedAt: 2})))).toBe(false)
+  })
+
   it('a created or hard-deleted row', () => {
     expect(isPaneInteractionOnlyChange(change(null, row()))).toBe(false)
     expect(isPaneInteractionOnlyChange(change(row(), null))).toBe(false)
   })
 
   it('a change to any other column', () => {
-    expect(isPaneInteractionOnlyChange(change(row(), row({deleted: true})))).toBe(false)
-    expect(isPaneInteractionOnlyChange(change(row(), row({orderKey: 'a1'})))).toBe(false)
+    const scrolled = withProps({[scrollTopProp.name]: 40})
+    expect(isPaneInteractionOnlyChange(change(row(), {...scrolled, deleted: true}))).toBe(false)
+    expect(isPaneInteractionOnlyChange(change(row(), {...scrolled, orderKey: 'a1'}))).toBe(false)
   })
 
   it('a change to any other property, including one present on one side only', () => {
-    expect(isPaneInteractionOnlyChange(change(row(), withProps({[topLevelBlockIdProp.name]: 'other'})))).toBe(false)
-    expect(isPaneInteractionOnlyChange(change(row(), withProps({panelMaximized: true})))).toBe(false)
+    const scroll = {[scrollTopProp.name]: 40}
+    expect(isPaneInteractionOnlyChange(change(row(), withProps({...scroll, [topLevelBlockIdProp.name]: 'other'})))).toBe(false)
+    expect(isPaneInteractionOnlyChange(change(row(), withProps({...scroll, panelMaximized: true})))).toBe(false)
   })
 })
 
@@ -58,7 +64,7 @@ describe('paneInteractionInvalidationRule', () => {
     const emitted: [string, string][] = []
     paneInteractionInvalidationRule.collectFromSnapshots!(new Map([
       ['focused', change(row(), withProps({[scrollTopProp.name]: 40}))],
-      ['moved', change(row(), row({parentId: 'other'}))],
+      ['moved', change(row(), {...withProps({[scrollTopProp.name]: 40}), parentId: 'other'})],
     ]), (channel, key) => emitted.push([channel, key]), 'tx')
     expect(emitted).toEqual([[KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, 'moved']])
   })
