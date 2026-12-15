@@ -1,1 +1,1 @@
-export{IB as WipeLocalDataDialog}from"../../chunks/app-BsXkVpCh.js";
+export{IB as WipeLocalDataDialog}from"../../chunks/app-B-yfWnC5.js";

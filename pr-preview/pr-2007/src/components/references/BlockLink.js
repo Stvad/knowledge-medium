@@ -1,1 +1,1 @@
-export{lP as BlockLink}from"../../../chunks/app-BsXkVpCh.js";
+export{lP as BlockLink}from"../../../chunks/app-B-yfWnC5.js";

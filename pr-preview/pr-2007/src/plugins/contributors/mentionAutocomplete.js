@@ -1,1 +1,1 @@
-export{C_ as contributorMentionCandidates,w_ as contributorMentionSource,T_ as loadContributorMentionCandidates}from"../../../chunks/app-BsXkVpCh.js";
+export{C_ as contributorMentionCandidates,w_ as contributorMentionSource,T_ as loadContributorMentionCandidates}from"../../../chunks/app-B-yfWnC5.js";

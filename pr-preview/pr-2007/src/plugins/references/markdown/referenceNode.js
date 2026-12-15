@@ -1,1 +1,1 @@
-export{eC as EmbedComponent,tC as referenceTargetOf}from"../../../../chunks/app-BsXkVpCh.js";
+export{eC as EmbedComponent,tC as referenceTargetOf}from"../../../../chunks/app-B-yfWnC5.js";
