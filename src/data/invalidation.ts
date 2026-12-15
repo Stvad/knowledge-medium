@@ -37,11 +37,21 @@ export interface ChangeSnapshot {
 
 export type PluginInvalidationEmit = (channel: string, key: string) => void
 
+/** Where a batch of snapshots came from.
+ *  - `'tx'`: one local write transaction. A row it creates (`before === null`)
+ *    has no children outside this batch: the tx engine refuses a row under a
+ *    missing parent, and local writes never hard-delete.
+ *    Accepted gap: undo/redo re-inserting a row a sync hard-delete removed.
+ *  - `'sync'`: rows applied from the sync stream; a drain window can apply a
+ *    child before its parent. */
+export type ChangeOrigin = 'tx' | 'sync'
+
 export interface InvalidationRule {
   id: string
   collectFromSnapshots?: (
     snapshots: ReadonlyMap<string, ChangeSnapshot>,
     emit: PluginInvalidationEmit,
+    origin: ChangeOrigin,
   ) => void
 }
 
@@ -69,6 +79,7 @@ export const createPluginInvalidationEmitter = (
 export const collectPluginInvalidationsFromSnapshots = (
   rules: readonly InvalidationRule[],
   snapshots: ReadonlyMap<string, ChangeSnapshot>,
+  origin: ChangeOrigin,
 ): PluginInvalidationMap | undefined => {
   if (rules.length === 0 || snapshots.size === 0) return undefined
   const out: MutablePluginInvalidationMap = new Map()
@@ -81,7 +92,7 @@ export const collectPluginInvalidationsFromSnapshots = (
   // emitted before it threw, drop the rest, and log loudly.
   for (const rule of rules) {
     try {
-      rule.collectFromSnapshots?.(snapshots, emit)
+      rule.collectFromSnapshots?.(snapshots, emit, origin)
     } catch (err) {
       console.warn(
         `[invalidation] rule "${rule.id}" threw; keeping its emissions so far, dropping the rest`,

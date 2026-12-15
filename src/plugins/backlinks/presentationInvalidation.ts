@@ -20,13 +20,17 @@ const isDefinition = (side: Side): boolean => {
  *  member moves out, a field is unmarked, or its definition changes. */
 export const backlinkPresentationInvalidation: InvalidationRule = {
   id: 'backlinks.presentation-invalidation',
-  collectFromSnapshots: (snapshots, emit) => {
+  collectFromSnapshots: (snapshots, emit, origin) => {
     for (const {before, after} of snapshots.values()) {
       const placementChanged = before?.parentId !== after?.parentId
         || before?.workspaceId !== after?.workspaceId
         || before?.deleted !== after?.deleted
         || before?.isFieldForm !== after?.isFieldForm
-      const fieldChanged = (before?.isFieldForm || after?.isFieldForm)
+      // A field row only changes which of ITS values are hidden, and a local
+      // creation has none yet (`ChangeOrigin`): its values arrive as their own
+      // snapshots and are covered by the per-target emit below.
+      const createdLocally = origin === 'tx' && before === null
+      const fieldChanged = !createdLocally && (before?.isFieldForm || after?.isFieldForm)
         && (placementChanged || before?.referenceTargetId !== after?.referenceTargetId)
       const definitionChanged = (isDefinition(before) || isDefinition(after))
         && (isDefinition(before) !== isDefinition(after) || placementChanged
