@@ -1,1 +1,0 @@
-export{BD as spatialNavigationShellDecorator}from"../../../chunks/app-DVB7LZ5S.js";

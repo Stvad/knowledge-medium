@@ -1,1 +1,0 @@
-export{ip as BlockTagsConfigEditor}from"../../../chunks/app-DVB7LZ5S.js";

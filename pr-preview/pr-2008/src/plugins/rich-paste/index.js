@@ -1,1 +1,0 @@
-export{fw as richPastePlugin}from"../../../chunks/app-DVB7LZ5S.js";

@@ -1,1 +1,0 @@
-export{d as holdScreenWakeLock}from"../../chunks/app-DVB7LZ5S.js";

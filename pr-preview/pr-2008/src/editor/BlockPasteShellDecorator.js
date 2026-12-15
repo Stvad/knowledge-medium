@@ -1,1 +1,0 @@
-export{oL as BlockPasteShellDecorator,sL as blockPasteShellDecorator}from"../../chunks/app-DVB7LZ5S.js";

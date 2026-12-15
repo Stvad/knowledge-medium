@@ -1,1 +1,0 @@
-export{x2 as annotationsDataExtension}from"../../../chunks/app-DVB7LZ5S.js";

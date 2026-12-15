@@ -1,1 +1,0 @@
-export{fk as getBreadcrumbContentPreview}from"../../../chunks/app-DVB7LZ5S.js";

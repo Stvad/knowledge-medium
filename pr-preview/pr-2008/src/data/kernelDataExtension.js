@@ -1,1 +1,0 @@
-export{bnt as kernelDataExtension}from"../../chunks/app-DVB7LZ5S.js";
