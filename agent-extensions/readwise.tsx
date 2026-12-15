@@ -37,7 +37,7 @@ import { LazyBlockEntry } from '@/plugins/backlinks/BlockEntry.js'
 import { dueByDailyNoteRef } from '@/plugins/daily-notes/dueQuery.js'
 import { useStartOfToday } from '@/plugins/daily-notes/today.js'
 import { BLOCK_TYPE_TYPE, PAGE_TYPE } from '@/data/blockTypes.js'
-import { aliasesProp, getBlockTypes, showPropertiesProp } from '@/data/properties.js'
+import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp } from '@/data/properties.js'
 import { createOrRestoreTargetBlock, ensureAliasTarget, partitionClaimableAliases } from '@/data/targets.js'
 import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
@@ -1265,8 +1265,11 @@ const resolveDocumentAlias = async (
  *  `null` rather than `[]` on purpose: an empty bag reads as "the sync's to
  *  fill", which would overwrite the very data that could not be parsed. What
  *  cannot be read is not ours to replace, so every caller leaves it alone. */
-const readAliasBag = async (tx: any, blockId: string): Promise<readonly string[] | null> => {
-  const row = await tx.get(blockId)
+const readAliasBag = async (
+  reads: Pick<AliasReads, 'get'>,
+  blockId: string,
+): Promise<readonly string[] | null> => {
+  const row = await reads.get(blockId)
   const raw = row?.properties?.[aliasesProp.name]
   if (raw === undefined) return []
   try {
@@ -1717,9 +1720,7 @@ const aliasConflictRivals = async (
  *  a sync-applied co-claimant. `DuplicateNameBanner` already says so on the
  *  page, and catching it here would mean an alias lookup per document on every
  *  auto-sync tick, including the ticks with nothing to import. The bag check
- *  reads properties already in hand.
- *
- *  A read: nothing here writes, and it runs on every auto-sync tick. */
+ *  reads properties already in hand. */
 export const unresolvedAliasConflicts = async (
   repo: any,
   workspaceId: string,
@@ -1860,12 +1861,10 @@ const reclaimRootAlias = async (repo: any, rootId: string, workspaceId: string):
   }
 }
 
-/** Exported for `readwise.aliasConflict.test.tsx` — the library root yields its
- *  name the same way a document does, and that has to be pinned somewhere. */
+/** Exported for the tests — the library root yields its name the same way a
+ *  document does, and that has to be pinned somewhere. */
 export const ensureRoot = async (repo: any, workspaceId: string) => {
   const rootId = pluginBlockId(workspaceId, READWISE_NS, 'library-root')
-  // One read by id: the transaction below is for a root that is missing or
-  // incomplete, and it re-derives everything it writes from its own reads.
   if (!rootIsInPlace(await repo.load(rootId))) await createRoot(repo, rootId, workspaceId)
   await reclaimRootAlias(repo, rootId, workspaceId)
   return rootId
@@ -1876,8 +1875,10 @@ export const ensureRoot = async (repo: any, workspaceId: string) => {
  *  an empty one, and naming the root is `reclaimRootAlias`'s job either way. */
 const rootIsInPlace = (root: any): boolean =>
   root !== null
-  && [PAGE_TYPE, READWISE_LIBRARY_TYPE].every(type => getBlockTypes(root).includes(type))
+  && [PAGE_TYPE, READWISE_LIBRARY_TYPE].every(type => hasBlockType(root, type))
 
+/** For a root that is missing or incomplete; re-derives everything it writes
+ *  from its own reads. */
 const createRoot = async (repo: any, rootId: string, workspaceId: string): Promise<void> => {
   const typeSnapshot = repo.snapshotTypeRegistries()
   await repo.tx(async (tx: any) => {

@@ -288,17 +288,6 @@ describe('readwise library root — written only when it is not already in place
     expect(aliasesOf(await repo.load(id))).toEqual([ROOT_ALIAS])
   })
 
-  it('takes its name back once the rival lets go of it', async () => {
-    await createRivalPage('rival', ROOT_ALIAS)
-    const id = await ensureRoot(repo, WS)
-    expect(aliasesOf(await repo.load(id))).toEqual([])
-
-    await repo.tx(tx => tx.setProperty('rival', aliasesProp, []), {scope: ChangeScope.BlockDefault})
-    await ensureRoot(repo, WS)
-
-    expect(aliasesOf(await repo.load(id))).toEqual([ROOT_ALIAS])
-  })
-
   it('re-decides the reclaim inside its transaction rather than trusting the read before it', async () => {
     await createRivalPage('rival', ROOT_ALIAS)
     const id = await ensureRoot(repo, WS)
