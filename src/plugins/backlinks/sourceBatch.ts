@@ -69,10 +69,14 @@ const backlinkSourcesSql = (
   ))`
   const bareId = `e.content = '((' || e.target_id || '))'`
   const bareAlias = `(e.reference_target_id = e.target_id AND e.content = '[[' || e.alias || ']]')`
-  // An edge the NOT EXISTS below can hide: a bare value of its target. Whether
+  // An edge the `hidden` check below can hide: a bare value of its target. Whether
   // it is hidden depends on its parent's row, which `resolveSources` depends on.
   const valueShaped = `e.source_field = '' AND (${bareId} OR ${bareAlias})`
-  const pairs = `eligible_edges AS (
+  // `eligible_edges` stays inlined: the owner lookup then seeks the
+  // `block_references` primary key by (source, target); materialized, it scans
+  // every edge of the target per candidate. `candidates` is the one pass over
+  // a target's edges that both arms read.
+  const pairs = `eligible_edges AS NOT MATERIALIZED (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
       JOIN blocks b ON b.id = br.source_id
@@ -81,9 +85,8 @@ const backlinkSourcesSql = (
        AND b.deleted = 0
        AND b.id != br.target_id
        AND (${edges.sql})
-  ), pairs(target_id, id) AS (
-    SELECT DISTINCT e.target_id, e.id FROM eligible_edges e
-     WHERE NOT EXISTS (
+  ), candidates AS MATERIALIZED (
+    SELECT e.target_id, e.id, e.parent_id, ${valueShaped} AS value_shaped, EXISTS (
        SELECT 1 FROM blocks field
        JOIN blocks definition ON definition.id = field.reference_target_id
        JOIN block_types definition_type ON definition_type.block_id = definition.id
@@ -96,15 +99,18 @@ const backlinkSourcesSql = (
           AND field.workspace_id = e.workspace_id
           AND field.workspace_id = definition.workspace_id
           AND definition.deleted = 0
-     )
+     ) AS hidden
+      FROM eligible_edges e
+  ), pairs(target_id, id) AS (
+    SELECT DISTINCT target_id, id FROM candidates WHERE NOT hidden
   )`
   // One past the cap, so the reader can tell "at the cap" from "over it". Bounds
   // the rows returned, not the grouping before it; the reader decides 'many'
   // from the count either way.
   const valueParents = `SELECT target_id, NULL, NULL, NULL, parent_id FROM (
-      SELECT e.target_id, e.parent_id, ROW_NUMBER() OVER (PARTITION BY e.target_id) AS n
-        FROM eligible_edges e WHERE ${valueShaped} AND e.parent_id IS NOT NULL
-       GROUP BY e.target_id, e.parent_id
+      SELECT target_id, parent_id, ROW_NUMBER() OVER (PARTITION BY target_id) AS n
+        FROM candidates WHERE value_shaped AND parent_id IS NOT NULL
+       GROUP BY target_id, parent_id
     ) WHERE n <= ${maxValueParents + 1}`
   return projection === 'count'
     ? `WITH ${pairs}
