@@ -1,9 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import type { ChangeSnapshot, ChangeSnapshotSide } from '@/data/invalidation'
+import { KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, type ChangeSnapshot, type ChangeSnapshotSide } from '@/data/invalidation'
 import { focusedBlockLocationProp, scrollTopProp, topLevelBlockIdProp } from '@/data/properties'
 import {
-  KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL,
   isPaneInteractionOnlyChange,
   paneInteractionInvalidationRule,
 } from './paneInteractionInvalidation'

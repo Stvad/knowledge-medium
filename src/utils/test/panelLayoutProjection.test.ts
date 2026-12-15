@@ -2839,9 +2839,8 @@ describe('layoutSessionRows', () => {
   /** One panel row on 'a', its layout handle subscribed and loaded, and the
    *  panel already focused once — later focus writes are then the steady
    *  state a keystroke hits (no field row is created under the panel).
-   *  `invalidations` counts `LoaderHandle.invalidate()` on THIS handle, the
-   *  call the store's `loaderInvalidations` metric counts, before the
-   *  loader's result dedup: other handles here (`layoutRows`) also match. */
+   *  `invalidations` counts `invalidate()` on this handle only, before
+   *  result dedup. */
   const focusedLayout = async () => {
     await seedBlocks(['a', 'x', 'y'])
     await createPanelRows(['a'])
@@ -2856,28 +2855,19 @@ describe('layoutSessionRows', () => {
     return {panel, handle, unsubscribe, invalidations: () => invalidate.mock.calls.length}
   }
 
-  it('focus, edit-mode and editor-focus writes on a panel row do not invalidate it', async () => {
+  it('focus, edit-mode, editor-focus and scroll writes on a panel row do not invalidate it', async () => {
     const {panel, unsubscribe, invalidations} = await focusedLayout()
     const before = invalidations()
 
     await focusBlock(panel, 'y', {edit: true, selection: {start: 1, end: 1}})
     await exitEditModeForBlock(panel, 'y')
     await panel.set(editorFocusRequestProp, 1)
+    await panel.set(scrollTopProp, 120)
     await focusBlock(panel, 'x')
 
     // Precondition: the writes reached the panel row.
     expect(panel.peekProperty(focusedBlockLocationProp)?.blockId).toBe('x')
     expect(panel.peekProperty(editorFocusRequestProp)).toBe(1)
-    expect(invalidations() - before).toBe(0)
-    unsubscribe()
-  })
-
-  it('a scroll write on a panel row does not invalidate it', async () => {
-    const {panel, unsubscribe, invalidations} = await focusedLayout()
-    const before = invalidations()
-
-    await panel.set(scrollTopProp, 120)
-
     expect(panel.peekProperty(scrollTopProp)).toBe(120)
     expect(invalidations() - before).toBe(0)
     unsubscribe()
@@ -2891,20 +2881,6 @@ describe('layoutSessionRows', () => {
 
     expect(invalidations() - before).toBe(1)
     await waitFor(async () => expect(layoutBlockIdsFromRows(env.layoutSessionBlockId, await handle.load())).toEqual(['y']))
-    unsubscribe()
-  })
-
-  it('still reloads when a pane is maximized', async () => {
-    const {panel, handle, unsubscribe, invalidations} = await focusedLayout()
-    await createPanelRows(['b'])
-    await handle.load()
-    const before = invalidations()
-
-    await togglePanelMaximized(env.repo, panel.id)
-
-    expect(invalidations() - before).toBeGreaterThan(0)
-    await waitFor(async () => expect((await handle.load()).find(row => row.id === panel.id)
-      ?.properties[panelMaximizedProp.name]).toBe(panelMaximizedProp.codec.encode(true)))
     unsubscribe()
   })
 

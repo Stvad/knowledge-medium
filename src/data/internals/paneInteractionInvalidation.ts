@@ -8,7 +8,7 @@
  * which block a pane shows, its mode, flags, size and the panel tree.
  */
 
-import type { ChangeSnapshot, InvalidationRule } from '@/data/invalidation.js'
+import { KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, type ChangeSnapshot, type InvalidationRule } from '@/data/invalidation.js'
 import {
   editorFocusRequestProp,
   editorSelection,
@@ -16,14 +16,11 @@ import {
   isEditingProp,
   scrollTopProp,
 } from '@/data/properties'
-
-/** Keyed by block id. Fired for every changed row unless
- *  {@link isPaneInteractionOnlyChange}. */
-export const KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL = 'kernel.rowBeyondPaneInteraction'
+import { encodedEqual } from './kernelInvalidation'
 
 /** Where the user is in a pane. A reader that reads any of these off a row
  *  needs a plain row dep. */
-export const PANE_INTERACTION_PROPERTY_NAMES: ReadonlySet<string> = new Set([
+const PANE_INTERACTION_PROPERTY_NAMES: ReadonlySet<string> = new Set([
   focusedBlockLocationProp.name,
   isEditingProp.name,
   editorSelection.name,
@@ -33,9 +30,6 @@ export const PANE_INTERACTION_PROPERTY_NAMES: ReadonlySet<string> = new Set([
 
 /** Bumped by every write, so no reader of the arrangement reads them. */
 const WRITE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updatedAt', 'userUpdatedAt'])
-
-const sameEncoded = (a: unknown, b: unknown): boolean =>
-  a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b))
 
 const keysOf = (a: object, b: object): Set<string> => new Set([...Object.keys(a), ...Object.keys(b)])
 
@@ -49,14 +43,14 @@ export const isPaneInteractionOnlyChange = ({before, after}: ChangeSnapshot): bo
   const afterProps = after.properties ?? {}
   // First, and cheap: every changed row of every commit and sync batch comes
   // through here, and almost none carry these properties.
-  if ([...PANE_INTERACTION_PROPERTY_NAMES].every(name => sameEncoded(beforeProps[name], afterProps[name]))) return false
+  if ([...PANE_INTERACTION_PROPERTY_NAMES].every(name => encodedEqual(beforeProps[name], afterProps[name]))) return false
   for (const key of keysOf(before, after)) {
     if (key === 'properties' || WRITE_STAMP_COLUMNS.has(key)) continue
-    if (!sameEncoded(before[key as keyof typeof before], after[key as keyof typeof after])) return false
+    if (!encodedEqual(before[key as keyof typeof before], after[key as keyof typeof after])) return false
   }
   for (const name of keysOf(beforeProps, afterProps)) {
     if (PANE_INTERACTION_PROPERTY_NAMES.has(name)) continue
-    if (!sameEncoded(beforeProps[name], afterProps[name])) return false
+    if (!encodedEqual(beforeProps[name], afterProps[name])) return false
   }
   return true
 }

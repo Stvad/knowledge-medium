@@ -36,7 +36,6 @@ import { SELECT_BLOCK_COLUMNS_SQL, buildQualifiedBlockColumnsSql, editTimeSql, p
 import { declaresExtensionType, EXTENSION_TYPE, SYSTEM_BLOCK_TYPES, USER_TYPE } from '@/data/blockTypes'
 import { userStateRootBlockIds } from '@/data/derivedIds'
 import { seedKeyProp } from '@/data/properties'
-import { KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL } from './paneInteractionInvalidation'
 import { propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { outlineSkippedFieldIds } from '@/data/propertyDefinitionRegistry'
 import type { Repo } from '@/data/repo'
@@ -85,6 +84,7 @@ import {
   QUERY_SCHEMA_CHANNEL,
   QUERY_PROPERTY_SCHEMAS_KEY,
   QUERY_VIRTUAL_FIELDS_KEY,
+  KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL,
   TYPED_BLOCKS_LIVE_CHANNEL,
   TYPED_BLOCKS_PROPERTY_CHANNEL,
   TYPED_BLOCKS_MOVES_CHANNEL,
