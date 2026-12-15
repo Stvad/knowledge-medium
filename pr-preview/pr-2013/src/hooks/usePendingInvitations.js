@@ -1,1 +1,1 @@
-export{XA as usePendingInvitations}from"../../chunks/app-BPXU18kP.js";
+export{XA as usePendingInvitations}from"../../chunks/app-CpzlEPyM.js";
