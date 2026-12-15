@@ -5,7 +5,7 @@
  * is the React-aware façade over them.
  *
  * Transient app-shell and plugin UI state (focus, selection, edit-mode,
- * top-level block, etc.) uses `ChangeScope.UiState`; user preferences
+ * top-level block, etc.) uses a UI-state scope (`UI_STATE_SCOPES`); user preferences
  * use `ChangeScope.UserPrefs` and live on their own child rows so
  * unrelated properties never share a row-level UPDATE payload. Both
  * scopes upload through the normal queue — the scope identity is what
@@ -189,7 +189,7 @@ export function usePluginUIStateChildBlock(type: TypeContribution, key: string):
 }
 
 /** Read/write a ui-state property on the plugin's own ui-state
- *  sub-block. The schema must declare `changeScope: ChangeScope.UiState`
+ *  sub-block. The schema must declare a UI-state scope (`UI_STATE_SCOPES`)
  *  so writes route into the ui-state subtree (and stay undo-segregated
  *  from document edits). They still upload and sync through the normal
  *  queue. */

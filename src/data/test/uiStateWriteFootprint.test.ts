@@ -69,16 +69,25 @@ const rowEventCount = async (): Promise<number> =>
   (await h.db.get<{n: number}>('SELECT count(*) AS n FROM row_events')).n
 
 describe('a per-gesture UI-state write', () => {
-  it('a focus move writes no row_events and indexes none of its property rows', async () => {
-    const before = await rowEventCount()
-    await focusBlock(repo.block('owner'), 'owner')
-    await focusBlock(repo.block('owner'), 'owner', {edit: true, renderScopeId: 'r2'})
-    await repo.awaitProcessors()
-    const rows = await propertyRows(focusedBlockLocationProp.name)
-    expect(rows).toHaveLength(2)
-    expect(await rowEventCount()).toBe(before)
-    expect(await indexed(rows)).toEqual([])
-  })
+  // A graph seeded before these properties declared UiEphemeral keeps
+  // 'local-ui' on their definitions: seeds are never repaired.
+  it.each([ChangeScope.UiEphemeral, ChangeScope.UiState])(
+    'a focus move writes no row_events and indexes none of its property rows (definitions stored as %s)',
+    async storedScope => {
+      await h.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET properties_json = json_set(properties_json, '$."property-schema:change-scope"', ?)
+          WHERE json_extract(properties_json, '$."property-schema:change-scope"') = ?`,
+        [storedScope, ChangeScope.UiEphemeral]))
+      const before = await rowEventCount()
+      await focusBlock(repo.block('owner'), 'owner')
+      await focusBlock(repo.block('owner'), 'owner', {edit: true, renderScopeId: 'r2'})
+      await repo.awaitProcessors()
+      const rows = await propertyRows(focusedBlockLocationProp.name)
+      expect(rows).toHaveLength(2)
+      expect(await rowEventCount()).toBe(before)
+      expect(await indexed(rows)).toEqual([])
+    },
+  )
 
   it('editor selection, edit-mode exit and block selection write no row_events', async () => {
     await focusBlock(repo.block('owner'), 'owner', {edit: true, renderScopeId: 'r2'})
@@ -104,23 +113,6 @@ describe('a per-gesture UI-state write', () => {
     await repo.awaitProcessors()
     expect(repo.block('owner').peekProperty(scrollTopProp)).toBe(121)
     expect(await rowEventCount()).toBe(before)
-  })
-
-  // A graph seeded before the property declared UiEphemeral keeps 'local-ui'
-  // on its definition: seeds are never repaired.
-  it('a focus move behaves the same against a definition stored as UiState', async () => {
-    await h.db.writeTransaction(tx => tx.execute(
-      `UPDATE blocks SET properties_json = json_set(properties_json, '$."property-schema:change-scope"', ?)
-        WHERE json_extract(properties_json, '$."property-schema:change-scope"') = ?`,
-      [ChangeScope.UiState, ChangeScope.UiEphemeral]))
-    const before = await rowEventCount()
-    await focusBlock(repo.block('owner'), 'owner')
-    await focusBlock(repo.block('owner'), 'owner', {edit: true, renderScopeId: 'r2'})
-    await repo.awaitProcessors()
-    const rows = await propertyRows(focusedBlockLocationProp.name)
-    expect(rows).toHaveLength(2)
-    expect(await rowEventCount()).toBe(before)
-    expect(await indexed(rows)).toEqual([])
   })
 })
 

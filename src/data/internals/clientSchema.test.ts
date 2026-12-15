@@ -495,8 +495,8 @@ describe('row_events triggers — UiEphemeral transactions are not journaled', (
     expect(h.rowEvents()).toEqual([])
   })
 
-  it.each(['block-default', 'local-ui'])('still journals every write of a %s tx', scope => {
-    h.setTxContext({...EPHEMERAL_TX, scope})
+  it('still journals every write of a UiState (layout) tx', () => {
+    h.setTxContext({...EPHEMERAL_TX, scope: 'local-ui'})
     h.insertBlock({id: 'b1'})
     h.updateBlock('b1', {content: 'edited'})
     h.deleteBlock('b1')

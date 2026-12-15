@@ -13,8 +13,10 @@ export const ChangeScope = {
   UiState: 'local-ui',
   /** UI state every gesture rewrites and nobody reads back as history: focus,
    *  editor and block selection, edit mode, scroll position. UiState's policy,
-   *  and the one scope whose writes `row_events` does not journal. Layout and
-   *  session state stays `UiState`, which is journaled. */
+   *  and the one scope whose LOCAL writes `row_events` does not journal; the
+   *  same writes arriving by sync are. Layout and session state stays
+   *  `UiState`, which is journaled, along with any of these properties a
+   *  UiState tx writes beside it (a navigation that also moves focus). */
   UiEphemeral: 'local-ui:ephemeral',
   /** User-owned preferences. Not undoable; uploads. */
   UserPrefs: 'user-prefs',

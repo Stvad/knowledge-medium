@@ -345,8 +345,7 @@ export const propertyChangeScopeProp = seedProperty({
   preset: 'strict-enum',
   config: {options: [
     {value: ChangeScope.BlockDefault, label: 'Block default'},
-    // Kept user-choosable: a UI-state property's rows get no search entries
-    // (clientSchema.ts), as declared.
+    // A UI-state scope also keeps the property's rows out of search (clientSchema.ts).
     {value: ChangeScope.UiState, label: 'UI state'},
     {value: ChangeScope.UiEphemeral, label: 'UI state, no history'},
     {value: ChangeScope.UserPrefs, label: 'User preferences'},

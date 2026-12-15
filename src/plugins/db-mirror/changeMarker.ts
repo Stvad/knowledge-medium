@@ -4,9 +4,10 @@
  * TWO parts, because two different things can make the copy on disk stale.
  *
  * `row_events.id` is an AUTOINCREMENT the client schema's triggers advance on
- * every local `repo.tx` write to `blocks` outside a UiEphemeral transaction and
- * every sync-applied change to a row this device already had. Its maximum therefore moves whenever data only
- * this device holds moves, and reading it is a rowid lookup rather than a scan.
+ * every local `repo.tx` write to `blocks` outside a UiEphemeral transaction
+ * and every sync-applied change to a row this device already had. Its maximum
+ * therefore moves whenever data only this device holds moves, and reading it
+ * is a rowid lookup rather than a scan.
  * That matters because the alternative is copying multiple gigabytes to
  * discover nothing changed. It does NOT move for the rows a bulk load brings in
  * (`syncBulkLoadScope`): a workspace's first download is not copied until
@@ -90,8 +91,8 @@ const readQueueFingerprint = async (
  * opposite things. An EMPTY log is a positive fact: every local write to
  * `blocks` but per-gesture UI state (focus, selection) is logged, so an empty
  * log means there have been none — and therefore nothing in the upload queue
- * but that state, which the server keeps and this feature does not protect. There is nothing to copy, so no copy
- * is taken.
+ * but that state, which the server keeps and this feature does not protect.
+ * There is nothing to copy, so no copy is taken.
  * An UNREADABLE log says nothing about the database; in particular it says
  * nothing about whether the FILE copies, since the export streams raw bytes and
  * runs no query but the checkpoint. A partly damaged database is exactly when a

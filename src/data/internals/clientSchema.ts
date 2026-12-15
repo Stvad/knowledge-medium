@@ -1060,9 +1060,9 @@ const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
 const uiStateFieldRowSql = (rowRef: string): string =>
   `(${rowRef}.is_field_form IS 1 AND ${uiStateDefinitionSql(`${rowRef}.reference_target_id`)})`
 
-/** A UiState property's field row, or a value row under one. Its content is an
- *  id or an encoded value (a focus location, a selection) rewritten on every
- *  gesture: never a search hit, and costly to re-index.
+/** A UI-state property's field row, or a value row under one. Its content is an
+ *  id or an encoded value (a layout setting, a focus location): never a search
+ *  hit, and for per-gesture state costly to re-index on every write.
  *
  *  Never NULL (`IS 1`, EXISTS): under NOT, a NULL would drop every unmarked
  *  row from the index.
@@ -1277,14 +1277,14 @@ const SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL = markerDoneSql(BLOCKS_FTS_UI_STATE_
 const RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL = recordMarkerSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
 
 /** Drop the entries earlier builds gave the rows {@link searchIndexedRowSql}
- *  now refuses. Candidates are the rows that refer to a UiState definition and
+ *  now refuses. Candidates are the rows that refer to a UI-state definition and
  *  their children, reached through indexes only (`block_types`, the partial
  *  reference-target index, the live parent index) so it reads those rows rather
  *  than the table; the predicate decides, which keeps a plain `((ref))` to a
  *  definition and its children. The definition's scope filter only narrows that
- *  read. Live referrers only, as that index holds; a
- *  tombstoned field row's values leave the index at their next write. The type
- *  id is a frozen seed id (`seedIdentityLedger.ts`). */
+ *  read. Live referrers only, as that index holds; a tombstoned field row's
+ *  values leave the index at their next write. The type id is a frozen seed id
+ *  (`seedIdentityLedger.ts`). */
 const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
   DELETE FROM blocks_fts WHERE rowid IN (
     WITH referrer AS (
