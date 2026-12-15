@@ -1,1 +1,1 @@
-export{vrt as KERNEL_PROCESSORS}from"../../../chunks/app-CX48cHAq.js";
+export{vrt as KERNEL_PROCESSORS}from"../../../chunks/app--hvcVVyZ.js";
