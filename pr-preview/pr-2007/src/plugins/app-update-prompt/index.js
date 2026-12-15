@@ -1,0 +1,1 @@
+export{qL as appUpdatePromptExtension}from"../../../chunks/app-RqKJC6IP.js";

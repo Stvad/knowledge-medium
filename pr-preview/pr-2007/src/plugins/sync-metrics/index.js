@@ -1,0 +1,1 @@
+export{Ca as syncMetricsPlugin}from"../../../chunks/app-RqKJC6IP.js";

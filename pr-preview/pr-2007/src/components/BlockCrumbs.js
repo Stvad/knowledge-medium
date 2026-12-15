@@ -1,0 +1,1 @@
+export{gM as BlockCrumbs}from"../../chunks/app-RqKJC6IP.js";

@@ -1,0 +1,1 @@
+export{Zrt as NAMES_IN_A_SENTENCE,Qrt as describeNames,$rt as firstFew}from"../../chunks/app-RqKJC6IP.js";

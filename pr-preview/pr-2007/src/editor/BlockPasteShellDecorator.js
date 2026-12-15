@@ -1,0 +1,1 @@
+export{oL as BlockPasteShellDecorator,sL as blockPasteShellDecorator}from"../../chunks/app-RqKJC6IP.js";

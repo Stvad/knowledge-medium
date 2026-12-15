@@ -1,0 +1,1 @@
+export{v5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-RqKJC6IP.js";

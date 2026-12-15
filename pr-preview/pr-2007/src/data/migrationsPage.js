@@ -1,0 +1,1 @@
+export{Eft as MIGRATIONS_PAGE_ALIAS,Dft as getOrCreateMigrationsPage,Oft as migrationsPageBlockId,kft as migrationsPageSpec}from"../../chunks/app-RqKJC6IP.js";

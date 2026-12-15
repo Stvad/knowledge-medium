@@ -1,0 +1,1 @@
+export{Wc as MigrationGate}from"../../../chunks/app-RqKJC6IP.js";

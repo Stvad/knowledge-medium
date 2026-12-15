@@ -1,0 +1,1 @@
+export{Snt as kernelDataExtension}from"../../chunks/app-RqKJC6IP.js";

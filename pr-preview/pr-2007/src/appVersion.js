@@ -1,0 +1,1 @@
+export{fd as appVersion}from"../chunks/app-RqKJC6IP.js";

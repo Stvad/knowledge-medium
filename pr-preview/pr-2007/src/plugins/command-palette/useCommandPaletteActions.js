@@ -1,0 +1,1 @@
+export{kF as useCommandPaletteActions}from"../../../chunks/app-RqKJC6IP.js";
