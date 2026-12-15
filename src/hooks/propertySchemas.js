@@ -1,1 +1,1 @@
-export{RX as usePropertySchemas}from"../../chunks/app-DP1OSeYp.js";
+export{zX as usePropertySchemas}from"../../chunks/app-DMmI7E1Q.js";

@@ -1,1 +1,1 @@
-export{_nt as Block,vnt as requireLoadedBlock}from"../../chunks/app-DP1OSeYp.js";
+export{vnt as Block,ynt as requireLoadedBlock}from"../../chunks/app-DMmI7E1Q.js";
