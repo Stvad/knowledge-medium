@@ -30,7 +30,6 @@ import type { Dependency, Handle, HandleStatus, Unsubscribe } from '@/data/api'
 import {
   collectPluginInvalidationsFromSnapshots,
   pluginInvalidationSize,
-  type ChangeOrigin,
   type ChangeSnapshot,
   type InvalidationRule,
   type PluginInvalidationMap,
@@ -1324,7 +1323,6 @@ const recognitionColumnsChanged = (entry: ChangeSnapshot): boolean =>
 export const snapshotsToChangeNotification = (
   snapshots: ReadonlyMap<string, ChangeSnapshot>,
   invalidationRules: readonly InvalidationRule[] = [],
-  origin: ChangeOrigin = 'sync',
 ): ChangeNotification => {
   const rowIds = new Set<string>()
   const parentIds = new Set<string>()
@@ -1404,6 +1402,6 @@ export const snapshotsToChangeNotification = (
     rowIds,
     parentIds,
     workspaceIds,
-    plugin: collectPluginInvalidationsFromSnapshots(invalidationRules, snapshots, origin),
+    plugin: collectPluginInvalidationsFromSnapshots(invalidationRules, snapshots),
   }
 }

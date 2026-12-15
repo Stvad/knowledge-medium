@@ -22,7 +22,7 @@ const fakeDb = (counts: Record<string, number>, failReads: number[] = []) => {
 const ALL_EDGES = {sql: '1', params: []}
 
 const countOf = (batcher: BacklinkSourceBatcher, target: string) =>
-  batcher.request('ws', target, 'count', ALL_EDGES)
+  batcher.request('ws', target, 'count', ALL_EDGES).then(({answer}) => answer)
 
 describe('BacklinkSourceBatcher', () => {
   it('answers each target from its own chunk when a wave exceeds the bind ceiling', async () => {

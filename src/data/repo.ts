@@ -2453,7 +2453,7 @@ export class Repo {
       // inside it — which is the whole reason the count lives here.
       const before = opts.telemetry ? null : this.handleStore.metrics.snapshot()
       this.handleStore.invalidate(
-        snapshotsToChangeNotification(result.snapshots, this.invalidationRules, 'tx'),
+        snapshotsToChangeNotification(result.snapshots, this.invalidationRules),
       )
       if (before !== null) {
         const after = this.handleStore.metrics.snapshot()

@@ -4,6 +4,7 @@ import { ChangeScope, seedProperty } from '@/data/api'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { definitionSeedsFacet } from '@/data/facets'
 import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams } from '@/data/blockSchema'
+import { keysBetween } from '@/data/orderKey'
 import { aliasesProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -11,6 +12,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataExtension.ts'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.ts'
 import { backlinksDataExtension } from '../dataExtension.ts'
+import { BacklinkSourceBatcher } from '../sourceBatch.ts'
 
 const WS = 'ws-backlink-properties'
 const USER = {id: 'test-user'}
@@ -234,7 +236,7 @@ describe('property value backlinks', () => {
     }
   })
 
-  it.each(['moves to the root', 'becomes an ordinary block'] as const)(
+  it.each(['moves to the root', 'becomes an ordinary block', 'is deleted'] as const)(
     'shows the former value when its field %s', async edit => {
       await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)
       const definition = propertyDefinitionBlockId(WS, related.seedKey)
@@ -252,7 +254,9 @@ describe('property value backlinks', () => {
         await vi.waitFor(() => expect(list.peek()).toEqual([OWNER]))
         await repo.tx(tx => edit === 'moves to the root'
           ? tx.move('second-field', {parentId: null, orderKey: 'a4'})
-          : tx.update('second-field', {content: `((${definition}))`}), scope)
+          : edit === 'is deleted'
+            ? tx.delete('second-field')
+            : tx.update('second-field', {content: `((${definition}))`}), scope)
         await repo.awaitProcessors()
 
         expect(await targetEdges()).toEqual(before)
@@ -265,8 +269,161 @@ describe('property value backlinks', () => {
 })
 
 // ~1.1-1.4s per test measured at load average 18.
-describe('presentation invalidation when a field row is created', {timeout: 20_000}, () => {
-  it('leaves other targets’ handles alone when a local tx creates a field row', async () => {
+describe('presentation invalidation', {timeout: 20_000}, () => {
+  it('hides a value once its parent becomes a field', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)
+    const definition = propertyDefinitionBlockId(WS, related.seedKey)
+    await repo.tx(tx => tx.createMany([
+      {id: 'plain', workspaceId: WS, parentId: OWNER, orderKey: 'zz', content: 'notes'},
+      {id: 'plain-value', workspaceId: WS, parentId: 'plain', orderKey: 'a0', content: targetRef},
+    ]), scope)
+    await repo.awaitProcessors()
+    const before = await targetEdges()
+
+    const list = repo.query['backlinks.forBlock'](args)
+    const unsubscribe = list.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(list.peek()?.toSorted()).toEqual(['plain-value', OWNER].sort()))
+      await repo.tx(tx => tx.update('plain', {content: `::((${definition}))`}), scope)
+      await repo.awaitProcessors()
+      expect((await repo.load('plain'))?.isFieldForm).toBe(true)
+
+      expect(await targetEdges()).toEqual(before)
+      await vi.waitFor(() => expect(list.peek()).toEqual([OWNER]))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('shows a hidden value once its definition is deleted', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)
+    await repo.awaitProcessors()
+    const [value] = await childIds(await fieldFor(related.seedKey))
+    const definition = (await repo.load(propertyDefinitionBlockId(WS, related.seedKey)))!
+    await sharedDb.db.execute('DELETE FROM ps_crud')
+    repo.startSyncObserver()
+
+    const list = repo.query['backlinks.forBlock'](args)
+    const unsubscribe = list.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(list.peek()).toEqual([OWNER]))
+      // A seed definition is code-owned locally; a deletion can still sync in.
+      await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
+        blockToSyncedRowParams({...definition, deleted: true, updatedAt: definition.updatedAt + 1}))
+      await repo.flushSyncObserver()
+      await vi.waitFor(() => expect(list.peek()?.toSorted()).toEqual([value!, OWNER].sort()))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('reads value parents only where a value can be hidden', async () => {
+    await repo.tx(async tx => {
+      await tx.setProperty(OWNER, related, TARGET)
+      await tx.create({id: 'notes', workspaceId: WS, parentId: null, orderKey: 'a5', content: 'Notes'})
+      await tx.create({id: 'prose', workspaceId: WS, parentId: 'notes', orderKey: 'a0', content: `See ${targetRef}`})
+    }, scope)
+    await repo.awaitProcessors()
+    const field = await fieldFor(related.seedKey)
+    const batcher = new BacklinkSourceBatcher(sharedDb.db)
+    const [mentionEdges, fieldEdges] = await Promise.all([
+      batcher.request(WS, TARGET, 'ids', {sql: '1', params: []}),
+      batcher.request(WS, TARGET, 'ids', {sql: 'br.source_field = ?', params: [related.name]}),
+    ])
+    expect(mentionEdges).toEqual({answer: ['prose', OWNER], valueParents: [field]})
+    expect(fieldEdges).toEqual({answer: [OWNER], valueParents: []})
+  })
+
+  it('reports many value parents past the cap, reading one past it', async () => {
+    await repo.tx(async tx => {
+      for (const [i, owner] of [OWNER, 'second-owner', 'third-owner'].entries()) {
+        if (owner !== OWNER) await tx.create({id: owner, workspaceId: WS, parentId: null, orderKey: `b${i}`, content: owner})
+        await tx.setProperty(owner, related, TARGET)
+      }
+    }, scope)
+    await repo.awaitProcessors()
+    const rowsRead: number[] = []
+    const db = {
+      get: sharedDb.db.get.bind(sharedDb.db),
+      getOptional: sharedDb.db.getOptional.bind(sharedDb.db),
+      getAll: async <T>(sql: string, params?: unknown[]): Promise<T[]> => {
+        const rows = await sharedDb.db.getAll<T>(sql, params)
+        rowsRead.push(rows.length)
+        return rows
+      },
+    }
+    const request = (maxValueParents: number) => new BacklinkSourceBatcher(db, undefined, maxValueParents)
+      .request(WS, TARGET, 'count', {sql: '1', params: []})
+
+    expect((await request(3)).valueParents).toHaveLength(3)
+    expect(await request(1)).toEqual({answer: 3, valueParents: 'many'})
+    // The count row and two of the three parents.
+    expect(rowsRead).toEqual([4, 3])
+  })
+
+  it('re-resolves a target past the cap when any field row changes', async () => {
+    const owners = keysBetween(null, null, 101).map((orderKey, i) => ({id: `owner-${i}`, orderKey}))
+    const definition = propertyDefinitionBlockId(WS, related.seedKey)
+    await repo.tx(async tx => {
+      await tx.setProperty(OWNER, related, TARGET)
+      for (const {id, orderKey} of owners) {
+        await tx.create({id, workspaceId: WS, parentId: OTHER_TARGET, orderKey, content: id})
+        await tx.setProperty(id, related, TARGET)
+      }
+      await tx.createMany([
+        {id: 'second-field', workspaceId: WS, parentId: OWNER, orderKey: 'zz', content: `::((${definition}))`},
+        {id: 'second-value', workspaceId: WS, parentId: 'second-field', orderKey: 'a0', content: targetRef},
+      ])
+    }, scope)
+    await repo.awaitProcessors()
+
+    const count = repo.query['backlinks.countForBlock'](args)
+    const unsubscribe = count.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(count.peek()).toBe(owners.length + 1))
+      await repo.tx(tx => tx.delete('second-field'), scope)
+      await vi.waitFor(() => expect(count.peek()).toBe(owners.length + 2))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('leaves a target alone when a field row under another target changes', async () => {
+    await repo.tx(async tx => {
+      await tx.setProperty(OWNER, related, TARGET)
+      await tx.create({id: 'other-owner', workspaceId: WS, parentId: null, orderKey: 'a5', content: 'Other owner'})
+      await tx.setProperty('other-owner', related, OTHER_TARGET)
+    }, scope)
+    await repo.awaitProcessors()
+    // Raw read: a mounted children handle would count in the invalidation counter.
+    const {id: otherField} = await sharedDb.db.get<{id: string}>(
+      'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1', ['other-owner'])
+
+    const count = repo.query['backlinks.countForBlock'](args)
+    const unsubscribe = count.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(count.peek()).toBe(1))
+      // The counter, not a subscriber: a needless re-resolve to the same count
+      // is deduped before it reaches one.
+      const before = repo.handleStore.metrics.loaderInvalidations
+      await repo.tx(tx => tx.delete(otherField), scope)
+      await repo.awaitProcessors()
+      expect(await sharedDb.db.get<{deleted: number}>('SELECT deleted FROM blocks WHERE id = ?', [otherField]))
+        .toEqual({deleted: 1})
+      expect(repo.handleStore.metrics.loaderInvalidations).toBe(before)
+
+      // Liveness: the field row the target's value sits under still reaches it.
+      const {id: ownField} = await sharedDb.db.get<{id: string}>(
+        'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1', [OWNER])
+      await repo.tx(tx => tx.delete(ownField), scope)
+      expect(repo.handleStore.metrics.loaderInvalidations).toBeGreaterThan(before)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+
+  it('leaves other targets’ handles alone when a field row is created', async () => {
     const count = repo.query['backlinks.countForBlock'](args)
     const fired: number[] = []
     const unsubscribe = count.subscribe(value => { fired.push(value) })
