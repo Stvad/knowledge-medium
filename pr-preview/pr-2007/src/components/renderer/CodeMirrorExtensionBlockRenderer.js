@@ -1,1 +1,1 @@
-export{MV as CodeMirrorExtensionBlockRenderer,NV as ExtensionEditor}from"../../../chunks/app-CcHoVsMb.js";
+export{MV as CodeMirrorExtensionBlockRenderer,NV as ExtensionEditor}from"../../../chunks/app-BsXkVpCh.js";

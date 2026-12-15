@@ -1,1 +1,1 @@
-export{JB as insertDrawnBlock}from"../../chunks/app-CcHoVsMb.js";
+export{JB as insertDrawnBlock}from"../../chunks/app-BsXkVpCh.js";

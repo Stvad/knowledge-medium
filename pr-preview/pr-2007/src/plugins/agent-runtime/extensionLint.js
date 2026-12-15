@@ -1,1 +1,1 @@
-export{Zv as lintExtensionSource}from"../../../chunks/app-CcHoVsMb.js";
+export{Zv as lintExtensionSource}from"../../../chunks/app-BsXkVpCh.js";
