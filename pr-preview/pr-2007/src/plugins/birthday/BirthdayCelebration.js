@@ -1,1 +1,1 @@
-export{cr as BirthdayCelebration}from"../../../chunks/app-RqKJC6IP.js";
+export{cr as BirthdayCelebration}from"../../../chunks/app-CX48cHAq.js";

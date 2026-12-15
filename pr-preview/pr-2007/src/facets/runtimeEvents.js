@@ -1,1 +1,1 @@
-export{KX as appRuntimeUpdateEvent,qX as refreshAppRuntime}from"../../chunks/app-RqKJC6IP.js";
+export{KX as appRuntimeUpdateEvent,qX as refreshAppRuntime}from"../../chunks/app-CX48cHAq.js";

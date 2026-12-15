@@ -1,1 +1,1 @@
-export{ti as perfMonitorPlugin}from"../../../chunks/app-RqKJC6IP.js";
+export{ti as perfMonitorPlugin}from"../../../chunks/app-CX48cHAq.js";

@@ -1,1 +1,1 @@
-export{gu as parsePropertiesJson}from"../../../chunks/app-RqKJC6IP.js";
+export{gu as parsePropertiesJson}from"../../../chunks/app-CX48cHAq.js";

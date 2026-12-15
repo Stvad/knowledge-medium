@@ -1,1 +1,1 @@
-export{gM as BlockCrumbs}from"../../chunks/app-RqKJC6IP.js";
+export{gM as BlockCrumbs}from"../../chunks/app-CX48cHAq.js";
