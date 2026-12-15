@@ -1,1 +1,1 @@
-export{ip as BlockTagsConfigEditor}from"../../../chunks/app-DxixWbD1.js";
+export{ip as BlockTagsConfigEditor}from"../../../chunks/app-3sXvUS4J.js";

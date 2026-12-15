@@ -1,1 +1,1 @@
-export{WX as adoptOrCreatePropertySchema}from"../../chunks/app-DxixWbD1.js";
+export{WX as adoptOrCreatePropertySchema}from"../../chunks/app-3sXvUS4J.js";
