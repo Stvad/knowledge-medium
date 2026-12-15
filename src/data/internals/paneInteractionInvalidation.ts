@@ -32,7 +32,7 @@ export const PANE_INTERACTION_PROPERTY_NAMES: ReadonlySet<string> = new Set([
 ])
 
 /** Bumped by every write, so no reader of the arrangement reads them. */
-const WRITE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updatedAt', 'userUpdatedAt', 'updatedBy'])
+const WRITE_STAMP_COLUMNS: ReadonlySet<string> = new Set(['updatedAt', 'userUpdatedAt'])
 
 const sameEncoded = (a: unknown, b: unknown): boolean =>
   a === b || (a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b))
