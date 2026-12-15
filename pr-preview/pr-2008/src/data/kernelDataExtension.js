@@ -1,0 +1,1 @@
+export{bnt as kernelDataExtension}from"../../chunks/app-DXPM-Tyc.js";

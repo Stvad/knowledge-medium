@@ -1,0 +1,1 @@
+export{ZZ as omnilinerNamespace}from"../../chunks/app-DXPM-Tyc.js";

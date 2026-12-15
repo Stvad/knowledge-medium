@@ -1,0 +1,1 @@
+export{Fvt as definePostCommitProcessor}from"../../../chunks/app-DXPM-Tyc.js";

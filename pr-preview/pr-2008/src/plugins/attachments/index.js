@@ -1,0 +1,1 @@
+export{gw as attachmentsPlugin}from"../../../chunks/app-DXPM-Tyc.js";
