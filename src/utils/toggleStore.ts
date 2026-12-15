@@ -54,23 +54,34 @@ export const createToggleStore = (label?: string): ToggleStore => {
 export interface KeyedToggleSet {
   /** Reactive: is `key` on? */
   useHas(key: string): boolean
+  /** Reactive: every key that is on. */
+  useKeys(): ReadonlySet<string>
+  has(key: string): boolean
   toggle(key: string): void
   add(key: string): void
+  delete(key: string): void
 }
 
 export const createKeyedToggleSet = (label?: string): KeyedToggleSet => {
-  const keys = new Set<string>()
+  // Replaced, never mutated, so a snapshot of it stays what it was.
+  let keys: ReadonlySet<string> = new Set()
   const subscribers = new CallbackSet(label)
   const subscribe = (callback: () => void): (() => void) => subscribers.add(callback)
+  const replace = (next: ReadonlySet<string>): void => {
+    keys = next
+    subscribers.notify()
+  }
+  const without = (key: string): Set<string> => {
+    const next = new Set(keys)
+    next.delete(key)
+    return next
+  }
   return {
     useHas: key => useSyncExternalStore(subscribe, () => keys.has(key)),
-    toggle: key => {
-      if (!keys.delete(key)) keys.add(key)
-      subscribers.notify()
-    },
-    add: key => {
-      keys.add(key)
-      subscribers.notify()
-    },
+    useKeys: () => useSyncExternalStore(subscribe, () => keys),
+    has: key => keys.has(key),
+    toggle: key => replace(keys.has(key) ? without(key) : new Set(keys).add(key)),
+    add: key => replace(new Set(keys).add(key)),
+    delete: key => replace(without(key)),
   }
 }

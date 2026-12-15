@@ -19,7 +19,6 @@ import { actionContextsFacet, blockRenderersFacet } from '@/extensions/core'
 import { defaultActionContextConfigs } from '@/shortcuts/defaultContexts'
 import { BlockProperties } from './BlockProperties'
 import { degradedFallbackSchema } from './propertyEditors/defaults'
-import { requestPropertyCreate } from '@/utils/propertyNavigation'
 import { buildAppHash } from '@/utils/routing'
 import { kernelPropertyUiExtension } from './propertyEditors/typesPropertyUi'
 import { kernelValuePresetsExtension } from './propertyEditors/kernelValuePresets'
@@ -643,7 +642,7 @@ describe('BlockProperties component', () => {
     )
 
     await act(async () => {
-      requestPropertyCreate({blockId: block.id})
+      fireEvent.click(screen.getByTitle('Add field'))
     })
     const fieldInput = screen.getByPlaceholderText('Field')
     await act(async () => {
@@ -677,7 +676,7 @@ describe('BlockProperties component', () => {
     })
   })
 
-  it('opens property creation from a Tana-style request and tabs into the value row', async () => {
+  it('opens property creation from the Field button and tabs into the value row', async () => {
     const block = repo.block('block-1')
 
     render(
@@ -689,7 +688,7 @@ describe('BlockProperties component', () => {
     )
 
     await act(async () => {
-      requestPropertyCreate({blockId: block.id})
+      fireEvent.click(screen.getByTitle('Add field'))
     })
 
     const fieldInput = screen.getByPlaceholderText('Field')

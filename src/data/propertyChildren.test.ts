@@ -5009,6 +5009,35 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
     })
 
+    it('a write that removes no row still folds a member the cell never saw', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      await insertRaw([{id: 'arrived', parentId: field.id, content: 'arrived'}])
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['a', 'arrived'])
+      expect((await bagOf('p')).tags).toEqual(['a', 'arrived'])
+    })
+
+    it('emptying a list whose held member was edited by a peer folds the edited row', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      const [member] = (await childrenRows(field.id)).filter(row => row.deleted === 0)
+      // A peer's content edit, arriving without the owner's cell.
+      await sharedDb.db.writeTransaction(tx => tx.execute(
+        'UPDATE blocks SET content = ?, updated_at = updated_at + 1 WHERE id = ?', ['edited', member!.id]))
+
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, []), {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['edited'])
+      expect((await bagOf('p')).tags).toEqual(['edited'])
+    })
+
     it('an unseen copy of a member the cell holds once is not folded away', async () => {
       const repo = await setupWithLists()
       await createBlock(repo, 'p')
@@ -5196,6 +5225,25 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect((await liveFieldRowsFor(TAGS_FIELD_ID)(keep!.id)).map(row => row.id)).toEqual([keepField!.id])
       expect(await memberContents(keep!.id, TAGS_FIELD_ID)).toEqual(['x', 'y'])
       expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['x', 'y'])
+    })
+
+    it('a same-tx cell write on the survivor does not drop a property the fold moved in', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'a']),
+        {scope: ChangeScope.BlockDefault})
+      const [keep, fold] = await memberRows('p', TAGS_FIELD_ID)
+      await repo.tx(tx => tx.setProperty(fold!.id, tagsSchema, ['y']), {scope: ChangeScope.BlockDefault})
+
+      await repo.tx(async tx => {
+        await tx.setProperty('p', tagsSchema, ['a'])
+        const survivor = (await tx.get(keep!.id))!
+        expect(survivor.properties[tagsSchema.name]).toBeUndefined()
+        await tx.update(keep!.id, {properties: {...survivor.properties, [tagsSchema.name]: ['z']}})
+      }, {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents(keep!.id, TAGS_FIELD_ID)).toEqual(['y', 'z'])
+      expect((await bagOf(keep!.id))[tagsSchema.name]).toEqual(['y', 'z'])
     })
 
     it('folding a member that owns two field rows for one property leaves the survivor one', async () => {

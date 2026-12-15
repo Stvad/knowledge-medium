@@ -244,7 +244,7 @@ export async function commitSelectionRange(
     if (clearEditing) {
       await tx.setProperty(uiStateBlock.id, isEditingProp, false)
     }
-  }, {scope: ChangeScope.UiState, description})
+  }, {scope: ChangeScope.UiEphemeral, description})
   return true
 }
 
