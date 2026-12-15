@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ChangeScope, seedProperty } from '@/data/api'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { definitionSeedsFacet } from '@/data/facets'
+import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams } from '@/data/blockSchema'
 import { aliasesProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -261,4 +262,56 @@ describe('property value backlinks', () => {
       }
     },
   )
+})
+
+// ~1.1-1.4s per test measured at load average 18.
+describe('presentation invalidation when a field row is created', {timeout: 20_000}, () => {
+  it('leaves other targets’ handles alone when a local tx creates a field row', async () => {
+    const count = repo.query['backlinks.countForBlock'](args)
+    const fired: number[] = []
+    const unsubscribe = count.subscribe(value => { fired.push(value) })
+    try {
+      await vi.waitFor(() => expect(fired).toEqual([0]))
+      // The counter, not `fired`: a needless re-resolve to the same count is
+      // deduped before it reaches a subscriber.
+      const before = repo.handleStore.metrics.loaderInvalidations
+      await repo.tx(tx => tx.setProperty(OWNER, related, OTHER_TARGET), scope)
+      await repo.awaitProcessors()
+      expect((await repo.load(await fieldFor(related.seedKey)))?.isFieldForm).toBe(true)
+      expect(repo.handleStore.metrics.loaderInvalidations).toBe(before)
+
+      // Liveness: a field row whose value names the target still reaches it.
+      await repo.tx(tx => tx.setProperty(OWNER, members, [TARGET]), scope)
+      await vi.waitFor(() => expect(fired).toEqual([0, 1]))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('re-resolves when a synced field row lands after its value', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)
+    await repo.awaitProcessors()
+    const field = (await repo.load(await fieldFor(related.seedKey)))!
+    const [value] = await childIds(field.id)
+    // A workspace drain applies rows in id order, so the value can land in an
+    // earlier window than its field row.
+    await sharedDb.db.writeTransaction(async tx => {
+      await tx.execute('DELETE FROM blocks WHERE id = ?', [field.id])
+      await tx.execute('DELETE FROM ps_crud')
+    })
+    repo.startSyncObserver()
+
+    const list = repo.query['backlinks.forBlock'](args)
+    const unsubscribe = list.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(list.peek()?.toSorted()).toEqual([value!, OWNER].sort()))
+      await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
+        blockToSyncedRowParams({...field, updatedAt: field.updatedAt + 1}))
+      await repo.flushSyncObserver()
+      expect((await repo.load(field.id))?.isFieldForm).toBe(true)
+      await vi.waitFor(() => expect(list.peek()).toEqual([OWNER]))
+    } finally {
+      unsubscribe()
+    }
+  })
 })
