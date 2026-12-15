@@ -18,7 +18,7 @@ import { decodeRowProperty, safeDecodeRowProperty } from './rowProperty'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 import { propertyDisplayDefaultProp, propertyDisplayProp } from './propertyDisplayMode'
 
-// ──── UI-state schemas (changeScope: UiState) ────
+// ──── UI-state schemas (changeScope: UiState or UiEphemeral) ────
 
 export const showPropertiesProp = seedProperty({
   seedKey: 'system:kernel-data/property/show-properties',
@@ -34,7 +34,7 @@ export const isEditingProp = seedProperty({
   revision: 1,
   name: 'isEditing',
   preset: 'boolean',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -59,7 +59,7 @@ export const focusedBlockLocationProp = seedProperty<FocusedBlockLocation | unde
   revision: 1,
   name: 'focusedBlockLocation',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -76,7 +76,7 @@ export const scrollTopProp = seedProperty({
   revision: 1,
   name: 'scrollTop',
   preset: 'optional-number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
 })
 
 /** Per-panel view mode, persisted on the panel row. The layout URL
@@ -190,7 +190,7 @@ export const editorSelection = seedProperty<EditorSelectionState | undefined>({
   revision: 1,
   name: 'editorSelection',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -199,7 +199,7 @@ export const editorFocusRequestProp = seedProperty({
   revision: 1,
   name: 'editorFocusRequest',
   preset: 'number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -214,7 +214,7 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   name: 'blockSelectionState',
   preset: 'json',
   defaultValue: {selectedBlockIds: [], anchorBlockId: null},
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -345,7 +345,9 @@ export const propertyChangeScopeProp = seedProperty({
   preset: 'strict-enum',
   config: {options: [
     {value: ChangeScope.BlockDefault, label: 'Block default'},
+    // A UI-state scope also keeps the property's rows out of search (clientSchema.ts).
     {value: ChangeScope.UiState, label: 'UI state'},
+    {value: ChangeScope.UiEphemeral, label: 'UI state, no history'},
     {value: ChangeScope.UserPrefs, label: 'User preferences'},
     {value: ChangeScope.Automation, label: 'Automation'},
     {value: ChangeScope.References, label: 'References'},
@@ -822,7 +824,7 @@ export const focusBlock = async (
     if (next.selection) await tx.setProperty(uiStateBlock.id, editorSelection, next.selection)
     await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, next.location)
     await tx.setProperty(uiStateBlock.id, isEditingProp, next.editing)
-  }, {scope: ChangeScope.UiState, description: 'focus block'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'focus block'})
     // A tx refused before it began must not leave every later request joining it.
     .finally(release)
   write.requestedAt = repo.writesRequested
@@ -848,7 +850,7 @@ export const storeEditorSelectionIfFocused = async (
     const location = focusedBlockLocationFromProperties((await tx.get(uiStateBlock.id))?.properties)
     if (!isLocationOfBlock(location, selection.blockId, renderScopeId)) return
     await tx.setProperty(uiStateBlock.id, editorSelection, selection)
-  }, {scope: ChangeScope.UiState, description: 'store editor selection'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'store editor selection'})
 }
 
 /** Exit edit mode on behalf of `blockId` — but only if that block still
@@ -882,7 +884,7 @@ export const exitEditModeForBlock = async (
     if (location && location.blockId !== blockId) return
     if (location && renderScopeId !== undefined && location.renderScopeId !== renderScopeId) return
     await tx.setProperty(uiStateBlock.id, isEditingProp, false)
-  }, {scope: ChangeScope.UiState, description: 'exit edit mode'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'exit edit mode'})
 }
 
 export const requestEditorFocus = (uiStateBlock: Block): void => {

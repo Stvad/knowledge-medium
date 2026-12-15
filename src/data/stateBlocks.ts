@@ -87,11 +87,11 @@ export const requireWorkspaceId = (repo: Repo, caller: string): string => {
 
 export const requireSchemaScope = <T>(
   schema: PropertySchema<T>,
-  scope: ChangeScope,
+  scopes: readonly ChangeScope[],
   caller: string,
 ): PropertySchema<T> => {
-  if (schema.changeScope !== scope) {
-    throw new Error(`${caller} expected ${scope} property ${schema.name}, got ${schema.changeScope}`)
+  if (!scopes.includes(schema.changeScope)) {
+    throw new Error(`${caller} expected a ${scopes.join(' or ')} property ${schema.name}, got ${schema.changeScope}`)
   }
   return schema
 }
