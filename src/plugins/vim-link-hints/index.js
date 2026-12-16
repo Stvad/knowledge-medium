@@ -1,1 +1,1 @@
-export{_D as vimLinkHintsPlugin}from"../../../chunks/app-3sXvUS4J.js";
+export{_D as vimLinkHintsPlugin}from"../../../chunks/app-Cbryvx2t.js";

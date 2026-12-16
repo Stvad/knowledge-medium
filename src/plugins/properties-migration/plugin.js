@@ -1,1 +1,1 @@
-export{Uc as propertiesMigrationPlugin}from"../../../chunks/app-3sXvUS4J.js";
+export{Uc as propertiesMigrationPlugin}from"../../../chunks/app-Cbryvx2t.js";

@@ -1,1 +1,1 @@
-export{R8 as aliasDataExtension}from"../../../chunks/app-3sXvUS4J.js";
+export{R8 as aliasDataExtension}from"../../../chunks/app-Cbryvx2t.js";
