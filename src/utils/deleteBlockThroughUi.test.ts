@@ -18,6 +18,7 @@ import {
 import { __resetDialogsForTests, getDialogQueue, subscribeDialogs } from '@/utils/dialogs'
 import * as viewTransition from '@/utils/viewTransition'
 import { waitFor } from '@/test/waitFor'
+import { registerPendingContentFlush } from '@/data/pendingEditorContent'
 
 const WS = 'ws-1'
 
@@ -397,5 +398,26 @@ describe('bulk-delete confirmation', () => {
     await deleteBlocksThroughUi([repo.block('parent'), repo.block('child')])
 
     expect(order).toEqual(['child', 'parent'])
+  })
+})
+
+describe('an editor holding unsaved text for the deleted block', () => {
+  it('saves the text before the delete, so undoing the delete brings it back', async () => {
+    await repo.tx(async tx => {
+      await tx.create({id: 'edited', workspaceId: WS, parentId: 'root', orderKey: 'a0', content: 'stored'})
+    }, {scope: ChangeScope.BlockDefault})
+    repo.setActiveWorkspaceId(WS)
+    const stop = registerPendingContentFlush(() => {
+      void repo.mutate.setContent({id: 'edited', content: 'stored typed'})
+    })
+    try {
+      expect(await deleteBlockThroughUi(repo.block('edited'))).toBe(true)
+    } finally {
+      stop()
+    }
+    expect(await isBlockDeleted(repo, 'edited')).toBe(true)
+    expect(await repo.undo()).toBe(true)
+    expect(await isBlockDeleted(repo, 'edited')).toBe(false)
+    expect((await repo.block('edited').load())?.content).toBe('stored typed')
   })
 })

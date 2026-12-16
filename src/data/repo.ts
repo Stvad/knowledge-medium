@@ -5,6 +5,7 @@
  */
 
 import { v4 as uuidv4 } from 'uuid'
+import { flushPendingEditorContent } from './pendingEditorContent'
 import type { FacetRuntime, Facet, WorkspaceRuntimeContributionOptions } from '@/facets/facet'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import type {
@@ -2082,6 +2083,10 @@ export class Repo {
     scope: ChangeScope,
   ): Promise<boolean> {
     if (this.client.activeWorkspaceId === null) return false
+    // Typing still in an editor's debounce becomes the entry undone first,
+    // rather than a write landing after the replay, over it or on a block the
+    // replay deletes.
+    flushPendingEditorContent()
     // Captured now so a workspace switch mid-replay cannot redirect the stack
     // motion to another workspace's manager (#186).
     const manager = this.undoManager
