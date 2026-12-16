@@ -89,10 +89,10 @@ import { DerivedIdNamespaceUnavailableError } from '@/data/workspaceIdNamespace'
 import { hasSourceContent } from '@/data/blockTypes'
 import { WorkspaceKeyUnavailableError } from '@/sync/keys/openWorkspaceKeys'
 import { readIsChildBackedWorkspace } from '@/data/workspaceSchema'
+import { appendDerivedAliasClaims } from '@/data/aliasClaim'
 import { deleteSubtreeInTx } from '@/data/subtreeDelete'
 import {
   dailyNoteBlockId,
-  claimDailyNoteAliases,
   ensureDailyNoteTarget,
 } from '@/plugins/daily-notes/dailyNotes.js'
 import { parseLiteralDailyPageTitle } from '@/utils/relativeDate.js'
@@ -404,7 +404,7 @@ const applySourcePlan = async (
     for (const alias of aliases) {
       retarget(dailyNoteBlockId(plan.workspaceId, iso), ensured.id, alias)
     }
-    await claimDailyNoteAliases(tx, ensured.id, aliases.filter(alias => alias !== iso))
+    await appendDerivedAliasClaims(tx, ensured.id, aliases.filter(alias => alias !== iso))
   }
   if (plan.stampDateLink && current.referenceTargetId == null) {
     tx.emitEvent(PROPERTY_VALUES_RESOLVED_EVENT, {workspaceId: plan.workspaceId, valueIds: [current.id]}, plan.workspaceId)
