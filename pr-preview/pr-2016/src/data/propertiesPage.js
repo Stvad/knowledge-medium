@@ -1,1 +1,0 @@
-export{Kpt as getOrCreatePropertiesPage,qpt as propertiesPageBlockId,Jpt as propertiesPageSpec}from"../../chunks/app-Cnw2DQE8.js";

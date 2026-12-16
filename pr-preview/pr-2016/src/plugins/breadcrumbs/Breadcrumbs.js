@@ -1,1 +1,0 @@
-export{pk as Breadcrumbs}from"../../../chunks/app-Cnw2DQE8.js";
