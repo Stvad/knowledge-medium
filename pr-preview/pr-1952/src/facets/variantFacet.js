@@ -1,1 +1,0 @@
-export{FG as defineVariant,IG as defineVariantFacet}from"../../chunks/app-BWG2ywSQ.js";

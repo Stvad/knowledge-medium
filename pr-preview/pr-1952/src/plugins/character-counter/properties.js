@@ -1,1 +1,0 @@
-export{c6 as RAW_CHARACTER_COUNT_PROFILE_ID,l6 as WORDS_COUNT_PROFILE_ID,u6 as charExcludeProp,d6 as charLimitProp,f6 as charProfileProp,p6 as charScopeProp}from"../../../chunks/app-BWG2ywSQ.js";

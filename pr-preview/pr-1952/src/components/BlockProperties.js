@@ -1,1 +1,0 @@
-export{nK as BlockProperties}from"../../chunks/app-BWG2ywSQ.js";

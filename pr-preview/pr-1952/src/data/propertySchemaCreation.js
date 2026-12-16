@@ -1,1 +1,0 @@
-export{YX as adoptOrCreatePropertySchema}from"../../chunks/app-BWG2ywSQ.js";

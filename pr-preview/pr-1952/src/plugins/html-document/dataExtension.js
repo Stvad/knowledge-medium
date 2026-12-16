@@ -1,1 +1,0 @@
-export{m1 as htmlDocumentDataExtension}from"../../../chunks/app-BWG2ywSQ.js";

@@ -1,1 +1,0 @@
-export{V4 as annotationMarginOpenProp,H4 as annotationMarginShareProp}from"../../../chunks/app-Co9t9bNx.js";

@@ -1,1 +1,0 @@
-export{Nyt as CHANGE_SCOPE_POLICIES,Pyt as ChangeScope,Fyt as UI_STATE_SCOPES,Iyt as isChangeScope,Lyt as isUiStateScope,Ryt as policyForScope,zyt as scopeAllowedInReadOnly,Byt as scopeIsUndoable,Vyt as scopePoliciesEquivalent,Hyt as scopeUploadsToServer,Uyt as sourceForScope}from"../../../chunks/app-BWG2ywSQ.js";

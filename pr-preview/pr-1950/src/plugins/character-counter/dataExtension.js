@@ -1,1 +1,0 @@
-export{P3 as characterCounterDataExtension}from"../../../chunks/app-Co9t9bNx.js";
