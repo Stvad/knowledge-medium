@@ -12,9 +12,9 @@
  * the ratio of index size to cache decides the miss rate.
  *
  * Flags: --records N, --window N (default 20000, the bulk window), --cache-kb N
- * (total), --writer-share F (of the total; default 0.5, production's even
- * split), --mode e2ee|none, --sequential-ids (default: scattered, as real UUIDs
- * are), --bulk-load, --drop-index a,b (--recreate: build them again after the
+ * (total), --writer-share F (of the total; default production's,
+ * `WRITER_PAGE_CACHE_SHARE`), --mode e2ee|none, --sequential-ids (default:
+ * scattered, as real UUIDs are), --bulk-load, --drop-index a,b (--recreate: build them again after the
  * pass, counted in it), --top N (statements printed), --keep (leave the
  * database for ad-hoc probing), --dbstat (pages per b-tree afterwards), --json.
  */
@@ -24,6 +24,7 @@ import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {initializeClientDatabase} from '@/data/internals/initializeClientDatabase'
 import {POWERSYNC_STUB_TABLES_SQL} from '@/data/test/powerSyncStubTables'
+import {pageCacheKb, WRITER_PAGE_CACHE_SHARE} from '@/data/pageCacheBudget'
 import {makeMaterializeFixture} from './materialize-fixture'
 import {
   makeMaterializeWireRows, runMaterializePass, stageMaterializeRows, validateMaterializeDb,
@@ -39,7 +40,7 @@ const {values: flags} = parseArgs({
     records: {type: 'string', default: '150000'},
     window: {type: 'string', default: '20000'},
     'cache-kb': {type: 'string', default: '32000'},
-    'writer-share': {type: 'string', default: '0.5'},
+    'writer-share': {type: 'string', default: String(WRITER_PAGE_CACHE_SHARE)},
     mode: {type: 'string', default: 'e2ee'},
     'sequential-ids': {type: 'boolean', default: false},
     'bulk-load': {type: 'boolean', default: false},
@@ -76,8 +77,7 @@ const summarize = (ledger: PageLedger) => {
 const main = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'materialize-page-reads-'))
   const path = join(dir, 'probe.db')
-  const writerKb = Math.floor(totalCacheKb * writerShare)
-  const readerKb = totalCacheKb - writerKb
+  const {writer: writerKb, reader: readerKb} = pageCacheKb(1, totalCacheKb, writerShare)
   try {
     // Build and stage with a generous cache, then reopen cold at the cap.
     const setup = openProbeDb(path, 256_000)

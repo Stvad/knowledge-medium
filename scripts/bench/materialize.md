@@ -373,8 +373,9 @@ of the same code, so two variants compare by their counts, whatever else the
 machine is doing.
 
 The cache is scaled with the fixture: production gives about 1.2M rows 256 MB,
-so 150k rows get 32 MB and 600k get 128 MB, split evenly as production splits
-it. The finished file is about ten times the cache. Flags are listed in the file
+so 150k rows get 32 MB and 600k get 128 MB, split as `src/data/pageCacheBudget.ts`
+splits it (`--writer-share` overrides). The table below predates the 3/4 split
+and ran with the even one, except its last row. The finished file is about ten times the cache. Flags are listed in the file
 header.
 
 How these counts relate to #1771's device figure of about 35 reads and 12 writes
@@ -433,6 +434,16 @@ anything else commits: SQLite discards a connection's whole page cache when
 another connection has changed the file, whatever it changed (measured with the
 same extension, native SQLite, in both rollback and WAL modes; that Chromium's
 VFS behaves the same is reasoned from SQLite's pager, not measured). During a
-drain the writer commits every window, so the reader's half of the budget holds
+drain the writer commits every window, so the reader's half of the budget held
 about one window's reads and nothing across windows. Moving budget to the
 writer saves the most reads of the two levers; in total page I/O they are even.
+
+Production now gives the writer 3/4 of the budget all the time, not only during
+a bulk load (#1946). An idle pool hands a read to the reader (measured with
+PowerSync's own pool primitives: 20 reads of 20), so the UI's reads now get a
+quarter of the budget where they had half. That costs only while nothing
+commits: any commit empties the reader's cache, whatever its size (reasoned,
+not measured). A split switched on for a
+load and back off after it would leave the writer's WebAssembly heap at its
+grown size, since such a heap never shrinks, while the reader grew back to half:
+more than the budget in all (reasoned, not measured on a device).
