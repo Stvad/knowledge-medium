@@ -1,1 +1,0 @@
-export{rP as editorAutocompleteExtension}from"../../chunks/app-Cmi9FUTM.js";

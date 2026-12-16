@@ -1,1 +1,0 @@
-export{Hk as dailyDateWikilinkDecorator}from"../../../chunks/app-Cmi9FUTM.js";

@@ -1,1 +1,0 @@
-export{eq as staticDataExtensions}from"../../chunks/app-Cmi9FUTM.js";

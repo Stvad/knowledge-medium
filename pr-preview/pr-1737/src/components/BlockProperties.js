@@ -1,1 +1,0 @@
-export{eV as BlockProperties}from"../../chunks/app-Cmi9FUTM.js";

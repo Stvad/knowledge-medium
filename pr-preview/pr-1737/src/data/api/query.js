@@ -1,1 +1,0 @@
-export{tut as defineQuery}from"../../../chunks/app-Cmi9FUTM.js";

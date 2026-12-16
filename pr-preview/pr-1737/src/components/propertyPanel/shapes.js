@@ -1,1 +1,0 @@
-export{YG as propertyShapeLabel}from"../../../chunks/app-Cmi9FUTM.js";

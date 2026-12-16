@@ -1,1 +1,0 @@
-export{Cm as contributorsPlugin}from"../../../chunks/app-Cmi9FUTM.js";

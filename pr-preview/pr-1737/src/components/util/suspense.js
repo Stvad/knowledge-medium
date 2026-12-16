@@ -1,1 +1,0 @@
-export{MK as SuspenseFallback}from"../../../chunks/app-Cmi9FUTM.js";

@@ -1,1 +1,0 @@
-export{Jt as staticAppExtensions}from"../../chunks/app-Cmi9FUTM.js";

@@ -1,1 +1,0 @@
-export{HL as useIsMobile,UL as usePointerCoarse}from"../../chunks/app-Cmi9FUTM.js";

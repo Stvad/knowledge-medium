@@ -1,1 +1,0 @@
-export{BF as LazyBlockComponent}from"../../chunks/app-Cmi9FUTM.js";

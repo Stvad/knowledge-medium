@@ -1,1 +1,0 @@
-export{aot as deriveWorkspaceIdNamespace}from"../../../chunks/app-Cmi9FUTM.js";
