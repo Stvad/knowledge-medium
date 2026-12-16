@@ -1,0 +1,1 @@
+export{UX as propertyShapeLabel}from"../../../chunks/app-Cnw2DQE8.js";

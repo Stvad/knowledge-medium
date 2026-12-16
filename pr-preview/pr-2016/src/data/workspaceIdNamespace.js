@@ -1,0 +1,1 @@
+export{Zpt as DerivedIdNamespaceUnavailableError,Qpt as derivedIdNamespaceInTx,$pt as resolveDerivedIdNamespace}from"../../chunks/app-Cnw2DQE8.js";

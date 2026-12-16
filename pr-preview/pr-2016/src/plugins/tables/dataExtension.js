@@ -1,0 +1,1 @@
+export{zQ as tablesDataExtension}from"../../../chunks/app-Cnw2DQE8.js";
