@@ -1,1 +1,1 @@
-export{Srt as assertAliasClaimable,Crt as claimedAliases}from"../../chunks/app-Cbryvx2t.js";
+export{Drt as assertAliasClaimable,Ort as claimedAliases}from"../../chunks/app-DRyGLMes.js";

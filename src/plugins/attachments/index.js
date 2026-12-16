@@ -1,1 +1,1 @@
-export{gw as attachmentsPlugin}from"../../../chunks/app-Cbryvx2t.js";
+export{gw as attachmentsPlugin}from"../../../chunks/app-DRyGLMes.js";

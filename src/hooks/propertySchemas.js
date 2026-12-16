@@ -1,1 +1,1 @@
-export{zX as usePropertySchemas}from"../../chunks/app-Cbryvx2t.js";
+export{WX as usePropertySchemas}from"../../chunks/app-DRyGLMes.js";

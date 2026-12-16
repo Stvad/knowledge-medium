@@ -1,1 +1,1 @@
-export{WX as adoptOrCreatePropertySchema}from"../../chunks/app-Cbryvx2t.js";
+export{YX as adoptOrCreatePropertySchema}from"../../chunks/app-DRyGLMes.js";

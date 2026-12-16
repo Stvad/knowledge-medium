@@ -1,1 +1,1 @@
-export{qx as backlinksPlugin}from"../../../chunks/app-Cbryvx2t.js";
+export{qx as backlinksPlugin}from"../../../chunks/app-DRyGLMes.js";

@@ -1,1 +1,1 @@
-export{wrt as KERNEL_PROCESSORS}from"../../../chunks/app-Cbryvx2t.js";
+export{krt as KERNEL_PROCESSORS}from"../../../chunks/app-DRyGLMes.js";

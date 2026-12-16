@@ -1,1 +1,1 @@
-export{oA as CreateWorkspaceDialog}from"../../../chunks/app-Cbryvx2t.js";
+export{oA as CreateWorkspaceDialog}from"../../../chunks/app-DRyGLMes.js";
