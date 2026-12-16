@@ -11,7 +11,11 @@ import { clipLine, oneLine } from './text.ts'
  *    expression (today, 2026-06-18, "next monday") naming its daily note.
  *
  *  Alias before date, so a page literally named "Today" wins over the date —
- *  the same answer `[[Today]]` gives in content. */
+ *  the same answer `[[Today]]` gives in content. Where names are accepted, a
+ *  bare string that is a stored id other than a UUID (only sync or restore
+ *  delivers one) is refused, and is reached as `((id))` / `^id`: read either
+ *  way, a synced row could redirect a ref meant the other way — a planted id
+ *  `Inbox` capturing the page name, or a page name capturing an id. */
 export type BlockRefVia = 'id' | 'alias' | 'date' | 'verbatim'
 
 export type BlockRefResolution =
@@ -95,6 +99,11 @@ const notFound = async (
   return new BlockRefError(`No block matches "${oneLine(ref)}" (tried: id, page name, date).${hint}`)
 }
 
+const bareOddId = (id: string): BlockRefError => new BlockRefError(
+  `"${oneLine(id)}" is a block's id but not a UUID, so it could also read as a name or a date. `
+  + `Pass ((${oneLine(id)})) for that block, or [[${oneLine(id)}]] for a page.`,
+)
+
 /** Resolve an agent-supplied block reference to a block id. See
  *  {@link BlockRefVia} for the accepted forms and their order. */
 export const resolveBlockRef = async (
@@ -107,14 +116,18 @@ export const resolveBlockRef = async (
   const {text, forced} = unwrap(ref)
   if (!text) throw new BlockRefError('A block reference is required.')
 
-  const namesAllowed = accept === 'any' && workspaceId !== null
+  // The workspace names and dates resolve in; null where they are not accepted.
+  const nameWorkspace = accept === 'any' ? workspaceId : null
   if (forced !== 'alias') {
     const idLike = await resolveIdLike(repo, text)
-    if (idLike) return idLike
+    if (idLike) {
+      if (forced === 'id' || nameWorkspace === null || UUID_RE.test(text)) return idLike
+      throw bareOddId(text)
+    }
   }
-  if (namesAllowed && forced !== 'id') {
-    const named = await resolveName(repo, text, workspaceId)
-      ?? (forced === undefined ? resolveDate(text, workspaceId) : null)
+  if (nameWorkspace !== null && forced !== 'id') {
+    const named = await resolveName(repo, text, nameWorkspace)
+      ?? (forced === undefined ? resolveDate(text, nameWorkspace) : null)
     if (named) return named
   }
 

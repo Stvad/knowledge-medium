@@ -30,6 +30,7 @@ import { DATA_MODEL_TOPICS, knownCommandRegistry } from '@knowledge-medium/agent
 const WS = 'ws-1'
 const USER = {id: 'user-1', name: 'Alice'}
 const TOPIC_A = '11111111-1111-4111-8111-111111111111'
+const TARGET = '22222222-2222-4222-8222-222222222222'
 
 interface BacklinkRef {
   id: string
@@ -107,20 +108,20 @@ const deletedById = async (ids: string[]): Promise<Record<string, number>> => {
 
 describe('backlinks command', () => {
   it('hydrates sources and distinguishes wikilinks from property refs', async () => {
-    await create({id: 'target', content: 'Target'})
-    await create({id: 'src-a', content: 'Source A', references: [{id: 'target', alias: 'T'}]})
+    await create({id: TARGET, content: 'Target'})
+    await create({id: 'src-a', content: 'Source A', references: [{id: TARGET, alias: 'T'}]})
     await create({
       id: 'src-b',
       content: 'Source B',
-      references: [{id: 'target', alias: 'target', sourceField: 'reviewer'}],
+      references: [{id: TARGET, alias: 'target', sourceField: 'reviewer'}],
     })
 
     const out = await executeCommand(
-      {commandId: 'bl-1', type: 'backlinks', id: 'target'},
+      {commandId: 'bl-1', type: 'backlinks', id: TARGET},
       context,
     ) as BacklinksResult
 
-    expect(out.target.id).toBe('target')
+    expect(out.target.id).toBe(TARGET)
     expect(out.total).toBe(2)
     expect(out.filter).toBeNull()
 
@@ -132,19 +133,19 @@ describe('backlinks command', () => {
   })
 
   it('an explicit object filter narrows the set', async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await create({id: 'topic', content: 'Topic'})
     await create({
       id: 'src-a',
-      references: [{id: 'target', alias: 'T'}, {id: 'topic', alias: 'Topic'}],
+      references: [{id: TARGET, alias: 'T'}, {id: 'topic', alias: 'Topic'}],
     })
-    await create({id: 'src-b', references: [{id: 'target', alias: 'T'}]})
+    await create({id: 'src-b', references: [{id: TARGET, alias: 'T'}]})
 
     const out = await executeCommand(
       {
         commandId: 'bl-filter',
         type: 'backlinks',
-        id: 'target',
+        id: TARGET,
         filter: {include: [{referencedBy: {id: 'topic'}}]},
       },
       context,
@@ -155,9 +156,9 @@ describe('backlinks command', () => {
   })
 
   it("rejects a malformed filter spec", async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await expect(executeCommand(
-      {commandId: 'bl-bad', type: 'backlinks', id: 'target', filter: 'sideways'},
+      {commandId: 'bl-bad', type: 'backlinks', id: TARGET, filter: 'sideways'},
       context,
     )).rejects.toThrow(/filter must be/)
   })
@@ -165,14 +166,14 @@ describe('backlinks command', () => {
 
 describe('grouped-backlinks command', () => {
   it('groups by a shared ref and links the group page', async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await create({id: TOPIC_A, content: 'Topic A'})
-    await create({id: 'src-a1', references: [{id: 'target', alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
-    await create({id: 'src-a2', references: [{id: 'target', alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
-    await create({id: 'src-b', references: [{id: 'target', alias: 'T'}]})
+    await create({id: 'src-a1', references: [{id: TARGET, alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
+    await create({id: 'src-a2', references: [{id: TARGET, alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
+    await create({id: 'src-b', references: [{id: TARGET, alias: 'T'}]})
 
     const out = await executeCommand(
-      {commandId: 'gb-1', type: 'grouped-backlinks', id: 'target'},
+      {commandId: 'gb-1', type: 'grouped-backlinks', id: TARGET},
       context,
     ) as GroupedResult
 
@@ -185,18 +186,18 @@ describe('grouped-backlinks command', () => {
   })
 
   it('grouping spec selects the config (user default vs none)', async () => {
-    await create({id: 'target', content: 'Target'})
-    await create({id: 'src', references: [{id: 'target', alias: 'T'}]})
+    await create({id: TARGET, content: 'Target'})
+    await create({id: 'src', references: [{id: TARGET, alias: 'T'}]})
 
     const def = await executeCommand(
-      {commandId: 'gb-def', type: 'grouped-backlinks', id: 'target'},
+      {commandId: 'gb-def', type: 'grouped-backlinks', id: TARGET},
       context,
     ) as GroupedResult
     // Default 'user' resolves the INITIAL user config (non-empty).
     expect(def.grouping.lowPriorityTags).toContain('person')
 
     const none = await executeCommand(
-      {commandId: 'gb-none', type: 'grouped-backlinks', id: 'target', grouping: 'none'},
+      {commandId: 'gb-none', type: 'grouped-backlinks', id: TARGET, grouping: 'none'},
       context,
     ) as GroupedResult
     expect(none.grouping).toEqual({
