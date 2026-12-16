@@ -1,1 +1,1 @@
-export{FP as useKeyInspector}from"../../../chunks/app-DRyGLMes.js";
+export{NP as useKeyInspector}from"../../../chunks/app-lLKAH1cT.js";

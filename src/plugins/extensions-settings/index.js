@@ -1,1 +1,1 @@
-export{Ov as extensionsOverridesProp,kv as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-DRyGLMes.js";
+export{Ev as extensionsOverridesProp,Dv as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-lLKAH1cT.js";

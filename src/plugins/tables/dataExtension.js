@@ -1,1 +1,1 @@
-export{WQ as tablesDataExtension}from"../../../chunks/app-DRyGLMes.js";
+export{UQ as tablesDataExtension}from"../../../chunks/app-lLKAH1cT.js";

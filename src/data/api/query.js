@@ -1,1 +1,1 @@
-export{Bvt as defineQuery}from"../../../chunks/app-DRyGLMes.js";
+export{Bvt as defineQuery}from"../../../chunks/app-lLKAH1cT.js";

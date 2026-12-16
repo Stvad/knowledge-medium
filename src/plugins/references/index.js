@@ -1,1 +1,1 @@
-export{qS as referencesPlugin}from"../../../chunks/app-DRyGLMes.js";
+export{GS as referencesPlugin}from"../../../chunks/app-lLKAH1cT.js";

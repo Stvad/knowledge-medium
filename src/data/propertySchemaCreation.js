@@ -1,1 +1,1 @@
-export{YX as adoptOrCreatePropertySchema}from"../../chunks/app-DRyGLMes.js";
+export{JX as adoptOrCreatePropertySchema}from"../../chunks/app-lLKAH1cT.js";

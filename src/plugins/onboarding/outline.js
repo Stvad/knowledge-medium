@@ -1,1 +1,1 @@
-export{rF as EXTENSIONS_PAGE_TITLE,iF as TUTORIAL_DEFAULT_TITLE,aF as TUTORIAL_VIM_TITLE,oF as extensionsPageOutline,sF as tutorialOutline}from"../../../chunks/app-DRyGLMes.js";
+export{tF as EXTENSIONS_PAGE_TITLE,nF as TUTORIAL_DEFAULT_TITLE,rF as TUTORIAL_VIM_TITLE,iF as extensionsPageOutline,aF as tutorialOutline}from"../../../chunks/app-lLKAH1cT.js";

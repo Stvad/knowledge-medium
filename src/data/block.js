@@ -1,1 +1,1 @@
-export{Ent as Block,Dnt as requireLoadedBlock}from"../../chunks/app-DRyGLMes.js";
+export{Tnt as Block,Ent as requireLoadedBlock}from"../../chunks/app-lLKAH1cT.js";

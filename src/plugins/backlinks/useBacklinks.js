@@ -1,1 +1,1 @@
-export{MS as useBacklinks}from"../../../chunks/app-DRyGLMes.js";
+export{AS as useBacklinks}from"../../../chunks/app-lLKAH1cT.js";

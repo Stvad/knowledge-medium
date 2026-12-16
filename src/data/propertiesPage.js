@@ -1,1 +1,1 @@
-export{Zpt as getOrCreatePropertiesPage,Qpt as propertiesPageBlockId,$pt as propertiesPageSpec}from"../../chunks/app-DRyGLMes.js";
+export{Zpt as getOrCreatePropertiesPage,Qpt as propertiesPageBlockId,$pt as propertiesPageSpec}from"../../chunks/app-lLKAH1cT.js";

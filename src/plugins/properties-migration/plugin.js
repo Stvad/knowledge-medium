@@ -1,1 +1,1 @@
-export{Uc as propertiesMigrationPlugin}from"../../../chunks/app-DRyGLMes.js";
+export{Vc as propertiesMigrationPlugin}from"../../../chunks/app-lLKAH1cT.js";

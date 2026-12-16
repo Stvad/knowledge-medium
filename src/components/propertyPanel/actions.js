@@ -1,1 +1,1 @@
-export{OK as addProperty,kK as deleteProperty,AK as writeProperty}from"../../../chunks/app-DRyGLMes.js";
+export{zX as addProperty,BX as deleteProperty,VX as reportPropertyEditRefusal,HX as writeProperty}from"../../../chunks/app-lLKAH1cT.js";
