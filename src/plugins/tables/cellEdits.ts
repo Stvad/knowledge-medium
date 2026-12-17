@@ -4,21 +4,13 @@
  *  editor's final text. */
 import { ViewPlugin } from '@codemirror/view'
 import { ChangeScope } from '@/data/api'
-import {
-  PropertyEditRefusedError, finishPropertyValueEdit, type OpenedPropertyValue,
-} from '@/data/internals/propertyValueEdits'
+import { finishPropertyValueEdit, type OpenedPropertyValue } from '@/data/internals/propertyValueEdits'
+import { reportPropertyEditRefusal } from '@/components/propertyPanel/actions'
 import { isEditingBlock } from '@/data/properties'
 import type { CodeMirrorExtensionContribution } from '@/editor/codeMirrorExtensions'
 import { surfaceOfRenderScopeId } from '@/utils/renderScope'
 import type { Repo } from '@/data/repo'
-import { showError } from '@/utils/toast'
 import { TABLE_SURFACE, isGridMounted } from './registry'
-
-/** Show a refusal to the user; any other error is a real failure and propagates. */
-export const reportRefusal = (error: unknown) => {
-  if (!(error instanceof PropertyEditRefusedError)) throw error
-  showError(error.message)
-}
 
 /** The owner and property of a live value row, read from the cache: value → field row → owner. */
 export const peekValueOwner = (repo: Repo, valueId: string): {ownerId: string; fieldId: string} | undefined => {
@@ -72,7 +64,7 @@ export const cellEditorExtension: CodeMirrorExtensionContribution = context => {
         const edit = draft?.edit ?? block.id
         void repo.tx(tx => finishPropertyValueEdit(tx, owner.ownerId, owner.fieldId, edit, finalText),
           {scope: ChangeScope.BlockDefault, description: 'finish table cell edit'})
-          .catch(reportRefusal)
+          .catch(reportPropertyEditRefusal)
       })
     },
   }))]

@@ -1,3 +1,4 @@
+import { reportPropertyEditRefusal } from '@/components/propertyPanel/actions'
 import {adoptOrCreatePropertySchema} from '@/data/propertySchemaCreation'
 /** Renderer for `'block-type'` blocks (user-defined-types Phase 1).
  *  Wraps the default block layout and replaces the content area with a
@@ -212,7 +213,7 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   const writeRefs = useCallback(async (next: readonly string[]) => {
     await block.repo.tx(async tx => {
       await tx.setProperty(block.id, blockTypePropertiesProp, next)
-    }, {scope: ChangeScope.BlockDefault, description: 'edit block-type properties'})
+    }, {scope: ChangeScope.BlockDefault, description: 'edit block-type properties'}).catch(reportPropertyEditRefusal)
   }, [block])
 
   // Translate a schema name into the property-schema block id it was

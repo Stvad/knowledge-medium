@@ -2,9 +2,9 @@
  * What an `html-document` block runs in. A block's source is written by any
  * workspace member and renders in every member's client, so what crosses this
  * boundary is the protocol below and nothing else: out of the document, a clamped
- * height and the reader's selection, both read as untrusted; into it, where to
- * highlight, and only while its scripts are held, since a running document could
- * read that. `test/boundary.browser.test.ts` pins what holds and, under "what a
+ * height and the reader's selection, both read as untrusted; into it, requests
+ * to measure or clear the selection, and highlights only while scripts are held
+ * since a running document could read those. `test/boundary.browser.test.ts` pins what holds and, under "what a
  * document can still do", what doesn't. The second list is why scripts don't
  * always run: see `useDocumentScripts.ts`.
  *
@@ -61,6 +61,7 @@ export const INITIAL_FRAME_HEIGHT = 150
 export const MAX_FRAME_HEIGHT = 4000
 
 export const HEIGHT_MESSAGE_TYPE = 'km:html-document:height'
+export const MEASURE_HEIGHT_MESSAGE_TYPE = 'km:html-document:measure-height'
 /** The document has parsed, so its text is there to highlight. */
 export const READY_MESSAGE_TYPE = 'km:html-document:ready'
 export const SELECTION_MESSAGE_TYPE = 'km:html-document:selection'
@@ -305,6 +306,10 @@ export const FRAME_SCRIPT = `(function () {
   addEventListener('message', function (event) {
     var data = event.data
     if (event.source !== app || !data || typeof data !== 'object') return
+    if (data.type === ${JSON.stringify(MEASURE_HEIGHT_MESSAGE_TYPE)}) {
+      last = -1
+      report()
+    }
     if (data.type === ${JSON.stringify(MARKS_MESSAGE_TYPE)} && Array.isArray(data.marks)) draw(data)
     if (data.type === ${JSON.stringify(CLEAR_SELECTION_MESSAGE_TYPE)}) {
       var selection = getSelection.call(document)

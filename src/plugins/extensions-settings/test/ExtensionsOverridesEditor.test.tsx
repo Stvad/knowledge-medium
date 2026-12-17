@@ -53,6 +53,8 @@ vi.mock('@/extensions/compileExtensionModule.js', async (importActual) => ({
 // of rendering a real sonner toast.
 const showErrorSpy = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/toast.js', () => ({showError: showErrorSpy}))
+// The user reviews the source and approves it.
+vi.mock('@/extensions/confirmExtensionApproval.js', () => ({confirmExtensionApproval: async () => true}))
 
 const handleA = systemToggle({id: 'system:a', name: 'Alpha'})
 const userBlock = makeBlockData({id: 'block-user', workspaceId: 'ws', content: 'SRC'})

@@ -94,14 +94,21 @@ export class AgentTokenStore {
     return token
   }
 
+  /** Takes the token out of every key `list` reads, the per-workspace keys a
+   *  failed fold keeps included. Throws if it still lists afterwards: defence
+   *  in depth, since a full quota refuses neither removes nor shrinking writes.
+   *  Accepted: while a failed fold keeps a per-workspace key, another tab whose
+   *  `list` read that key just before this revoke can write the token back. */
   revoke(userId: string, token: string): void {
-    const tokens = this.list(userId)
-    const next = tokens.filter(t => t.token !== token)
-    if (next.length === tokens.length) return
-    if (next.length === 0) {
-      this.settings.remove(storageKey(userId))
-    } else {
-      this.settings.set(storageKey(userId), next)
+    for (const key of [storageKey(userId), ...this.legacyKeys(userId)]) {
+      const stored = readTokens(this.settings, key)
+      const next = stored.filter(t => t.token !== token)
+      if (next.length === stored.length) continue
+      if (next.length === 0) this.settings.remove(key)
+      else this.settings.set(key, next)
+    }
+    if (this.list(userId).some(t => t.token === token)) {
+      throw new Error('Could not revoke the agent token: browser storage refused the write')
     }
   }
 
@@ -116,13 +123,17 @@ export class AgentTokenStore {
     if (changed) this.settings.set(storageKey(userId), next)
   }
 
+  private legacyKeys(userId: string): string[] {
+    return this.settings.keys().filter(key => isLegacyKeyOf(userId, key))
+  }
+
   /** The user's tokens, with any still stored under the old per-(user,
    *  workspace) keys folded in. The old keys go only once the merged list
    *  reads back whole: a write that failed (a full quota) keeps them, and
    *  this read still returns every token. */
   private adoptPerWorkspaceTokens(userId: string): AgentToken[] {
     const current = readTokens(this.settings, storageKey(userId))
-    const legacyKeys = this.settings.keys().filter(key => isLegacyKeyOf(userId, key))
+    const legacyKeys = this.legacyKeys(userId)
     if (legacyKeys.length === 0) return current
 
     const merged = [...current]

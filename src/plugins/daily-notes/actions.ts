@@ -115,6 +115,12 @@ const openDailyNoteByOffset = async (repo: Repo, offsetDays: number) => {
   navigateFromGlobalCommand(repo, {blockId: note.id, workspaceId})
 }
 
+/** Whether {@link appendTodayDailyBlockInStack} would write: there is an active
+ *  workspace and the repo is writable. Callers that ask the user first check it
+ *  before asking. */
+export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
+  Boolean(repo.activeWorkspaceId) && !repo.isReadOnly
+
 /** Append a fresh block to today's daily note and open it in a new
  *  sidebar-stacked panel ready for editing. Shared between the
  *  `append_today_daily_block` keyboard action and the
@@ -137,7 +143,7 @@ export const appendTodayDailyBlockInStack = async (
   options: {content?: string} = {},
 ): Promise<string | null> => {
   const workspaceId = repo.activeWorkspaceId
-  if (!workspaceId || repo.isReadOnly) return null
+  if (!workspaceId || !canAppendTodayDailyBlock(repo)) return null
 
   const content = options.content
   // One undo entry for note creation + the appended block.
@@ -169,7 +175,7 @@ export const appendTodayDailyBlockInStack = async (
     await repo.tx(async tx => {
       await tx.setProperty(dest.panelId, editorSelection, selection)
       await tx.setProperty(dest.panelId, isEditingProp, true)
-    }, {scope: ChangeScope.UiState, description: 'edit new daily block'})
+    }, {scope: ChangeScope.UiEphemeral, description: 'edit new daily block'})
   }
 
   return blockId
