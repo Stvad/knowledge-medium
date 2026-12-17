@@ -1,1 +1,1 @@
-export{HE as DEFAULT_VIDEO_NOTES_PANE_RATIO,UE as VIDEO_NOTES_VIEW_MODE,WE as videoNotesPaneRatioProp}from"../../../chunks/app-B8eA6PP_.js";
+export{UE as DEFAULT_VIDEO_NOTES_PANE_RATIO,WE as VIDEO_NOTES_VIEW_MODE,GE as videoNotesPaneRatioProp}from"../../../chunks/app-BQbngrCd.js";

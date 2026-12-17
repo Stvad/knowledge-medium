@@ -1,1 +1,1 @@
-export{PL as appUpdatePromptExtension}from"../../../chunks/app-B8eA6PP_.js";
+export{GL as appUpdatePromptExtension}from"../../../chunks/app-BQbngrCd.js";

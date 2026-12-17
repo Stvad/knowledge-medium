@@ -1,1 +1,1 @@
-export{IS as pickCurrentLocation}from"../../../chunks/app-B8eA6PP_.js";
+export{LS as pickCurrentLocation}from"../../../chunks/app-BQbngrCd.js";

@@ -1,1 +1,1 @@
-export{w8 as aliasDataExtension}from"../../../chunks/app-B8eA6PP_.js";
+export{H8 as aliasDataExtension}from"../../../chunks/app-BQbngrCd.js";

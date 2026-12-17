@@ -1,1 +1,1 @@
-export{ort as KERNEL_PROCESSORS}from"../../../chunks/app-B8eA6PP_.js";
+export{Ort as KERNEL_PROCESSORS}from"../../../chunks/app-BQbngrCd.js";
