@@ -1,1 +1,1 @@
-export{tF as EXTENSIONS_PAGE_TITLE,nF as TUTORIAL_DEFAULT_TITLE,rF as TUTORIAL_VIM_TITLE,ZE as onboardingPlugin,eF as seedTutorial}from"../../../chunks/app-lLKAH1cT.js";
+export{tF as EXTENSIONS_PAGE_TITLE,nF as TUTORIAL_DEFAULT_TITLE,rF as TUTORIAL_VIM_TITLE,ZE as onboardingPlugin,eF as seedTutorial}from"../../../chunks/app-Cm0qMe4g.js";

@@ -1,1 +1,1 @@
-export{PX as usePropertySchemas}from"../../chunks/app-lLKAH1cT.js";
+export{PX as usePropertySchemas}from"../../chunks/app-Cm0qMe4g.js";

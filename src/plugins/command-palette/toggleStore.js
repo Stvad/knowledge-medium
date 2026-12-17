@@ -1,1 +1,1 @@
-export{UF as commandPaletteToggle}from"../../../chunks/app-lLKAH1cT.js";
+export{UF as commandPaletteToggle}from"../../../chunks/app-Cm0qMe4g.js";
