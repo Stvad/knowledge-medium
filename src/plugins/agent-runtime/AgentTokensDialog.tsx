@@ -1,4 +1,5 @@
 import { writeTextToClipboard } from '@/utils/copy.js'
+import { showError } from '@/utils/toast.js'
 import { useState } from 'react'
 import {
   Dialog,
@@ -90,9 +91,13 @@ function AgentTokensDialogBody({
   }
 
   const revoke = (token: string) => {
-    agentTokenStore.revoke(userId, token)
+    try {
+      agentTokenStore.revoke(userId, token)
+      if (justMinted?.token === token) setJustMinted(null)
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error))
+    }
     notifyAgentTokensChanged()
-    if (justMinted?.token === token) setJustMinted(null)
     refresh()
   }
 
