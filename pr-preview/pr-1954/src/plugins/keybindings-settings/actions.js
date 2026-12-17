@@ -1,1 +1,0 @@
-export{lF as openKeybindingsSettingsAction}from"../../../chunks/app-Bliqq6Mm.js";

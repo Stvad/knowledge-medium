@@ -1,1 +1,0 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-Bliqq6Mm.js";

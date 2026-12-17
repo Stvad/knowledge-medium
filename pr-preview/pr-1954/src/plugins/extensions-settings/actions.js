@@ -1,1 +1,0 @@
-export{$r as openExtensionsSettingsAction}from"../../../chunks/app-Bliqq6Mm.js";

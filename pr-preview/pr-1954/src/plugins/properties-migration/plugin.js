@@ -1,1 +1,0 @@
-export{Vc as propertiesMigrationPlugin}from"../../../chunks/app-Bliqq6Mm.js";

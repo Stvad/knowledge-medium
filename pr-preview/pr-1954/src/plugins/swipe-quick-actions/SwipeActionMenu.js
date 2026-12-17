@@ -1,1 +1,0 @@
-export{tI as SwipeActionMenu}from"../../../chunks/app-Bliqq6Mm.js";

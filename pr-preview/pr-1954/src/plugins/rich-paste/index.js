@@ -1,1 +1,0 @@
-export{lw as richPastePlugin}from"../../../chunks/app-Bliqq6Mm.js";
