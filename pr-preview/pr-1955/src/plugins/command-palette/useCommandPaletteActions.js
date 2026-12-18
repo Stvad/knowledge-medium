@@ -1,1 +1,0 @@
-export{SF as useCommandPaletteActions}from"../../../chunks/app-jRFHNZE0.js";

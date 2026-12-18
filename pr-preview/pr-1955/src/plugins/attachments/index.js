@@ -1,1 +1,0 @@
-export{uw as attachmentsPlugin}from"../../../chunks/app-jRFHNZE0.js";

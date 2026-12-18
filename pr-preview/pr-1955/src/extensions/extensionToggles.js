@@ -1,1 +1,0 @@
-export{wR as extensionDisplayName,TR as extensionName,ER as shownExtensionSource,DR as userExtensionShellToggle,OR as userExtensionToggle}from"../../chunks/app-jRFHNZE0.js";

@@ -1,1 +1,0 @@
-export{ak as BreadcrumbRenderer}from"../../../chunks/app-jRFHNZE0.js";

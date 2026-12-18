@@ -1,1 +1,0 @@
-export{VF as COMMAND_PALETTE_ACTION_ID,HF as COMMAND_PALETTE_CONTEXT,UF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,WF as commandPaletteActionContext}from"../../../chunks/app-jRFHNZE0.js";

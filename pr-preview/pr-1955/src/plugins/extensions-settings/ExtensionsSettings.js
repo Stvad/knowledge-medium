@@ -1,1 +1,0 @@
-export{Jr as ExtensionsSettings}from"../../../chunks/app-jRFHNZE0.js";

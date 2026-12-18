@@ -1,1 +1,0 @@
-export{Tx as blockInfoPlugin}from"../../../chunks/app-jRFHNZE0.js";

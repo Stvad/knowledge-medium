@@ -1,1 +1,0 @@
-export{UI as TypeChip}from"../../../chunks/app-jRFHNZE0.js";

@@ -1,1 +1,0 @@
-export{PG as BlockProperties}from"../../chunks/app-jRFHNZE0.js";

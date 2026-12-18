@@ -1,1 +1,0 @@
-export{jC as useIsReadOnly}from"../../chunks/app-jRFHNZE0.js";

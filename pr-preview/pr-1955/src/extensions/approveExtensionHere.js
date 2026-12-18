@@ -1,1 +1,0 @@
-export{wL as approveExtensionHere}from"../../chunks/app-jRFHNZE0.js";

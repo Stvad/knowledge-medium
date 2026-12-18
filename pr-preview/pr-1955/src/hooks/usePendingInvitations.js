@@ -1,1 +1,0 @@
-export{WA as usePendingInvitations}from"../../chunks/app-jRFHNZE0.js";

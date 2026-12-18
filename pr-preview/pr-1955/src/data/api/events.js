@@ -1,1 +1,0 @@
-export{Avt as CORE_BLOCK_DELETED_EVENT,jvt as CORE_BLOCK_MERGED_EVENT,Mvt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-jRFHNZE0.js";

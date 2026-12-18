@@ -1,1 +1,0 @@
-export{X6 as aliasDataExtension}from"../../../chunks/app-jRFHNZE0.js";

@@ -1,1 +1,0 @@
-export{QF as SwipeActionMenu}from"../../../chunks/app-jRFHNZE0.js";

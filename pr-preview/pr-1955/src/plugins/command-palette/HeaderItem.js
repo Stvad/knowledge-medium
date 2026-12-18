@@ -1,1 +1,0 @@
-export{LF as CommandPaletteHeaderItem}from"../../../chunks/app-jRFHNZE0.js";
