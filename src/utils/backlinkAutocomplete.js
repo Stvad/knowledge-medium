@@ -1,1 +1,1 @@
-export{oC as backlinkCompletionSource,sC as createBacklinkAutocomplete,cC as isInsideBacklinkBrackets}from"../../chunks/app-Cm0qMe4g.js";
+export{oC as backlinkCompletionSource,sC as createBacklinkAutocomplete,cC as isInsideBacklinkBrackets}from"../../chunks/app-CWJZPi-E.js";

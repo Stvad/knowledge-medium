@@ -1,1 +1,1 @@
-export{gk as blockEditingContentRenderer}from"../../../chunks/app-Cm0qMe4g.js";
+export{gk as blockEditingContentRenderer}from"../../../chunks/app-CWJZPi-E.js";

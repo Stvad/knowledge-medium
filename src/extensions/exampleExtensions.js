@@ -1,1 +1,1 @@
-export{WB as exampleExtensions,GB as insertExampleExtensionsUnder}from"../../chunks/app-Cm0qMe4g.js";
+export{WB as exampleExtensions,GB as insertExampleExtensionsUnder}from"../../chunks/app-CWJZPi-E.js";

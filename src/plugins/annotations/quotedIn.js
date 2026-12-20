@@ -1,1 +1,1 @@
-export{Pm as quotedInFooterContribution}from"../../../chunks/app-Cm0qMe4g.js";
+export{Pm as quotedInFooterContribution}from"../../../chunks/app-CWJZPi-E.js";

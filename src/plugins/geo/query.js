@@ -1,1 +1,1 @@
-export{U1 as PLACES_UNDER_BLOCK_QUERY,W1 as placesUnderBlockQuery}from"../../../chunks/app-Cm0qMe4g.js";
+export{U1 as PLACES_UNDER_BLOCK_QUERY,W1 as placesUnderBlockQuery}from"../../../chunks/app-CWJZPi-E.js";
