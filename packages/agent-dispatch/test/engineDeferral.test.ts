@@ -494,19 +494,6 @@ describe('a mention run that reached the model before failing', () => {
     expect(state.launches).toHaveLength(1)
   })
 
-  it('counts a returned answer as work done (the codex shape)', async () => {
-    const {graph, blocks} = fakeGraph(mentionsOf('b-1'))
-    const state = memoryState()
-    const engine = engineWith({
-      graph, state, runTask: vi.fn(async () => connectionReset({resultText: 'Here is most of the answer'})),
-    })
-
-    await tick(engine)
-
-    expect(blocks.get('b-1')!.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.attempts]: 1})
-    expect(state.launches).toHaveLength(1)
-  })
-
   it("shows the CLI's own error in the failure note when stderr is empty", async () => {
     const {graph, reconciles} = fakeGraph(mentionsOf('b-1'))
     const engine = engineWith({
@@ -591,7 +578,6 @@ describe('a query watcher whose run could not start', () => {
   })
 
   it.each([
-    ['a returned answer', () => connectionReset({resultText: 'Here is most of the answer'}), undefined],
     ['streamed text', () => connectionReset(), {kind: 'text', text: 'Here is most of the answer'}],
     ['a tool call', () => outOfCredits(), {kind: 'activity', label: 'Updating a block', stepId: 'step-1'}],
   ] as const)('leaves the cursor advanced and the slot spent when the run produced %s', async (_name, result, event) => {
@@ -611,7 +597,10 @@ describe('a query watcher whose run could not start', () => {
   it('still cools the lane when the run reached the model and then the transport died', async () => {
     const graph = inboxGraph(['a', 'b'])
     const state = inboxState(['a'])
-    const runTask = vi.fn(async () => connectionReset({resultText: 'most of an answer'}))
+    const runTask = vi.fn(async (options: {onEvent?: (event: RunEvent) => void}) => {
+      options.onEvent?.({kind: 'text', text: 'most of an answer'})
+      return connectionReset()
+    })
     const engine = engineWith({graph, state, runTask, config: inboxConfig()})
 
     await tick(engine)

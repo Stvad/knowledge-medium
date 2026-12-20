@@ -56,9 +56,6 @@ const createRunWatch = () => {
     observe: (event: RunEvent) => {
       if (event.kind === 'text' || event.kind === 'activity' || event.kind === 'model-output') responded = true
     },
-    observeResult: (result: AgentRunResult) => {
-      if (result.resultText.trim()) responded = true
-    },
     get modelResponded(): boolean { return responded },
   }
 }
@@ -244,6 +241,13 @@ export const createEngine = (deps: EngineDeps) => {
   }
 
   const resumeLane = (lane: string) => { pauses.delete(lane) }
+
+  /** What a failure says about its lane: a retryable one pauses it, and only
+   *  a run that reached the model proves it healthy. */
+  const noteLaneFailure = (lane: string, failure: RunFailureClass, reachedModel: boolean, sourceLabel: string) => {
+    if (failure.retryable) pauseLane(lane, failure, sourceLabel)
+    else if (reachedModel) resumeLane(lane)
+  }
 
   // Excluded so one --resume follow-up doesn't consume two of
   // maxConcurrent's slots.
@@ -479,8 +483,7 @@ export const createEngine = (deps: EngineDeps) => {
     const pending = await readPendingTask(task)
       .catch(error => {
         refundLaunch(launchStamp)
-        const failure = classifyThrown(errorMessage(error))
-        if (failure.retryable) pauseLane(lane, failure, watcher.name)
+        noteLaneFailure(lane, classifyThrown(errorMessage(error)), false, watcher.name)
         throw error
       })
     if (!pending) return refundLaunch(launchStamp)
@@ -780,7 +783,6 @@ export const createEngine = (deps: EngineDeps) => {
       }
       runAttempted = true
       await writes // ordering guarantee: no progress write races the final one below
-      watch.observeResult(result)
       const failure = result.ok || abortController.signal.aborted ? null : classifyRunFailure(result)
       const latency = () => latencyNote({claimedAt: claimStamp, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
@@ -847,11 +849,7 @@ export const createEngine = (deps: EngineDeps) => {
         }))
         // A run that reached the model and then lost its transport is not
         // replayed, but its lane still pauses.
-        if (!cancelled) {
-          // Only a run that reached the model proves the lane healthy.
-          if (failure?.retryable) pauseLane(lane, failure, watcher.name)
-          else if (watch.modelResponded) resumeLane(lane)
-        }
+        if (failure) noteLaneFailure(lane, failure, watch.modelResponded, watcher.name)
         log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
     } catch (error) {
@@ -865,15 +863,14 @@ export const createEngine = (deps: EngineDeps) => {
       const startupFailure = runAttempted || abortController.signal.aborted || watch.modelResponded
         ? null
         : classifyThrown(reason)
+      // Drain any queued progress writes first — a streamed-text write
+      // landing after the note (or the deferral) would silently replace it.
+      await writes.catch(() => {})
       if (startupFailure?.retryable) {
-        await writes.catch(() => {})
         await deferForRetry(startupFailure, reason)
         throw error
       }
       const infraNote = `⚠️ agent-dispatch infrastructure error — ${reason}`
-      // Drain any queued progress writes first — a streamed-text write
-      // landing after the note would silently replace it.
-      await writes.catch(() => {})
       // Only post the infra note if no terminal reply landed yet: when the
       // error came from the *props* write that follows a delivered answer,
       // reconciling again would overwrite that answer, so leave the reply
@@ -1078,8 +1075,7 @@ export const createEngine = (deps: EngineDeps) => {
       // counting it would let a down listener drain the hourly budget and
       // defer the rows even once it is back up.
       await deliverToChannel({content: prompt, meta: {watcher: watcher.name}}).catch(error => {
-        const failure = classifyThrown(truncate(errorMessage(error)))
-        if (failure.retryable) pauseLane(lane, failure, watcher.name)
+        noteLaneFailure(lane, classifyThrown(truncate(errorMessage(error))), false, watcher.name)
         throw error
       })
       resumeLane(lane)
@@ -1133,11 +1129,9 @@ export const createEngine = (deps: EngineDeps) => {
         log(`[${watcher.name}] done${session ? ` (session ${session})` : ''}${usageNote(result)}: ${truncate(result.resultText.trim(), 200)}`)
         return
       }
-      watch.observeResult(result)
       const failure = classifyRunFailure(result)
       if (failure.retryable && !watch.modelResponded) return deferRows(failure)
-      if (failure.retryable) pauseLane(lane, failure, watcher.name)
-      else if (watch.modelResponded) resumeLane(lane)
+      noteLaneFailure(lane, failure, watch.modelResponded, watcher.name)
       log(`[${watcher.name}] FAILED${session ? ` (session ${session})` : ''}${usageNote(result)}: exit ${result.exitCode} ${truncate(result.stderr.trim() || result.failureText.trim())}`)
     })
   }
