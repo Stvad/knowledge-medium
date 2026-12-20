@@ -32,26 +32,37 @@ describe('delivery dedup', () => {
     expect(dedup.claim(undefined)).toBe('dispatch')
   })
 
+  const delivered = (dedup: ReturnType<typeof createDeliveryDedup>, id: string) => {
+    dedup.claim(id)
+    dedup.confirm(id)
+  }
+
   it('restarts a delivery\'s window when it is CONFIRMED, not when claimed', () => {
     // `Map.set` on an existing key leaves the key where it was, so a claim
-    // that stayed pending while the window filled would be evicted right
-    // after confirming — and its retry, if the ack was lost, runs the work
-    // again.
-    const dedup = createDeliveryDedup(3)
+    // confirmed after others would be evicted first — and its retry, if the
+    // ack was lost, runs the work again.
+    const dedup = createDeliveryDedup(2)
     dedup.claim('slow')                 // claimed first, confirmed last
-    dedup.claim('a'); dedup.claim('b')
-    dedup.confirm('slow')               // must move to the newest position
-    dedup.claim('c')                    // evicts the oldest, which is now 'a'
+    delivered(dedup, 'a')
+    dedup.confirm('slow')
+    delivered(dedup, 'c')               // evicts the oldest confirmed, 'a'
     expect(dedup.claim('slow')).toBe('delivered')
+    expect(dedup.claim('a')).toBe('dispatch')
   })
 
-  it('bounds what it remembers, oldest first', () => {
+  it('bounds what it remembers, oldest confirmed delivery first', () => {
     const dedup = createDeliveryDedup(2)
-    dedup.claim('a')
-    dedup.claim('b')
-    dedup.claim('c')            // evicts 'a'
+    for (const id of ['a', 'b', 'c']) delivered(dedup, id)
     expect(dedup.size).toBe(2)
     expect(dedup.claim('a')).toBe('dispatch')       // forgotten, claimable again
-    expect(dedup.claim('c')).not.toBe('dispatch')   // still remembered
+    expect(dedup.claim('c')).toBe('delivered')
+  })
+
+  it('never evicts a claim still in flight', () => {
+    // Its retry would dispatch the work a second time while the first may still land.
+    const dedup = createDeliveryDedup(2)
+    dedup.claim('pending')
+    for (const id of ['a', 'b', 'c']) delivered(dedup, id)
+    expect(dedup.claim('pending')).toBe('unconfirmed')
   })
 })

@@ -308,7 +308,9 @@ export const createEngine = (deps: EngineDeps) => {
     const {until, armedAt} = cooldown
     const reserved = armLane(lane)
     cooldown.until = now() + retryBackoffMs(cooldown.consecutiveFailures)
-    cooldown.armedAt = now()
+    // No later Retry passes until a failure re-arms the window. A stamp is
+    // the requesting device's clock, which may run ahead of this one.
+    cooldown.armedAt = Number.POSITIVE_INFINITY
     return () => {
       const current = cooldowns.get(lane)
       if (generationOf(lane) !== reserved || !current) return
@@ -1194,7 +1196,7 @@ export const createEngine = (deps: EngineDeps) => {
       return
     }
     // One fire per lapsed window, across query watchers on the same lane.
-    reserveProbe(lane)
+    const releaseProbe = reserveProbe(lane)
     // After the reservation, which arms a generation of its own.
     const laneAtLaunch = generationOf(lane)
 
@@ -1241,7 +1243,10 @@ export const createEngine = (deps: EngineDeps) => {
 
     // Spawn mode: claim-at-cursor BEFORE the run so a persistently
     // failing (billed) prompt can't re-fire every tick.
-    await state.setCursor(watcher.name, diff.seenIds)
+    await state.setCursor(watcher.name, diff.seenIds).catch(error => {
+      releaseProbe()
+      throw error
+    })
     const launchStamp = recordLaunch()
     log(`[${watcher.name}] firing for ${batch.length} new row(s)${overflow > 0 ? ` (+${overflow} truncated)` : ''}`)
     launch(key, async () => {

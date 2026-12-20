@@ -42,8 +42,16 @@ export const createDeliveryDedup = (max = 500) => {
     // The window a delivery gets should start when it is CONFIRMED.
     claims.delete(id)
     claims.set(id, state)
-    // Oldest-first eviction; Map preserves insertion order.
-    if (claims.size > max) claims.delete(claims.keys().next().value as string)
+    // Oldest CONFIRMED delivery first (Map preserves insertion order). A
+    // pending claim stays until it resolves: evicting it would let its retry
+    // dispatch the work a second time while the first may still land.
+    if (claims.size <= max) return
+    for (const [key, held] of claims) {
+      if (held === 'delivered') {
+        claims.delete(key)
+        return
+      }
+    }
   }
   return {
     /** Claim an id for dispatch. Claiming happens HERE, before the caller

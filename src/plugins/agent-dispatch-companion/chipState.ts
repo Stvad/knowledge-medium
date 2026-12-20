@@ -74,6 +74,14 @@ const labelForExecutor = (executor: string): string => {
     .join(' ') || 'Agent'
 }
 
+/** When a task the daemon deferred runs again, or null when it is not one. */
+export const deferredRetryAfter = (properties: Properties): number | null => {
+  const retryAfter = properties?.[AGENT_PROPS.retryAfter]
+  return properties?.[AGENT_PROPS.status] === 'queued' && typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0
+    ? retryAfter
+    : null
+}
+
 export const chipStateFor = (properties: Properties): ChipState | null => {
   const status = properties?.[AGENT_PROPS.status]
   if (status !== 'queued' && status !== 'running' && status !== 'done' && status !== 'error') {
@@ -87,7 +95,6 @@ export const chipStateFor = (properties: Properties): ChipState | null => {
   const activity = properties?.[AGENT_PROPS.activity]
   const activityAt = properties?.[AGENT_PROPS.activityAt]
   const cancel = properties?.[AGENT_PROPS.cancel]
-  const retryAfter = properties?.[AGENT_PROPS.retryAfter]
   return {
     kind: status,
     executor,
@@ -98,9 +105,7 @@ export const chipStateFor = (properties: Properties): ChipState | null => {
     activity: typeof activity === 'string' ? activity : '',
     activityAtMs: typeof activityAt === 'number' && activityAt > 0 && activityAt < Infinity ? activityAt : null,
     cancelling: status === 'running' && Boolean(cancel),
-    retryAfterMs: status === 'queued' && typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0
-      ? retryAfter
-      : null,
+    retryAfterMs: deferredRetryAfter(properties),
   }
 }
 

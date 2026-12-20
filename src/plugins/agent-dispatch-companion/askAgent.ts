@@ -13,7 +13,7 @@ import {
   ActionContextTypes,
   type ActionConfig,
 } from '@/shortcuts/types.js'
-import { AGENT_PROPS } from './chipState.ts'
+import { AGENT_PROPS, deferredRetryAfter } from './chipState.ts'
 import {
   agentActivityProp,
   agentActivityAtProp,
@@ -101,9 +101,14 @@ export const askAgent = async (block: Block, liveContent?: string): Promise<void
     // replace, so a claim the daemon synced in mid-gesture is preserved.
     const status = fresh.properties[AGENT_PROPS.status]
     const terminal = status !== 'queued' && status !== 'running'
+    // A task deferred behind an outage is the same run, expedited: a fresh
+    // ask stamp would give it a new delivery identity, and a channel session
+    // that already took it before its acknowledgement was lost would run it
+    // again. Retry's stamp says "now" without that.
+    const deferred = deferredRetryAfter(fresh.properties) !== null
     await tx.setProperties(block.id, {
-      set: [propertyValue(agentAskedAtProp, Date.now())],
-      unset: terminal ? REQUEUE_CLEARED_PROPS : [],
+      set: [propertyValue(deferred ? agentRetryAtProp : agentAskedAtProp, Date.now())],
+      unset: terminal ? REQUEUE_CLEARED_PROPS : deferred ? [agentCancelProp] : [],
     })
     wrote = true
   }, {scope: ChangeScope.BlockDefault, description: 'ask agent'})

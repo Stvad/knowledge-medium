@@ -1,20 +1,15 @@
-import { ChangeScope, type BlockData } from '@/data/api'
+import { ChangeScope, propertyValue, type BlockData } from '@/data/api'
 import type { Block } from '@/data/block'
 import { agentSubtreeKeyProp } from '@/plugins/agent-runtime/schema.ts'
-import { AGENT_PROPS } from './chipState.ts'
-import { agentRetryAtProp } from './schema.ts'
+import { AGENT_PROPS, deferredRetryAfter } from './chipState.ts'
+import { agentCancelProp, agentRetryAtProp } from './schema.ts'
 
 /** `deferred`: a task the daemon will retry by itself; a retry runs it now. */
 export type RetrySource = {kind: 'mention'} | {kind: 'deferred'} | {kind: 'legacy', replyKey: string}
 
-const isDeferred = (row: BlockData): boolean => {
-  const retryAfter = row.properties[AGENT_PROPS.retryAfter]
-  return row.properties[AGENT_PROPS.status] === 'queued' && typeof retryAfter === 'number' && retryAfter > 0
-}
-
 export const retrySourceFor = (row: BlockData | null | undefined): RetrySource | null => {
   if (!row || row.deleted || !row.properties[AGENT_PROPS.watcher]) return null
-  if (isDeferred(row)) return {kind: 'deferred'}
+  if (deferredRetryAfter(row.properties) !== null) return {kind: 'deferred'}
   if (row.properties[AGENT_PROPS.status] !== 'error') return null
   const kind = row.properties[AGENT_PROPS.watcherKind]
   if (kind === 'backlinks') return {kind: 'mention'}
@@ -40,6 +35,10 @@ export const retryAgent = async (block: Block): Promise<void> => {
       && !hasLegacyMentionReply(await tx.childrenOf(block.id, undefined, {propertyChildren: 'none'}), source.replyKey)) return
 
     // The watcher acknowledges the retry only after rediscovering its input.
-    await tx.setProperty(block.id, agentRetryAtProp, Date.now())
+    // A Stop still pending on a deferral is superseded by this later gesture.
+    await tx.setProperties(block.id, {
+      set: [propertyValue(agentRetryAtProp, Date.now())],
+      unset: source.kind === 'deferred' ? [agentCancelProp] : [],
+    })
   }, {scope: ChangeScope.BlockDefault, description: 'retry agent', skipUndo: true})
 }
