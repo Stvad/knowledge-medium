@@ -263,6 +263,22 @@ describe('createStreamJsonParser', () => {
     expect(events).toContainEqual({kind: 'model-output'})
   })
 
+  it('reports no model output for the assistant line the CLI writes about an API failure', () => {
+    // The shape claude 2.1 emits for a rejected login or an unreachable API.
+    const events: RunEvent[] = []
+    const parser = createStreamJsonParser(event => events.push(event))
+
+    parser.feed(line({type: 'system', subtype: 'init', session_id: 'sess-1'}))
+    parser.feed(line({
+      type: 'assistant', error: 'authentication_failed', is_api_error_message: true, api_error_status: 401,
+      message: {model: '<synthetic>', content: [{type: 'text', text: 'Invalid API key · Fix external API key'}]},
+    }))
+    parser.feed(line({type: 'result', is_error: true, result: 'Invalid API key · Fix external API key', session_id: 'sess-1'}))
+
+    expect(events).toEqual([{kind: 'session', sessionId: 'sess-1'}])
+    expect(parser.finish()).toMatchObject({isError: true, resultText: 'Invalid API key · Fix external API key'})
+  })
+
   it('skips garbage and unknown lines without throwing', () => {
     const events: RunEvent[] = []
     const parser = createStreamJsonParser(event => events.push(event))

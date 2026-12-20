@@ -339,6 +339,10 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
       return
     }
 
+    // The CLI reports an API failure (auth, credits, network) as an assistant
+    // line it wrote itself: not model output, and its text is the error the
+    // result line carries anyway.
+    if (type === 'assistant' && line.is_api_error_message === true) return
     if (type === 'user' || type === 'assistant') {
       const message = line.message as {content?: unknown} | undefined
       const content = Array.isArray(message?.content) ? message?.content : []
