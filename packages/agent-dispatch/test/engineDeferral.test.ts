@@ -772,7 +772,7 @@ describe('the deferral itself', () => {
     graph.blockViews = (orig => async (...args: Parameters<typeof orig>) => {
       const views = await orig(...args)
       const view = views.get('b-2')
-      if (view) view.properties = {...view.properties, [PROPS.retryAt]: NOW}
+      if (view && !view.properties?.[PROPS.status]) view.properties = {...view.properties, [PROPS.retryAt]: NOW}
       return views
     })(graph.blockViews)
     await tick(engine)
