@@ -1,1 +1,1 @@
-export{RV as BlockTypeBlockRenderer,zV as BlockTypeContentRenderer,BV as writeBlockTypeLabel}from"../../../chunks/app-eeiNjURs.js";
+export{zV as BlockTypeBlockRenderer,BV as BlockTypeContentRenderer,VV as writeBlockTypeLabel}from"../../../chunks/app-BWal-Zp3.js";

@@ -1,1 +1,1 @@
-export{Hvt as defineQuery}from"../../../chunks/app-eeiNjURs.js";
+export{Uvt as defineQuery}from"../../../chunks/app-BWal-Zp3.js";

@@ -1,1 +1,1 @@
-export{Qvt as CORE_BLOCK_DELETED_EVENT,$vt as CORE_BLOCK_MERGED_EVENT,eyt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-eeiNjURs.js";
+export{$vt as CORE_BLOCK_DELETED_EVENT,eyt as CORE_BLOCK_MERGED_EVENT,tyt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-BWal-Zp3.js";
