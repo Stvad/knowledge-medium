@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { showError } from '@/utils/toast.js'
-import { AGENT_PROPS, activityStateFor, chipActivityDetails, chipStateFor, chipTitle, compactActivityLabel, elapsedLabel, isDeferredRetry, type ActivityState, type ChipState } from './chipState.ts'
+import { AGENT_PROPS, activityStateFor, chipActivityDetails, chipStateFor, chipTitle, compactActivityLabel, deferralWaitSeconds, elapsedLabel, isDeferredRetry, type ActivityState, type ChipState } from './chipState.ts'
 import { clearAskedAgent, isAskedAgent, subscribeAskedAgent } from './askedStore.ts'
 import { cancelAgent } from './cancelAgent.ts'
 import { agentResumeCommandForProperties, copyAgentResumeCommand } from './resumeCommand.ts'
@@ -68,8 +68,8 @@ const RunningChip = ({ chip, activity }: { chip: ChipState; activity: ActivitySt
 const chipBody = (chip: ChipState, activity: ActivityState | null, retryPending: boolean, nowMs: number) => {
   switch (chip.kind) {
     case 'queued':
-      if (chip.retryAfterMs !== null) {
-        const wait = Math.ceil((chip.retryAfterMs - nowMs) / 1_000)
+      if (isDeferredRetry(chip)) {
+        const wait = deferralWaitSeconds(chip, nowMs)
         return (
           <>
             <span className="text-amber-600">⏳</span>

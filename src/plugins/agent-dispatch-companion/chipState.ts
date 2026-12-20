@@ -113,6 +113,10 @@ export const chipStateFor = (properties: Properties): ChipState | null => {
  *  one merely waiting its turn. */
 export const isDeferredRetry = (chip: ChipState): boolean => chip.retryAfterMs !== null
 
+/** Seconds until a deferred task runs again; 0 or less once it is due. */
+export const deferralWaitSeconds = (chip: ChipState, nowMs: number): number =>
+  Math.ceil(((chip.retryAfterMs ?? nowMs) - nowMs) / 1_000)
+
 /** At most three characters for any realistic run, so the fixed-width pill
  *  never truncates it. */
 export const elapsedLabel = (seconds: number): string => {
@@ -197,9 +201,9 @@ export const chipActivityDetails = (chip: ChipState, activity: ActivityState | n
 export const chipTitle = (chip: ChipState, activity: ActivityState | null, nowMs: number): string => {
   switch (chip.kind) {
     case 'queued': {
-      if (chip.retryAfterMs !== null) {
+      if (isDeferredRetry(chip)) {
         const reason = chip.errorMessage || 'waiting to retry'
-        const wait = Math.ceil((chip.retryAfterMs - nowMs) / 1_000)
+        const wait = deferralWaitSeconds(chip, nowMs)
         return `${chip.executorLabel} could not run — ${reason}${wait > 0 ? ` · retrying in ${elapsedLabel(wait)}` : ' · retrying'}`
       }
       return chip.activity ? `Queued for ${chip.executorLabel} — ${chip.activity}` : `Queued for ${chip.executorLabel}`

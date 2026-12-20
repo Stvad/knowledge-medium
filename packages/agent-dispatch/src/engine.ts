@@ -529,9 +529,6 @@ export const createEngine = (deps: EngineDeps) => {
     // A throw before runTask returns is "we never got to try"; after it, a
     // billed answer failed to land, and a rerun would bill it again.
     let runAttempted = false
-    // Set before a deferral's writes: if they fail, the catch leaves the task
-    // `running` for the stale sweep rather than park it.
-    let deferIntended = false
     const watch = createRunWatch()
     const attempt = taskAttempts(block) + 1
     // Ask Agent can reset a mention's attempt count while its earlier reply keys remain.
@@ -573,9 +570,9 @@ export const createEngine = (deps: EngineDeps) => {
      *  and the spend slot back, pause the lane, and take down this run's
      *  placeholder reply (the next run posts under a fresh key; the chip
      *  shows the deferral). The session the failed run opened never answered,
-     *  so the block's earlier one is put back ('' when it had none). */
+     *  so the block's earlier one is put back ('' when it had none). If the
+     *  write never lands, the task stays `running` for the stale sweep. */
     const deferForRetry = async (failure: RunFailureClass, detail: string) => {
-      deferIntended = true
       const retryAfter = pauseLane(lane, failure, watcher.name)
       refundLaunch(launchStamp)
       if (streamReply) {
@@ -591,9 +588,10 @@ export const createEngine = (deps: EngineDeps) => {
         activity: null,
         retryAfter,
         nowMs: now(),
-      }))
-      terminalReplyDelivered = true
-      log(`[${watcher.name}] DEFERRED ${sourceId}: ${failure.label} (${detail})`)
+      })).then(
+        () => log(`[${watcher.name}] DEFERRED ${sourceId}: ${failure.label} (${detail})`),
+        error => log(`[${watcher.name}] deferral for ${sourceId} did not land (${errorMessage(error)}) — leaving it for the stale sweep`),
+      )
     }
 
     let claimed = false
@@ -858,19 +856,14 @@ export const createEngine = (deps: EngineDeps) => {
         throw error
       }
       const reason = abortController.signal.aborted ? 'cancelled' : truncate(errorMessage(error))
-      if (deferIntended) {
-        log(`[${watcher.name}] deferral for ${sourceId} did not land (${reason}) — leaving it for the stale sweep`)
-        throw error
-      }
       // A throw before the run (executor off PATH, bridge down, channel
       // listener not up) is the same "we couldn't try" a classified result is.
-      const startupFailure = runAttempted || terminalReplyDelivered || abortController.signal.aborted || watch.modelResponded
+      const startupFailure = runAttempted || abortController.signal.aborted || watch.modelResponded
         ? null
         : classifyThrown(reason)
       if (startupFailure?.retryable) {
         await writes.catch(() => {})
         await deferForRetry(startupFailure, reason)
-          .catch(deferError => log(`[${watcher.name}] could not defer ${sourceId}: ${errorMessage(deferError)}`))
         throw error
       }
       const infraNote = `⚠️ agent-dispatch infrastructure error — ${reason}`

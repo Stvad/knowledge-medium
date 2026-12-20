@@ -542,8 +542,6 @@ The block carries its status, attempt count, and failure reason. A completed blo
 
 Each row uses the daemon's shared `maxConcurrent` and `runsPerHour` limits and the same `settleMs` and `editHoldMs` as a mention (250 ms and 120,000 ms by default). Set `reply` to `false` for in-place work. This suppresses both success and error children. With the default `true`, the daemon posts an outline reply on success and a failure note on a failed attempt. Row tasks use spawn delivery. Watcher Memory belongs to backlinks watchers and lives under their target page.
 
-**`ORDER BY` if you set `maxRowsPerFire`.** With truncation and no ordering, which rows land in a batch is whatever order SQLite returned — so a retry after an outage can carry a *different subset*, which is genuinely different work. The delivery identity is order-independent (ids are sorted), so the same rows are always recognised as the same delivery; what an unordered query cannot promise is that the same rows are the ones chosen.
-
 ## km MCP server standalone
 
 The same generic graph tools work from any MCP client — e.g. Claude Desktop / interactive Claude Code:

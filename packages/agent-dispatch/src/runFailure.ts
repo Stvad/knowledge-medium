@@ -9,19 +9,15 @@
  * unrecognised is a task failure, so a misread falls back to parking.
  */
 
+import type { AgentRunResult } from './runner.js'
+
 export type RunFailureKind = 'credits' | 'rate-limit' | 'auth' | 'network' | 'executor' | 'task'
 
-export interface RunFailureSignals {
-  stderr: string
-  /** The executor's own error message for a failed run; empty on success. */
-  failureText: string
-  exitCode: number | null
-  timedOut: boolean
-}
+export type RunFailureSignals = Pick<AgentRunResult, 'stderr' | 'failureText'>
 
 export interface RunFailureClass {
   kind: RunFailureKind
-  /** Nothing was attempted: defer the task rather than park it. */
+  /** The cause is infrastructure, not the task. */
   retryable: boolean
   /** For the daemon log and the block's `agent:error`. */
   label: string
@@ -64,20 +60,20 @@ const RETRYABLE_SIGNALS: ReadonlyArray<{kind: Exclude<RunFailureKind, 'task'>, p
   {kind: 'executor', pattern: /spawn\S* \S+ ENOENT|command not found|is not recognized as an internal or external command/i},
 ]
 
-export const classifyRunFailure = (signals: RunFailureSignals): RunFailureClass => {
-  // A timeout is classified like any failure (codex waits out a dropped
-  // network until it times out); the engine replays only a run with no
-  // model output. The structured cause wins; stderr is the fallback when there is none.
-  const text = signals.failureText.trim() || signals.stderr
+/** A timed-out run is classified like any other (codex waits out a dropped
+ *  network until it times out); the engine replays only a run with no model
+ *  output. The structured cause wins; stderr is the fallback. */
+export const classifyRunFailure = ({stderr, failureText}: RunFailureSignals): RunFailureClass => {
+  const text = failureText.trim() || stderr
   for (const {kind, pattern} of RETRYABLE_SIGNALS) {
     if (pattern.test(text)) return {kind, retryable: true, label: RUN_FAILURE_LABELS[kind]}
   }
   return {kind: 'task', retryable: false, label: RUN_FAILURE_LABELS.task}
 }
 
-/** Backoff by consecutive infrastructure failures (1-based). Capped at five
- *  minutes: a probe costs a spawn and no tokens, and the cap bounds how long
- *  an untouched queue waits once the cause is fixed. */
+/** Lane pause by consecutive infrastructure failures (1-based). Capped at
+ *  five minutes: the next run after a pause costs a spawn and no tokens, and
+ *  the cap bounds how long an untouched queue waits once the cause is fixed. */
 export const RETRY_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000] as const
 
 export const retryBackoffMs = (consecutiveFailures: number): number =>
@@ -86,4 +82,4 @@ export const retryBackoffMs = (consecutiveFailures: number): number =>
 /** Classify a thrown error (a spawn failure, an unreachable bridge or
  *  channel listener) by its message. */
 export const classifyThrown = (message: string): RunFailureClass =>
-  classifyRunFailure({stderr: message, failureText: '', exitCode: null, timedOut: false})
+  classifyRunFailure({stderr: message, failureText: ''})

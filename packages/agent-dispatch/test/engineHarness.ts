@@ -132,9 +132,8 @@ export const fakeGraph = (seed: FakeGraphSeed = {}) => {
 export const memoryState = (
   seedLaunchTimes: number[] = [],
   opts: {armBaselines?: boolean} = {},
-): StateStore & {cursors: Map<string, string[]>, generations: Map<string, number>, baselines: Map<string, number>, launches: number[]} => {
+): StateStore & {cursors: Map<string, string[]>, baselines: Map<string, number>, launches: number[]} => {
   const cursors = new Map<string, string[]>()
-  const generations = new Map<string, number>()
   const baselines = new Map<string, number>()
   const rowTasks = new Map<string, RowTaskState>()
   // Armed (epoch-0) baseline by default so most tests exercise the
@@ -142,7 +141,6 @@ export const memoryState = (
   const armed = opts.armBaselines ?? true
   const store = {
     cursors,
-    generations,
     baselines,
     launches: [...seedLaunchTimes],
     getRowTasks: async (name: string) => structuredClone(rowTasks.get(name) ?? null),
@@ -151,11 +149,6 @@ export const memoryState = (
     },
     getCursor: async (name: string) => cursors.get(name) ?? null,
     setCursor: async (name: string, ids: string[]) => { cursors.set(name, ids) },
-    getDeliveryGeneration: async (name: string) => generations.get(name) ?? 0,
-    commitDelivery: async (name: string, ids: string[]) => {
-      generations.set(name, (generations.get(name) ?? 0) + 1)
-      cursors.set(name, ids)
-    },
     getBaseline: async (name: string) => baselines.get(name) ?? (armed ? 0 : null),
     setBaseline: async (name: string, ms: number) => { baselines.set(name, ms) },
     getLaunchTimes: async () => [...store.launches],
