@@ -2201,7 +2201,7 @@ describe('channel delivery (experimental)', () => {
     expect(runTask).not.toHaveBeenCalled()
     expect(deliverToChannel).toHaveBeenCalledTimes(1)
     const event = deliverToChannel.mock.calls[0][0] as {content: string, meta: Record<string, string>}
-    expect(event.meta).toEqual({watcher: 'mentions', block_id: 'b-1', attempt: '1', event_id: 'b-1:1:0'})
+    expect(event.meta).toEqual({watcher: 'mentions', block_id: 'b-1', attempt: '1'})
     expect(event.content).toContain('close the task out yourself')
     // Daemon only claims; the ambient session finishes the lifecycle.
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('running')

@@ -107,9 +107,8 @@ export interface PendingArgs {
  *   NESTED under a reply are user-authored follow-ups and DO fire — loop
  *   safety comes from replies themselves being marked plus the MCP write
  *   tools refusing watcher-target links/ids, not from a blanket subtree ban;
- * - re-fire a `queued` task once its `agent:retry-after` is due. That's the
- *   deferral state a retryable infrastructure failure leaves behind, so it
- *   is pending-with-a-clock, NOT processed;
+ * - hold a deferred `queued` task until its `agent:retry-after`, unless a
+ *   Retry asked for it now;
  * - skip anything already claimed, except a stale `running` (crashed or
  *   dropped run) which re-queues until MAX_ATTEMPTS, then parks;
  * - skip unclaimed blocks that predate the watcher baseline — pointing a

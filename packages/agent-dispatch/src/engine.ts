@@ -41,44 +41,26 @@ const rowTaskAction = (block: BlockView, watcher: QueryWatcher, createdSinceMs: 
     return status && props[PROPS.watcher] === watcher.name ? 'release' : 'skip'
   }
   if (!belongsToWatcher(block, watcher) || isTerminalTask(block)) return 'skip'
-  // A deferral hands its attempt back, so it is recognised by its due time.
-  const claimed = status === 'running' || (status === 'queued' && (taskAttempts(block) > 0 || deferredUntil(block) > 0))
+  const claimed = status === 'running' || (status === 'queued' && taskAttempts(block) > 0)
   return claimed || (block.createdAt ?? -Infinity) >= createdSinceMs ? 'run' : 'skip'
 }
 
 const postsReply = (task: BlockTask) => task.kind === 'mention' || task.watcher.reply
 
-/** Watches one run for proof the MODEL produced something — assistant text,
- *  a tool call, reasoning. The question is whether a retry would REPEAT
- *  something (tokens spent, or a graph write a tool call already made), so a
- *  run that did any of it is never handed back as un-attempted. One
- *  definition because the block-task and query paths both ask it.
- *
- *  A session id is NOT proof: the runner emits it on the first line, before
- *  any model call, so counting it would park every out-of-credits run. */
+/** Whether a run produced anything a retry would repeat: tokens, or a graph
+ *  write a tool call made. A session id is not proof; the runner emits it
+ *  before any model call. */
 const createRunWatch = () => {
   let responded = false
   return {
     observe: (event: RunEvent) => {
       if (event.kind === 'text' || event.kind === 'activity' || event.kind === 'model-output') responded = true
     },
-    /** A transcript whose events the parser could not follow still proves the
-     *  model answered if text came back. */
     observeResult: (result: AgentRunResult) => {
       if (result.resultText.trim()) responded = true
     },
     get modelResponded(): boolean { return responded },
   }
-}
-
-/** Identity of one channel delivery. A deferral rolls the attempt back, so its
- *  re-send repeats the id the listener already saw and is dropped as the
- *  duplicate it is if the first one landed and only its acknowledgement was
- *  lost. Ask Agent resets the attempt count, so its stamp keeps a deliberate
- *  rerun from colliding with the delivery it supersedes. */
-const channelEventId = (sourceId: string, block: BlockView, attempt: number): string => {
-  const askedAt = block.properties?.[PROPS.askedAt]
-  return `${sourceId}:${attempt}:${typeof askedAt === 'number' ? askedAt : 0}`
 }
 
 export interface ChannelEvent {
@@ -236,102 +218,32 @@ export const createEngine = (deps: EngineDeps) => {
   let launchTimes: number[] = []
   let launchTimesLoaded = false
 
-  /** Infrastructure cooldown — the "don't chew the queue" half of the
-   *  retryable-failure handling. One run failing because the account is out
-   *  of credits says nothing about THAT task and everything about the next
-   *  ten, so the daemon stops launching on that lane until the cooldown
-   *  lapses, then lets exactly one probe through. In memory only: the
-   *  per-task `agent:retry-after` is the durable half, and a restart
-   *  re-deriving this costs one extra doomed spawn.
-   *
-   *  Keyed by LANE: an outage belongs to one credential or one transport. A
-   *  spent Claude subscription says nothing about a Codex watcher, and a
-   *  success on a healthy lane must not reopen a failing one. */
-  interface Cooldown {
-    until: number
-    consecutiveFailures: number
-    reason: string
-    /** When the current window was armed: a user request stamped after it
-     *  takes the probe (see `inInfraCooldown`). */
-    armedAt: number
-    /** The window last logged, so a cooldown is announced once. */
-    logged: number
-  }
-  const cooldowns = new Map<string, Cooldown>()
-  /** How many times each lane has been armed, ever. Runs on one lane overlap
-   *  and finish out of order, so a run may only clear the window it launched
-   *  under: a success launched before a newer failure says nothing about the
-   *  outage that failure found. Kept outside `cooldowns` so a clear keeps it. */
-  const laneGeneration = new Map<string, number>()
-  const generationOf = (lane: string): number => laneGeneration.get(lane) ?? 0
-  const armLane = (lane: string): number => {
-    const generation = generationOf(lane) + 1
-    laneGeneration.set(lane, generation)
-    return generation
-  }
+  /** Per-lane pause after an infrastructure failure, so an outage does not
+   *  chew the queue one doomed run per task. A lane is one executor, or
+   *  'channel'. In memory: each task's `agent:retry-after` is the durable
+   *  half. Accepted: when a pause lapses up to maxConcurrent runs may start
+   *  into a lasting outage, and a run launched before the outage can lift a
+   *  pause by succeeding; either costs a few spawns, no tokens. */
+  const pauses = new Map<string, {until: number, failures: number}>()
 
-  /** The failure domain a watcher shares with others: the credential its
-   *  spawned runs use, or the channel its deliveries go to. */
   const laneOf = (watcher: Watcher): string =>
     watcher.delivery === 'channel' ? 'channel' : watcher.runner.executor
 
-  /** Arm (or extend) the lane's window; returns when it lapses. */
-  const noteInfraFailure = (lane: string, failure: RunFailureClass, sourceLabel: string): number => {
-    armLane(lane)
-    const cooldown = cooldowns.get(lane) ?? {until: 0, consecutiveFailures: 0, reason: '', armedAt: 0, logged: 0}
-    cooldowns.set(lane, cooldown)
-    cooldown.consecutiveFailures += 1
-    const backoff = retryBackoffMs(cooldown.consecutiveFailures)
-    cooldown.until = now() + backoff
-    cooldown.armedAt = now()
-    cooldown.reason = failure.label
-    log(`[${sourceLabel}] ${failure.label} — pausing new ${lane} runs for ${Math.round(backoff / 1000)}s (infrastructure failure ${cooldown.consecutiveFailures} in a row)`)
-    return cooldown.until
+  const lanePaused = (lane: string): boolean => now() < (pauses.get(lane)?.until ?? 0)
+
+  /** Pause the lane; returns when it reopens. Failures landing while it is
+   *  already paused are the same outage and do not lengthen it. */
+  const pauseLane = (lane: string, failure: RunFailureClass, sourceLabel: string): number => {
+    const pause = pauses.get(lane)
+    if (pause && now() < pause.until) return pause.until
+    const failures = (pause?.failures ?? 0) + 1
+    const backoff = retryBackoffMs(failures)
+    pauses.set(lane, {until: now() + backoff, failures})
+    log(`[${sourceLabel}] ${failure.label} — pausing new ${lane} runs for ${Math.round(backoff / 1000)}s`)
+    return now() + backoff
   }
 
-  /** A run that reached the model proves the lane is back, unless the lane
-   *  was armed again after the run launched (`seenGeneration`). */
-  const clearInfraCooldown = (lane: string, seenGeneration: number) => {
-    if (generationOf(lane) !== seenGeneration) return
-    cooldowns.delete(lane)
-  }
-
-  /** Reserve the post-cooldown probe at the launch decision: once a window
-   *  lapses every source in the scan would pass `inInfraCooldown` before any
-   *  run's result re-arms it, so this re-arms the same backoff to hold the
-   *  rest back until the probe answers. Returns a release for a launch that
-   *  never became a run; it restores the old window only while no newer
-   *  arming (a real failure) has superseded this reservation. */
-  const reserveProbe = (lane: string): (() => void) => {
-    const cooldown = cooldowns.get(lane)
-    if (!cooldown) return () => {}
-    const {until, armedAt} = cooldown
-    const reserved = armLane(lane)
-    cooldown.until = now() + retryBackoffMs(cooldown.consecutiveFailures)
-    // No later Retry passes until a failure re-arms the window. A stamp is
-    // the requesting device's clock, which may run ahead of this one.
-    cooldown.armedAt = Number.POSITIVE_INFINITY
-    return () => {
-      const current = cooldowns.get(lane)
-      if (generationOf(lane) !== reserved || !current) return
-      current.until = until
-      current.armedAt = armedAt
-    }
-  }
-
-  const inInfraCooldown = (lane: string, source?: BlockView): boolean => {
-    const cooldown = cooldowns.get(lane)
-    if (!cooldown || now() >= cooldown.until) return false
-    // A Retry stamped after the window was armed is a deliberate probe: the
-    // user has just fixed the cause. Exactly one gets through, since
-    // reserveProbe moves `armedAt` past the rest.
-    if (source && retryRequestedAt(source) > cooldown.armedAt) return false
-    if (cooldown.logged !== cooldown.until) {
-      cooldown.logged = cooldown.until
-      log(`deferring new ${lane} runs until ${new Date(cooldown.until).toISOString()} (${cooldown.reason})`)
-    }
-    return true
-  }
+  const resumeLane = (lane: string) => { pauses.delete(lane) }
 
   // Excluded so one --resume follow-up doesn't consume two of
   // maxConcurrent's slots.
@@ -442,8 +354,8 @@ export const createEngine = (deps: EngineDeps) => {
       return {pending: false, reason: 'ineligible-row'} as const
     }
     if (source.properties?.[PROPS.cancel] && (status === 'running' || status === 'queued')) {
-      // A deferral has nothing in flight anywhere, so its Stop parks it for
-      // either delivery.
+      // A deferred task has nothing running, so its Stop parks it for either
+      // delivery.
       if (task.watcher.delivery === 'spawn' || deferredUntil(source) > 0) return {pending: false, reason: 'cancelled'} as const
       if (status === 'running') return {pending: false, reason: 'clear-cancel'} as const
     }
@@ -554,30 +466,24 @@ export const createEngine = (deps: EngineDeps) => {
     return {block, decision, ancestorBlocks: task.kind === 'row' ? [] : await graph.ancestors(sourceId)}
   }
 
-  const processBlockTask = async (task: BlockTask, launchStamp: number, releaseProbe: () => void = () => {}) => {
+  const processBlockTask = async (task: BlockTask, launchStamp: number) => {
     const {watcher, id: sourceId} = task
     const streamReply = task.kind === 'mention' && task.watcher.streamReply
     const {runner} = watcher
     const lane = laneOf(watcher)
-    // A clear from this run is valid only while nothing newer armed the lane.
-    const laneAtLaunch = generationOf(lane)
-    /** Nothing spawned: give back the spend slot and the probe reservation. */
-    const abandonLaunch = () => {
-      refundLaunch(launchStamp)
-      releaseProbe()
-    }
     // Pre-claim exits spawned nothing, so each one, a failed read included,
-    // gives the launch slot back. A bridge that cannot be reached cools the
-    // lane, or the still-pending task would retry it every tick.
+    // gives the launch slot back. An unreachable bridge pauses the lane, or
+    // the still-pending task would retry it every tick.
     const pending = await readPendingTask(task)
       .catch(error => {
-        abandonLaunch()
-        const failure = classifyThrown(error, errorMessage(error))
-        if (failure.retryable) noteInfraFailure(lane, failure, watcher.name)
+        refundLaunch(launchStamp)
+        const failure = classifyThrown(errorMessage(error))
+        if (failure.retryable) pauseLane(lane, failure, watcher.name)
         throw error
       })
-    if (!pending) return abandonLaunch()
+    if (!pending) return refundLaunch(launchStamp)
     const {block, decision, ancestorBlocks} = pending
+    const priorSession = block.properties?.[PROPS.session]
     const acceptedRetry = retryRequestedAt(block) > 0 ? {retryAt: 0, cancel: null} : {}
 
     // Resolve the thread session BEFORE claiming so two follow-ups in
@@ -587,7 +493,7 @@ export const createEngine = (deps: EngineDeps) => {
       : null
     const sessionKey = session ? `session:${session}` : null
     if (sessionKey && running.has(sessionKey)) {
-      abandonLaunch()
+      refundLaunch(launchStamp)
       if (block.properties?.[PROPS.status] === 'queued') return
       log(`[${watcher.name}] ${sourceId} waiting: its thread's session ${session} is still running`)
       await graph.setTaskProps(sourceId, {
@@ -618,12 +524,11 @@ export const createEngine = (deps: EngineDeps) => {
     // *terminal props write* — which lands AFTER a good reply — can't
     // re-enter the reply write and clobber the answer.
     let terminalReplyDelivered = false
-    // Whether runTask returned. A throw before it is "we never got to try"
-    // (retryable); after it, a billed answer failed to land, and re-running
-    // would bill it again.
+    // A throw before runTask returns is "we never got to try"; after it, a
+    // billed answer failed to land, and a rerun would bill it again.
     let runAttempted = false
-    // Set the moment a deferral is decided, before its writes: if one fails,
-    // the catch must leave the task for the stale sweep rather than park it.
+    // Set before a deferral's writes: if they fail, the catch leaves the task
+    // `running` for the stale sweep rather than park it.
     let deferIntended = false
     const watch = createRunWatch()
     const attempt = taskAttempts(block) + 1
@@ -662,50 +567,29 @@ export const createEngine = (deps: EngineDeps) => {
       }
     }
 
-    /** Put the task BACK in the queue instead of parking it as failed: hand
-     *  the attempt and the spend slot back, take down this run's placeholder
-     *  reply, and cool the lane. The chip carries the deferral — the next run
-     *  posts under a fresh reply key, so a note here would outlive the task. */
-    const deferForRetry = async (
-      failure: RunFailureClass,
-      detail: string,
-      resume: {session?: string | null, resumeOptions?: ReturnType<typeof resumeOptionsForRun> | null} = {},
-      /** The error this came from, read only for whether the transport can
-       *  vouch that nothing was dispatched. */
-      thrown?: unknown,
-    ) => {
+    /** Put the task back in the queue instead of parking it: hand the attempt
+     *  and the spend slot back, pause the lane, and take down this run's
+     *  placeholder reply (the next run posts under a fresh key; the chip
+     *  shows the deferral). The session the failed run opened never answered,
+     *  so the block's earlier one is put back ('' when it had none). */
+    const deferForRetry = async (failure: RunFailureClass, detail: string) => {
       deferIntended = true
-      // A channel session owns its run and writes `done` itself, so a lost
-      // acknowledgement can arrive here with the work already finished.
-      // Narrows rather than closes (two round-trips); an unreadable block
-      // falls through to deferring, the safe way to be wrong.
-      const finished = (await graph.getBlock(sourceId).catch(() => null))?.properties?.[PROPS.status]
-      if (finished === 'done' || finished === 'error') {
-        clearInfraCooldown(lane, laneAtLaunch)
-        log(`[${watcher.name}] not deferring ${sourceId} — it finished as ${finished} while the delivery was failing`)
-        return
-      }
-      const retryAfter = noteInfraFailure(lane, failure, watcher.name)
-      // A channel listener starts work before it acknowledges, so a delivery
-      // it cannot vouch for keeps its slot: otherwise acknowledgements that
-      // keep timing out would run work outside runsPerHour.
-      if ((thrown as {dispatched?: string} | undefined)?.dispatched !== 'unknown') abandonLaunch()
-      await graph.setTaskProps(sourceId, {
-        status: 'queued',
-        error: `${failure.label} — waiting to retry (${detail})`,
-        // Attempts cap a task that keeps CRASHING; an outage that never let
-        // it start must not spend them.
-        attempts: attempt - 1,
-        session: resume.session ?? undefined,
-        resumeOptions: resume.resumeOptions,
-        activity: null,
-        retryAfter,
-        nowMs: now(),
-      })
+      const retryAfter = pauseLane(lane, failure, watcher.name)
+      refundLaunch(launchStamp)
       if (streamReply) {
         await reconcileReply('', {final: true, shape: 'block'})
           .catch(error => log(`[${watcher.name}] could not remove the placeholder reply for ${sourceId}: ${errorMessage(error)}`))
       }
+      await writeWithRetry('status', () => graph.setTaskProps(sourceId, {
+        status: 'queued',
+        error: `${failure.label} — waiting to retry (${detail})`,
+        // Attempts cap a task that keeps crashing, not an outage.
+        attempts: attempt - 1,
+        session: typeof priorSession === 'string' ? priorSession : '',
+        activity: null,
+        retryAfter,
+        nowMs: now(),
+      }))
       terminalReplyDelivered = true
       log(`[${watcher.name}] DEFERRED ${sourceId}: ${failure.label} (${detail})`)
     }
@@ -719,8 +603,6 @@ export const createEngine = (deps: EngineDeps) => {
       log(`[${watcher.name}] claiming ${sourceId} ${logPreview(block.content)} (${decision.reason}, attempt ${attempt})`)
       await graph.setTaskProps(sourceId, {
         status: 'running', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, attempts: attempt, activity: null, error: null,
-        // A deferral's due time stops being true at the claim; a channel
-        // session finishing the task writes only its status.
         retryAfter: null, nowMs: claimStamp,
         ...acceptedRetry,
       })
@@ -737,7 +619,7 @@ export const createEngine = (deps: EngineDeps) => {
       const props = verified?.properties ?? {}
       if (props[PROPS.watcher] !== watcher.name || props[PROPS.updatedAt] !== claimStamp) {
         log(`[${watcher.name}] lost claim race on ${sourceId} — backing off`)
-        abandonLaunch()
+        refundLaunch(launchStamp)
         return
       }
 
@@ -769,11 +651,9 @@ export const createEngine = (deps: EngineDeps) => {
         // MAX_ATTEMPTS.
         await deliverToChannel({
           content: prompt,
-          meta: {watcher: watcher.name, block_id: sourceId, attempt: String(attempt), event_id: channelEventId(sourceId, block, attempt)},
+          meta: {watcher: watcher.name, block_id: sourceId, attempt: String(attempt)},
         })
-        // This path returns before the spawn success branch that would
-        // otherwise reopen a recovered lane.
-        clearInfraCooldown(lane, laneAtLaunch)
+        resumeLane(lane)
         log(`[${watcher.name}] delivered ${sourceId} to the ambient channel session (attempt ${attempt})`)
         return
       }
@@ -897,7 +777,6 @@ export const createEngine = (deps: EngineDeps) => {
       runAttempted = true
       await writes // ordering guarantee: no progress write races the final one below
       watch.observeResult(result)
-      // Why the run ended, for a failure the user did not ask for.
       const failure = result.ok || abortController.signal.aborted ? null : classifyRunFailure(result)
       const latency = () => latencyNote({claimedAt: claimStamp, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
@@ -925,16 +804,10 @@ export const createEngine = (deps: EngineDeps) => {
           cancel: null,
           nowMs: now(),
         }))
-        clearInfraCooldown(lane, laneAtLaunch)
+        resumeLane(lane)
         log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       } else if (failure?.retryable && !watch.modelResponded) {
-        // NOT a task failure: the run never got to attempt it (out of
-        // credits, expired login, rate limited, network down).
-        await deferForRetry(
-          failure,
-          truncate(result.stderr.trim() || result.failureText.trim() || `exit ${result.exitCode}`, 200),
-          {session: storedSessionFor(runner.executor, result.sessionId), resumeOptions: resumeOptionsForSession(result.sessionId)},
-        )
+        await deferForRetry(failure, truncate(result.failureText.trim() || result.stderr.trim() || `exit ${result.exitCode}`, 200))
       } else {
         // A user Stop aborts the run — signal.aborted distinguishes it from
         // a timeout/crash so the task parks `error: cancelled` (deliberate,
@@ -966,37 +839,32 @@ export const createEngine = (deps: EngineDeps) => {
           activity: null,
           nowMs: now(),
         }))
-        // "Do not replay this task" and "the lane is healthy" are different
-        // questions: a run that reached the model and then lost its
-        // transport keeps its attempt, but the lane still backs off. Only a
-        // failure on the task's own merits proves the infrastructure fine.
+        // A run that reached the model and then lost its transport is not
+        // replayed, but its lane still pauses.
         if (!cancelled) {
-          if (failure?.retryable) noteInfraFailure(lane, failure, watcher.name)
-          else clearInfraCooldown(lane, laneAtLaunch)
+          if (failure?.retryable) pauseLane(lane, failure, watcher.name)
+          else resumeLane(lane)
         }
         log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
     } catch (error) {
       if (!claimed) {
-        abandonLaunch()
+        refundLaunch(launchStamp)
         throw error
       }
       const reason = abortController.signal.aborted ? 'cancelled' : truncate(errorMessage(error))
-      // A deferral that started and did not finish stays one: the block is
-      // left `running`, and the stale sweep re-queues it.
       if (deferIntended) {
         log(`[${watcher.name}] deferral for ${sourceId} did not land (${reason}) — leaving it for the stale sweep`)
         throw error
       }
       // A throw before the run (executor off PATH, bridge down, channel
-      // listener not up) is the same "we couldn't try" a classified result
-      // is. After the run it is a billed answer failing to land, which parks.
-      const startupFailure = runAttempted || terminalReplyDelivered || abortController.signal.aborted
+      // listener not up) is the same "we couldn't try" a classified result is.
+      const startupFailure = runAttempted || terminalReplyDelivered || abortController.signal.aborted || watch.modelResponded
         ? null
-        : classifyThrown(error, reason)
+        : classifyThrown(reason)
       if (startupFailure?.retryable) {
         await writes.catch(() => {})
-        await deferForRetry(startupFailure, reason, {}, error)
+        await deferForRetry(startupFailure, reason)
           .catch(deferError => log(`[${watcher.name}] could not defer ${sourceId}: ${errorMessage(deferError)}`))
         throw error
       }
@@ -1047,18 +915,16 @@ export const createEngine = (deps: EngineDeps) => {
       }
       if (!preview.pending) continue
       if (capacityLeft() <= 0) return
-      // Per source, not a return: a task the user just asked for may take
-      // the probe that the task beside it may not.
-      if (inInfraCooldown(laneOf(watcher), view)) continue
+      // A Retry runs the task through a paused lane.
+      if (lanePaused(laneOf(watcher)) && retryRequestedAt(view) <= 0) continue
       if (!spendBudgetLeft()) {
         log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${task.id}`)
         return
       }
-      // Budget and the probe are taken at the launch DECISION (synchronously)
-      // — the async task body would record too late to gate this same loop.
-      const releaseProbe = reserveProbe(laneOf(watcher))
+      // Budget is consumed at the launch DECISION (synchronously) — the
+      // async task body would record too late to gate this same loop.
       const launchStamp = recordLaunch()
-      launch(key, () => processBlockTask(task, launchStamp, releaseProbe))
+      launch(key, () => processBlockTask(task, launchStamp))
     }
   }
 
@@ -1114,7 +980,7 @@ export const createEngine = (deps: EngineDeps) => {
     const fresh = await currentTaskBlock(task)
     if (!fresh || rowTaskAction(fresh, task.watcher, task.baselineMs) !== 'release' || hasFreshRunningClaim(fresh, now())) return false
     await graph.setTaskProps(task.id, {
-      status: 'queued', watcher: '', attempts: 0, activity: null, error: null, cancel: null, nowMs: now(),
+      status: 'queued', watcher: '', attempts: 0, activity: null, error: null, cancel: null, retryAfter: null, nowMs: now(),
     })
     log(`[${task.watcher.name}] released ${task.id} for its requested mention`)
     return true
@@ -1187,18 +1053,13 @@ export const createEngine = (deps: EngineDeps) => {
     }
     if (diff.newRows.length === 0) return
     if (capacityLeft() <= 0) return
-    // Hold the rows rather than fire them into an outage: the cursor stays put
-    // and the same rows re-diff once the cooldown lapses.
+    // Hold the rows while the lane is paused: the cursor stays put.
     const lane = laneOf(watcher)
-    if (inInfraCooldown(lane)) return
+    if (lanePaused(lane)) return
     if (!spendBudgetLeft()) {
       log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${diff.newRows.length} new row(s)`)
       return
     }
-    // One fire per lapsed window, across query watchers on the same lane.
-    const releaseProbe = reserveProbe(lane)
-    // After the reservation, which arms a generation of its own.
-    const laneAtLaunch = generationOf(lane)
 
     const batch = diff.newRows.slice(0, watcher.maxRowsPerFire)
     const overflow = diff.newRows.length - batch.length
@@ -1214,51 +1075,32 @@ export const createEngine = (deps: EngineDeps) => {
       // only AFTER delivery succeeds — a failed POST bills nothing, and
       // counting it would let a down listener drain the hourly budget and
       // defer the rows even once it is back up.
-      try {
-        // Identity = this DELIVERY: a retry rebuilds it from the same
-        // unadvanced cursor, while the generation keeps a later recurrence of
-        // the same rows (the cursor forgets ids past MAX_CURSOR_IDS) from
-        // being answered `duplicate`. Sorted and JSON-encoded, since ids are
-        // arbitrary text and the query's row order is not part of it.
-        const generation = await state.getDeliveryGeneration(watcher.name)
-        await deliverToChannel({
-          content: prompt,
-          meta: {watcher: watcher.name, event_id: `${watcher.name}:${generation}:${JSON.stringify(batch.map(row => row.id).sort())}`},
-        })
-      } catch (error) {
-        // Back off for either outcome: the cursor stays put and nothing is
-        // charged, so without a window the same rows go out every poll. A
-        // delivery the listener may have started (`unknown`) is charged.
-        noteInfraFailure(lane, classifyThrown(error, truncate(errorMessage(error))), watcher.name)
-        if ((error as {dispatched?: string} | null)?.dispatched === 'unknown') recordLaunch()
+      await deliverToChannel({content: prompt, meta: {watcher: watcher.name}}).catch(error => {
+        const failure = classifyThrown(truncate(errorMessage(error)))
+        if (failure.retryable) pauseLane(lane, failure, watcher.name)
         throw error
-      }
-      clearInfraCooldown(lane, laneAtLaunch)
+      })
+      resumeLane(lane)
       recordLaunch()
-      // The generation and the cursor move together, in one write.
-      await state.commitDelivery(watcher.name, diff.seenIds)
+      await state.setCursor(watcher.name, diff.seenIds)
       log(`[${watcher.name}] delivered ${batch.length} new row(s) to the ambient channel session`)
       return
     }
 
     // Spawn mode: claim-at-cursor BEFORE the run so a persistently
     // failing (billed) prompt can't re-fire every tick.
-    await state.setCursor(watcher.name, diff.seenIds).catch(error => {
-      releaseProbe()
-      throw error
-    })
+    await state.setCursor(watcher.name, diff.seenIds)
     const launchStamp = recordLaunch()
     log(`[${watcher.name}] firing for ${batch.length} new row(s)${overflow > 0 ? ` (+${overflow} truncated)` : ''}`)
     launch(key, async () => {
-      // Nothing was attempted, so put the rows BACK: there is no graph-side
-      // task state to sweep, and the advanced cursor would drop exactly the
-      // rows the outage kept from running. Single-flight (`running.has(key)`),
-      // so no concurrent tick moves the cursor meanwhile.
+      // Nothing ran, so put the rows back: the cursor advanced before the run
+      // and there is no block state to sweep. Single-flight (`running`), so
+      // no other tick moves the cursor meanwhile.
       const deferRows = async (failure: RunFailureClass) => {
         refundLaunch(launchStamp)
-        noteInfraFailure(lane, failure, watcher.name)
+        pauseLane(lane, failure, watcher.name)
         await state.setCursor(watcher.name, prev)
-          .then(() => log(`[${watcher.name}] DEFERRED ${batch.length} row(s): ${failure.label} — cursor rolled back, they re-fire after the cooldown`))
+          .then(() => log(`[${watcher.name}] DEFERRED ${batch.length} row(s): ${failure.label} — cursor rolled back`))
           .catch(error => log(`[${watcher.name}] ${failure.label}, but the cursor rollback FAILED (${errorMessage(error)}) — ${batch.length} row(s) will not re-fire`))
       }
 
@@ -1277,23 +1119,23 @@ export const createEngine = (deps: EngineDeps) => {
           }
         }))
       } catch (error) {
-        // An unrecognised throw stays terminal (cursor left advanced), so a
-        // prompt that crashes the runner every time cannot re-fire forever.
-        const failure = classifyThrown(error, truncate(errorMessage(error)))
-        if (failure.retryable) await deferRows(failure)
+        // An unrecognised throw leaves the cursor advanced, so a prompt that
+        // crashes the runner every time cannot re-fire forever.
+        const failure = classifyThrown(truncate(errorMessage(error)))
+        if (failure.retryable && !watch.modelResponded) await deferRows(failure)
         throw error
       }
       const session = result.sessionId ?? loggedSession
       if (result.ok) {
-        clearInfraCooldown(lane, laneAtLaunch)
+        resumeLane(lane)
         log(`[${watcher.name}] done${session ? ` (session ${session})` : ''}${usageNote(result)}: ${truncate(result.resultText.trim(), 200)}`)
         return
       }
       watch.observeResult(result)
       const failure = classifyRunFailure(result)
       if (failure.retryable && !watch.modelResponded) return deferRows(failure)
-      if (failure.retryable) noteInfraFailure(lane, failure, watcher.name)
-      else clearInfraCooldown(lane, laneAtLaunch)
+      if (failure.retryable) pauseLane(lane, failure, watcher.name)
+      else resumeLane(lane)
       log(`[${watcher.name}] FAILED${session ? ` (session ${session})` : ''}${usageNote(result)}: exit ${result.exitCode} ${truncate(result.stderr.trim() || result.failureText.trim())}`)
     })
   }

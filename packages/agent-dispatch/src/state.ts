@@ -26,9 +26,6 @@ const stateSchema = z.strictObject({
   queryCursors: z.record(z.string(), z.array(z.string())).default({}),
   launchTimes: z.array(z.number()).default([]),
   backlinkBaselines: z.record(z.string(), z.number()).default({}),
-  /** Per-query-watcher count of ACKNOWLEDGED channel deliveries — see
-   *  StateStore.getDeliveryGeneration. */
-  deliveryGenerations: z.record(z.string(), z.number()).default({}),
 })
 type StateData = z.infer<typeof stateSchema>
 
@@ -38,22 +35,6 @@ export interface StateStore {
   /** null = never seen (first run baselines without firing). */
   getCursor: (watcherName: string) => Promise<string[] | null>
   setCursor: (watcherName: string, ids: string[]) => Promise<void>
-  /** How many query deliveries this watcher has had ACKNOWLEDGED.
-   *
-   *  Part of a channel delivery's identity, so that identity means "this
-   *  delivery" rather than "these row ids". The cursor deliberately forgets
-   *  ids past MAX_CURSOR_IDS, so the same rows can legitimately become new
-   *  again much later — and with only the ids in the key, the listener would
-   *  answer that recurrence `duplicate` and the work would be dropped in
-   *  silence. Bumped only after an acknowledged delivery, so a transport
-   *  retry of one delivery keeps its id. */
-  getDeliveryGeneration: (watcherName: string) => Promise<number>
-  /** Record an acknowledged delivery: bump the generation AND advance the
-   *  cursor, as one write. Separately they can disagree — a failure or a
-   *  crash between them leaves a bumped generation over an old cursor, and
-   *  the next tick then re-delivers the same rows under a FRESH id, which
-   *  walks past the receiver's dedup and repeats the work. */
-  commitDelivery: (watcherName: string, ids: string[]) => Promise<void>
   /** null = watcher never ticked (first tick sets it without firing). */
   getBaseline: (watcherName: string) => Promise<number | null>
   setBaseline: (watcherName: string, ms: number) => Promise<void>
@@ -108,12 +89,6 @@ export const createStateStore = (filePath: string): StateStore => {
     setRowTasks: (key, snapshot) => persist(state => ({...state, rowTasks: {...state.rowTasks, [key]: snapshot}})),
     getCursor: async name => (await load()).queryCursors[name] ?? null,
     setCursor: (name, ids) => persist(state => ({...state, queryCursors: {...state.queryCursors, [name]: ids}})),
-    getDeliveryGeneration: async name => (await load()).deliveryGenerations[name] ?? 0,
-    commitDelivery: (name, ids) => persist(state => ({
-      ...state,
-      queryCursors: {...state.queryCursors, [name]: ids},
-      deliveryGenerations: {...state.deliveryGenerations, [name]: (state.deliveryGenerations[name] ?? 0) + 1},
-    })),
     getBaseline: async name => (await load()).backlinkBaselines[name] ?? null,
     setBaseline: (name, ms) => persist(state => ({...state, backlinkBaselines: {...state.backlinkBaselines, [name]: ms}})),
     getLaunchTimes: async () => [...(await load()).launchTimes],

@@ -73,7 +73,7 @@ export const fakeGraph = (seed: FakeGraphSeed = {}) => {
         ...(args.watcher !== undefined ? {[PROPS.watcher]: args.watcher} : {}),
         ...(args.watcherKind !== undefined ? {[PROPS.watcherKind]: args.watcherKind} : {}),
         ...(args.executor !== undefined ? {[PROPS.executor]: args.executor} : {}),
-        ...(args.session ? {[PROPS.session]: args.session} : {}),
+        ...(args.session !== undefined && args.session !== null ? {[PROPS.session]: args.session} : {}),
         ...(args.resumeOptions ? {[PROPS.resumeOptions]: args.resumeOptions} : {}),
         ...(args.attempts !== undefined ? {[PROPS.attempts]: args.attempts} : {}),
         ...(args.error !== undefined ? {[PROPS.error]: args.error ?? ''} : {}),

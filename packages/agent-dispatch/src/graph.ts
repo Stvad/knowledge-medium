@@ -4,34 +4,13 @@
  * module owns only the durable dispatch task protocol. A write's
  * attribution is decided by the factory that defines it.
  */
-import { errorMessage, isCommandRejection, withContributorId, type BridgeClient } from '@knowledge-medium/agent-cli/client'
+import { withContributorId, type BridgeClient } from '@knowledge-medium/agent-cli/client'
 import { createBridgeGraph, type BacklinkSource, type BlockData, type BlockView, type HydratedRef } from '@knowledge-medium/agent-cli/graph'
 import { PROPS, type Executor, type TaskStatus, type Watcher } from './config.js'
 import type { AgentResumeOptions } from './resumeCommand.js'
-import { bridgeFailure, withRunFailure } from './runFailure.js'
 import { MEMORY_BLOCK_TITLE, type MemoryEntry } from './memory.js'
 
 export type { BacklinkSource, BlockData, BlockView, HydratedRef }
-
-/** Every bridge command, with its failures classified AT the boundary.
- *
- *  A bridge command fails because the app tab is slow, gone or
- *  reconnecting — a transient the daemon should defer, never a task that
- *  went wrong. Attaching that here means the retry path reads a value
- *  instead of matching a rendered sentence. Only failures to REACH the app
- *  are the transport's: a command the app received and refused is an
- *  answer, and passes through unmarked. */
-const withBridgeFailures = (client: BridgeClient): BridgeClient => ({
-  bridgeUrl: client.bridgeUrl,
-  runCommand: (command, options) => client.runCommand(command, options).catch((error: unknown) => {
-    if (isCommandRejection(error)) throw error
-    throw withRunFailure(errorMessage(error), bridgeFailure())
-  }),
-  nextEvents: options => client.nextEvents(options),
-  whoami: () => client.whoami(),
-  health: () => client.health(),
-  resolveToken: () => client.resolveToken(),
-})
 
 export interface MemoryOutline {
   /** The outline the run's prompt shows. */
@@ -77,7 +56,7 @@ const MEMORY_KEY = 'agent-dispatch:memory'
  *  processor records nothing, so a person's note keeps exactly the authors
  *  who wrote it. */
 export const createGraph = (bridgeClient: BridgeClient) => {
-  const client = withBridgeFailures(withContributorId(bridgeClient, null))
+  const client = withContributorId(bridgeClient, null)
   const bridgeGraph = createBridgeGraph(client)
 
   /** Every `agent:*` write: merged into the bag (update-block merges), so it
@@ -261,7 +240,7 @@ export type Graph = ReturnType<typeof createGraph>
 
 /** The agent's replies, attributed to the client's contributor. */
 export const createReplyWriter = (client: BridgeClient) => {
-  const bridgeGraph = createBridgeGraph(withBridgeFailures(client))
+  const bridgeGraph = createBridgeGraph(client)
 
   /** Reconcile the run's reply subtree (tagged `replyKey`) under `parentId`
    *  to match `markdown`, app-side in ONE transaction (a failure never

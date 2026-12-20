@@ -161,8 +161,15 @@ export const createCodexJsonlParser = (onEvent?: (event: RunEvent) => void) => {
     return 'Using a tool'
   }
 
+  let producedOutput = false
   const activityForItem = (item: Record<string, unknown>, eventType: 'item.started' | 'item.updated' | 'item.completed') => {
     const type = item.type
+    // Every item but an error is the model's work (reasoning, a plan, a
+    // patch), even the ones the chip does not show.
+    if (!producedOutput && type !== 'error') {
+      producedOutput = true
+      emit({kind: 'model-output'})
+    }
     const stepId = item.id
     if (typeof stepId !== 'string' || !stepId || (type !== 'command_execution' && type !== 'web_search' && type !== 'mcp_tool_call')) return
     if (eventType === 'item.completed') {

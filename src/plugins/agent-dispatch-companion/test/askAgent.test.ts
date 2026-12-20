@@ -112,17 +112,4 @@ describe('askAgent', () => {
     const row = await block.load()
     expect(row!.properties[AGENT_PROPS.cancel]).toBeUndefined()
   })
-
-  it('expedites a deferred task instead of giving it a new ask, so it stays the same run', async () => {
-    const block = await createBlock('b-deferred', 'Summarize [[claude]]', {
-      [AGENT_PROPS.status]: 'queued', [AGENT_PROPS.retryAfter]: Date.now() + 60_000, [AGENT_PROPS.attempts]: 1, [AGENT_PROPS.cancel]: 120,
-    })
-
-    await askAgent(block)
-
-    const properties = (await block.load())!.properties
-    expect(properties).toMatchObject({[AGENT_PROPS.status]: 'queued', [AGENT_PROPS.attempts]: 1, [AGENT_PROPS.retryAt]: expect.any(Number)})
-    expect(properties[AGENT_PROPS.askedAt]).toBeUndefined()
-    expect(properties[AGENT_PROPS.cancel]).toBeUndefined()
-  })
 })

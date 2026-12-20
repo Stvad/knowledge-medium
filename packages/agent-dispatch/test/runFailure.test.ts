@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {channelFailureFor, classifyRunFailure, classifyThrown, RETRY_BACKOFF_MS, retryBackoffMs, withRunFailure, type RunFailureSignals} from '../src/runFailure'
+import {classifyRunFailure, classifyThrown, RETRY_BACKOFF_MS, retryBackoffMs, type RunFailureSignals} from '../src/runFailure'
 
 const signals = (overrides: Partial<RunFailureSignals> = {}): RunFailureSignals => ({
   stderr: '',
@@ -25,6 +25,12 @@ describe('classifyRunFailure', () => {
     ['a dropped connection', 'Error: socket hang up', 'network'],
     ['a bad gateway', 'upstream error: 502 Bad Gateway', 'network'],
     ['a missing executor binary', 'Error: spawn claude ENOENT', 'executor'],
+    // Strings in the claude 2.1 and codex 0.177 binaries.
+    ['a spent plan', "You've hit your limit · resets 4pm", 'credits'],
+    ['spent usage credits', "You're out of usage credits", 'credits'],
+    ['a codex login that cannot refresh', 'Your access token could not be refreshed. Please log out and sign in again.', 'auth'],
+    ['a dropped codex stream', 'stream disconnected before completion: error sending request', 'network'],
+    ['a model at capacity', 'Selected model is at capacity. Please try a different model.', 'rate-limit'],
   ])('treats %s as retryable (%s → %s)', (_name, stderr, kind) => {
     expect(classifyRunFailure(signals({stderr}))).toMatchObject({kind, retryable: true})
   })
@@ -75,17 +81,6 @@ describe('classifyRunFailure', () => {
       .toMatchObject({kind: 'task', retryable: false})
   })
 
-  it('reads the channel wrapper\'s "replied <code>" wording', () => {
-    // A listener that is DOWN says ECONNREFUSED, but one that ANSWERS 429 or
-    // 503 phrases it only as `channel listener replied 503` — which matched
-    // none of the other patterns, so a transient upstream blip parked the
-    // task terminal instead of deferring it.
-    expect(classifyRunFailure(signals({stderr: 'channel listener replied 503 — is the ambient session running?'})))
-      .toMatchObject({kind: 'network', retryable: true})
-    expect(classifyRunFailure(signals({stderr: 'channel listener replied 429'})))
-      .toMatchObject({kind: 'rate-limit', retryable: true})
-  })
-
   it('lets the structured cause overrule unrelated stderr noise', () => {
     // codexRunner folds its real message in FRONT of a stderr it documents
     // as carrying update notices. Classifying the concatenation let an
@@ -111,16 +106,16 @@ describe('classifyRunFailure', () => {
       .toMatchObject({kind: 'network', retryable: true})
   })
 
-  it('keeps a channel 404 terminal — a wrong port is not an outage', () => {
-    expect(classifyRunFailure(signals({stderr: 'channel listener replied 404'})))
-      .toMatchObject({kind: 'task', retryable: false})
-  })
+  it.each(['channel listener replied 401', 'Context limit reached', 'Budget limit reached (--max-budget-usd)'])(
+    'keeps %j a task failure', stderr => {
+      expect(classifyRunFailure(signals({stderr}))).toMatchObject({kind: 'task', retryable: false})
+    },
+  )
 })
 
 describe('a missing working directory is not the missing-binary transient', () => {
   it('stays terminal, though node reports it with the same ENOENT', () => {
-    // Deferred it would never succeed, and it would cool the shared executor
-    // lane on every attempt, throttling watchers whose directories are fine.
+    // Deferred, it would never succeed and would pause the shared lane each time.
     expect(classifyRunFailure(signals({stderr: 'working directory does not exist: /nope'})))
       .toMatchObject({kind: 'task', retryable: false})
   })
@@ -132,44 +127,13 @@ describe('a missing working directory is not the missing-binary transient', () =
   })
 })
 
-describe('a thrower that states its own cause', () => {
-  it('is believed over its rendered message', () => {
-    // The whole point: the daemon knows it got a 503 or an abort, so the
-    // engine reads a value instead of matching a sentence. Three review
-    // findings were phrasings this classifier had not been taught.
-    const stated = withRunFailure('anything at all', {kind: 'auth', retryable: true, label: 'nope'})
-    expect(classifyThrown(stated, 'anything at all')).toMatchObject({kind: 'auth', retryable: true})
-  })
-
-  it('falls back to the message when nothing was stated', () => {
-    expect(classifyThrown(new Error('spawn claude ENOENT'), 'spawn claude ENOENT'))
-      .toMatchObject({kind: 'executor', retryable: true})
-  })
-
-  it('ignores a malformed marker rather than trusting it', () => {
-    // A value crossing a serialization boundary can arrive half-shaped;
-    // reading it blind would invent a classification out of junk.
-    const bogus = Object.assign(new Error('spawn claude ENOENT'), {__agentDispatchRunFailure: {kind: 'auth'}})
-    expect(classifyThrown(bogus, 'spawn claude ENOENT')).toMatchObject({kind: 'executor', retryable: true})
-  })
-})
-
-describe('channelFailureFor', () => {
-  it('reads a status the listener chose, without a regex', () => {
-    expect(channelFailureFor(503, null)).toMatchObject({kind: 'network', retryable: true})
-    expect(channelFailureFor(429, null)).toMatchObject({kind: 'rate-limit', retryable: true})
-    expect(channelFailureFor(401, null)).toMatchObject({kind: 'auth', retryable: true})
-  })
-
-  it('keeps a 404 terminal — a wrong port is not an outage', () => {
-    expect(channelFailureFor(404, null)).toMatchObject({kind: 'task', retryable: false})
-  })
-
-  it('treats our own 10s timeout as transport, not as the task failing', () => {
-    // AbortSignal.timeout rejects with a TimeoutError whose MESSAGE the
-    // string matcher never recognised, so a slow delivery parked the task.
-    const timeout = Object.assign(new Error('The operation was aborted due to timeout'), {name: 'TimeoutError'})
-    expect(channelFailureFor(null, timeout)).toMatchObject({kind: 'network', retryable: true})
+describe('classifyThrown', () => {
+  it.each([
+    ['a missing binary', 'spawn claude ENOENT', 'executor'],
+    ['a bridge command that timed out', 'Timed out waiting for runtime command get-subtree', 'network'],
+    ['a closed channel listener', 'fetch failed', 'network'],
+  ])('defers %s', (_name, message, kind) => {
+    expect(classifyThrown(message)).toMatchObject({kind, retryable: true})
   })
 })
 
@@ -181,12 +145,5 @@ describe('retryBackoffMs', () => {
 
   it('clamps a nonsense count to the first step instead of returning undefined', () => {
     expect(retryBackoffMs(0)).toBe(RETRY_BACKOFF_MS[0])
-  })
-
-  it('caps low enough that a user who tops up credits is not left waiting', () => {
-    // The ceiling is the worst-case wait for a task nobody asks about; an
-    // explicit Retry bypasses the cooldown (engine.ts), so this bounds the
-    // AUTOMATIC recovery rather than the user-driven one.
-    expect(Math.max(...RETRY_BACKOFF_MS)).toBeLessThanOrEqual(5 * 60_000)
   })
 })

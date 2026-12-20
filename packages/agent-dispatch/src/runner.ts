@@ -26,9 +26,8 @@ export type RunEvent =
   | {kind: 'activity', label: string, stepId: string}
   | {kind: 'activity-end', stepId: string}
   | {kind: 'text', text: string}
-  /** The model produced output no other event reports — reasoning, or a
-   *  server-side tool call. Spent tokens all the same, so a run that ends on
-   *  a transport error after one is not replayed as if nothing happened. */
+  /** Model output no other event reports (reasoning, a server-side tool):
+   *  a run that produced it is not replayed as if nothing happened. */
   | {kind: 'model-output'}
 
 /** What the engine sets for a run whichever executor it dispatches to.
@@ -81,10 +80,9 @@ export interface AgentRunResult {
   exitCode: number | null
   timedOut: boolean
   stderr: string
-  /** The executor's OWN error message for a FAILED run (empty on success,
-   *  and empty when the failure produced none). Kept separate from
-   *  `resultText` so runFailure.ts can classify credits/auth/rate-limit/
-   *  network causes without ever reading the assistant's answer. */
+  /** The executor's own error message for a failed run; empty on success.
+   *  Kept apart from `resultText` so classifying a failure never reads the
+   *  assistant's answer. */
   failureText: string
   /** Parsed --output-format json envelope (null if unparseable). */
   raw: Record<string, unknown> | null
@@ -516,13 +514,7 @@ export const runClaude = async (
 
   return {
     ok,
-    // On a FAILED run the `result` line carries claude's own error text
-    // rather than an answer ("Claude AI usage limit reached|…", "Credit
-    // balance is too low", …), so it belongs in `failureText` ONLY.
-    // Putting it in both — as this did — makes it indistinguishable from a
-    // billed reply, and a caller asking "did this run reach the model?"
-    // then reads every credits/auth failure as a delivered answer. codex's
-    // runner already keeps the two apart; this matches it.
+    // A failed run's `result` line is the CLI's own error, not an answer.
     resultText: ok ? (parsed?.resultText ?? '') : '',
     sessionId: parser.sessionId(),
     exitCode,

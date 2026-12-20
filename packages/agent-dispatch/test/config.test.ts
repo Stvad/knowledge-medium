@@ -4,16 +4,6 @@ import path from 'node:path'
 import {configSchema, MAX_RUN_TIMEOUT_MS, parseConfig} from '../src/config'
 
 describe('parseConfig', () => {
-  it('refuses a channel port fetch will not connect to', () => {
-    // `new URL` accepts these, so only the request fails — locally and
-    // identically every time, which the retry path reads as a transport
-    // outage and defers forever.
-    const withPort = (channelPort: number) => ({workspaceId: 'ws-test', watchers: [], channelPort})
-    expect(() => parseConfig(withPort(6000))).toThrow(/refuses to connect/)
-    expect(() => parseConfig(withPort(70_000))).toThrow(/channelPort/)
-    expect(parseConfig(withPort(8791)).channelPort).toBe(8791)
-  })
-
   const configWithToolRule = (rule: string) => ({
     workspaceId: 'ws-test',
     defaultAllowedTools: [rule],
