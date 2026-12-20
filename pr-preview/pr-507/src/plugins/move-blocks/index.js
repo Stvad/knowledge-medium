@@ -1,1 +1,0 @@
-export{HC as MOVE_BLOCKS_ACTION_ID,UC as MULTI_SELECT_MOVE_BLOCKS_ACTION_ID,XC as MoveDestinationPicker,JC as isWithinSubtreeOfAny,WC as moveBlockAction,GC as moveBlocksAction,zC as moveBlocksPlugin,YC as moveBlocksTo,qC as unselectMovedBlocks}from"../../../chunks/app-BVw3udyQ.js";

@@ -1,1 +1,0 @@
-export{W3 as CONTRIBUTOR_TYPE,G3 as attributionCreatorsProp,K3 as attributionEditorsProp,q3 as contributorForProp,J3 as contributorKindOf,Y3 as contributorKindProp,X3 as contributorPictureProp,Z3 as contributorProfileType,Q3 as contributorRoleProp}from"../../../chunks/app-BVw3udyQ.js";

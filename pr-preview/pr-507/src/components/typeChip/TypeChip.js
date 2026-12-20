@@ -1,1 +1,0 @@
-export{YI as TypeChip}from"../../../chunks/app-BVw3udyQ.js";

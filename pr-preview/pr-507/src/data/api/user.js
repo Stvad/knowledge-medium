@@ -1,1 +1,0 @@
-export{Ivt as SYSTEM_AUTHOR_PREFIX,Lvt as isSystemAuthor,Rvt as systemAuthor}from"../../../chunks/app-BVw3udyQ.js";

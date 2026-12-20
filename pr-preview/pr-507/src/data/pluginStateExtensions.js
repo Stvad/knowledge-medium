@@ -1,1 +1,0 @@
-export{Q6 as pluginPrefsExtension,$6 as pluginUIStateExtension}from"../../chunks/app-BVw3udyQ.js";

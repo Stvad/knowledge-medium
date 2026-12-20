@@ -1,1 +1,0 @@
-export{ZS as wikilinkMarkdownExtension}from"../../../../../chunks/app-BVw3udyQ.js";
