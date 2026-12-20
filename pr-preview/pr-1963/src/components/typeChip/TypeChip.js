@@ -1,1 +1,1 @@
-export{KI as TypeChip}from"../../../chunks/app-DCX70F1j.js";
+export{YI as TypeChip}from"../../../chunks/app-t7qQTz82.js";

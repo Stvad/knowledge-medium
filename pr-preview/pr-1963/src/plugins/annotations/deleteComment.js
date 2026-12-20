@@ -1,1 +1,1 @@
-export{oh as DELETED_COMMENT_CONTENT,sh as deleteCommentFromCard}from"../../../chunks/app-DCX70F1j.js";
+export{sh as DELETED_COMMENT_CONTENT,ch as deleteCommentFromCard}from"../../../chunks/app-t7qQTz82.js";

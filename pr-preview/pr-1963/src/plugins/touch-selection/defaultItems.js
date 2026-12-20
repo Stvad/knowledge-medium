@@ -1,1 +1,1 @@
-export{vC as defaultToolbarItems}from"../../../chunks/app-DCX70F1j.js";
+export{SC as defaultToolbarItems}from"../../../chunks/app-t7qQTz82.js";
