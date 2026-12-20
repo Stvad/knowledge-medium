@@ -1,1 +1,1 @@
-export{HH as BlockInfoDialog}from"../../../chunks/app-BWal-Zp3.js";
+export{HH as BlockInfoDialog}from"../../../chunks/app-BXmJtf62.js";

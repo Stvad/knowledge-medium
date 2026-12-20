@@ -1,1 +1,1 @@
-export{Ont as Block,knt as requireLoadedBlock}from"../../chunks/app-BWal-Zp3.js";
+export{Ont as Block,knt as requireLoadedBlock}from"../../chunks/app-BXmJtf62.js";
