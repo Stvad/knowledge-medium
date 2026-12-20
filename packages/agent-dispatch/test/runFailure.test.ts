@@ -20,7 +20,7 @@ describe('classifyRunFailure', () => {
     ['a bad gateway', 'upstream error: 502 Bad Gateway', 'network'],
     ['a disconnected app tab', 'Target client is not currently connected.', 'network'],
     ['a bridge command that timed out', 'Timed out waiting for runtime command get-subtree', 'network'],
-    ['a closed channel listener', 'fetch failed', 'network'],
+    ['a bridge the daemon cannot reach', 'fetch failed', 'network'],
     ['a missing executor binary', 'Error: spawn claude ENOENT', 'executor'],
     // Strings in the claude 2.1 and codex 0.177 binaries.
     ['a spent plan', "You've hit your limit · resets 4pm", 'credits'],
