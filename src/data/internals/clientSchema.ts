@@ -12,13 +12,20 @@
  *      }
  */
 
+import { ChangeScope, UI_STATE_SCOPES } from '@/data/api/changeScope.js'
 import {
   ALIAS_COLLISION_RAISE_PREFIX,
   PARENT_DELETED_RAISE_PREFIX,
   RAISE_FIELD_SEP_SQL,
 } from './raiseProtocol'
-import { STAGING_LOCAL_COLUMNS } from '@/data/blockSchema.js'
+import {
+  BLOCK_LOCAL_COLUMN_NAMES,
+  BLOCKS_TABLE_COLUMN_NAMES,
+  STAGING_LOCAL_COLUMNS,
+  buildBlockSnapshotJsonSql,
+} from '@/data/blockSchema.js'
 import { SEED_STAGING_NEEDS_APPLY_SQL } from './syncObserver/reconcile.js'
+import type { LocalSchemaAnalyzeTable } from '../facets.ts'
 
 // ============================================================================
 // Tables
@@ -54,17 +61,18 @@ export const SEED_TX_CONTEXT_ROW_SQL = `
   INSERT OR IGNORE INTO tx_context (id) VALUES (1)
 `
 
-/** Per-row audit / change-history log. Trigger-written on every write to
+/** Per-row audit / change-history log. Trigger-written on every change to
  *  `blocks` — local (`repo.tx`) and sync-applied (observer materialize) alike
- *  — capturing the full before/after row state of each change. `tx_id` = NULL
+ *  — capturing the full before/after row state; an update that moves only the
+ *  row version (`updated_at`) is not a change. `tx_id` = NULL
  *  for sync-applied writes (see the COALESCE / CASE in the row_events triggers
  *  below); `source` distinguishes 'user' from 'sync'.
  *
  *  This is the substrate for local change history / time-travel, and the ONLY
  *  place an INCOMING sync change is durably recorded — `command_events` covers
  *  local `repo.tx` operations only (mutator-grain), never sync apply. Nothing
- *  reads `row_events` at runtime: the Layout B observer owns invalidation, so
- *  this is a write-only history log.
+ *  reads `row_events` for invalidation (the Layout B observer owns that); its
+ *  readers are the agent-runtime history views and db-mirror's change marker.
  *
  *  Intentionally unbounded — full history is kept and never auto-trimmed. Any
  *  retention policy is a future opt-in, never a silent drop (preserving user
@@ -283,6 +291,19 @@ export const CREATE_BLOCKS_FTS_TABLE_SQL = `
   )
 `
 
+/** `blocks` rows inserted by a bulk load and not yet in `blocks_fts` — see
+ *  `blocks_fts_insert_deferred`. Empty outside a bulk drain.
+ *
+ *  No key and no index, so recording a row appends to the table's last page
+ *  instead of touching a random leaf of a uuid-keyed tree, which is the cost
+ *  the deferral exists to avoid. An id can appear twice (deleted and
+ *  re-inserted within a load); the build de-duplicates. */
+export const CREATE_BLOCKS_FTS_OWED_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS blocks_fts_owed (
+    block_id TEXT NOT NULL
+  )
+`
+
 /** Quarantine for `ps_crud` rows whose upload the server refused with a
  *  permanent error (FK violation, RLS denial, insufficient privilege,
  *  4xx that can't recover on retry). The PowerSync upload handler moves
@@ -314,6 +335,26 @@ export const CREATE_PS_CRUD_REJECTED_REJECTED_AT_INDEX_SQL = `
 export const CREATE_PS_CRUD_REJECTED_TX_ID_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_ps_crud_rejected_tx_id
   ON ps_crud_rejected (tx_id)
+`
+
+/** Forget the last write checkpoint the sync stream showed, on every enqueue,
+ *  as PowerSync's own crud path does. A remembered id from before the write
+ *  could already meet the target the next upload sets, if the service's counter
+ *  restarted (its storage wiped, or a new instance), and release a checkpoint
+ *  cut before the upload landed. On the queue rather than its writers, so a
+ *  direct enqueue (the rejected-upload retry) forgets too.
+ *
+ *  The keys are the core's internal state: `writeCheckpointGate.test.ts` drives
+ *  the real core, so a rename fails there rather than silently disarming this.
+ *  Retire it once uploads enqueue through `powersync_crud`, which does this
+ *  itself. */
+export const CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS ps_crud_forget_seen_checkpoint
+  AFTER INSERT ON ps_crud
+  BEGIN
+    DELETE FROM ps_kv
+    WHERE key IN ('last_seen_checkpoint_request_id', 'last_applied_checkpoint_request_id');
+  END
 `
 
 // ============================================================================
@@ -392,37 +433,17 @@ export const CREATE_BLOCKS_SYNCED_CHANGES_DELETE_TRIGGER_SQL = `
 // row_events triggers (3) — the per-row audit / change-history log. Fire for
 // BOTH local (`repo.tx`) and sync-applied (observer materialize) writes to
 // `blocks`; the COALESCE-to-'sync' tag distinguishes them. Nothing reads
-// row_events at runtime — the Layout B observer owns invalidation — so this is
-// a write-only history substrate (local change-history / time-travel; the only
-// durable record of incoming sync changes).
+// row_events for invalidation — the Layout B observer owns that — so this is a
+// history substrate (local change-history / time-travel; the only durable
+// record of incoming sync changes), read by the agent-runtime history views and
+// db-mirror's change marker. The exceptions are a bulk load's creates and the
+// derived-column stamps on its rows (`syncBulkLoadScope`), and every write of a
+// `ChangeScope.UiEphemeral` transaction (`IN_UI_EPHEMERAL_TX_SQL`).
 //
 // Soft-delete semantics (§4.3): tx.delete sets deleted = 1 (UPDATE), so it
 // fires the UPDATE trigger. The body inspects whether `deleted` transitioned
 // from 0 to 1 and writes kind = 'soft-delete' instead of 'update'.
 // ============================================================================
-
-/** Serializes a blocks row (NEW or OLD) to the JSON snapshot stored in
- *  `row_events.{before,after}_json`. NEW / OLD references resolve at
- *  trigger time. */
-const blockJsonObjectSql = (rowRef: 'NEW' | 'OLD') => `
-      json_object(
-        'id', ${rowRef}.id,
-        'workspaceId', ${rowRef}.workspace_id,
-        'parentId', ${rowRef}.parent_id,
-        'referenceTargetId', ${rowRef}.reference_target_id,
-        'isFieldForm', json(CASE WHEN ${rowRef}.is_field_form = 1 THEN 'true' ELSE 'false' END),
-        'orderKey', ${rowRef}.order_key,
-        'content', ${rowRef}.content,
-        'properties', json(${rowRef}.properties_json),
-        'references', json(${rowRef}.references_json),
-        'createdAt', ${rowRef}.created_at,
-        'updatedAt', ${rowRef}.updated_at,
-        'userUpdatedAt', coalesce(${rowRef}.user_updated_at, ${rowRef}.updated_at),
-        'createdBy', ${rowRef}.created_by,
-        'updatedBy', ${rowRef}.updated_by,
-        'deleted', json(CASE WHEN ${rowRef}.deleted THEN 'true' ELSE 'false' END)
-      )
-`.trim()
 
 /** Belt-and-suspenders source gate for tx_context projections: the column
  *  is the active local tx's value only when source IS NOT NULL. Sync-applied
@@ -447,9 +468,55 @@ const triggerSourceSql = `COALESCE((SELECT source FROM tx_context WHERE id = 1),
 /** Undo-group token (issue #306) — same source-gated projection as tx_id. */
 const triggerGroupIdSql = triggerCtxColumnSql('group_id')
 
+/** What the sync observer writes to `tx_context.scope`, beside a NULL
+ *  `source`, for a window of a bulk load: the workspaces a gate is holding
+ *  (`BlocksSyncedObserver.holdBulkLoad`).
+ *  `sync-bulk:<workspace id>:<workspace id>:` — every id is followed by a
+ *  colon, so a trigger finds its row's workspace as `:<id>:`; the ids are
+ *  uuids and hold no colon of their own. No local transaction can carry it,
+ *  since every `ChangeScope` comes with a non-NULL source. */
+const SYNC_BULK_LOAD_SCOPE_PREFIX = 'sync-bulk:'
+export const syncBulkLoadScope = (workspaceIds: readonly string[]): string | null =>
+  workspaceIds.length === 0 ? null : `${SYNC_BULK_LOAD_SCOPE_PREFIX}${workspaceIds.map(id => `${id}:`).join('')}`
+
+/** True for a row of a workspace the current transaction is bulk-loading.
+ *  EXISTS, so it is never NULL: a WHEN that is NULL skips its trigger.
+ *
+ *  The `source IS NULL` half is DEFENCE IN DEPTH: a local write must be logged
+ *  whatever scope string it was given. */
+const IN_BULK_LOAD_SQL = `EXISTS (
+    SELECT 1 FROM tx_context
+    WHERE id = 1
+      AND source IS NULL
+      AND instr(scope, '${SYNC_BULK_LOAD_SCOPE_PREFIX}') = 1
+      AND instr(scope, ':' || NEW.workspace_id || ':') > 0
+  )`
+
+/** True inside a local `ChangeScope.UiEphemeral` transaction (focus,
+ *  selection, edit mode, scroll position). Its writes are not journaled: undo
+ *  excludes them, and their history is per-gesture churn that would otherwise
+ *  be most of the log. Layout and session state (`UiState`) is journaled. The
+ *  gate is the TRANSACTION's scope; the same rows arriving by sync from another
+ *  device are still logged.
+ *
+ *  The `source IS NOT NULL` half is DEFENCE IN DEPTH, as in
+ *  {@link IN_BULK_LOAD_SQL}: a sync-applied write must be logged whatever a
+ *  stale `tx_context.scope` says. */
+const IN_UI_EPHEMERAL_TX_SQL = `EXISTS (
+    SELECT 1 FROM tx_context
+    WHERE id = 1
+      AND source IS NOT NULL
+      AND scope = '${ChangeScope.UiEphemeral}'
+  )`
+
+/** A row a bulk load creates gets no 'create' event: it records that the row
+ *  arrived on this device, for every row of the workspace, and nothing a user
+ *  did. Its later changes are logged as any other row's, each with its before
+ *  state. */
 export const CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_insert
   AFTER INSERT ON blocks
+  WHEN NOT ${IN_BULK_LOAD_SQL} AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -458,7 +525,7 @@ export const CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL = `
       NEW.id,
       'create',
       NULL,
-      ${blockJsonObjectSql('NEW')},
+      ${buildBlockSnapshotJsonSql('NEW')},
       ${triggerSourceSql},
       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
       ${triggerGroupIdSql}
@@ -466,9 +533,35 @@ export const CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL = `
   END
 `
 
+const columnsChangedSql = (names: readonly string[]): string =>
+  names.map(name => `OLD.${name} IS NOT NEW.${name}`).join('\n    OR ')
+
+/** An update that moves only the row version is not logged (#1299): it would
+ *  store two full snapshots of a row whose data did not change — for every row,
+ *  on every device, when a workspace is re-sealed. Raw columns, not the
+ *  snapshot: the snapshot normalizes some stored changes away (`json()`, the
+ *  boolean CASEs, `userUpdatedAt`'s fallback to `updated_at`), and a column it
+ *  lacks would otherwise go unlogged. */
+const BLOCK_VERSIONLESS_COLUMN_NAMES = BLOCKS_TABLE_COLUMN_NAMES.filter(name => name !== 'updated_at')
+const blockSyncedColumnsChangedSql = columnsChangedSql(
+  BLOCK_VERSIONLESS_COLUMN_NAMES.filter(name => !BLOCK_LOCAL_COLUMN_NAMES.includes(name)),
+)
+/** The columns a device derives for itself. During a bulk load a change to
+ *  these alone is not logged: it is the stamp the load puts on the rows a
+ *  window wrote, later in the same transaction, and would cost two snapshots
+ *  where an insert cost one. A synced change is logged before the stamp that
+ *  follows it, so its event shows these columns as they were; no reader uses
+ *  them. */
+const blockLocalColumnsChangedSql = columnsChangedSql(
+  BLOCK_VERSIONLESS_COLUMN_NAMES.filter(name => BLOCK_LOCAL_COLUMN_NAMES.includes(name)),
+)
+
 export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_update
   AFTER UPDATE ON blocks
+  WHEN ((${blockSyncedColumnsChangedSql})
+    OR ((${blockLocalColumnsChangedSql}) AND NOT ${IN_BULK_LOAD_SQL}))
+    AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -479,8 +572,8 @@ export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
         WHEN OLD.deleted = 0 AND NEW.deleted = 1 THEN 'soft-delete'
         ELSE 'update'
       END,
-      ${blockJsonObjectSql('OLD')},
-      ${blockJsonObjectSql('NEW')},
+      ${buildBlockSnapshotJsonSql('OLD')},
+      ${buildBlockSnapshotJsonSql('NEW')},
       ${triggerSourceSql},
       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
       ${triggerGroupIdSql}
@@ -494,6 +587,7 @@ export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
 export const CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_delete
   AFTER DELETE ON blocks
+  WHEN NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -501,7 +595,7 @@ export const CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL = `
       ${triggerTxIdSql},
       OLD.id,
       'delete',
-      ${blockJsonObjectSql('OLD')},
+      ${buildBlockSnapshotJsonSql('OLD')},
       NULL,
       ${triggerSourceSql},
       CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
@@ -524,10 +618,16 @@ export const CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL = `
 // through tx.delete → UPDATE deleted = 1 → fires the UPDATE upload trigger
 // below, which forwards correctly. See §4.5.
 //
-// The upload SQL writes through PowerSync's standard powersync_crud queue:
+// The upload SQL writes PowerSync's upload queue directly:
 //   ps_crud (tx_id INTEGER, data TEXT)
 // where data is a JSON envelope { op, type, id, data }. PowerSync picks
 // rows out of ps_crud and uploads them via the configured connector.
+// Writing it directly bypasses PowerSync's own crud path. The part of that
+// path these writes need is the download hold, which the SDK raises itself
+// when an upload completes (`CrudTransaction.complete()` sets the core's
+// `target_checkpoint_request_id`), and which a non-empty queue keeps shut
+// before that. The path also forgets the last checkpoint id it saw; that part
+// is the queue's own trigger: {@link CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL}.
 // ============================================================================
 
 interface UploadColumnSpec {
@@ -556,7 +656,9 @@ const BLOCK_UPLOAD_COLUMNS: readonly UploadColumnSpec[] = [
   },
 ]
 
-const blockUploadJsonSql = (rowRef: string) => `
+/** The upload payload's `data` object for the `blocks` row `rowRef`, in the
+ *  encoding the upload triggers write. */
+export const blockUploadJsonSql = (rowRef: string) => `
       json_object(
 ${BLOCK_UPLOAD_COLUMNS.map(column => `        '${column.name}', ${column.jsonValue(rowRef)}`).join(',\n')}
       )
@@ -934,10 +1036,51 @@ export const CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL = `
 `
 
 // ============================================================================
-// blocks_fts triggers (3) — same derived-index maintenance shape as
+// blocks_fts triggers (4) — same derived-index maintenance shape as
 // block_aliases/block_types, keyed through blocks_fts_rowids so updates
 // can delete by FTS rowid instead of scanning an UNINDEXED UUID column.
+// A bulk load's inserts are indexed later, in one pass, instead of per row
+// (`blocks_fts_insert_deferred`).
 // ============================================================================
+
+/** True for a property definition row of a UI-state scope (`UI_STATE_SCOPES`),
+ *  read from its own cell as `parsePropertyDefinitionMetadata` reads it. The
+ *  key is a frozen seed name (`seedIdentityLedger.ts`). No `json_valid` guard:
+ *  the alias and type triggers already fail any write that would store a
+ *  malformed cell. */
+const uiStateScopedDefinitionSql = (definitionRef: string): string =>
+  `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"')
+    IN (${UI_STATE_SCOPES.map(scope => `'${scope}'`).join(', ')})`
+
+const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
+      SELECT 1 FROM blocks definition
+      WHERE definition.id = ${fieldIdRef} AND ${uiStateScopedDefinitionSql('definition')}
+    )`
+
+const uiStateFieldRowSql = (rowRef: string): string =>
+  `(${rowRef}.is_field_form IS 1 AND ${uiStateDefinitionSql(`${rowRef}.reference_target_id`)})`
+
+/** A UI-state property's field row, or a value row under one. Its content is an
+ *  id or an encoded value (a layout setting, a focus location): never a search
+ *  hit, and for per-gesture state costly to re-index on every write.
+ *
+ *  Never NULL (`IS 1`, EXISTS): under NOT, a NULL would drop every unmarked
+ *  row from the index.
+ *
+ *  Read from the derived `is_field_form` / `reference_target_id` columns as they
+ *  stand when the row is written. Accepted: a row that changes neither content
+ *  nor deletion keeps its membership when those columns are stamped later (a
+ *  sync arrival stamps after it inserts) or when its definition's scope
+ *  changes; re-indexing on a stamp would undo the bulk load's deferred build. */
+const uiStatePropertyRowSql = (rowRef: string): string => `(
+    ${uiStateFieldRowSql(rowRef)}
+    OR EXISTS (SELECT 1 FROM blocks field WHERE field.id = ${rowRef}.parent_id AND ${uiStateFieldRowSql('field')})
+  )`
+
+/** Which `blocks` rows `blocks_fts` holds — every writer of the index uses it,
+ *  so the per-row triggers and the set-based builds cannot disagree. */
+const searchIndexedRowSql = (rowRef: string): string =>
+  `${rowRef}.deleted = 0 AND ${rowRef}.content != '' AND NOT ${uiStatePropertyRowSql(rowRef)}`
 
 const blocksFtsInsertSql = (rowRef: 'NEW') => `
       INSERT INTO blocks_fts_rowids (block_id)
@@ -949,15 +1092,32 @@ const blocksFtsInsertSql = (rowRef: 'NEW') => `
       SELECT fts_rowid, ${rowRef}.content, ${rowRef}.workspace_id, ${rowRef}.id
       FROM blocks_fts_rowids
       WHERE block_id = ${rowRef}.id
-        AND ${rowRef}.deleted = 0
-        AND ${rowRef}.content != '';
+        AND ${searchIndexedRowSql(rowRef)};
 `.trim()
 
 export const CREATE_BLOCKS_FTS_INSERT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_fts_insert
   AFTER INSERT ON blocks
+  WHEN NOT ${IN_BULK_LOAD_SQL}
   BEGIN
     ${blocksFtsInsertSql('NEW')}
+  END
+`
+
+/** The other half of `blocks_fts_insert`'s WHEN: a bulk load's insert is
+ *  recorded as owed, in the statement that inserts it, so no committed row can
+ *  be missing from the index without a `blocks_fts_owed` entry naming it.
+ *  {@link buildDeferredSearchIndex} pays the debt.
+ *
+ *  Accepted on a downgrade: a build that predates this trigger keeps it
+ *  (recreating only the triggers it knows), never builds what is owed, and
+ *  its gate does not wait for it; re-upgrading builds it at boot. */
+export const CREATE_BLOCKS_FTS_INSERT_DEFERRED_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS blocks_fts_insert_deferred
+  AFTER INSERT ON blocks
+  WHEN ${IN_BULK_LOAD_SQL}
+  BEGIN
+    INSERT INTO blocks_fts_owed (block_id) VALUES (NEW.id);
   END
 `
 
@@ -1004,6 +1164,21 @@ export const markerDoneSql = (key: string): string => `
 export const recordMarkerSql = (key: string): string => `
   INSERT OR REPLACE INTO client_schema_state (key, completed_at)
   VALUES ('${key}', strftime('%s', 'now') * 1000)
+`
+
+/** A KEYED marker — the key is bound (`?`), so these three serve every family
+ *  whose keys are built at runtime (a prefix plus a workspace id or a name). */
+export const RECORD_KEYED_MARKER_SQL = `
+  INSERT OR REPLACE INTO client_schema_state (key, completed_at)
+  VALUES (?, strftime('%s', 'now') * 1000)
+`
+
+export const SELECT_KEYED_MARKER_SQL = `
+  SELECT key FROM client_schema_state WHERE key = ?
+`
+
+export const DELETE_KEYED_MARKER_SQL = `
+  DELETE FROM client_schema_state WHERE key = ?
 `
 
 /** Takes the SQL rather than the key so call sites keep naming their own
@@ -1079,9 +1254,9 @@ export const RECORD_BLOCKS_FTS_BACKFILL_DONE_SQL = recordMarkerSql(BLOCKS_FTS_BA
 
 export const BACKFILL_BLOCKS_FTS_ROWIDS_SQL = `
   INSERT OR IGNORE INTO blocks_fts_rowids (block_id)
-  SELECT id
-  FROM blocks
-  WHERE deleted = 0 AND content != ''
+  SELECT b.id
+  FROM blocks b
+  WHERE ${searchIndexedRowSql('b')}
 `
 
 export const BACKFILL_BLOCKS_FTS_SQL = `
@@ -1089,12 +1264,97 @@ export const BACKFILL_BLOCKS_FTS_SQL = `
   SELECT r.fts_rowid, b.content, b.workspace_id, b.id
   FROM blocks b
   JOIN blocks_fts_rowids r ON r.block_id = b.id
-  WHERE b.deleted = 0
-    AND b.content != ''
+  WHERE ${searchIndexedRowSql('b')}
     AND NOT EXISTS (
       SELECT 1 FROM blocks_fts WHERE rowid = r.fts_rowid
     )
 `
+
+const BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY = 'blocks_fts_ui_state_pruned_v1'
+
+const SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL = markerDoneSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
+
+const RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL = recordMarkerSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
+
+/** Drop the entries earlier builds gave the rows {@link searchIndexedRowSql}
+ *  now refuses. Candidates are the rows that refer to a UI-state definition and
+ *  their children, reached through indexes only (`block_types`, the partial
+ *  reference-target index, the live parent index) so it reads those rows rather
+ *  than the table; the predicate decides, which keeps a plain `((ref))` to a
+ *  definition and its children. The definition's scope filter only narrows that
+ *  read. Live referrers only, as that index holds; a tombstoned field row's
+ *  values leave the index at their next write. The type id is a frozen seed id
+ *  (`seedIdentityLedger.ts`). */
+const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
+  DELETE FROM blocks_fts WHERE rowid IN (
+    WITH referrer AS (
+      SELECT f.id
+      FROM block_types t
+      JOIN blocks definition ON definition.id = t.block_id
+      JOIN blocks f
+        ON f.workspace_id = definition.workspace_id
+       AND f.reference_target_id = definition.id
+       AND f.deleted = 0
+      WHERE t.type = 'property-schema' AND ${uiStateScopedDefinitionSql('definition')}
+    ),
+    candidate AS (
+      SELECT id FROM referrer
+      UNION ALL
+      SELECT child.id FROM blocks child JOIN referrer ON child.parent_id = referrer.id AND child.deleted = 0
+    )
+    SELECT r.fts_rowid
+    FROM candidate JOIN blocks b ON b.id = candidate.id JOIN blocks_fts_rowids r ON r.block_id = b.id
+    WHERE NOT (${searchIndexedRowSql('b')})
+  )
+`
+
+/** The owed entries one build chunk covers: the oldest `?`, as the bound the
+ *  chunk's rowid allocation and clear bind. Entries recorded after it read
+ *  this get higher rowids and wait for a later chunk. On the clear the bound
+ *  is correctness; on the allocation it only sizes the chunk, since a row
+ *  given its rowid early is indexed in that chunk and skipped by its own. */
+const SELECT_OWED_CHUNK_BOUND_SQL = `
+  SELECT max(rowid) AS upTo FROM (SELECT rowid FROM blocks_fts_owed ORDER BY rowid LIMIT ?)
+`
+
+/** The rowid map's high-water mark before a chunk: every rowid the chunk
+ *  allocates is above it, since an INTEGER PRIMARY KEY takes max + 1. */
+const SELECT_BLOCKS_FTS_MAX_ROWID_SQL = `SELECT coalesce(max(fts_rowid), 0) AS maxRowid FROM blocks_fts_rowids`
+
+/** The owed half of {@link BACKFILL_BLOCKS_FTS_ROWIDS_SQL}. Every owed row
+ *  that still exists gets a rowid, tombstones included, as
+ *  `blocks_fts_insert` gives one, and in ARRIVAL order (the owed table's), as
+ *  the per-row trigger would have: FTS5 keys its doclists by rowid, so the
+ *  order rowids follow is the locality every MATCH reads with. A row that
+ *  already has one keeps it (`OR IGNORE`) and was indexed when it got it. */
+const BUILD_OWED_BLOCKS_FTS_ROWIDS_SQL = `
+  INSERT OR IGNORE INTO blocks_fts_rowids (block_id)
+  SELECT b.id
+  FROM blocks_fts_owed o
+  JOIN blocks b ON b.id = o.block_id
+  WHERE o.rowid <= ?
+  ORDER BY o.rowid
+`
+
+/** Index the rows the chunk just gave a rowid: exactly those above the
+ *  pre-chunk high-water mark. Ascending rowids, so FTS5 appends. */
+const BUILD_OWED_BLOCKS_FTS_SQL = `
+  INSERT INTO blocks_fts (rowid, content, workspace_id, block_id)
+  SELECT r.fts_rowid, b.content, b.workspace_id, b.id
+  FROM blocks_fts_rowids r
+  JOIN blocks b ON b.id = r.block_id
+  WHERE r.fts_rowid > ?
+    AND ${searchIndexedRowSql('b')}
+  ORDER BY r.fts_rowid
+`
+
+const CLEAR_BLOCKS_FTS_OWED_CHUNK_SQL = `DELETE FROM blocks_fts_owed WHERE rowid <= ?`
+
+/** Owed entries per build transaction. Bounds how long one build holds the
+ *  write lock and how much one transaction writes, and makes a long build's
+ *  progress survive a reload. */
+export const DEFERRED_SEARCH_INDEX_CHUNK = 50_000
+
 
 // ============================================================================
 // ANALYZE / planner stats. wa-sqlite has no automatic ANALYZE. The sharp edge
@@ -1153,7 +1413,9 @@ export const RESET_ANALYZE_SAMPLE_LIMIT_SQL = `PRAGMA analysis_limit=0`
 
 export const SELECT_BLOCKS_COUNT_SQL = `SELECT COUNT(*) AS count FROM blocks`
 
-/** Planner-visible probes that ARM the staleness check. Load-bearing.
+/** The core hot tables: each `name` is what {@link runAnalyzeTables} analyzes,
+ *  each `probe` a planner-visible query that ARMS the staleness check.
+ *  The probes are load-bearing.
  *
  *  `PRAGMA optimize`'s stale-stats rule only considers tables the CONNECTION
  *  has planned a query against, so each hot table must be announced with an
@@ -1168,15 +1430,17 @@ export const SELECT_BLOCKS_COUNT_SQL = `SELECT COUNT(*) AS count FROM blocks`
  *  passes them through — a probe rewritten as a write would fail every
  *  boot's ANALYZE.
  *
- *  CORE tables only. A plugin's table is armed by that plugin, through
- *  `LocalSchemaContribution.analyzeTables` — see `resolveAnalyzeArmingProbes`
- *  in `src/data/localSchema.ts`, which is what callers should pass to
+ *  CORE tables only. A plugin's table is declared by that plugin, through
+ *  `LocalSchemaContribution.analyzeTables` — see `resolveAnalyzeTables` in
+ *  `src/data/localSchema.ts`, whose probes are what callers should pass to
  *  {@link runAnalyzeIfStale}. */
-export const ANALYZE_ARMING_PROBES: readonly string[] = [
-  `SELECT id FROM blocks WHERE workspace_id = '' AND deleted = 0`,
-  `SELECT block_id FROM block_types WHERE type = '' AND workspace_id = ''`,
-  `SELECT block_id FROM block_aliases WHERE workspace_id = '' AND alias = ''`,
+export const CORE_ANALYZE_TABLES: readonly LocalSchemaAnalyzeTable[] = [
+  {name: 'blocks', probe: `SELECT id FROM blocks WHERE workspace_id = '' AND deleted = 0`},
+  {name: 'block_types', probe: `SELECT block_id FROM block_types WHERE type = '' AND workspace_id = ''`},
+  {name: 'block_aliases', probe: `SELECT block_id FROM block_aliases WHERE workspace_id = '' AND alias = ''`},
 ]
+
+export const ANALYZE_ARMING_PROBES: readonly string[] = CORE_ANALYZE_TABLES.map(table => table.probe)
 
 /** Per-name reprojection markers. Once `reprojectRefTypedProperties`
  *  has done a catch-up pass for property name `X`, a row keyed
@@ -1196,30 +1460,12 @@ export const SELECT_REPROJECT_REF_MARKERS_SQL = `
   SELECT key FROM client_schema_state WHERE key LIKE '${REPROJECT_REF_MARKER_PREFIX}%'
 `
 
-export const RECORD_REPROJECT_REF_MARKER_SQL = `
-  INSERT OR REPLACE INTO client_schema_state (key, completed_at)
-  VALUES (?, strftime('%s', 'now') * 1000)
-`
-
-export const CLEAR_REPROJECT_REF_MARKER_SQL = `
-  DELETE FROM client_schema_state WHERE key = ?
-`
-
 /** Completion markers for workspace-scoped repo.tx data backfills
  *  (`workspaceBackfillsFacet`). Keyed `workspace_backfill:<workspaceId>:<id>`;
  *  a row lands once a backfill has run for a workspace, so subsequent opens
  *  skip it. Local (never synced) — like the reproject markers, each device
  *  records its own completion. */
 export const WORKSPACE_BACKFILL_MARKER_PREFIX = 'workspace_backfill:'
-
-export const SELECT_WORKSPACE_BACKFILL_MARKERS_SQL = `
-  SELECT key FROM client_schema_state WHERE key LIKE '${WORKSPACE_BACKFILL_MARKER_PREFIX}%'
-`
-
-export const RECORD_WORKSPACE_BACKFILL_MARKER_SQL = `
-  INSERT OR REPLACE INTO client_schema_state (key, completed_at)
-  VALUES (?, strftime('%s', 'now') * 1000)
-`
 
 /** One-time post-upgrade marker: this client has re-scanned a workspace's
  *  staged `blocks_synced` rows under the relaxed reconcile gate, to heal
@@ -1229,13 +1475,65 @@ export const RECORD_WORKSPACE_BACKFILL_MARKER_SQL = `
  *  client. */
 export const RECONCILE_RESCAN_MARKER_PREFIX = 'reconcile_rescan_v1:'
 
-export const SELECT_RECONCILE_RESCAN_MARKER_SQL = `
-  SELECT key FROM client_schema_state WHERE key = ?
+/** Per-workspace, keyed `reconcile_rescan_flags_trusted_v1:<workspaceId>`: the
+ *  one-time reconcile rescan may read only the workspace's flagged rows (scope
+ *  'unapplied') instead of every staged row.
+ *
+ *  Sound because the two scopes differ only on rows whose `needs_apply` flag is
+ *  cleared, and a cleared flag is the one thing a legacy device can have wrong
+ *  (a shadow an old-gate drain skipped, a row the upgrade seed cleared).
+ *  {@link RECORD_RECONCILE_FLAGS_TRUSTED_IF_COLD_SQL} records it only while no
+ *  staged row of the workspace has one; from then on every flag is set by a
+ *  delivery and cleared by a drain that judged the row. A deferred row stays
+ *  flagged, so the narrow pass still re-judges it. The upgrade seed is the one
+ *  other writer that clears flags, so it forgets these markers
+ *  ({@link FORGET_RECONCILE_FLAGS_TRUSTED_SQL}).
+ *
+ *  Accepted, each costing at most a heal the repeating full pass used to give
+ *  by accident: a row a pending-upload skip cleared whose upload is then
+ *  rejected; a row still queued when the narrow pass reads its ids, which
+ *  defers afterwards (it stays flagged, and the durable gap counts it); and, in
+ *  a tab, a workspace that drained in the background before any gate mounted
+ *  for it, which is not noted and keeps the full pass. */
+export const RECONCILE_FLAGS_TRUSTED_MARKER_PREFIX = 'reconcile_rescan_flags_trusted_v1:'
+
+/** The check and the write are one statement, so a drain window cannot land
+ *  between them. The reconcile-marker term is cost only: it spares a workspace
+ *  whose rescan is done a scan of `blocks_synced`, which no index serves.
+ *  Params: flags-trusted key, reconcile key, workspace id. */
+export const RECORD_RECONCILE_FLAGS_TRUSTED_IF_COLD_SQL = `
+  INSERT OR IGNORE INTO client_schema_state (key, completed_at)
+  SELECT ?, strftime('%s', 'now') * 1000
+   WHERE NOT EXISTS (SELECT 1 FROM client_schema_state WHERE key = ?)
+     AND NOT EXISTS (SELECT 1 FROM blocks_synced WHERE workspace_id = ? AND needs_apply = 0)
 `
 
-export const RECORD_RECONCILE_RESCAN_MARKER_SQL = `
-  INSERT OR REPLACE INTO client_schema_state (key, completed_at)
-  VALUES (?, strftime('%s', 'now') * 1000)
+export const FORGET_RECONCILE_FLAGS_TRUSTED_SQL = `
+  DELETE FROM client_schema_state WHERE key LIKE '${RECONCILE_FLAGS_TRUSTED_MARKER_PREFIX}%'
+`
+
+/** Per-workspace: this device has caught up on the workspace's first sync, so
+ *  it opens without the sync gate (`workspaceFirstSync.ts`). Keyed
+ *  `workspace_first_sync_v1:<workspaceId>`. */
+export const WORKSPACE_FIRST_SYNC_MARKER_PREFIX = 'workspace_first_sync_v1:'
+
+/** One-shot: workspaces this device already holds blocks for were opened here
+ *  before the sync gate existed, so they are recorded as caught up rather than
+ *  gated — the gate's repair pass can write a staged row over an unechoed
+ *  local edit, which only a never-opened workspace is free of. A workspace
+ *  mid-first-sync at the upgrade is recorded too, as it would have opened
+ *  before. */
+export const WORKSPACE_FIRST_SYNC_GRANDFATHERED_MARKER_KEY = 'workspace_first_sync_grandfathered_v1'
+
+const SELECT_WORKSPACE_FIRST_SYNC_GRANDFATHERED_SQL = markerDoneSql(WORKSPACE_FIRST_SYNC_GRANDFATHERED_MARKER_KEY)
+
+const RECORD_WORKSPACE_FIRST_SYNC_GRANDFATHERED_SQL = recordMarkerSql(WORKSPACE_FIRST_SYNC_GRANDFATHERED_MARKER_KEY)
+
+const GRANDFATHER_WORKSPACE_FIRST_SYNC_SQL = `
+  INSERT OR IGNORE INTO client_schema_state (key, completed_at)
+  SELECT '${WORKSPACE_FIRST_SYNC_MARKER_PREFIX}' || w.id, strftime('%s', 'now') * 1000
+    FROM workspaces w
+   WHERE EXISTS (SELECT 1 FROM blocks b WHERE b.workspace_id = w.id)
 `
 
 // ============================================================================
@@ -1266,7 +1564,7 @@ const withTriggerRecreate = (statements: readonly string[]): string[] =>
 
 /** Run `fn` with `triggerName` temporarily dropped, then recreate it from
  *  `createSql` (its canonical definition) — even if `fn` throws. For a bulk
- *  maintenance write that must NOT fan out through an unconditional per-row
+ *  maintenance write that must NOT fan out through a per-row
  *  side-effect trigger (e.g. a column backfill that would otherwise write one
  *  `row_events` row per block — hundreds of thousands of them). SQLite has no
  *  `DISABLE TRIGGER`, so drop+recreate is the equivalent; pass the same
@@ -1307,6 +1605,7 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCK_TYPES_TYPE_WORKSPACE_INDEX_SQL,
   CREATE_BLOCKS_FTS_ROWIDS_TABLE_SQL,
   CREATE_BLOCKS_FTS_TABLE_SQL,
+  CREATE_BLOCKS_FTS_OWED_TABLE_SQL,
   CREATE_CLIENT_SCHEMA_STATE_TABLE_SQL,
   CREATE_PS_CRUD_REJECTED_TABLE_SQL,
   CREATE_PS_CRUD_REJECTED_REJECTED_AT_INDEX_SQL,
@@ -1320,9 +1619,10 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL,
   CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL,
   CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL,
-  // 2 upload-routing triggers
+  // 2 upload-routing triggers, and the upload queue's checkpoint reset
   CREATE_BLOCKS_UPLOAD_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL,
+  CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL,
   // 2 workspace-invariant triggers
   CREATE_BLOCKS_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL,
@@ -1338,8 +1638,9 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCKS_TYPE_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_TYPE_UPDATE_TRIGGER_SQL,
   CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL,
-  // 3 blocks_fts-maintenance triggers
+  // 4 blocks_fts-maintenance triggers
   CREATE_BLOCKS_FTS_INSERT_TRIGGER_SQL,
+  CREATE_BLOCKS_FTS_INSERT_DEFERRED_TRIGGER_SQL,
   CREATE_BLOCKS_FTS_UPDATE_TRIGGER_SQL,
   CREATE_BLOCKS_FTS_DELETE_TRIGGER_SQL,
   // 2 blocks_synced change-capture triggers (Layout B observer detection)
@@ -1375,13 +1676,24 @@ const normalizeTriggerSql = (sql: string): string =>
 export const triggerSqlMatches = (stored: string | null | undefined, createSql: string): boolean =>
   typeof stored === 'string' && normalizeTriggerSql(stored) === normalizeTriggerSql(createSql)
 
-/** DROP + CREATE pairs for every client-schema trigger whose stored definition
- *  is missing or differs from the code's. Read `stored` from `sqlite_master`,
- *  not from a version marker: a marker cannot see a trigger a crashed
- *  `withTriggerSuspended` left dropped. */
-export const triggerRecreateStatements = (stored: ReadonlyMap<string, string>): string[] =>
-  [...CLIENT_SCHEMA_TRIGGER_CREATE_SQL].flatMap(([name, createSql]) =>
-    triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql])
+/** Triggers an earlier build installed and this one does not. */
+const RETIRED_TRIGGER_NAMES: readonly string[] = [
+  // The download hold on `ps_crud`, from before the SDK raised its own. Its
+  // body writes `ps_buckets.target_op`, which core schema 14 drops, so while it
+  // exists every enqueue fails.
+  'ps_crud_hold_downloads',
+]
+
+/** A DROP for each retired trigger still installed, and DROP + CREATE pairs for
+ *  every client-schema trigger whose stored definition is missing or differs
+ *  from the code's. Read `stored` from `sqlite_master`, not from a version
+ *  marker: a marker cannot see a trigger a crashed `withTriggerSuspended` left
+ *  dropped. */
+export const triggerRecreateStatements = (stored: ReadonlyMap<string, string>): string[] => [
+  ...RETIRED_TRIGGER_NAMES.filter(name => stored.has(name)).map(name => `DROP TRIGGER IF EXISTS ${name}`),
+  ...[...CLIENT_SCHEMA_TRIGGER_CREATE_SQL].flatMap(([name, createSql]) =>
+    triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql]),
+]
 
 export const SELECT_CLIENT_SCHEMA_TRIGGERS_SQL = `SELECT name, sql FROM sqlite_master WHERE type = 'trigger'`
 
@@ -1426,6 +1738,66 @@ export const backfillBlocksFtsIfEmpty = async (
   await db.execute(BACKFILL_BLOCKS_FTS_ROWIDS_SQL)
   await db.execute(BACKFILL_BLOCKS_FTS_SQL)
   await db.execute(RECORD_BLOCKS_FTS_BACKFILL_DONE_SQL)
+}
+
+/** One-shot local derivation pass: {@link PRUNE_UI_STATE_BLOCKS_FTS_SQL}. A
+ *  rebuild of the index (clear it and its backfill marker) recovers anything
+ *  this gets wrong. */
+export const pruneUiStateSearchIndexOnce = async (
+  db: ClientSchemaBootstrapDb,
+): Promise<void> => {
+  if (await isMarkerSet(db, SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL)) return
+  await db.execute(PRUNE_UI_STATE_BLOCKS_FTS_SQL)
+  await db.execute(RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL)
+}
+
+/** Index every row a bulk load deferred (`blocks_fts_insert_deferred`) and
+ *  clear the record of the debt, a chunk of the oldest entries per
+ *  transaction, so each clear commits with the rows it vouches for. Returns how
+ *  many owed entries it cleared; with nothing owed it is one write transaction
+ *  holding one empty read.
+ *
+ *  Reads each owed row as it is NOW: one updated since its insert already has
+ *  a rowid from `blocks_fts_update`, which indexed it; one deleted is skipped.
+ *
+ *  Every read is inside the write transaction: a reader connection can lag
+ *  the writer, and an owed table read there as empty would skip the build.
+ *
+ *  Two callers: the sync observer, at the end of each drain, and client
+ *  bootstrap, for a process that died with the debt outstanding. */
+export const buildDeferredSearchIndex = async (
+  db: {
+    writeTransaction: <T>(fn: (tx: {
+      execute: (sql: string, params?: unknown[]) => Promise<unknown>
+      getOptional: <R>(sql: string, params?: unknown[]) => Promise<R | null>
+    }) => Promise<T>) => Promise<T>
+  },
+  chunkSize: number = DEFERRED_SEARCH_INDEX_CHUNK,
+): Promise<number> => {
+  let cleared = 0
+  for (;;) {
+    const chunk = await db.writeTransaction(async tx => {
+      const bound = await tx.getOptional<{upTo: number | null}>(SELECT_OWED_CHUNK_BOUND_SQL, [chunkSize])
+      const upTo = bound?.upTo ?? null
+      if (upTo === null) return null
+      const mark = await tx.getOptional<{maxRowid: number}>(SELECT_BLOCKS_FTS_MAX_ROWID_SQL)
+      await tx.execute(BUILD_OWED_BLOCKS_FTS_ROWIDS_SQL, [upTo])
+      await tx.execute(BUILD_OWED_BLOCKS_FTS_SQL, [mark?.maxRowid ?? 0])
+      const result = await tx.execute(CLEAR_BLOCKS_FTS_OWED_CHUNK_SQL, [upTo]) as {rowsAffected?: number} | undefined
+      return result?.rowsAffected ?? 0
+    })
+    if (chunk === null) break
+    cleared += chunk
+  }
+  return cleared
+}
+
+export const grandfatherWorkspaceFirstSync = async (
+  db: ClientSchemaBootstrapDb,
+): Promise<void> => {
+  if (await isMarkerSet(db, SELECT_WORKSPACE_FIRST_SYNC_GRANDFATHERED_SQL)) return
+  await db.execute(GRANDFATHER_WORKSPACE_FIRST_SYNC_SQL)
+  await db.execute(RECORD_WORKSPACE_FIRST_SYNC_GRANDFATHERED_SQL)
 }
 
 /**
@@ -1513,6 +1885,7 @@ export const ensureStagingNeedsApplyColumn = async (
   // pass refuses for the life of the install. The marker retries instead.
   if (await isMarkerSet(db, SELECT_STAGING_NEEDS_APPLY_SEEDED_SQL)) return
   await db.execute(SEED_STAGING_NEEDS_APPLY_SQL)
+  await db.execute(FORGET_RECONCILE_FLAGS_TRUSTED_SQL)
   await db.execute(RECORD_STAGING_NEEDS_APPLY_SEEDED_SQL)
 }
 
@@ -1570,6 +1943,9 @@ export interface AnalyzeResult {
    *  them), NOT that nothing happened: the optimize still ran, we just can't
    *  report what it did. Observability only; nothing branches on it. */
   proposed: string[] | null
+  /** Tables a bulk writer had recorded as owed ({@link recordAnalyzeOwed}),
+   *  analyzed unconditionally before the optimize. */
+  owed: readonly string[]
 }
 
 /** Announce interest in the hot tables so the staleness check considers them.
@@ -1605,11 +1981,11 @@ const readOptimizeRows = (result: unknown): string[] | null => {
     .filter((sql): sql is string => typeof sql === 'string')
 }
 
-/** Serializes the two ANALYZE entry points against each other and against
+/** Serializes the ANALYZE entry points against each other and against
  *  themselves.
  *
- *  Four schedulers point at them (repoProvider's boot and first-sync checks, the
- *  Roam importer, the manual command) and the boot/first-sync pair has
+ *  Several schedulers point at them (repoProvider's boot and first-sync checks,
+ *  the bulk writers, the manual command) and the boot/first-sync pair has
  *  overlapped before. Two concurrent passes are two multi-second parks of this
  *  tab's SQLite connection to reach one settled `sqlite_stat1`.
  *
@@ -1653,7 +2029,7 @@ const serializeAnalyze = <T>(run: () => Promise<T>): Promise<T> => {
  *  pause for an unbounded stretch of bad plans.
  *
  *  `probes` defaults to the CORE tables. A caller that can reach the local-schema
- *  contributions should pass `resolveAnalyzeArmingProbes` of them instead, so
+ *  contributions should pass `installedAnalyzeArmingProbes()` instead, so
  *  plugin-owned tables are armed too; the default is what a bootstrap-time
  *  caller with no runtime yet gets.
  *
@@ -1669,21 +2045,29 @@ export const runAnalyzeIfStale = async (
   db: ClientSchemaBootstrapDb,
   probes: readonly string[] = ANALYZE_ARMING_PROBES,
 ): Promise<AnalyzeResult> => serializeAnalyze(async () => {
+  // The optimize cannot see growth under ~10x, so what a writer owed goes first.
+  const owed = await readAnalyzeOwed(db)
+  if (owed.length > 0) await analyzeTablesUnbounded(db, owed)
   await armAnalyzeProbes(db, probes)
   // The dry run fixes `proposed` BEFORE anything analyzes, which is what makes
   // it a report of the optimize's own decision rather than of leftover state.
   const proposed = readOptimizeRows(await db.execute(ANALYZE_DRY_RUN_SQL))
   await analyzeUnbounded(db, ANALYZE_OPTIMIZE_SQL)
-  return {proposed}
+  return {proposed, owed}
 })
 
 /** Every ANALYZE in this module goes through here, so the reset cannot be
  *  forgotten at a fourth site. Paired, not hoisted to the top of a pass:
  *  {@link RESET_ANALYZE_SAMPLE_LIMIT_SQL} is only sound adjacent to the
  *  statement it protects. */
-const analyzeUnbounded = async (db: ClientSchemaBootstrapDb, sql: string): Promise<void> => {
-  await db.execute(RESET_ANALYZE_SAMPLE_LIMIT_SQL)
-  await db.execute(sql)
+const analyzeUnbounded = async (
+  db: ClientSchemaBootstrapDb,
+  ...statements: readonly string[]
+): Promise<void> => {
+  for (const sql of statements) {
+    await db.execute(RESET_ANALYZE_SAMPLE_LIMIT_SQL)
+    await db.execute(sql)
+  }
 
   // Writing `sqlite_stat1` does not bump `schema_version` (see the note on
   // `runAnalyzeIfStale`), so a connection that was already open keeps the old
@@ -1701,6 +2085,65 @@ const analyzeUnbounded = async (db: ClientSchemaBootstrapDb, sql: string): Promi
   await db.execute('CREATE TABLE IF NOT EXISTS __km_analyze_bump(x)')
   await db.execute('DROP TABLE IF EXISTS __km_analyze_bump')
 }
+
+/** A bulk writer's record that `sqlite_stat1` is behind for a table, one
+ *  `client_schema_state` row per table. `PRAGMA optimize` re-analyzes a table
+ *  only once its row count drifts ~10x, so one that tripled keeps its old count,
+ *  and an index that was EMPTY when last analyzed keeps its `0 0` row and reads
+ *  as empty however full it is.
+ *
+ *  Recorded BEFORE the write, so a reload, a tab that dies or a refresh that
+ *  fails all leave it for the next {@link runAnalyzeIfStale}; cleared only by an
+ *  ANALYZE of that table that succeeded. Local, like the stats it is about.
+ *
+ *  Accepted: another tab's boot check can repay a marker while the write is
+ *  still going. The writer's own refresh covers the rest unless it dies too. */
+export const ANALYZE_OWED_MARKER_PREFIX = 'analyze_owed:'
+
+/** One row, so it reads through `getOptional`: the bootstrap shims' `execute`
+ *  hands back no rows. */
+const SELECT_ANALYZE_OWED_SQL = String.raw`
+  SELECT group_concat(substr(key, ${ANALYZE_OWED_MARKER_PREFIX.length + 1}), char(31)) AS tables
+    FROM client_schema_state
+   WHERE key LIKE 'analyze\_owed:%' ESCAPE '\'
+`
+
+const analyzeOwedKey = (table: string): string => `${ANALYZE_OWED_MARKER_PREFIX}${table}`
+
+export const recordAnalyzeOwed = async (
+  db: ClientSchemaBootstrapDb,
+  tables: readonly string[],
+): Promise<void> => {
+  for (const table of tables) await db.execute(RECORD_KEYED_MARKER_SQL, [analyzeOwedKey(table)])
+}
+
+export const readAnalyzeOwed = async (db: ClientSchemaBootstrapDb): Promise<string[]> => {
+  const row = await db.getOptional<{tables: string | null}>(SELECT_ANALYZE_OWED_SQL)
+  return row?.tables ? row.tables.split('\x1f') : []
+}
+
+/** Inside {@link serializeAnalyze} only. Settles each table's owed marker once
+ *  its ANALYZE has succeeded. */
+const analyzeTablesUnbounded = async (
+  db: ClientSchemaBootstrapDb,
+  tables: readonly string[],
+): Promise<void> => {
+  await analyzeUnbounded(
+    db, ...tables.map(table => `ANALYZE "main"."${table.replaceAll('"', '""')}"`),
+  )
+  for (const table of tables) await db.execute(DELETE_KEYED_MARKER_SQL, [analyzeOwedKey(table)])
+}
+
+/** Unconditional ANALYZE of the named tables, for a bulk writer that KNOWS it
+ *  grew them — see {@link ANALYZE_OWED_MARKER_PREFIX} for why the drift check
+ *  cannot stand in, and for the marker a writer records first.
+ *
+ *  A full scan of each table on the writer (the only connection on CoopSync):
+ *  keep it off the render path. */
+export const runAnalyzeTables = async (
+  db: ClientSchemaBootstrapDb,
+  tables: readonly string[],
+): Promise<void> => serializeAnalyze(() => analyzeTablesUnbounded(db, tables))
 
 /** Unconditional `ANALYZE` for the manual command-palette command.
  *

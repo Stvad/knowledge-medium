@@ -7,6 +7,7 @@ import { Repo, type OperatorBackfillResult } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams } from '@/data/blockSchema'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { spyOnOverfullLog } from '@/data/test/overfullWriteAheadLog'
 import { DeterministicIdCrossWorkspaceError } from '@/data/api/errors'
 
 /** Properties of the shared `WorkspaceBackfill` runner, independent of any one
@@ -385,16 +386,24 @@ describe('workspace backfill runner — sync gating', () => {
       },
     })
     await seedTarget(repo)
-    vi.spyOn(repo, 'workspaceViewGap').mockImplementation(async () => (
-      batches.length === 1
-        ? {reason: 'synced rows are still draining into `blocks`', transient: true}
-        : null
-    ))
+    let gapReported = false
+    vi.spyOn(repo, 'workspaceViewGap').mockImplementation(async () => {
+      if (batches.length !== 1) return null
+      gapReported = true
+      return {reason: 'synced rows are still draining into `blocks`', transient: true}
+    })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    const result = await repo.runWorkspaceBackfillNow(WS, 'operator-transient-v1')
+    const running = repo.runWorkspaceBackfillNow(WS, 'operator-transient-v1')
+    // The runner takes its deadline when it first asks for the gap, after
+    // batch 0 COMMITS. Time advanced before that never reaches the deadline, so
+    // fence on the ask, not on batch 0's body having run.
+    await vi.waitFor(() => expect(gapReported).toBe(true))
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    const result = await running
     warn.mockRestore()
 
+    expect(batches).toEqual([0])
     expect(result).toMatchObject({outcome: 'deferred', retryable: true})
   })
 
@@ -696,6 +705,7 @@ describe('workspace backfill runner — sync gating', () => {
       user: {id: 'user-1'},
       backfillSyncGate: g.gate,
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async (_ws, id) => { claimAttempts.push(id); return 'minted' as const },
         markComplete: async () => {},
         releaseClaim: async () => {},
@@ -731,6 +741,7 @@ describe('workspace backfill runner — sync gating', () => {
       user: {id: 'user-1'},
       backfillSyncGate: g.gate,
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async (_ws, id) => {
           if (claimed.has(id)) return 'declined' as const
           claimed.add(id)
@@ -1025,6 +1036,69 @@ describe('workspace backfill runner — undo', () => {
     expect((await repo.load('target'))?.content).toBe('original')
   })
 
+  it('leaves it alone for a pass whose batches COMMIT and write nothing', async () => {
+    // The re-run of a finished migration, which is the shape the drop used to
+    // over-approximate into: the scan still selects every candidate and every
+    // batch still opens a transaction, so clearing per committed batch charged
+    // the operator their whole stack for a pass that changed nothing — and the
+    // banner then announced the cost.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const repo = makeRepo({
+      id: 'operator-undo-probe-v1',
+      trigger: 'operator' as const,
+      // READS, in a real transaction, which is what a re-run's batches do:
+      // every candidate is visited and found to owe nothing.
+      run: async ({tx}) => {
+        await tx(async t => { await t.get('target') }, {description: 'batch one'})
+        await tx(async t => { await t.get('target') }, {description: 'batch two'})
+      },
+    })
+    await seedTarget(repo)
+    await repo.tx(async tx => {
+      await tx.update('target', {content: 'user edit'})
+    }, {scope: ChangeScope.BlockDefault, description: 'user edit'})
+
+    const result = await repo.runWorkspaceBackfillNow(WS, 'operator-undo-probe-v1')
+
+    // Both halves: the history is still there, and the run does not claim to
+    // have taken it. The operator reads the claim, not the stack.
+    expect(result.undoHistoryCleared).toBe(false)
+    expect(repo.undoManager.depths(ChangeScope.BlockDefault).undo).toBeGreaterThan(0)
+    await repo.undo(ChangeScope.BlockDefault)
+    expect((await repo.load('target'))?.content).toBe('original')
+    expect(warn.mock.calls.filter(([msg]) =>
+      typeof msg === 'string' && msg.includes('undo history was cleared'))).toHaveLength(0)
+    warn.mockRestore()
+  })
+
+  it('still clears once a later batch DOES write, after empty ones', async () => {
+    // The emptiness test is per batch, so a pass that reads its way through the
+    // first half of the graph must still pay for the first batch that writes —
+    // the entries at risk are the ones recorded before it.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const repo = makeRepo({
+      id: 'operator-undo-probe-v1',
+      trigger: 'operator' as const,
+      run: async ({tx}) => {
+        await tx(async t => { await t.get('target') }, {description: 'batch one'})
+        await tx(async t => { await t.update('target', {content: 'migrated'}) },
+          {description: 'batch two'})
+      },
+    })
+    await seedTarget(repo)
+    await repo.tx(async tx => {
+      await tx.update('target', {content: 'user edit'})
+    }, {scope: ChangeScope.BlockDefault, description: 'user edit'})
+
+    const result = await repo.runWorkspaceBackfillNow(WS, 'operator-undo-probe-v1')
+
+    expect(result.undoHistoryCleared).toBe(true)
+    expect(repo.undoManager.depths(ChangeScope.BlockDefault).undo).toBe(0)
+    await repo.undo(ChangeScope.BlockDefault)
+    expect((await repo.load('target'))?.content).toBe('migrated')
+    warn.mockRestore()
+  })
+
   it('still uploads — suppressing undo must not make it a local-only write', async () => {
     // The whole point of a WorkspaceBackfill over a raw db.execute is that its
     // writes reach the server (the daily-note:date bug).
@@ -1083,6 +1157,82 @@ describe('workspace backfill runner — operator trigger', () => {
   })
 })
 
+describe('workspace backfill runner — write-ahead log', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('waits for a log a long read kept growing to be checkpointed before EVERY batch', async () => {
+    const events: string[] = []
+    const repo = makeRepo({
+      id: 'operator-chunked-v1',
+      trigger: 'operator',
+      run: async ({tx}) => {
+        for (let i = 0; i < 2; i++) await tx(async () => { events.push(`batch ${i}`) }, {})
+      },
+    })
+    await seedTarget(repo)
+    // The RAW database, which `repo.db` meters through a proxy, and restored
+    // after: every test in this file shares it.
+    const spy = spyOnOverfullLog(sharedDb.db, () => { events.push('checkpoint') })
+    try {
+      expect((await repo.runWorkspaceBackfillNow(WS, 'operator-chunked-v1')).outcome).toBe('ran')
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(events).toEqual(['checkpoint', 'batch 0', 'checkpoint', 'batch 1'])
+  })
+
+  it('does not wait on the log for a batch whose run the user already left', async () => {
+    // The wait can last as long as any read; a run that is aborting anyway
+    // must not hold the writer for it.
+    const events: string[] = []
+    const repo: Repo = makeRepo({
+      id: 'chunked-left-v1',
+      trigger: 'workspace-open',
+      run: async ({tx}) => {
+        for (let i = 0; i < 2; i++) {
+          if (i === 1) repo.setActiveWorkspaceId(OTHER_WS)
+          await tx(async () => { events.push(`batch ${i}`) }, {})
+        }
+      },
+    }, cb => { cb(); return () => {} })
+    await seedTarget(repo)
+    const spy = spyOnOverfullLog(sharedDb.db, () => { events.push('checkpoint') })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await drain(repo)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(events).toEqual(['checkpoint', 'batch 0'])
+  })
+
+  it('asks whether the device is still caught up AFTER that wait, which lasts as long as any read', async () => {
+    const events: string[] = []
+    let caughtUp = true
+    const repo = makeRepo({
+      id: 'chunked-wa-v1',
+      trigger: 'workspace-open',
+      run: async ({tx}) => { await tx(async () => { events.push('batch') }, {}) },
+    }, cb => { if (caughtUp) cb(); return () => {} })
+    await seedTarget(repo)
+    const spy = spyOnOverfullLog(sharedDb.db, () => {
+      events.push('checkpoint')
+      // A download starts while the writer waits out the read.
+      caughtUp = false
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await drain(repo)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(events).toEqual(['checkpoint'])
+  })
+})
+
 describe('workspace backfill runner — operator outcomes', () => {
   it('does not claim while this device is behind the server', async () => {
     // `tryClaim` WRITES (the Migrations page, then the claim row). Claiming
@@ -1098,6 +1248,7 @@ describe('workspace backfill runner — operator outcomes', () => {
       user: {id: 'user-1'},
       backfillSyncGate: neverSettles,
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async (_ws, id) => { claimAttempts.push(id); return 'minted' as const },
         markComplete: async () => {},
         releaseClaim: async () => {},
@@ -1129,6 +1280,7 @@ describe('workspace backfill runner — operator outcomes', () => {
 
   // Records attempts so these can assert the runner never reached the claim.
   const recordingClaim = (attempts: string[]) => ({
+    stillOwned: async () => true,
     tryClaim: async (_ws: string, id: string) => { attempts.push(id); return 'minted' as const },
     markComplete: async () => {},
     releaseClaim: async () => {},
@@ -1218,6 +1370,7 @@ describe('workspace backfill runner — operator outcomes', () => {
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => 'minted' as const,
         markComplete: async () => {},
         releaseClaim: async () => {},
@@ -1254,6 +1407,7 @@ describe('workspace backfill runner — concurrent operator invocations', () => 
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => 'minted' as const,
         markComplete: async () => {},
         releaseClaim: async () => {},
@@ -1292,6 +1446,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
   /** Records the claim seam's calls in order, so a test can assert the claim
    *  came before the body rather than merely that both happened. */
   const spyClaim = (events: string[], {won = true}: {won?: boolean} = {}) => ({
+    stillOwned: async () => true,
     // A win MINTS. `inherited` is a separate axis with its own test below —
     // folding it in here would silence every release assertion at once.
     tryClaim: async () => { events.push('tryClaim'); return won ? 'minted' as const : 'declined' as const },
@@ -1400,6 +1555,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => { events.push('tryClaim'); return 'inherited' as const },
         markComplete: async () => { events.push('markComplete') },
         releaseClaim: async () => { events.push('releaseClaim') },
@@ -1428,6 +1584,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => { events.push('tryClaim'); return 'inherited' as const },
         markComplete: async () => { events.push('markComplete') },
         releaseClaim: async () => { events.push('releaseClaim') },
@@ -1511,6 +1668,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => {
           throw new DeterministicIdCrossWorkspaceError('claim-id', 'ws-other', WS)
         },
@@ -1566,6 +1724,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
       db: sharedDb.db,
       user: {id: 'user-1'},
       backfillCompletionClaim: {
+        stillOwned: async () => true,
         tryClaim: async () => { throw new Error('claim write failed') },
         markComplete: async () => {},
         releaseClaim: async () => { events.push('releaseClaim') },
@@ -1586,7 +1745,7 @@ describe('workspace backfill runner — a claim held across a gesture', () => {
     // SIBLING TAB's live one — `claimantId` is per browser profile, so both
     // name this claimant. Deleting a live claim frees a second device to start
     // an uploading pass while the first tab is still writing; a claim this
-    // device may have stranded is recoverable by deleting the block.
+    // device may have stranded is recoverable through the migration dialog.
     expect(events).toEqual([])
     // `deferred`, not `failed`: nothing started, and "stopped partway" would
     // send an operator looking for half-migrated data.

@@ -8,7 +8,7 @@
     // import.meta.env; retain Vite's ambient ImportMeta typing alongside Node.
     "types": ["node", "vite/client"]
   },
-  "include": ["scripts"],
+  "include": ["scripts", "src/**/*.d.ts"],
   // scripts/bench/* is quarantined dead code: it predates the Layout B sync
   // redesign (raw-maps `blocks` instead of `blocks_synced`, drives the removed
   // row-events tail, imports the relocated `@/data/internals/repo`) so it
@@ -17,5 +17,8 @@
   // it's kept (not deleted) only as a base for a future harness resurrection
   // against `createTestDb`'s Layout B setup. Everything else under scripts/ is
   // part of the `tsc -b` gate.
-  "exclude": ["scripts/bench"]
+  "exclude": ["scripts/bench"],
+  // scripts/agent-eval imports the agent-cli and agent-dispatch sources, and
+  // agent-dispatch's own imports resolve through agent-cli's emitted `dist`.
+  "references": [{"path": "./packages/agent-cli"}, {"path": "./packages/agent-dispatch"}]
 }

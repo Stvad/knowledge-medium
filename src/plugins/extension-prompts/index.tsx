@@ -27,8 +27,9 @@
  */
 import {useEffect, useMemo, useRef} from 'react'
 import {useRepo} from '@/context/repo.js'
-import {useExtensionApprovalStatuses} from '@/extensions/extensionApprovalStatus.js'
+import {dynamicImportPinInstruction, extensionApprovalAction, useExtensionApprovalStatuses} from '@/extensions/extensionApprovalStatus.js'
 import {approveExtensionHere} from '@/extensions/approveExtensionHere.js'
+import {extensionsUnderReview} from '@/extensions/extensionsUnderReview.js'
 import {
   extensionPromptDismissals,
   useExtensionPromptDismissals,
@@ -42,31 +43,32 @@ import {extensionPromptDiagnosticContribution} from './status.js'
 import {refreshAppRuntime} from '@/facets/runtimeEvents.js'
 import {dismissToast, showInfo} from '@/utils/toast.js'
 import {appMountsFacet} from '@/extensions/core.js'
+import {dialogAppMountExtension} from '@/extensions/dialogAppMount.js'
 import type {AppExtension} from '@/facets/facet.js'
 import type {Repo} from '@/data/repo'
 import {systemToggle} from '@/facets/togglable.js'
 
 const toastId = (blockId: string): string => `ext-approval:${blockId}`
 
-/** A prompt's toast content signature — reshow only when this changes, so an
- *  unchanged toast isn't torn down and re-animated on every re-publish. */
-const toastSignature = (prompt: PendingExtensionPrompt): string =>
-  `${prompt.kind}:${prompt.liveHash}`
-
 const promptMessage = (prompt: PendingExtensionPrompt): string =>
   prompt.kind === 'needs-approval'
     ? `“${prompt.name}” isn't enabled on this device`
-    : `“${prompt.name}” has an update available`
+    : prompt.kind === 'imports-unpinned'
+      ? `“${prompt.name}” loads imports from a live URL${extensionApprovalAction(prompt) ? '' : `. ${dynamicImportPinInstruction}`}`
+      : `“${prompt.name}” has an update available${prompt.importsUnpinned ? '. The older approved version loads imports from a live URL.' : ''}`
 
-const primaryLabel = (prompt: PendingExtensionPrompt): string =>
-  prompt.kind === 'needs-approval' ? 'Enable' : 'Update'
+/** A prompt's toast content signature — reshow only when this changes, so an
+ *  unchanged toast isn't torn down and re-animated on every re-publish. */
+const toastSignature = (prompt: PendingExtensionPrompt): string =>
+  `${prompt.kind}:${prompt.liveHash}:${promptMessage(prompt)}`
 
 const showPromptToast = (repo: Repo, prompt: PendingExtensionPrompt): void => {
+  const label = prompt.kind === 'needs-approval' ? 'Enable' : extensionApprovalAction(prompt)
   showInfo(promptMessage(prompt), {
     id: toastId(prompt.blockId),
     duration: Number.POSITIVE_INFINITY,
-    action: {
-      label: primaryLabel(prompt),
+    action: label ? {
+      label,
       onClick: (event) => {
         // Keep the toast open: sonner dismisses a toast on any action click
         // (scheduling an id-keyed removal ~200ms later), so a re-show under
@@ -74,9 +76,10 @@ const showPromptToast = (repo: Repo, prompt: PendingExtensionPrompt): void => {
         // own dismissal — on success the runtime refresh clears the status and
         // the reconcile effect dismisses the toast; on failure it simply stays
         // put as the retry affordance (the error was already surfaced by
-        // approveExtensionHere).
+        // approveExtensionHere). While the approval runs the toast is hidden
+        // (see `underReview`) and comes back if it fails or is declined.
         event?.preventDefault()
-        void approveExtensionHere(repo, prompt.blockId, prompt.name).then((ok) => {
+        void approveExtensionHere(repo, prompt.blockId, prompt).then((ok) => {
           if (!ok) return
           // A fresh approval supersedes any earlier dismissal so a future
           // update can nudge again (and localStorage stays tidy).
@@ -87,7 +90,7 @@ const showPromptToast = (repo: Repo, prompt: PendingExtensionPrompt): void => {
           refreshAppRuntime()
         })
       },
-    },
+    } : undefined,
     cancel: {
       label: 'Dismiss',
       onClick: () =>
@@ -100,14 +103,19 @@ export const ExtensionPromptSurface = () => {
   const repo = useRepo()
   const statuses = useExtensionApprovalStatuses()
   const dismissals = useExtensionPromptDismissals()
+  const underReview = extensionsUnderReview.useKeys()
 
   // Every pending prompt, tagged with whether it's been dismissed.
   const pending = useMemo(
     () => pendingExtensionPrompts(statuses, dismissals),
     [statuses, dismissals],
   )
-  // Toasts are the loud nag — only the non-dismissed prompts get one.
-  const toasts = useMemo(() => pending.filter((p) => !p.dismissed), [pending])
+  // Toasts are the loud nag — only the non-dismissed prompts get one, and none
+  // while its approval runs (it would sit on top of the review dialog).
+  const toasts = useMemo(
+    () => pending.filter((p) => !p.dismissed && !underReview.has(p.blockId)),
+    [pending, underReview],
+  )
 
   // Feed the status-chip diagnostic (which has no React context to reach the
   // per-provider approval store) the FULL set: a dismissed prompt still shows
@@ -162,4 +170,6 @@ export const extensionPromptsExtension: AppExtension = systemToggle({
     {source: 'extension-prompts'},
   ),
   extensionPromptDiagnosticContribution,
+  // Enable/Update opens a source-review dialog (approveExtensionHere).
+  dialogAppMountExtension,
 ])

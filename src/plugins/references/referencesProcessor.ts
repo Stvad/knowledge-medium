@@ -44,6 +44,12 @@
  * afterCommit schedule all commit together).
  */
 
+import { PROPERTY_VALUES_RESOLVED_EVENT } from '@/data/internals/propertyChildrenProcessor'
+import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
+import type { AnyPropertySchema } from '@/data/api'
+import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetadata'
+import { buildSchemaOrNull } from '@/data/userSchemasService'
+import { presetIdProp } from '@/data/properties'
 import { z } from 'zod'
 import {
   ChangeScope,
@@ -56,7 +62,6 @@ import {
   type AnyPostCommitProcessor,
   type CommittedEvent,
   type ProcessorCtx,
-  type ProcessorReadDb,
   type TypeRegistrySnapshot,
   type Tx,
 } from '@/data/api'
@@ -66,7 +71,7 @@ import {
 } from './referenceParser.ts'
 import { isRetainableAbsentRef, projectPropertyReferences } from './referenceProjection.ts'
 import { devAssertionsEnabled } from '@/data/internals/devAssertions.js'
-import { parseAliasCollisionError } from '@/data/internals/raiseProtocol.js'
+import { readHasLiveReferrer } from '@/data/internals/kernelQueries.js'
 import {
   aliasSeatReaderFromDb,
   ensureAliasTarget,
@@ -75,12 +80,19 @@ import {
   matchesAliasSeatSeed,
   resolveAliasSeatId,
 } from '@/data/targets'
-import { EXTENSION_TYPE } from '@/data/blockTypes'
+import {
+  aliasSeatNamespacesInTx,
+  resolveAliasSeatNamespaces,
+  type AliasSeatNamespaces,
+} from '@/data/aliasSeatNamespace'
+import { DerivedIdNamespaceUnavailableError } from '@/data/workspaceIdNamespace'
+import { hasSourceContent } from '@/data/blockTypes'
+import { WorkspaceKeyUnavailableError } from '@/sync/keys/openWorkspaceKeys'
 import { readIsChildBackedWorkspace } from '@/data/workspaceSchema'
-import { aliasesProp, typesProp } from '@/data/properties'
 import { deleteSubtreeInTx } from '@/data/subtreeDelete'
 import {
   dailyNoteBlockId,
+  claimDailyNoteAliases,
   ensureDailyNoteTarget,
 } from '@/plugins/daily-notes/dailyNotes.js'
 import { parseLiteralDailyPageTitle } from '@/utils/relativeDate.js'
@@ -88,62 +100,12 @@ import { parseLiteralDailyPageTitle } from '@/utils/relativeDate.js'
 export const PARSE_REFERENCES_PROCESSOR = 'references.parseReferences'
 export const CLEANUP_ORPHAN_ALIASES_PROCESSOR = 'references.cleanupOrphanAliases'
 
-const SELECT_LIVE_REFERENCE_SOURCE_SQL = `
-  SELECT 1 AS present
-  FROM block_references br
-  JOIN blocks source ON source.id = br.source_id
-  WHERE br.workspace_id = ?
-    AND br.target_id = ?
-    AND source.deleted = 0
-  LIMIT 1
-`
-
-/** Committed-state probe: does any LIVE source still reference
- *  `targetId`? Shared by the mint-time orphan cleanup and the
- *  reference-drop reaper. */
-const hasLiveReferrer = async (
-  db: ProcessorReadDb,
-  workspaceId: string,
-  targetId: string,
-): Promise<boolean> =>
-  (await db.getOptional<{present: number}>(
-    SELECT_LIVE_REFERENCE_SOURCE_SQL,
-    [workspaceId, targetId],
-  )) !== null
-
 /** Parse-basis fingerprint of a row's parse-relevant columns (content,
  *  properties, references), serialized together so the write phase can
  *  compare "has anything the parse depends on moved" with one equality
  *  check. Adding a new parse-relevant column is a single-edit change here. */
 const planBasisOf = (row: BlockData): string =>
   JSON.stringify([row.content, row.properties, row.references])
-
-/** Is this row an installed extension's SOURCE block?
- *
- *  A raw-array read rather than `hasBlockType`, which decodes through the
- *  `string-list` codec and THROWS a `CodecError` on a malformed `types`
- *  value — a non-array, or an array holding a non-string. A throw in this
- *  processor's read phase would land AFTER the user's write committed and
- *  abort the whole `apply`, freezing references for its own row and every
- *  other row in the same event.
- *
- *  DEFENCE IN DEPTH, not a load-bearing guard: that scenario is currently
- *  unreachable through a local write, because the kernel's SAME-TX
- *  `core.blockTypeTypeify` calls `addedTypes` → `getBlockTypes` on every
- *  changed row first and throws there instead — which rolls the write
- *  back rather than corrupting derived state (verified by writing both
- *  malformed shapes through `repo.tx`; the tx rejects). So this is
- *  unpinnable through the public path and is unit-tested directly
- *  instead. It stays because the total read costs nothing, and because a
- *  wrong-shaped value reading as "not an extension" is the right answer
- *  anyway — the block gets parsed like ordinary content, exactly as
- *  before this gate existed. Same shape as `MediaBlockRenderer.canRender`,
- *  which documents the identical `getBlockTypes` hazard on the render
- *  side. */
-export const isExtensionSource = (source: Pick<BlockData, 'properties'>): boolean => {
-  const types = source.properties[typesProp.name]
-  return Array.isArray(types) && types.includes(EXTENSION_TYPE)
-}
 
 /** Per-source plan built during the read phase. The write phase consumes
  *  this and issues all writes in a single tx. */
@@ -188,6 +150,17 @@ interface SourcePlan {
    *  the row — used to skip a no-op write that would re-fire the
    *  field-watcher and produce a useless row_events / ps_crud entry. */
   referencesChanged: boolean
+  stampDateLink: boolean
+}
+
+/** A new-page mark whose seat cannot be minted — no key could be read on this
+ *  device (`WorkspaceKeyUnavailableError`), or the mode turned sealed between the
+ *  read phase and the lock — stays underived (`null`); the rest of the source
+ *  still derives. Any other failure is rethrown. */
+const leaveSeatOut = (err: unknown, sourceId: string): null => {
+  if (!(err instanceof DerivedIdNamespaceUnavailableError || err instanceof WorkspaceKeyUnavailableError)) throw err
+  console.warn(`[references] left a new page unminted for ${sourceId}: ${err.message}`)
+  return null
 }
 
 /** Read phase: parse refs, resolve existing alias targets via committed-
@@ -200,30 +173,25 @@ const buildSourcePlan = async (
   source: BlockData,
   before: BlockData | null,
 ): Promise<SourcePlan> => {
-  // An installed extension's SOURCE is stored in `blocks.content`, and
-  // running the wikilink / blockref grammars over code is a category
+  // Running the wikilink / blockref grammars over source code is a category
   // error: a regex character class whose first member is a literal `[`
   // (`/[[\]{}()*+?.\\^$|\s]/`) is a `[[` opener, and so is a nested array
-  // literal. The scanner pairs one with whatever `]]` comes next — in a
-  // 1.7 MB bundle that was 205 KB downstream — and this processor then
-  // mints a page NAMED after the span. One installed extension produced
-  // three such pages before this gate.
+  // literal. The scanner pairs one with whatever `]]` comes next and this
+  // processor then mints a page NAMED after the span.
   //
-  // Nothing displayed is lost by skipping. An extension-typed block never
-  // reaches the markdown pipeline: `CodeMirrorExtensionBlockRenderer`
-  // claims every one of them (`canRender` → `hasBlockType(data,
-  // EXTENSION_TYPE)`) and shows the source in a code editor, so there is
-  // no rendered wikilink here whose reference we would be dropping.
+  // Nothing displayed is lost by skipping: these blocks never reach the
+  // markdown pipeline, so there is no rendered wikilink here whose reference
+  // we would be dropping.
   //
-  // Content grammars ONLY. Property refs still project below — an
-  // extension block carries typed properties like any other block, and
+  // Content grammars ONLY. Property refs still project below — a
+  // source block carries typed properties like any other block, and
   // dropping those would be a quieter version of the same bug.
   //
-  // Existing extension blocks converge lazily rather than by a sweep:
+  // Existing source blocks converge lazily rather than by a sweep:
   // `properties` and `content` are both watched, so the next write to one
   // re-parses under this gate, drops the stale refs, and lets
   // `reapOrphanAliasSeats` collect the seats they were holding open.
-  const scanContent = !isExtensionSource(source)
+  const scanContent = !hasSourceContent(source)
   const aliasMarks = scanContent ? parseAliasMarks(source.content) : []
   const blockRefMarks = scanContent ? parseBlockRefs(source.content) : []
 
@@ -232,6 +200,11 @@ const buildSourcePlan = async (
   const aliasesToEnsure: Array<{alias: string; id: string}> = []
   const datesToEnsure: Array<{iso: string; alias: string}> = []
   const seenAliases = new Set<string>()
+  // Resolved on the first lookup miss, before the lock: the write phase's
+  // `ensureAliasTarget` reads it from the cache this fills, since `K_id` cannot
+  // be read under the lock (`@/data/aliasSeatNamespace`). `null`: no key on this
+  // device, so this source's new-page marks stay underived.
+  let seats: AliasSeatNamespaces | null | undefined
 
   for (const mark of aliasMarks) {
     if (seenAliases.has(mark.alias)) continue
@@ -274,7 +247,13 @@ const buildSourcePlan = async (
     // tombstoned. We probe here (read-phase, committed state) so the
     // predicted id matches what ensureAliasTarget will pick in the
     // write phase. Convergence: same world-state → same probe answer.
+    if (seats === undefined) {
+      seats = await resolveAliasSeatNamespaces(ctx.repo, source.workspaceId)
+        .catch(err => leaveSeatOut(err, source.id))
+    }
+    if (seats === null) continue
     const id = await resolveAliasSeatId(
+      seats,
       aliasSeatReaderFromDb(ctx.db),
       mark.alias,
       source.workspaceId,
@@ -345,99 +324,17 @@ const buildSourcePlan = async (
     JSON.stringify(source.references)
     !== JSON.stringify(normalizeReferences(references))
 
+  const pendingDate = source.referenceTargetId == null && dateRefs.length > 0
+    ? parseExactReferenceBlockContent(source.content) : null
   return {
     sourceId: source.id,
+    stampDateLink: pendingDate?.kind === 'alias' && !pendingDate.fieldForm,
     workspaceId: source.workspaceId,
     basis: planBasisOf(source),
     references,
     aliasesToEnsure,
     datesToEnsure,
     referencesChanged,
-  }
-}
-
-/** Make the resolved date target CLAIM each long-form literal spelling
- *  that bound to it (e.g. "January 5th, 2026" alongside the ISO
- *  "2026-01-05"), so the binding gets the same
- *  `block_aliases_workspace_alias_unique` exclusivity protection a
- *  plain-alias seat gets from `ensureAliasTarget` claiming its literal.
- *  Without the claim the literal string stays unowned: any later block
- *  can legitimately claim it, and existing bindings are left silently
- *  pointing at the old target FOREVER — nothing watches "a
- *  previously-unclaimed literal was just claimed", and the source only
- *  re-parses on its own row's changes (found by
- *  referencesRecompute.fuzz.test.ts' stable-wrong-binding sweep).
- *
- *  `targetId` is whatever the ensure resolved — the deterministic daily
- *  seat OR a live block that claims the ISO (a user page aliased to the
- *  date). Claiming the spelling on the latter mutates a user page's
- *  alias list, deliberately: that page IS what the spelling resolves to,
- *  the claim is exactly the record that makes future resolutions
- *  exclusive, and removing it triggers the rename ladder which rewrites
- *  the sources properly. Callers run this AFTER the per-literal
- *  `tx.aliasLookup` recheck, so within this tx the literal is known
- *  unclaimed — the uniqueness trigger backstops same-device racers.
- *
- *  Documented residuals:
- *  - The claim outlives the referencing edit: undo of the source (or a
- *    later removal of the ISO alias from a user-page target) leaves the
- *    auto-claimed literal in place — orphan cleanup exempts dates
- *    (§7.6) and the rename ladder only rewrites sources bound under the
- *    REMOVED string, so a page can keep resolving a spelling the user
- *    never claimed. Rare, needs a lifecycle design (see issue #383's
- *    release/reclaim discussion) rather than a spot fix.
- *  - Concurrent claims of two spellings on two devices merge via
- *    whole-column properties LWW server-side: one device's append can be
- *    silently dropped, reverting that literal to bound-but-unclaimed
- *    (the pre-claim state). Nothing re-fires the claim — same blind spot
- *    this docblock's first paragraph describes. Small-fleet-rare;
- *    accepted. */
-const claimLiteralDateAliases = async (
-  tx: Tx,
-  targetId: string,
-  iso: string,
-  aliases: readonly string[],
-): Promise<void> => {
-  const literals = [...new Set(aliases.filter(alias => alias !== iso))]
-  if (literals.length === 0) return
-  const target = await tx.get(targetId)
-  if (target === null || target.deleted) return
-  let existing: readonly string[]
-  try {
-    const encoded = target.properties[aliasesProp.name]
-    existing = encoded === undefined ? [] : aliasesProp.codec.decode(encoded)
-  } catch {
-    // Malformed alias property (e.g. legacy `["2026-01-05", 1]`): the
-    // append below would REPLACE the whole list, dropping entries the
-    // block_aliases trigger still indexes — parsing a long-form date
-    // must never un-claim the target's ISO. Losing a live binding is
-    // worse than leaving the literal unclaimed, so skip the claim for
-    // this target; it degrades to the pre-claim first-writer behavior.
-    return
-  }
-  const missing = literals.filter(literal => !existing.includes(literal))
-  if (missing.length === 0) return
-  // skipMetadata: derived bookkeeping, same as the source-references
-  // write in applySourcePlan — advances updatedAt for sync but must not
-  // stamp userUpdatedAt/updatedBy, or a background re-parse of some
-  // unrelated source makes the target look freshly user-edited.
-  try {
-    await tx.setProperty(targetId, aliasesProp, [...existing, ...missing], {skipMetadata: true})
-  } catch (err) {
-    // Swallow ONLY alias-collision aborts. The alias-update trigger
-    // deletes and re-inserts ALL of the target's aliases, re-checking
-    // each against the uniqueness trigger — so a LATENT duplicate on a
-    // pre-existing alias (cross-client dupes sync in trigger-free; V1
-    // leaves their merge latent, see clientSchema.ts) would abort here
-    // even though the newly claimed literals are fine. Letting that
-    // propagate would roll back the WHOLE parse batch — references for
-    // every other changed row — and recur on every re-edit: a silent,
-    // permanent recompute outage keyed to someone else's dupe. RAISE
-    // (ABORT) backs out only this statement (tx stays open) and
-    // setProperty records bookkeeping only after a successful execute,
-    // so skipping is clean: the claim degrades to the pre-claim
-    // first-writer behavior for this target only.
-    if (parseAliasCollisionError(err) === null) throw err
   }
 }
 
@@ -507,17 +404,24 @@ const applySourcePlan = async (
     for (const alias of aliases) {
       retarget(dailyNoteBlockId(plan.workspaceId, iso), ensured.id, alias)
     }
-    // §9 arrival-order repair (a whole-block `[[2026-01-05]]` — or
-    // long-form — row written before this daily-note target existed
-    // derived its reference_target_id to NULL) is no longer scheduled
-    // here: the kernel `core.aliasClaimRederive` hook observes this tx's
-    // alias gains (the seat insert AND any newly-claimed literal) and
-    // schedules the batched rederive centrally (issue #402 — per-caller
-    // schedule calls were the forget-me failure mode).
-    await claimLiteralDateAliases(tx, ensured.id, iso, aliases)
+    await claimDailyNoteAliases(tx, ensured.id, aliases.filter(alias => alias !== iso))
+  }
+  if (plan.stampDateLink && current.referenceTargetId == null) {
+    tx.emitEvent(PROPERTY_VALUES_RESOLVED_EVENT, {workspaceId: plan.workspaceId, valueIds: [current.id]}, plan.workspaceId)
   }
   for (const {alias, id: predicted} of plan.aliasesToEnsure) {
+    // The mode can turn sealed between the read phase and this lock. The
+    // throw precedes every write in the ensure, so dropping just this
+    // reference leaves the rest of the transaction sound.
     const ensured = await ensureAliasTarget(tx, ctx.repo, alias, plan.workspaceId, typeSnapshot)
+      .catch(err => leaveSeatOut(err, plan.sourceId))
+    if (ensured === null) {
+      // DEFENCE IN DEPTH: left in, this dangling reference re-fires the
+      // processor, whose next read phase mints the page or leaves it out.
+      references = references.filter(ref =>
+        !(ref.sourceField === undefined && ref.id === predicted && ref.alias === alias))
+      continue
+    }
     if (ensured.inserted) newlyInserted.push(ensured.id)
     retarget(predicted, ensured.id, alias)
     // The §9 arrival-order repair (late-binding rederive of NULL-stamped
@@ -543,8 +447,32 @@ const applySourcePlan = async (
  *  a tx entirely when the parse came out idempotent. */
 const planNeedsWrite = (plan: SourcePlan): boolean =>
   plan.referencesChanged
+  || plan.stampDateLink
   || plan.aliasesToEnsure.length > 0
   || plan.datesToEnsure.length > 0
+
+/** The registry was captured before the edit. Derive property references
+ *  from the committed definition, including on undo and redo. */
+const committedReferenceSchemas = (event: CommittedEvent<undefined>, ctx: ProcessorCtx) => {
+  const replacements: Array<{previousName: string; schema: AnyPropertySchema}> = []
+  for (const {before, after} of event.changedRows) {
+    if (!before || !after || before.properties[presetIdProp.name] === after.properties[presetIdProp.name]) continue
+    const previous = parsePropertyDefinitionMetadata(before)
+    const next = parsePropertyDefinitionMetadata(after)
+    if (!previous || !next || next.seedKey) continue
+    const definitions = ctx.repo.propertyDefinitionsFor(after.workspaceId)
+    const registered = definitions?.definitionsByFieldId.get(after.id)
+    if (!registered || definitions?.definitionsByName.get(registered.name)?.[0]?.fieldId !== after.id) continue
+    const schema = buildSchemaOrNull(after, ctx.repo.valuePresetCores, next)
+    if (schema) replacements.push({previousName: previous.name, schema})
+  }
+  if (!replacements.length) return ctx.propertySchemas
+  const schemas = new Map(ctx.propertySchemas)
+  // Names may swap in a single edit. Vacate all old names before assigning any new one.
+  for (const {previousName} of replacements) schemas.delete(previousName)
+  for (const {schema} of replacements) schemas.set(schema.name, schema)
+  return schemas
+}
 
 export const parseReferencesProcessor = definePostCommitProcessor({
   name: PARSE_REFERENCES_PROCESSOR,
@@ -570,13 +498,14 @@ export const parseReferencesProcessor = definePostCommitProcessor({
     // Read phase — outside any tx; bare-connection reads, no writer
     // contention. Each plan describes what the write phase needs to do
     // (or nothing, if the parse came out idempotent).
+    const planContext = {...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}
     const plans: SourcePlan[] = []
     for (const row of event.changedRows) {
       // Skip hard-deletes (after === null) — nothing to parse.
       if (row.after === null) continue
       // Skip soft-deletes (after.deleted === true) — same reason.
       if (row.after.deleted) continue
-      plans.push(await buildSourcePlan(ctx, row.after, row.before))
+      plans.push(await buildSourcePlan(planContext, row.after, row.before))
     }
     if (!plans.some(planNeedsWrite)) return
 
@@ -640,7 +569,7 @@ export const cleanupOrphanAliasesProcessor = definePostCommitProcessor<CleanupAr
     // Read phase — gather actual orphans without holding a writer slot.
     const orphans: string[] = []
     for (const id of ids) {
-      if (!(await hasLiveReferrer(ctx.db, workspaceId, id))) orphans.push(id)
+      if (!(await readHasLiveReferrer(ctx.db, id, workspaceId))) orphans.push(id)
     }
     if (orphans.length === 0) return
 
@@ -689,27 +618,27 @@ const reapSeatsInTx = async (
 ): Promise<void> => {
   await ctx.repo.tx(async tx => {
     const generatedFieldIds = generatedSeatFieldIds(workspaceId)
+    const seats = await aliasSeatNamespacesInTx(tx, ctx.repo, workspaceId)
     for (const id of ids) {
       // Re-read in-tx: a racer may have deleted (or hard-removed) the
       // seat since the read phase — nothing to reap then.
       const current = await tx.get(id)
       if (current === null || current.deleted) continue
+      // The caller's referrer probe predates this lock; re-ask under it.
+      if (await tx.hasLiveReferrer(id, workspaceId)) continue
       // In-tx SHAPE re-check: a queued user tx can ADOPT the seat between
-      // the read phase and this
-      // write lock — rename it (quick-find, title edit) or set a
-      // property — and the children guard below can't see either. The
-      // referrer probe genuinely can't run in-tx (`Tx` can't read
-      // `block_references`), but the shape gates CAN, so re-run them
-      // on the in-tx row: still byte-identical to the machine seed,
-      // and still sitting at a deterministic slot id for its OWN
-      // current content (a rename moves content off the slot-id
-      // namespace, failing the second check). Safe for the mint-time
-      // caller too — its ids are always fresh `ensureAliasTarget`
-      // mints (date-shaped aliases never enter its list, per the §7.6
-      // routing in targets.ts), which pass unless a user adopted the
-      // seat inside the 4s window: exactly the case to skip.
+      // the read phase and this write lock — rename it (quick-find, title
+      // edit) or set a property — and the children guard below can't see
+      // either. So re-run the shape gates on the in-tx row: still
+      // byte-identical to the machine seed, and still sitting at a
+      // deterministic slot id for its OWN current content (a rename moves
+      // content off the slot-id namespace, failing the second check). Safe
+      // for the mint-time caller too — its ids are always fresh
+      // `ensureAliasTarget` mints (date-shaped aliases never enter its list,
+      // per the §7.6 routing in targets.ts), which pass unless a user
+      // adopted the seat inside the 4s window: exactly the case to skip.
       if (!matchesAliasSeatSeed(current)) continue
-      if (!isAliasSeatSlotId(id, current.content, workspaceId)) continue
+      if (!isAliasSeatSlotId(seats, id, current.content, workspaceId)) continue
       // In-tx children guard, for BOTH callers: a live child that isn't
       // the seat's own generated machinery is user content (someone
       // nested notes under the fresh page — reachable inside the
@@ -827,7 +756,8 @@ const liveReferenceTargetIds = (row: BlockData | null): ReadonlySet<string> =>
  *  remember a schedule call.
  *
  *  Collection gate — ALL of, checked per dropped target:
- *   - no live source still references it (committed-state index probe);
+ *   - no live source still references it (committed-state index probe,
+ *     re-asked under the write lock by `reapSeatsInTx`);
  *   - the row is live and matches `aliasSeatSeed` exactly (shape);
  *   - its id is a deterministic seat-slot id for its own content
  *     (machine-mint discriminator — a user-created page can share the
@@ -846,17 +776,19 @@ const liveReferenceTargetIds = (row: BlockData | null): ReadonlySet<string> =>
  *  until the alias is re-typed and re-dropped); a wrong DELETE of a
  *  user page is the failure this gate stack exists to make unreachable.
  *
- *  Documented residual (same as the mint-time cleanup's): the referrer
- *  probe runs outside the write tx — the `Tx` surface can't read the
- *  `block_references` index, so a parse tx re-referencing the alias in
- *  the window between the (re-)probe below and the delete tx's commit
- *  still loses its target. The re-probe immediately before the write
- *  phase narrows the window to roughly write-lock acquisition; a loss
- *  degrades to the standard wikilink-at-pristine-tombstone state, which
- *  the seat-slot probe restores on the next parse of that alias —
- *  convergent, never data loss.
+ *  Referrer races (shared with the mint-time cleanup): the in-tx re-check
+ *  sees every reference EDGE committed before the reap takes the lock. What
+ *  it cannot see is a source whose parse has not committed yet — the parse
+ *  resolved `[[alias]]` to this seat, or has not run at all — and the reap
+ *  wins the lock. That source's next read phase (in the first case, re-fired
+ *  by the parse's own `references` write) misses the alias, and the seat-slot
+ *  probe restores the tombstone, or mints afresh when the seat sat under a
+ *  non-mint namespace. So the wikilink case converges unaided rather than
+ *  needing a guard in the parse's write phase. Accepted: an id-based pointer
+ *  (`((id))`, a ref property) to the seat written in that window stays bound
+ *  to the tombstone, since only an alias mark is re-resolved.
  *
- *  Second documented residual (cross-device): the reap is a LOCAL
+ *  Documented residual (cross-device): the reap is a LOCAL
  *  decision against this device's committed state. A peer that nested
  *  user content under the seat
  *  while offline syncs those children in AFTER the tombstone — sync
@@ -889,14 +821,16 @@ export const reapOrphanAliasSeatsProcessor = definePostCommitProcessor({
     const readSeat = aliasSeatReaderFromDb(ctx.db)
     const isChildBacked = await readIsChildBackedWorkspace(ctx.db, workspaceId)
     const generatedFieldIds = generatedSeatFieldIds(workspaceId)
+    let seats: AliasSeatNamespaces | undefined
     const candidates: string[] = []
     for (const id of dropped) {
-      if (await hasLiveReferrer(ctx.db, workspaceId, id)) continue
+      if (await readHasLiveReferrer(ctx.db, id, workspaceId)) continue
       const seat = await readSeat(id)
       if (seat === null || seat.deleted) continue
       if (parseLiteralDailyPageTitle(seat.content) !== null) continue
       if (!matchesAliasSeatSeed(seat)) continue
-      if (!isAliasSeatSlotId(id, seat.content, workspaceId)) continue
+      seats ??= await resolveAliasSeatNamespaces(ctx.repo, workspaceId)
+      if (!isAliasSeatSlotId(seats, id, seat.content, workspaceId)) continue
       if (seat.hasLiveChildren) {
         // DEFENCE IN DEPTH, not load-bearing: `reapSeatsInTx` re-reads the
         // children in-tx and applies the same rule, so replacing this whole
@@ -922,15 +856,7 @@ export const reapOrphanAliasSeatsProcessor = definePostCommitProcessor({
     }
     if (candidates.length === 0) return
 
-    // Last-moment referrer re-probe — narrows the read-outside-tx race
-    // window to roughly write-lock acquisition (docblock residual).
-    const orphans: string[] = []
-    for (const id of candidates) {
-      if (!(await hasLiveReferrer(ctx.db, workspaceId, id))) orphans.push(id)
-    }
-    if (orphans.length === 0) return
-
-    await reapSeatsInTx(ctx, workspaceId, orphans, REAP_ORPHAN_ALIAS_SEATS_PROCESSOR)
+    await reapSeatsInTx(ctx, workspaceId, candidates, REAP_ORPHAN_ALIAS_SEATS_PROCESSOR)
   },
 })
 

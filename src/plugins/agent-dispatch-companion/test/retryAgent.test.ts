@@ -1,232 +1,121 @@
 // @vitest-environment node
-/**
- * Retry is the manual half of the credit-outage story: the daemon defers
- * the failures it can recognise, and this puts back the ones it parked.
- * The bulk form matters because an outage produces a BATCH — re-queueing
- * them one at a time is what makes recovery feel impossible.
- */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChangeScope } from '@/data/api'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { ChangeScope, propertyValue } from '@/data/api'
+import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
-import { Block } from '@/data/block'
-import type { Repo } from '@/data/repo'
-import { agentDispatchCompanionDataExtension } from '../dataExtension.ts'
-import { AGENT_CANCELLED_ERROR, retryAgentTask, retryFailedAgentTasks } from '../retryAgent.ts'
 import { AGENT_PROPS } from '../chipState.ts'
+import { agentDispatchCompanionDataExtension } from '../dataExtension.ts'
+import { retryAgent } from '../retryAgent.ts'
+import { agentStatusProp } from '../schema.ts'
 
-const WORKSPACE = 'ws-1'
-
-let sharedDb: TestDb
+let testDb: TestDb
 let repo: Repo
-beforeAll(async () => { sharedDb = await createTestDb() })
-afterAll(async () => { await sharedDb.cleanup() })
+beforeAll(async () => { testDb = await createTestDb() })
+afterAll(async () => { await testDb.cleanup() })
 beforeEach(async () => {
-  await resetTestDb(sharedDb.db)
-  repo = createTestRepo({
-    db: sharedDb.db,
-    user: {id: 'user-1'},
-    // The bulk query filters on `agent:status`, which needs the property's
-    // registered schema to compile — the same seeds the app installs.
-    extensions: [agentDispatchCompanionDataExtension],
-  }).repo
-  repo.setActiveWorkspaceId(WORKSPACE)
+  await resetTestDb(testDb.db)
+  repo = createTestRepo({db: testDb.db, extensions: [agentDispatchCompanionDataExtension]}).repo
 })
 
-let nextOrder = 0
-const createBlock = async (id: string, properties: Record<string, unknown>, workspaceId = WORKSPACE) => {
-  await repo.tx(
-    tx => tx.create({
-      id, workspaceId, parentId: null, orderKey: `a${nextOrder++}`,
-      content: `[[claude]] ${id}`, properties,
-    }),
-    {scope: ChangeScope.BlockDefault},
-  )
-  return new Block(repo, id)
+const request = 'Summarize this [[Review Bot]]'
+
+const failedTask = async (properties: Record<string, unknown> = {}) => {
+  const id = await repo.tx(tx => tx.create({
+    workspaceId: 'test-workspace', parentId: null, orderKey: 'a0', content: request,
+    properties: {
+      [AGENT_PROPS.status]: 'error', [AGENT_PROPS.watcher]: 'review',
+      [AGENT_PROPS.watcherKind]: 'backlinks', ...properties,
+    },
+  }), {scope: ChangeScope.BlockDefault})
+  return repo.block(id)
 }
 
-const propsOf = async (id: string) => (await new Block(repo, id).load())!.properties
-
-describe('retryAgentTask', () => {
-  it('clears the terminal state so the daemon re-derives the task as pending', async () => {
-    const block = await createBlock('failed', {
-      [AGENT_PROPS.status]: 'error',
-      [AGENT_PROPS.error]: 'exit 1: boom',
-      [AGENT_PROPS.attempts]: 2,
-      [AGENT_PROPS.updatedAt]: 123,
-      [AGENT_PROPS.session]: 'session-1',
-    })
-
-    expect(await retryAgentTask(block)).toBe(true)
-
-    const props = await propsOf('failed')
-    expect(props[AGENT_PROPS.status]).toBeUndefined()
-    expect(props[AGENT_PROPS.error]).toBeUndefined()
-    expect(props[AGENT_PROPS.attempts]).toBeUndefined()
-    // The thread is kept — the retry resumes it rather than starting over.
-    expect(props[AGENT_PROPS.session]).toBe('session-1')
-    expect(typeof props[AGENT_PROPS.askedAt]).toBe('number')
+it('requests a retry without altering the original request or its failure details', async () => {
+  const block = await failedTask({
+    [AGENT_PROPS.executor]: 'codex',
+    [AGENT_PROPS.session]: 'codex:thread-1',
+    [AGENT_PROPS.resumeOptions]: {version: 1, executor: 'codex'},
+    [AGENT_PROPS.attempts]: 3,
+    'other-property': 'keep',
+    [AGENT_PROPS.error]: 'Authentication expired',
+    [AGENT_PROPS.activity]: 'Thinking',
+    [AGENT_PROPS.activityAt]: 120,
+    [AGENT_PROPS.cancel]: 121,
   })
+  const before = (await block.load())!
 
-  it('never rewrites content — the mention may belong to another watcher', async () => {
-    // Ask Agent appends [[claude]]; Retry must not, or a task claimed by a
-    // `[[codex]]` / custom-target watcher gets silently reassigned.
-    await repo.tx(
-      tx => tx.create({
-        id: 'codex-task', workspaceId: WORKSPACE, parentId: null, orderKey: 'z0',
-        content: '[[codex]] fix the flake',
-        properties: {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.executor]: 'codex'},
-      }),
-      {scope: ChangeScope.BlockDefault},
-    )
+  await retryAgent(block)
 
-    await retryAgentTask(new Block(repo, 'codex-task'))
-
-    expect((await new Block(repo, 'codex-task').load())!.content).toBe('[[codex]] fix the flake')
+  const row = (await block.load())!
+  expect(row.properties).toStrictEqual({
+    ...before.properties,
+    [AGENT_PROPS.retryAt]: expect.any(Number),
   })
-
-  it('expedites a DEFERRED task — drops its clock, KEEPS it the same run', async () => {
-    // "Retry now" on a deferral means sooner, not again. The deferral may
-    // exist only because an acknowledgement was lost while work was already
-    // running, so the status and attempt count survive: that is what tells
-    // the daemon this is the same logical run, and keeps a channel delivery
-    // on the event id the receiver already knows. A fresh identity there
-    // dispatches a second billed run beside the first.
-    const block = await createBlock('deferred', {
-      [AGENT_PROPS.status]: 'queued',
-      [AGENT_PROPS.attempts]: 2,
-      [AGENT_PROPS.retryAfter]: Date.now() + 300_000,
-      [AGENT_PROPS.error]: 'out of credits / usage limit reached — waiting to retry',
-    })
-
-    expect(await retryAgentTask(block)).toBe(true)
-
-    const props = await propsOf('deferred')
-    expect(props[AGENT_PROPS.retryAfter]).toBeUndefined()   // the clock goes
-    expect(props[AGENT_PROPS.status]).toBe('queued')        // the run identity stays
-    expect(props[AGENT_PROPS.attempts]).toBe(2)
-    expect(props[AGENT_PROPS.askedAt]).toBeTypeOf('number') // still bypasses the cooldown
-  })
-
-  it('re-runs a TERMINAL task — clears the lot, so it gets a fresh identity', async () => {
-    const block = await createBlock('failed', {
-      [AGENT_PROPS.status]: 'error',
-      [AGENT_PROPS.attempts]: 2,
-      [AGENT_PROPS.error]: 'exit 1: boom',
-    })
-
-    expect(await retryAgentTask(block)).toBe(true)
-
-    const props = await propsOf('failed')
-    expect(props[AGENT_PROPS.status]).toBeUndefined()
-    expect(props[AGENT_PROPS.attempts]).toBeUndefined()
-  })
-
-  it('refuses to reset a RUNNING task — that would orphan the daemon\'s live run', async () => {
-    const block = await createBlock('live', {
-      [AGENT_PROPS.status]: 'running',
-      [AGENT_PROPS.updatedAt]: 123,
-    })
-
-    expect(await retryAgentTask(block)).toBe(false)
-    expect((await propsOf('live'))[AGENT_PROPS.status]).toBe('running')
-  })
-
-  it('refuses an ordinary block with no agent:status — Retry is offered on every block', async () => {
-    // No agent:status means this was never an agent task at all: no
-    // watcher mention, nothing the daemon will ever claim. Acting anyway
-    // would write agent:asked-at and install a chip stuck forever.
-    const block = await createBlock('ordinary', {})
-
-    expect(await retryAgentTask(block)).toBe(false)
-    const props = await propsOf('ordinary')
-    expect(props[AGENT_PROPS.status]).toBeUndefined()
-    expect(props[AGENT_PROPS.askedAt]).toBeUndefined()
-  })
-
-  it('does nothing in a read-only repo', async () => {
-    const readOnly = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}, isReadOnly: true}).repo
-    await createBlock('ro', {[AGENT_PROPS.status]: 'error'})
-
-    expect(await retryAgentTask(new Block(readOnly, 'ro'))).toBe(false)
-    expect((await propsOf('ro'))[AGENT_PROPS.status]).toBe('error')
-  })
+  expect(row.content).toBe(before.content)
 })
 
-describe('retryFailedAgentTasks', () => {
-  it('re-queues the whole failed batch in one gesture', async () => {
-    await createBlock('failed-1', {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: 'boom'})
-    await createBlock('failed-2', {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: 'boom'})
-    await createBlock('done-1', {[AGENT_PROPS.status]: 'done'})
-    await createBlock('running-1', {[AGENT_PROPS.status]: 'running'})
-    await createBlock('untouched', {})
+it('keeps a run that advanced since the user opened the failed chip', async () => {
+  const block = await failedTask()
+  await repo.tx(tx => tx.setProperties(block.id, {set: [propertyValue(agentStatusProp, 'running')]}),
+    {scope: ChangeScope.BlockDefault})
 
-    expect(await retryFailedAgentTasks(repo)).toBe(2)
+  await retryAgent(block)
 
-    expect((await propsOf('failed-1'))[AGENT_PROPS.status]).toBeUndefined()
-    expect((await propsOf('failed-2'))[AGENT_PROPS.status]).toBeUndefined()
-    // Only failures — a finished reply must not be re-run (and re-billed),
-    // and a live run must not be orphaned.
-    expect((await propsOf('done-1'))[AGENT_PROPS.status]).toBe('done')
-    expect((await propsOf('running-1'))[AGENT_PROPS.status]).toBe('running')
-    expect((await propsOf('untouched'))[AGENT_PROPS.askedAt]).toBeUndefined()
-  })
+  expect((await block.load())!.properties[AGENT_PROPS.retryAt]).toBeUndefined()
+})
 
-  it('leaves other workspaces alone', async () => {
-    // The local blocks table holds every synced workspace; a global sweep
-    // would re-run (and bill) tasks the user is not even looking at.
-    await createBlock('here', {[AGENT_PROPS.status]: 'error'})
-    await createBlock('elsewhere', {[AGENT_PROPS.status]: 'error'}, 'ws-other')
+it('does not request a retry without the original watcher', async () => {
+  const block = await failedTask({[AGENT_PROPS.watcher]: ''})
 
-    expect(await retryFailedAgentTasks(repo)).toBe(1)
+  await retryAgent(block)
 
-    expect((await propsOf('here'))[AGENT_PROPS.status]).toBeUndefined()
-    expect((await propsOf('elsewhere'))[AGENT_PROPS.status]).toBe('error')
-  })
+  expect((await block.load())!.properties[AGENT_PROPS.retryAt]).toBeUndefined()
+})
 
-  it('reports zero when there is nothing to retry', async () => {
-    await createBlock('done-only', {[AGENT_PROPS.status]: 'done'})
-    expect(await retryFailedAgentTasks(repo)).toBe(0)
-  })
+it.each([
+  {kind: undefined, key: 'reply', marker: true, allowed: true},
+  {kind: undefined, key: 'row-reply', marker: true, allowed: false},
+  {kind: undefined, key: 'reply', marker: false, allowed: false},
+  {kind: undefined, key: null, marker: false, allowed: false},
+  {kind: 'query', key: 'reply', marker: true, allowed: false},
+])('uses daemon reply provenance for a legacy failure ($kind, $key, $marker)', async ({kind, key, marker, allowed}) => {
+  const block = await failedTask({[AGENT_PROPS.watcherKind]: kind, [AGENT_PROPS.attempts]: 1})
+  if (key) {
+    await repo.tx(tx => tx.create({
+      workspaceId: 'test-workspace', parentId: block.id, orderKey: 'a0', content: 'Failure reply',
+      properties: {[AGENT_PROPS.reply]: marker, 'agent:subtreeKey': `${key}:${block.id}:1`},
+    }), {scope: ChangeScope.BlockDefault})
+  }
 
-  it('excludes a task the user deliberately Stopped end-to-end', async () => {
-    // Both Stop paths park the block as error + error:'cancelled'. The
-    // sweep must not resurrect (and re-bill) work the user explicitly
-    // stopped — that would defeat Stop's own escape hatch from a retry loop.
-    await createBlock('failed', {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: 'boom'})
-    await createBlock('stopped', {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: AGENT_CANCELLED_ERROR})
+  await retryAgent(block)
 
-    expect(await retryFailedAgentTasks(repo)).toBe(1)
+  expect((await block.load())!.properties[AGENT_PROPS.retryAt]).toEqual(allowed ? expect.any(Number) : undefined)
+})
 
-    expect((await propsOf('failed'))[AGENT_PROPS.status]).toBeUndefined()
-    expect((await propsOf('stopped'))[AGENT_PROPS.status]).toBe('error')
-    expect((await propsOf('stopped'))[AGENT_PROPS.error]).toBe(AGENT_CANCELLED_ERROR)
-  })
+it('does not write retry metadata onto a deleted task', async () => {
+  const block = await failedTask()
+  await repo.tx(tx => tx.delete(block.id), {scope: ChangeScope.BlockDefault})
 
-  it('in-tx recheck skips a task that turns cancelled after the query snapshot (racing a Stop)', async () => {
-    const block = await createBlock('racing-stop', {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: 'boom'})
+  await retryAgent(block)
 
-    // The query result predates the tx (same reasoning as the "picked up by
-    // a daemon" recheck above): simulate a Stop landing in that window by
-    // having the query call cancel the block for real before returning its
-    // (now-stale) snapshot. Only the IN-TX recheck can catch this.
-    const originalQuery = repo.queryActiveWorkspace.bind(repo)
-    const querySpy = vi.spyOn(repo, 'queryActiveWorkspace').mockImplementation(async query => {
-      const rows = await originalQuery(query)
-      await repo.tx(
-        tx => tx.update(block.id, {
-          properties: {[AGENT_PROPS.status]: 'error', [AGENT_PROPS.error]: AGENT_CANCELLED_ERROR},
-        }),
-        {scope: ChangeScope.BlockDefault},
-      )
-      return rows
-    })
+  const row = await repo.tx(tx => tx.get(block.id), {scope: ChangeScope.BlockDefault})
+  expect(row?.properties[AGENT_PROPS.retryAt]).toBeUndefined()
+})
 
-    expect(await retryFailedAgentTasks(repo)).toBe(0)
-    querySpy.mockRestore()
+it('allows the task to disappear before Retry is selected', async () => {
+  await expect(retryAgent(repo.block('missing-task'))).resolves.toBeUndefined()
+})
 
-    const props = await propsOf('racing-stop')
-    expect(props[AGENT_PROPS.status]).toBe('error')
-    expect(props[AGENT_PROPS.error]).toBe(AGENT_CANCELLED_ERROR)
-  })
+it('does not open a transaction for a read-only workspace', async () => {
+  const block = await failedTask()
+  repo.setReadOnly(true)
+  const tx = vi.spyOn(repo, 'tx')
+
+  try {
+    await retryAgent(block)
+    expect(tx).not.toHaveBeenCalled()
+  } finally {
+    tx.mockRestore()
+  }
 })

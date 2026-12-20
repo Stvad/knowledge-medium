@@ -1,11 +1,18 @@
 /**
  * The up-lane drain (design §9/§11) — uploads `pending` byte records to Storage.
  *
- * For each pending record: read the PLAINTEXT bytes from the OPFS byte store,
- * encode them AT DRAIN TIME (passthrough for plaintext, AES-GCM seal for e2ee —
- * the key is only needed here, not at capture), and upload the result directly to
- * `<ws>/<contentKey>` (§10.1, RLS-gated, first-write-wins). A confirmed upload
- * DELETES the record; the bytes stay in OPFS as the local render replica.
+ * For each pending record: read the PLAINTEXT bytes from the OPFS byte store
+ * (under the record's `contentKey`, the name capture wrote them under), encode
+ * them AT DRAIN TIME (passthrough for plaintext, AES-GCM seal for e2ee — the key
+ * is only needed here, not at capture), and upload the result directly to the
+ * object key derived NOW from the content hash and the live mode
+ * ({@link deriveObjectKey}, §10.1, RLS-gated, first-write-wins). A confirmed
+ * upload DELETES the record; the bytes stay in OPFS as the local render replica.
+ *
+ * A plaintext upload first confirms with the server that the workspace is still
+ * plaintext: the synced mode the resolver reads stops advancing while any write
+ * is queued, and a workspace converted in place must never receive a plaintext
+ * object (docs/workspace-e2ee-conversion.md §6.2).
  *
  * A 200 write clears the record. A 409 (the content-addressed path was already
  * occupied) is NOT taken as success blind: Storage is untrusted + immutable, so the
@@ -16,8 +23,10 @@
  * silently clearing the only entry that could ever fix the path.
  *
  * Failure handling (the §9/§17 bounded-correction rule):
- *   - `defer` materializability (locked / unpinned / signed out) → leave `pending`,
- *     no attempt burn; the next sweep retries once the workspace is materializable.
+ *   - `defer` materializability (locked / unpinned / signed out, or the server says
+ *     e2ee while the pin doesn't) → leave `pending`, no attempt burn; the next sweep
+ *     retries once the workspace is materializable. Likewise an e2ee key record
+ *     without K_id, and a plaintext upload the server's live mode no longer allows.
  *   - PERMANENT BlobPutError (403/404/413, the advisory hint) → `failed` at once.
  *   - TRANSIENT BlobPutError (offline / no-session / 401 / 5xx / network — EVERY
  *     non-permanent upload error) → leave `pending`, NO attempt burn; it clears on
@@ -49,11 +58,12 @@
  * block-exists-before-PUT" note; correctness-equivalent given immutable objects.)
  */
 
-import { decodeBytes, encodeBytes } from '@/sync/byteTransform.js'
-import { verifyContentHash } from '@/sync/crypto/contentHash.js'
+import { encodeBytes, verifyObjectBytes } from '@/sync/byteTransform.js'
+import type { WorkspaceConversionRead } from '@/sync/keys/conversionState.js'
 import { materializabilityToMode, type GetCek, type GetMaterializability, type SyncMode } from '@/sync/transform.js'
 import { BlobPutError, type BlobStore } from './blobStore.js'
 import type { ByteStore } from './byteStore.js'
+import { deriveObjectKey } from './storagePaths.js'
 import type { ByteUploadRecord, ByteUploadStore } from './uploadStore.js'
 
 /** Default retry bounds. Generous enough to ride out a long offline stretch, but
@@ -70,15 +80,12 @@ export interface UploadDrainDeps {
   readonly getMaterializability: GetMaterializability
   /** The workspace key for the e2ee seal. */
   readonly getCek: GetCek
-  /** Is `userId` (the QUEUED user whose records we're draining) still the active
-   *  account? The mode/key deps and the BlobStore session resolve against the
-   *  ACTIVE user, so if an account switch lands between the drain being armed and
-   *  this body running, draining userA's records under userB's session can hit a
-   *  permanent 403 (B isn't a writer for A's workspace) and wrongly mark A's record
-   *  `failed`. So a record is processed only while its user is active; otherwise it
-   *  defers (no attempt burn) and re-drains when that user is active again.
-   *  Defaults to always-active for the source-based unit path. */
-  readonly isActiveUser?: () => boolean
+  /** The workspace's K_id (§10), which keys an e2ee object's address. */
+  readonly getContentKeyHmac: (workspaceId: string) => Promise<CryptoKey | null>
+  /** The server's workspace row read NOW (`fetchWorkspaceConversionState`). */
+  readonly readLiveWorkspace: (workspaceId: string) => Promise<WorkspaceConversionRead>
+  /** Per-record write gate. See {@link import('./mediaLanes.js').MediaLaneDeps.canDrain}. Defaults to true. */
+  readonly canUpload?: () => boolean
   readonly now?: () => number
   readonly maxAttempts?: number
   readonly maxAgeMs?: number
@@ -99,7 +106,9 @@ interface DrainOneCtx {
   readonly blobStore: BlobStore
   readonly getMaterializability: GetMaterializability
   readonly getCek: GetCek
-  readonly isActiveUser: () => boolean
+  readonly getContentKeyHmac: (workspaceId: string) => Promise<CryptoKey | null>
+  readonly readLiveWorkspace: (workspaceId: string) => Promise<WorkspaceConversionRead>
+  readonly canUpload: () => boolean
   readonly now: () => number
   readonly maxAttempts: number
   readonly maxAgeMs: number
@@ -146,15 +155,21 @@ const drainOne = async (
   rec: ByteUploadRecord,
   ctx: DrainOneCtx,
 ): Promise<DrainOutcome> => {
-  // (0) Bind to the queued user. The mode/key deps + BlobStore session resolve
-  //     against the ACTIVE account; if it changed since this drain was armed,
-  //     skip (no attempt burn) rather than touch userId's record under the wrong
-  //     identity — re-drains when userId is active again.
-  if (!ctx.isActiveUser()) return 'deferred'
+  // (0) Check upload permission before processing the record.
+  if (!ctx.canUpload()) return 'deferred'
 
   // (1) Can we encode for this workspace right now? defer/unexpected → leave pending.
   const mode = materializabilityToMode(await ctx.getMaterializability(rec.workspaceId))
   if (mode === null) return 'deferred' // defer / unexpected — leave pending, never an attempt burn
+
+  // (1b) Where it goes, derived now: a record captured before an in-place
+  //      conversion goes to the keyed address.
+  const objectKey = await deriveObjectKey(rec.contentHash, mode, () => ctx.getContentKeyHmac(rec.workspaceId))
+  if (!objectKey.ok) {
+    if (objectKey.reason === 'no-content-key') return 'deferred' // a re-paste derives K_id
+    await ctx.store.markFailed(userId, rec.assetBlockId, rec.stagedAt) // a malformed hash never uploads
+    return 'failed'
+  }
 
   // (2) The plaintext bytes (capture wrote them before staging). A read THROW is
   //     transient (retry); a clean MISS means the bytes were evicted → quarantine.
@@ -175,15 +190,26 @@ const drainOne = async (
   // (3) Encode at drain + direct upload. A fresh 200 write → delete the record;
   //     a 409 (path already occupied) → verify the existing object before clearing.
   try {
-    const sealed = await encodeBytes(plaintext, mode, ctx.getCek, {
-      contentHash: rec.contentHash,
-      workspaceId: rec.workspaceId,
-    })
-    const result = await ctx.blobStore.put(rec.workspaceId, rec.contentKey, sealed)
-    if (result === 'exists') return verifyExistingOrQuarantine(userId, rec, mode, ctx)
+    const sealed = await encodeBytes(plaintext, mode, ctx.getCek, rec)
+    if (mode === 'none') {
+      // Accepted: a flip landing between this read and the PUT still leaves a
+      // raw object — the conversion's cleaner seals raw objects it lists, and
+      // the ciphertext audit flags any it missed.
+      const live = await ctx.readLiveWorkspace(rec.workspaceId)
+      if (live.kind === 'unavailable') return deferTransientOrFail(userId, rec, ctx)
+      // `not-visible` goes on: the same membership gates the PUT, which refuses
+      // it (403, permanent) as it always did, rather than parking it unseen.
+      if (live.kind === 'read' && live.state.encryptionMode !== 'none') {
+        return 'deferred' // converted: it uploads sealed once the pin is upgraded
+      }
+    }
+    const result = await ctx.blobStore.put(rec.workspaceId, objectKey.objectKey, sealed)
+    if (result === 'exists') return await verifyExistingOrQuarantine(userId, rec, mode, objectKey.objectKey, ctx)
     await ctx.store.delete(userId, rec.assetBlockId)
     return 'uploaded'
   } catch (err) {
+    // The blob store may refuse a PUT after the session gate closes mid-record.
+    if (!ctx.canUpload()) return 'deferred'
     if (err instanceof BlobPutError) {
       if (err.permanent) {
         await ctx.store.markFailed(userId, rec.assetBlockId, rec.stagedAt)
@@ -194,8 +220,7 @@ const drainOne = async (
       // the attempt budget on a refocus-driven retry. Age-bounded only.
       return deferTransientOrFail(userId, rec, ctx)
     }
-    // A non-BlobPutError throw is an ENCODE error — a persistent bug, not connectivity:
-    // attempt-bound it so it can't retry on every refocus indefinitely.
+    // Bound retries for local encoding and queue-write errors.
     return retryOrFail(userId, rec, ctx)
   }
 }
@@ -213,29 +238,22 @@ const verifyExistingOrQuarantine = async (
   userId: string,
   rec: ByteUploadRecord,
   mode: SyncMode,
+  objectKey: string,
   ctx: DrainOneCtx,
 ): Promise<DrainOutcome> => {
   let stored: Uint8Array<ArrayBuffer>
   try {
-    stored = await ctx.blobStore.get(rec.workspaceId, rec.contentKey)
+    stored = await ctx.blobStore.get(rec.workspaceId, objectKey)
   } catch {
+    if (!ctx.canUpload()) return 'deferred'
     return retryOrFail(userId, rec, ctx) // exists, but the verify read failed — transient
   }
-  let decoded: Uint8Array<ArrayBuffer>
-  try {
-    decoded = await decodeBytes(stored, mode, ctx.getCek, {
-      contentHash: rec.contentHash,
-      workspaceId: rec.workspaceId,
-    })
-  } catch {
-    await ctx.store.markFailed(userId, rec.assetBlockId, rec.stagedAt) // undecodable existing object — poisoned
-    return 'failed'
-  }
-  if (await verifyContentHash(decoded, rec.contentHash)) {
+  const verified = await verifyObjectBytes(stored, mode, ctx.getCek, rec)
+  if (verified.ok) {
     await ctx.store.delete(userId, rec.assetBlockId) // genuine dedup — the path holds our content
     return 'uploaded'
   }
-  await ctx.store.markFailed(userId, rec.assetBlockId, rec.stagedAt) // present but wrong content — poisoned (§17)
+  await ctx.store.markFailed(userId, rec.assetBlockId, rec.stagedAt) // undecodable or wrong content — poisoned (§17)
   return 'failed'
 }
 
@@ -248,7 +266,9 @@ export const drainUploads = async (userId: string, deps: UploadDrainDeps): Promi
     blobStore: deps.blobStore,
     getMaterializability: deps.getMaterializability,
     getCek: deps.getCek,
-    isActiveUser: deps.isActiveUser ?? (() => true),
+    getContentKeyHmac: deps.getContentKeyHmac,
+    readLiveWorkspace: deps.readLiveWorkspace,
+    canUpload: deps.canUpload ?? (() => true),
     now: deps.now ?? (() => Date.now()),
     maxAttempts: deps.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
     maxAgeMs: deps.maxAgeMs ?? DEFAULT_MAX_AGE_MS,

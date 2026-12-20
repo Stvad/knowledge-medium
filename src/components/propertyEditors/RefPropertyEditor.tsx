@@ -15,6 +15,7 @@ import { BlockEmbed } from '@/components/references/BlockEmbed.js'
 import { BlockRefAncestorsProvider } from '@/components/references/cycleGuard.js'
 import {
   labelForBlockData,
+  linkTargetCandidateDetail,
   searchLinkTargetIdCandidates,
   type LinkTargetIdCandidate,
 } from '@/utils/linkTargetAutocomplete.js'
@@ -24,6 +25,7 @@ import {
   dismissOnFieldEscape,
   usePropertyEditingActivation,
 } from '@/components/propertyPanel/usePropertyEditingActivation.js'
+import { collapseWhitespace } from '@/utils/string.js'
 
 const SEARCH_LIMIT = 12
 const EMPTY_REFS: readonly string[] = Object.freeze([])
@@ -40,14 +42,11 @@ const targetTypesForSchema = (schema?: PropertySchema<unknown>): readonly string
   return EMPTY_REFS
 }
 
-const compactDetail = (text: string): string =>
-  text.replace(/\s+/g, ' ').trim()
-
 const candidateLabel = (candidate: LinkTargetIdCandidate): string =>
-  compactDetail(candidate.label) || candidate.id
+  collapseWhitespace(candidate.label) || candidate.id
 
 const candidateDetail = (candidate: LinkTargetIdCandidate): string =>
-  compactDetail(candidate.detail)
+  collapseWhitespace(linkTargetCandidateDetail(candidate))
 
 const blockMatchesTargetTypes = async (
   repo: Repo,
@@ -358,12 +357,14 @@ export function ReferenceSearch({
   )
 }
 
+type ScalarRefEditorProps = PropertyEditorProps<string> | PropertyEditorProps<string | undefined>
+
 function RefPropertyEditorInner({
   value,
   onChange,
   block,
   schema,
-}: PropertyEditorProps<string> & {block: Block}) {
+}: ScalarRefEditorProps & {block: Block}) {
   const blockId = normalizeId(value)
   const readOnly = block.repo.isReadOnly
   const targetTypes = useMemo(
@@ -447,7 +448,7 @@ function RefListPropertyEditorInner({
   )
 }
 
-export function RefPropertyEditor(props: PropertyEditorProps<string>) {
+export function RefPropertyEditor(props: ScalarRefEditorProps) {
   if (!(props.block instanceof Block)) return <EmptyReference />
   return <RefPropertyEditorInner {...props} block={props.block} />
 }

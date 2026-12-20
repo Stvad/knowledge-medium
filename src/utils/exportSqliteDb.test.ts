@@ -9,8 +9,10 @@ import {
   exportRawSqliteDbToFile,
   getRawSqliteDbBackup,
   importRawSqliteDb,
+  localDbFileBytes,
   removeRecoveryBackupTemps,
 } from './exportSqliteDb'
+import { writeStoredZip } from './zipArchive'
 
 // What SQLite actually answers `PRAGMA wal_checkpoint` with in rollback-journal
 // mode, i.e. every CoopSync user: busy 0, nothing outstanding.
@@ -81,6 +83,125 @@ describe('exportRawSqliteDbToFile', () => {
         'the chosen folder is too slow for a background copy',
       )
       await vi.advanceTimersByTimeAsync(200_000)
+      await rejects
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sizes the database with its sidecars, failing on anything but an absent sidecar', async () => {
+    const storage = (files: Record<string, number | Error>) => Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {getDirectory: async () => ({
+        getFileHandle: async (name: string) => {
+          const entry = Object.entries(files).find(([suffix]) => name.endsWith(`.db${suffix}`))?.[1]
+          if (entry === undefined) throw new DOMException(name, 'NotFoundError')
+          if (entry instanceof Error) throw entry
+          return {getFile: async () => fakeFile(new Uint8Array(entry))}
+        },
+      })},
+    })
+
+    storage({'': 10, '-wa0': 5})
+    expect(await localDbFileBytes('user-1')).toBe(15)
+    storage({'-wa0': 5})
+    await expect(localDbFileBytes('user-1')).rejects.toMatchObject({name: 'NotFoundError'})
+    storage({'': 10, '-wa1': new DOMException('denied', 'NotAllowedError')})
+    await expect(localDbFileBytes('user-1')).rejects.toMatchObject({name: 'NotAllowedError'})
+  })
+
+  it('lets the caller stop the wait for the database lock, well before the deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      const getFileHandle = vi.fn(async () => ({getFile: async () => fakeFile(new Uint8Array(4))}))
+      Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: {getDirectory: async () => ({getFileHandle})},
+      })
+      // A write lock that never grants.
+      const writeLock = vi.fn(() => new Promise<never>(() => {}))
+      const stop = new AbortController()
+      const copying = exportRawSqliteDbToFile(
+        {user: {id: 'user-1'}, db: {writeLock}} as unknown as Repo,
+        {name: 'copy.db'} as unknown as FileSystemFileHandle,
+        {signal: stop.signal},
+      )
+      const rejects = expect(copying).rejects.toThrow('stopped')
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      stop.abort(new DOMException('stopped', 'AbortError'))
+      // The abort's grace period, not the three-minute deadline.
+      await vi.advanceTimersByTimeAsync(6_000)
+      await rejects
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('releases the database lock when stopped while the destination is still opening its writable', async () => {
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {getDirectory: async () => ({getFileHandle: async () => ({getFile: async () => fakeFile(new Uint8Array(4))})})},
+    })
+    const {execute} = fakeWriteLock()
+    let lockReleased = false
+    const writeLock = vi.fn(async <T,>(fn: (tx: {execute: typeof execute}) => Promise<T>) => {
+      try {
+        return await fn({execute})
+      } finally {
+        lockReleased = true
+      }
+    })
+    let openWritable: ((writable: FileSystemWritableFileStream) => void) | undefined
+    const destination = {
+      name: 'copy.db',
+      createWritable: () => new Promise<FileSystemWritableFileStream>(resolve => { openWritable = resolve }),
+    }
+    const stop = new AbortController()
+    const copying = exportRawSqliteDbToFile(
+      {user: {id: 'user-1'}, db: {writeLock}} as unknown as Repo,
+      destination as unknown as FileSystemFileHandle,
+      {signal: stop.signal},
+    )
+    const rejects = expect(copying).rejects.toThrow('stopped')
+    await vi.waitFor(() => expect(openWritable).toBeDefined())
+
+    stop.abort(new DOMException('stopped', 'AbortError'))
+    await vi.waitFor(() => expect(lockReleased).toBe(true))
+    await rejects
+
+    // A writable that opens after the stop is discarded, not left open.
+    const late = {abort: vi.fn(async () => {})}
+    openWritable!(late as unknown as FileSystemWritableFileStream)
+    await vi.waitFor(() => expect(late.abort).toHaveBeenCalled())
+  })
+
+  it('budgets the copy for the write-ahead sidecars the checkpoint folds in', async () => {
+    vi.useFakeTimers()
+    try {
+      const sizes: Record<string, number> = {'': 4, '-wa0': 100, '-wa1': 0}
+      const getFileHandle = vi.fn(async (name: string) => {
+        const suffix = Object.keys(sizes).find(s => s && name.endsWith(s)) ?? ''
+        return {getFile: async () => fakeFile(new Uint8Array(sizes[suffix]))}
+      })
+      Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: {getDirectory: async () => ({getFileHandle})},
+      })
+      const writeLock = vi.fn(() => new Promise<never>(() => {}))
+      let settled = false
+      const failing = exportRawSqliteDbToFile(
+        {user: {id: 'user-1'}, db: {writeLock}} as unknown as Repo,
+        {name: 'copy.db'} as unknown as FileSystemFileHandle,
+        {timeoutMessage: 'too slow', minBytesPerSecond: 1},
+      ).finally(() => { settled = true })
+      const rejects = expect(failing).rejects.toThrow('too slow')
+
+      // 180 s for the lock and checkpoint, then a second a byte for all 104 bytes.
+      await vi.advanceTimersByTimeAsync(180_000 + 100_000)
+      expect(settled).toBe(false)
+      // Past the deadline and the abort's grace period.
+      await vi.advanceTimersByTimeAsync(20_000)
       await rejects
     } finally {
       vi.useRealTimers()
@@ -377,8 +498,8 @@ describe('importRawSqliteDb', () => {
   })
 
   it('refuses a truncated archive instead of restoring the members that survived', async () => {
-    // fflate's streaming reader does not notice: it reports whatever local
-    // headers arrived. Cut here it hands back `x.db` alone, complete and
+    // A reader that trusts local headers does not notice: it reports whatever
+    // arrived. Cut here it hands back `x.db` alone, complete and
     // convincing, and the sidecar simply is not there — the silent-subset
     // restore this whole path exists to prevent.
     const archive = zipSync({
@@ -399,7 +520,7 @@ describe('importRawSqliteDb', () => {
     // only the per-member reconciliation notices the gap.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(120).fill(0x41)])
     const waBytes = new Uint8Array(80).fill(0x42)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const secondLocalHeaderAt = indexOfBytes(archive, LOCAL_FILE_SIGNATURE_BYTES, 1)
     const directoryAt = indexOfBytes(archive, new Uint8Array([0x50, 0x4b, 0x01, 0x02]))
     expect(secondLocalHeaderAt).toBeGreaterThan(0)
@@ -412,8 +533,7 @@ describe('importRawSqliteDb', () => {
   })
 
   it('restores a member whose own bytes contain a zip signature', async () => {
-    // The framing this app writes: fflate's streaming `Zip` sets the
-    // data-descriptor flag and leaves the local header sizes at zero, so a
+    // The framing this app writes sets the data-descriptor flag and leaves the local header sizes at zero, so a
     // reader that scans the payload for the next signature stops early — a
     // database containing PK\x07\x08 ends there, and a sidecar containing
     // PK\x01\x02 does too. Reading by ADDRESS from the central directory makes
@@ -423,7 +543,7 @@ describe('importRawSqliteDb', () => {
     dbBytes.set([0x50, 0x4b, 0x07, 0x08], 300)
     const waBytes = new Uint8Array(400).fill(0x42)
     waBytes.set([0x50, 0x4b, 0x01, 0x02], 200)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const opfs = installFakeOpfs()
 
     await importRawSqliteDb(fakeRepo(), [fileWithStream(sliceInto(archive, 64), 'recovery.zip')], writeAheadSupported)
@@ -438,7 +558,7 @@ describe('importRawSqliteDb', () => {
     // decoy is found FIRST. Without validating the candidate, a perfectly good
     // backup is refused as damaged.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(200).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes]])
+    const archive = await writtenZip([['x.db', dbBytes]])
     const eocdAt = archive.length - 22
     const comment = new Uint8Array(40)
     comment.set([0x50, 0x4b, 0x05, 0x06])          // the decoy
@@ -456,7 +576,7 @@ describe('importRawSqliteDb', () => {
     // the one check that catches corruption which is neither truncation nor a
     // missing member.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(400).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes]])
+    const archive = await writtenZip([['x.db', dbBytes]])
     // Past the SQLite magic, which cannot occur in a zip header — unlike a bare
     // 0x41, which the clock-derived timestamp field can supply.
     const payloadAt = indexOfBytes(archive, SQLITE_HEADER_BYTES) + SQLITE_HEADER_BYTES.length
@@ -469,10 +589,11 @@ describe('importRawSqliteDb', () => {
     expect([...opfs.names()]).toEqual(['kmp-v6-user-1.db'])
   })
 
-  it('round-trips an archive from the real writer, whose framing the guards above are about', async () => {
+  it('restores an archive in the framing earlier versions wrote through fflate', async () => {
+    // Backups already on users' disks were written by fflate's streaming `Zip`.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(500).fill(0x43)])
     const waBytes = new Uint8Array(300).fill(0x44)
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
+    const archive = fflateStreamedZip([['x.db', dbBytes], ['x.db-wa0', waBytes]])
     const opfs = installFakeOpfs()
 
     await importRawSqliteDb(fakeRepo(), [fileWithStream(sliceInto(archive, 64), 'recovery.zip')], writeAheadSupported)
@@ -485,7 +606,7 @@ describe('importRawSqliteDb', () => {
     // The archive is the primary route and the loose files are the fallback,
     // but the whitelist was pinned only on the fallback — deleting its
     // archive-path call left every test green.
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(40).fill(1)])],
       ['x.db-journal', new Uint8Array(16).fill(2)],
       ['x.db-wa0', new Uint8Array(16).fill(3)],
@@ -526,7 +647,7 @@ describe('importRawSqliteDb', () => {
     // Extracting first turns a deterministic refusal into a multi-gigabyte copy
     // that can exhaust the quota before the useful error ever appears.
     const big = new Uint8Array(4000).fill(0x41)
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, big])],
       ['x.db-journal', big],
       ['x.db-wa0', big],
@@ -542,7 +663,7 @@ describe('importRawSqliteDb', () => {
 
   it('refuses an unsupported write-ahead archive before extracting anything', async () => {
     const big = new Uint8Array(4000).fill(0x42)
-    const archive = streamedZip([
+    const archive = await writtenZip([
       ['x.db', concatChunks([SQLITE_HEADER_BYTES, big])],
       ['x.db-wa0', big],
     ])
@@ -561,7 +682,7 @@ describe('importRawSqliteDb', () => {
     // database missing every frame the log held — this PR's own bug, by another
     // route. So the directory is read to its END and the count reconciled after.
     const dbBytes = concatChunks([SQLITE_HEADER_BYTES, new Uint8Array(120).fill(0x41)])
-    const archive = streamedZip([['x.db', dbBytes], ['x.db-wa0', new Uint8Array(80).fill(0x42)]])
+    const archive = await writtenZip([['x.db', dbBytes], ['x.db-wa0', new Uint8Array(80).fill(0x42)]])
     const view = new DataView(archive.buffer, archive.byteOffset)
     const eocdAt = archive.length - 22
     expect(view.getUint16(eocdAt + 10, true)).toBe(2)
@@ -593,10 +714,7 @@ describe('importRawSqliteDb', () => {
     expect([...opfs.bytes('kmp-v6-user-1.db-wa0')]).toEqual([7])
   })
 
-  it('refuses an archive too large for its own directory to address', async () => {
-    // fflate's writer emits no ZIP64: past 4 GiB it wraps the directory offsets
-    // modulo 2^32, so the archive is malformed at the source. Nothing in the
-    // validation below can tell that from a truncated download, so it is named.
+  it('refuses an archive past 4 GiB with no directory, naming both causes, before touching OPFS', async () => {
     const opfs = installFakeOpfs()
     const huge = {
       size: 0x100000000 + 1,
@@ -605,7 +723,7 @@ describe('importRawSqliteDb', () => {
     } as unknown as File
 
     await expect(importRawSqliteDb(fakeRepo(), [huge], writeAheadSupported))
-      .rejects.toThrow(/larger than 4 GB/)
+      .rejects.toThrow(/cut short.*earlier version/)
     expect([...opfs.names()]).toEqual([])
   })
 
@@ -794,13 +912,18 @@ const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array, from = 0): numbe
 
 const LOCAL_FILE_SIGNATURE_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04])
 
-/**
- * An archive built the way `streamStoredZipToOpfs` builds one — streaming `Zip`
- * with `ZipPassThrough`, which frames members with DATA DESCRIPTORS. `zipSync`
- * writes the sizes into each local header instead, a framing the reader handles
- * very differently, so it cannot stand in for the real writer here.
- */
-const streamedZip = (entries: ReadonlyArray<readonly [string, Uint8Array]>): Uint8Array<ArrayBuffer> => {
+/** An archive from the writer the recovery backup uses. */
+const writtenZip = async (entries: ReadonlyArray<readonly [string, Uint8Array]>): Promise<Uint8Array<ArrayBuffer>> => {
+  const parts: Uint8Array[] = []
+  await writeStoredZip(
+    entries.map(([name, bytes]) => ({name, file: new Blob([bytes as Uint8Array<ArrayBuffer>])})),
+    async chunk => void parts.push(chunk),
+  )
+  return concatChunks(parts) as Uint8Array<ArrayBuffer>
+}
+
+/** An archive as earlier versions wrote one: fflate's streaming `Zip` with `ZipPassThrough`. */
+const fflateStreamedZip = (entries: ReadonlyArray<readonly [string, Uint8Array]>): Uint8Array<ArrayBuffer> => {
   const parts: Array<Uint8Array<ArrayBuffer>> = []
   const zip = new Zip((err, chunk) => {
     if (err) throw err
@@ -828,7 +951,7 @@ const sliceInto = (bytes: Uint8Array, size: number): Array<Uint8Array<ArrayBuffe
  */
 const installFakeOpfs = (
   initial: Record<string, Uint8Array> = {},
-  {failWriteTo, failRemoveOf}: {failWriteTo?: string; failRemoveOf?: string} = {},
+  {failWriteTo, failRemoveOf}: {failWriteTo?: string | RegExp; failRemoveOf?: string} = {},
 ) => {
   const files = new Map(Object.entries(initial).map(([n, b]) => [n, b] as const))
   const writes: string[] = []
@@ -847,7 +970,8 @@ const installFakeOpfs = (
           const chunks: Uint8Array[] = []
           const stream = new WritableStream<Uint8Array>({
             write: chunk => {
-              if (name === failWriteTo) throw new DOMException('no space', 'QuotaExceededError')
+              const fails = typeof failWriteTo === 'string' ? name === failWriteTo : failWriteTo?.test(name)
+              if (fails) throw new DOMException('no space', 'QuotaExceededError')
               chunks.push(new Uint8Array(chunk))
             },
             close: () => {
@@ -995,6 +1119,16 @@ describe('getRawSqliteDbBackup', () => {
     ])
     expect(unzipped['kmp-v6-user-1.db']).toEqual(dbBytes)
     expect(unzipped['kmp-v6-user-1.db-journal']).toEqual(journalBytes)
+  })
+
+  it('removes the partial archive when writing it fails', async () => {
+    const opfs = installFakeOpfs({
+      'kmp-v6-user-1.db': concatChunks([SQLITE_HEADER_BYTES, new Uint8Array([1])]),
+      'kmp-v6-user-1.db-wa0': new Uint8Array([2]),
+    }, {failWriteTo: /recovery-zip-/})
+
+    await expect(getRawSqliteDbBackup('user-1')).rejects.toThrow(/no space/)
+    expect([...opfs.names()].sort()).toEqual(['kmp-v6-user-1.db', 'kmp-v6-user-1.db-wa0'])
   })
 
   it('throws only when the .db AND every sibling are empty', async () => {

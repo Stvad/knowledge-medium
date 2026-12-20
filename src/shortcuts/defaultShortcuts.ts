@@ -1,4 +1,4 @@
-import { KeyboardOff, Maximize2, PanelRightOpen, Plus, Redo2, Settings, Undo2, ZoomIn } from 'lucide-react'
+import { Check, KeyboardOff, Link, Maximize2, PanelRightOpen, Plus, Redo2, Settings, Undo2, ZoomIn } from 'lucide-react'
 import { defaultActionContextConfigs } from './defaultContexts.ts'
 import {
   ActionContextTypes,
@@ -12,17 +12,17 @@ import {
 } from './types'
 import { Block } from '@/data/block'
 import { Repo } from '@/data/repo'
-import {
-  merge as mergeMutator,
-  setContent as setContentMutator,
-  createChild as createChildMutator,
-} from '@/data/mutators'
+import { captureOccurrenceEdge, merge as mergeMutator } from '@/data/mutators'
 import { ChangeScope } from '@/data/api'
+import { holdsSource } from '@/data/blockTypes'
+import { bothShowIndependentChildren, mergeCheck, mergeUp } from './blockMergeGesture'
 import {
-  nextVisibleBlock,
-  previousVisibleBlock,
+  nextDrawnStep,
+  previousDrawnStep,
   getRootBlock,
-  blockAfterSubtreeRemoval,
+  locationAfterSubtreeRemoval,
+  nestedWriteLocation,
+  type DrawnLocation,
 } from '@/utils/selection.js'
 import { importState } from '@/utils/state.js'
 import { withMoveTransition } from '@/utils/viewTransition.js'
@@ -30,13 +30,15 @@ import {
   focusBlock,
   isCollapsedProp,
   topLevelBlockIdProp,
-  editorSelection,
   setIsEditing,
 } from '@/data/properties.js'
-import { structuralEditPolicyForBlock } from '@/data/structuralEditPolicy.js'
+import { memberMergePlacement } from '@/data/structuralEditPolicy.js'
+import { insertDrawnBlock, type InsertGesture } from '@/data/structuralInsert'
+import { flushPendingEditorContent } from '@/data/pendingEditorContent.js'
+import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { insertExampleExtensionsUnder } from '@/extensions/exampleExtensions.js'
 import { selectionStateProp } from '@/data/properties'
-import { applyToAllBlocksInSelection, makeMultiSelect } from './utils'
+import { applyToAllBlocksInSelection, focusedOccurrenceInSelection, makeMultiSelect, surfaceForSelection } from './utils'
 import {
   BlockAction,
   bindBlockActionContext,
@@ -46,20 +48,24 @@ import {
 } from './blockActions.ts'
 import { EditorView } from '@codemirror/view'
 import { EditorSelection } from '@codemirror/state'
+import { language } from '@codemirror/language'
+import { markdownLanguage } from '@codemirror/lang-markdown'
 import {
   isOnFirstVisualLine,
   isOnLastVisualLine,
   getCaretRect,
   cursorIsAtEnd,
   cursorIsAtStart,
+  wrapRangeWithPair,
 } from '@/utils/codemirror.js'
-import { copyBlockIdsToClipboard, copySelectedBlocksToClipboard } from '@/utils/copy.js'
+import { copySelectedBlocksToClipboard, cutBlockIdsToClipboard } from '@/utils/copy.js'
 import {
-  deleteBlockThroughUi,
+  deleteAtOccurrenceThroughUi,
   deleteBlocksThroughUi,
   ensureDeletableThroughUi,
 } from '@/utils/deleteBlockThroughUi.js'
 import { pasteFromClipboard } from '@/paste/operations.js'
+import { disarmCut, getArmedCut, undoOrTakeBackCut } from '@/paste/armedCut.js'
 import { actionContextsFacet, actionsFacet } from '@/extensions/core.js'
 import { AppExtension } from '@/facets/facet.js'
 import { refreshAppRuntime } from '@/facets/runtimeEvents.js'
@@ -70,6 +76,8 @@ import {
   navigate,
   navigateFromGlobalCommand,
   resolveActivePanelRow,
+  ZOOM_ORIGIN,
+  ZOOM_OUT_ORIGIN,
 } from '@/utils/navigation.js'
 import {
   deletePanelRow,
@@ -77,7 +85,8 @@ import {
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { ensureMetricsConsoleHook } from '@/data/metricsConsoleHook.js'
-import { showProgress } from '@/utils/toast.js'
+import { showError, showInfo, showProgress } from '@/utils/toast.js'
+import { pluralize } from '@/utils/pluralize.js'
 import {
   chooseRawSqliteExportFile,
   downloadBlob,
@@ -93,82 +102,98 @@ import { dialogAppMountExtension } from '@/extensions/dialogAppMount.js'
 import { focusPropertyRow } from '@/utils/propertyNavigation.js'
 import { reloadInSafeMode } from '@/utils/safeMode.js'
 import { panelRenderScopeId } from '@/utils/renderScope.js'
+import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
 
-const splitCodeMirrorBlockAtCursor = async (
-  block: Block,
-  editorView: EditorView,
-): Promise<Block> => {
-  const doc = editorView.state.doc
-  const cursorPos = editorView.state.selection.main.head
+const isMarkdownEditor = ({editorView}: CodeMirrorEditModeDependencies): boolean =>
+  editorView.state.facet(language)?.name === markdownLanguage.name
 
-  const beforeCursor = doc.sliceString(0, cursorPos)
-  const afterCursor = doc.sliceString(cursorPos)
-  const repo = block.repo
-
-  // Push the suffix into the editor synchronously so its debounced
-  // pushChange re-arms with the post-split text. Without this the
-  // pending debounce would later flush the pre-split full content
-  // and clobber the suffix that core.split wrote to SQL.
-  editorView.dispatch({
-    changes: {from: 0, to: doc.length, insert: afterCursor},
-    selection: EditorSelection.cursor(0),
-  })
-
-  // core.split creates a new sibling BEFORE self with before-text, and
-  // leaves self as the after-text block. Pass the live before/after
-  // strings — the mutator does NOT slice persisted content, since a
-  // debounced editor can leave SQL stale.
-  await repo.mutate.split({
-    id: block.id,
-    before: beforeCursor,
-    after: afterCursor,
-  })
-  return block
+/** Drop `remove` characters from one end of the editor's text and put `insert` there. */
+interface EditorEndEdit {
+  end: 'start' | 'end'
+  remove: number
+  insert: string
 }
 
 /**
- * Mid-text split when the edited block is the *scope root* (a backlink
- * entry, embed, or zoomed panel root). `core.split` would push the
- * before-cursor text into a preceding sibling — which lives outside the
- * visible surface, silently burying the first half (the same class as
- * the "invisible block" bug for `o`/`O`). Instead the root keeps the
- * before-text and the continuation becomes its first child, mirroring
- * the reading order (root = first half, child = the rest).
- *
- * Returns the new child's id.
+ * Apply `edit`, the caret staying beside the text it leaves alone; a caret
+ * inside the removed text moves to its edge (at the start, no caller puts one
+ * there). Returns the edit that undoes it.
  */
-const splitScopeRootIntoFirstChild = async (
-  block: Block,
-  editorView: EditorView,
-): Promise<string> => {
-  const doc = editorView.state.doc
-  const cursorPos = editorView.state.selection.main.head
-  const beforeCursor = doc.sliceString(0, cursorPos)
-  const afterCursor = doc.sliceString(cursorPos)
-  const repo = block.repo
-
-  // Re-arm the editor (and its debounced pushChange) with the prefix that
-  // stays in the root, so a later flush can't clobber the SQL we write
-  // below — same precaution as splitCodeMirrorBlockAtCursor.
+const applyEndEdit = (editorView: EditorView, edit: EditorEndEdit): EditorEndEdit => {
+  const {doc, selection} = editorView.state
+  const from = edit.end === 'start' ? 0 : doc.length - edit.remove
+  const to = from + edit.remove
+  const head = selection.main.head
+  const removed = doc.sliceString(from, to)
   editorView.dispatch({
-    changes: {from: 0, to: doc.length, insert: beforeCursor},
-    selection: EditorSelection.cursor(beforeCursor.length),
+    changes: {from, to, insert: edit.insert},
+    selection: EditorSelection.cursor(edit.end === 'start'
+      ? Math.max(head, to) - to + edit.insert.length
+      : Math.min(head, from)),
   })
+  return {end: edit.end, remove: edit.insert.length, insert: removed}
+}
 
-  return repo.tx(async tx => {
-    await tx.run(setContentMutator, {id: block.id, content: beforeCursor})
-    return tx.run(createChildMutator, {
-      parentId: block.id,
-      content: afterCursor,
-      position: {kind: 'first'},
-      revealParent: true,
-    })
-  }, {scope: ChangeScope.BlockDefault, description: 'split scope root into first child'})
+/**
+ * Run `write` with the editor showing the text its block holds once `write`
+ * lands: its text with `edit` applied. The editor's pending text is saved
+ * first, as its own undo step, so undoing `write` restores a row that has it.
+ * The editor is re-armed BEFORE `write` runs, so its debounced pushChange
+ * can't later flush the old text over what `write` stored. It stays editable
+ * while `write` runs, so a `write` that fails undoes `edit` alone and keeps
+ * what was typed meanwhile; the debounced write then saves whatever the editor
+ * is left showing.
+ */
+const writeWithEditorRearmed = async <T>(
+  editorView: EditorView,
+  edit: EditorEndEdit,
+  write: () => Promise<T>,
+): Promise<T> => {
+  flushPendingEditorContent()
+  const undo = applyEndEdit(editorView, edit)
+  let committed = false
+  try {
+    const result = await write()
+    if (result !== null) committed = true
+    return result
+  } finally {
+    if (!committed) {
+      // Text typed into the inserted range stays whole.
+      const {doc} = editorView.state
+      const inserted = undo.end === 'start' ? doc.sliceString(0, undo.remove) : doc.sliceString(doc.length - undo.remove)
+      if (inserted === edit.insert) applyEndEdit(editorView, undo)
+    }
+  }
+}
+
+const insertGestureAtCursor = (editorView: EditorView): InsertGesture => {
+  const {doc} = editorView.state
+  const cursorPos = editorView.state.selection.main.head
+  if (cursorPos === doc.length) return {kind: doc.length === 0 ? 'empty-enter' : 'enter'}
+
+  const isCurrent = () => editorView.state.doc === doc && editorView.state.selection.main.head === cursorPos
+
+  return {
+    kind: 'split',
+    isCurrent,
+    write: async (placement, commit) => {
+      // A view can resolve asynchronously. Keep a newer edit or caret position intact.
+      if (!isCurrent()) return null
+      const before = doc.sliceString(0, cursorPos)
+      const after = doc.sliceString(cursorPos)
+      return writeWithEditorRearmed(editorView, placement === 'firstChild'
+        ? {end: 'end', remove: after.length, insert: ''}
+        : {end: 'start', remove: before.length, insert: ''}, () => commit(before, after))
+    },
+  }
 }
 
 export const CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID = 'create_node_in_active_panel'
 export const OPEN_PREFERENCES_ACTION_ID = 'open_preferences'
 export const RELOAD_IN_SAFE_MODE_ACTION_ID = 'reload_in_safe_mode'
+export const CLOSE_CURRENT_PANEL_ACTION_ID = 'close_current_panel'
+export const TOGGLE_MAXIMIZE_PANEL_ACTION_ID = 'toggle_maximize_panel'
+export const EDIT_MODE_CM_ACTION_PREFIX = 'edit.cm'
 
 const createNodeInActivePanelFromGlobalContext = async (
   uiStateBlock: Block,
@@ -214,6 +239,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     extendSelectionUp: extendSelectionUpBlock,
     extendSelectionDown: extendSelectionDownBlock,
     copyBlock,
+    copyBlockWithHiddenProperties,
     copyBlockRef,
     copyBlockEmbed,
     copyBlockContent,
@@ -242,6 +268,8 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     },
   }
   const copyBlockAction = bindBlockActionContext(ActionContextTypes.NORMAL_MODE, copyBlock)
+  const copyBlockWithHiddenPropertiesAction =
+    bindBlockActionContext(ActionContextTypes.NORMAL_MODE, copyBlockWithHiddenProperties)
   const copyBlockRefAction = bindBlockActionContext(ActionContextTypes.NORMAL_MODE, copyBlockRef)
   const copyBlockEmbedAction = bindBlockActionContext(ActionContextTypes.NORMAL_MODE, copyBlockEmbed)
   const copyBlockContentAction = bindBlockActionContext(ActionContextTypes.NORMAL_MODE, copyBlockContent)
@@ -255,13 +283,14 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     id: 'zoom_in',
     description: 'Zoom into focused block',
     icon: ZoomIn,
-    handler: async ({block, uiStateBlock}: BlockShortcutDependencies) => {
+    handler: async ({block, uiStateBlock, renderScopeId}: BlockShortcutDependencies) => {
       // Through navigate() so zoom is observable/interceptable via
-      // navigationVerb; target 'panel' swaps this panel's content (the swap
-      // still wraps in withMoveTransition inside navigateInPanel) and marks this
-      // panel active (it's the one being interacted with) — a benign addition
-      // over the old direct navigateInPanel.
-      await navigate(repo, {target: 'panel', panelId: uiStateBlock.id, blockId: block.id, origin: 'zoom'})
+      // navigationVerb; target 'panel' swaps this panel's content and marks
+      // it active.
+      await navigate(repo, {
+        target: 'panel', panelId: uiStateBlock.id, blockId: block.id,
+        origin: ZOOM_ORIGIN, sourceRenderScopeId: renderScopeId,
+      })
     },
     defaultBinding: {
       keys: '$mod+.',
@@ -271,15 +300,20 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   const zoomOutBlock: BlockAction = {
     id: 'zoom_out',
     description: 'Zoom out to parent of current view',
-    handler: async ({uiStateBlock}: BlockShortcutDependencies) => {
+    handler: async ({uiStateBlock, renderScopeId}: BlockShortcutDependencies) => {
       const topLevelBlockId = uiStateBlock.peekProperty(topLevelBlockIdProp)
       if (!topLevelBlockId) return
 
       await repo.load(topLevelBlockId, {ancestors: true})
       const parent = repo.block(topLevelBlockId).parent
-      if (!parent) return
 
-      await navigate(repo, {target: 'panel', panelId: uiStateBlock.id, blockId: parent.id, origin: 'zoom'})
+      // Sent from a root too, where the panel stays as it is: a view nested in
+      // the panel may be zoomed in on its own, and claims the zoom out by
+      // `sourceRenderScopeId`.
+      await navigate(repo, {
+        target: 'panel', panelId: uiStateBlock.id, blockId: parent?.id ?? topLevelBlockId,
+        origin: ZOOM_OUT_ORIGIN, sourceRenderScopeId: renderScopeId,
+      })
     },
     defaultBinding: {
       keys: '$mod+,',
@@ -288,12 +322,12 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
 
   const openFocusedInPanelBlock: BlockAction = {
     id: 'open_focused_in_panel',
-    description: 'Open focused block in a side panel',
+    description: 'Open focused block in the sidebar stack',
     icon: PanelRightOpen,
     handler: async ({block, uiStateBlock}: BlockShortcutDependencies) => {
-      navigate(repo, {
+      await navigate(repo, {
         blockId: block.id,
-        target: 'new-panel',
+        target: 'sidebar-stack',
         sourcePanelId: uiStateBlock.id,
         origin: 'open-in-panel',
       })
@@ -307,7 +341,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   }
 
   const closeCurrentPanelBlock: BlockAction = {
-    id: 'close_current_panel',
+    id: CLOSE_CURRENT_PANEL_ACTION_ID,
     description: 'Close current panel',
     handler: async ({uiStateBlock}: BlockShortcutDependencies) => {
       await deletePanelRow(repo, uiStateBlock.id)
@@ -319,7 +353,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   }
 
   const toggleMaximizePanelBlock: BlockAction = {
-    id: 'toggle_maximize_panel',
+    id: TOGGLE_MAXIMIZE_PANEL_ACTION_ID,
     description: 'Maximize / restore current panel',
     icon: Maximize2,
     handler: async ({uiStateBlock}: BlockShortcutDependencies) => {
@@ -350,10 +384,21 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     bindBlockActionContext(ActionContextTypes.NORMAL_MODE, toggleMaximizePanelBlock),
     bindBlockActionContext(ActionContextTypes.NORMAL_MODE, insertExampleExtensionsBlock),
     copyBlockAction,
+    copyBlockWithHiddenPropertiesAction,
     copyBlockRefAction,
     copyBlockEmbedAction,
     copyBlockContentAction,
     copyBlockLinkAction,
+    {
+      id: 'cut_block',
+      description: 'Cut focused block to move it',
+      context: ActionContextTypes.NORMAL_MODE,
+      handler: (deps: BlockShortcutDependencies) => cutBlocks({...deps, selectedBlocks: [deps.block]}),
+      defaultBinding: {
+        keys: '$mod+x',
+        eventOptions: {preventDefault: true},
+      },
+    },
     // Promoted out of the vim plugin, like the copy actions above it: an action
     // has to be IN THE REGISTRY to be dispatchable at all, and the block/swipe
     // menu and command palette dispatch by id with supplied deps rather than
@@ -390,7 +435,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Undo',
       context: ActionContextTypes.GLOBAL,
       icon: Undo2,
-      handler: async () => { await repo.undo() },
+      handler: async () => { await undoOrTakeBackCut(repo) },
       defaultBinding: {
         keys: '$mod+z',
         eventOptions: {preventDefault: true},
@@ -429,6 +474,10 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       context: ActionContextTypes.GLOBAL,
       icon: Plus,
       handler: async ({uiStateBlock}: BaseShortcutDependencies) => {
+        // Before the first await: the new block's editor focuses after a
+        // database round trip, outside the tap's gesture, and iOS raises the
+        // keyboard only for a focus inside it. See grabSoftKeyboard.
+        if (!uiStateBlock.repo.isReadOnly) grabSoftKeyboard()
         await createNodeInActivePanelFromGlobalContext(uiStateBlock)
       },
     },
@@ -460,7 +509,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // per-workspace representation of the cell, and `importState` replays
         // only content/structure — so exported machinery would land in the
         // target as ordinary `((fieldId))` rows rather than as properties.
-        const blocks = await repo.query.subtree({id: root.id, hidePropertyChildren: true}).load()
+        const blocks = await repo.query.subtree({id: root.id, propertyChildren: 'none'}).load()
         const data = JSON.stringify({blocks}, null, 2)
 
         const downloadLink = document.createElement('a')
@@ -645,11 +694,11 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   // isEditing→false write into the selection's transaction, so there's no
   // intermediate render where the block is both editing and selected.
   const extendSelectionUpEdit = {
-    ...bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, extendSelectionUpBlock, {idPrefix: 'edit.cm'}),
+    ...bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, extendSelectionUpBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
     handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
       if (!cursorIsAtStart(deps.editorView)) return
       const extended = await extendSelectionUp(
-        deps.uiStateBlock, repo, deps.scopeRootId, deps.scopeRootForcesOpen, /* clearEditing */ true,
+        deps.uiStateBlock, repo, outlineSurfaceOf(deps), /* clearEditing */ true,
       )
       if (extended) trigger.preventDefault()
     },
@@ -661,11 +710,11 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     },
   }
   const extendSelectionDownEdit = {
-    ...bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, extendSelectionDownBlock, {idPrefix: 'edit.cm'}),
+    ...bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, extendSelectionDownBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
     handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
       if (!cursorIsAtEnd(deps.editorView)) return
       const extended = await extendSelectionDown(
-        deps.uiStateBlock, repo, deps.scopeRootId, deps.scopeRootForcesOpen, /* clearEditing */ true,
+        deps.uiStateBlock, repo, outlineSurfaceOf(deps), /* clearEditing */ true,
       )
       if (extended) trigger.preventDefault()
     },
@@ -678,6 +727,30 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   }
   // CodeMirror-specific edit mode actions
   const editModeCMActions: ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM>[] = [
+    {
+      id: 'edit.cm.create_link',
+      description: 'Create link',
+      context: ActionContextTypes.EDIT_MODE_CM,
+      icon: Link,
+      isVisible: isMarkdownEditor,
+      handler: deps => {
+        if (!isMarkdownEditor(deps)) return false
+        const {editorView} = deps
+        const {state} = editorView
+        editorView.dispatch(state.changeByRange(range => {
+          const wrapped = wrapRangeWithPair(state, range, '[', ']()')
+          return range.empty ? wrapped : {
+            changes: wrapped.changes,
+            range: EditorSelection.cursor(wrapped.range.to + ']('.length),
+          }
+        }))
+        editorView.focus()
+      },
+      defaultBinding: {
+        keys: '$mod+Shift+l',
+        eventOptions: {preventDefault: true},
+      },
+    },
     {
       id: 'exit_edit_mode_cm',
       description: 'Exit edit mode',
@@ -725,71 +798,23 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Split block at cursor',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies) => {
+        // The palette dispatches by id, so this guard belongs in the handler.
+        if (deps.disableBlockSplit) return
         const {block, editorView, uiStateBlock, scopeRootId} = deps
-        if (!block || !editorView || !uiStateBlock) return
+        if (!block || !editorView || !uiStateBlock || !scopeRootId) return
 
         // NOTE: Enter-accepts-an-open-completion is handled INSIDE the editor
         // (acceptCompletionBeforeIOSDefer capture handler + CM's completion
         // keymap), which swallow the key before it reaches this window-level
         // shortcut. So this shortcut stays completion-unaware and just splits.
-        if (!scopeRootId) return
-
-        const policy = await structuralEditPolicyForBlock(block, scopeRootId)
-
-        const selection = editorView.state.selection.main
-        const doc = editorView.state.doc
-        const cursorPos = selection.head
-
-        const createSiblingBelow = async () => {
-          const newId = await repo.mutate.createSiblingBelow({siblingId: block.id})
-          if (newId) await focusBlock(uiStateBlock, newId, {edit: true, renderScopeId: deps.renderScopeId})
-        }
-
-        // Case 1: Cursor is in middle of text
-        if (cursorPos < doc.length) {
-          // At the scope root a normal split would bury the before-text in
-          // an invisible preceding sibling — keep it in the root and push
-          // the continuation into a new first child instead.
-          if (policy.isScopeRoot) {
-            const childId = await splitScopeRootIntoFirstChild(block, editorView)
-            await uiStateBlock.set(editorSelection, {blockId: childId, start: 0})
-            await focusBlock(uiStateBlock, childId, {edit: true, renderScopeId: deps.renderScopeId})
-          } else {
-            const blockInFocus = await splitCodeMirrorBlockAtCursor(block, editorView)
-            await uiStateBlock.set(editorSelection, {
-              blockId: blockInFocus.id,
-              start: 0,
-            })
-            await focusBlock(uiStateBlock, blockInFocus.id, {edit: true, renderScopeId: deps.renderScopeId})
-          }
-        }
-        // Case 2: Cursor at end and the new block belongs as a first
-        // child — either the block shows children, or it's the scope
-        // root (where a sibling would land outside the surface).
-        else if (cursorPos === doc.length && policy.createBelowPlacement === 'child-first') {
-          const newId = await repo.mutate.createChild({
-            parentId: block.id,
-            position: {kind: 'first'},
-            revealParent: true,
-          })
-          if (newId) await focusBlock(uiStateBlock, newId, {edit: true, renderScopeId: deps.renderScopeId})
-        }
-        // Repeated empty blocks creation - outdents the new block.
-        // outdent returns false if the block is at the surface boundary
-        // (parent === scopeRootId) or already at workspace root — fall
-        // back to creating a sibling below. The scope root itself can't
-        // outdent (canOutdent false), so it falls back too.
-        // Unwrapped (see indent/outdent in blockActions): the
-        // root-level crossfade ghosts the shifting siblings, which
-        // reads as blur. The unwrapped shift is cleaner.
-        else if (editorView.state.doc.length === 0) {
-          const moved = policy.canOutdent && await repo.mutate.outdent({id: block.id, scopeRootId})
-          if (!moved) await createSiblingBelow()
-        }
-        // Cursor at end, no children or they are collapsed
-        else {
-          await createSiblingBelow()
-        }
+        const gesture = insertGestureAtCursor(editorView)
+        const target = await insertDrawnBlock(block, deps, gesture)
+        if (!target) return
+        await focusBlock(uiStateBlock, target.id, {
+          edit: target.edit ?? true,
+          renderScopeId: target.renderScopeId,
+          ...(gesture.kind === 'split' && {selection: {start: 0}}),
+        })
       },
       defaultBinding: {
         keys: 'Enter',
@@ -803,10 +828,11 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Move to previous block when cursor is at start of CodeMirror',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !editorView || !uiStateBlock) return
 
-        if (!scopeRootId || !isOnFirstVisualLine(editorView)) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface || !isOnFirstVisualLine(editorView)) return
 
         // Capture caret x and call preventDefault BEFORE the async hop. The
         // hotkeys-js handler runs during the bubble phase but the browser's
@@ -823,21 +849,19 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         const caretX = getCaretRect(editorView)?.left
         trigger.preventDefault()
 
-        const prevVisible = await previousVisibleBlock(block, scopeRootId)
+        const {block: prevVisible, surface: destination} = await previousDrawnStep(block, surface)
         if (!prevVisible) return
         const data = block.peek() ?? await block.load()
-        if (data?.parentId === prevVisible.id && focusPropertyRow(prevVisible.id, 'last')) {
+        if (data?.parentId === prevVisible.id && focusPropertyRow(prevVisible.id, 'last', destination.renderScopeId)) {
           setIsEditing(uiStateBlock, false)
           return
         }
 
-        await uiStateBlock.set(editorSelection, {
-          blockId: prevVisible.id,
-          line: 'last',
-          x: caretX,
+        await focusBlock(uiStateBlock, prevVisible.id, {
+          edit: true,
+          renderScopeId: destination.renderScopeId,
+          selection: {line: 'last', x: caretX},
         })
-
-        await focusBlock(uiStateBlock, prevVisible.id, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'ArrowUp',
@@ -851,10 +875,11 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Move to next block when cursor is at end of CodeMirror',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !editorView || !uiStateBlock) return
 
-        if (!scopeRootId || !isOnLastVisualLine(editorView)) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface || !isOnLastVisualLine(editorView)) return
 
         // Capture caret x and call preventDefault BEFORE the async hop —
         // see move_up_from_cm_start for the full rationale. Without this,
@@ -866,20 +891,19 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         const caretX = getCaretRect(editorView)?.left
         trigger.preventDefault()
 
-        if (focusPropertyRow(block.id, 'first')) {
+        if (focusPropertyRow(block.id, 'first', surface.renderScopeId)) {
           setIsEditing(uiStateBlock, false)
           return
         }
 
-        const nextVisible = await nextVisibleBlock(block, scopeRootId, deps.scopeRootForcesOpen)
+        const {block: nextVisible, surface: destination} = await nextDrawnStep(block, surface)
         if (!nextVisible) return
 
-        await uiStateBlock.set(editorSelection, {
-          blockId: nextVisible.id,
-          x: caretX,
+        await focusBlock(uiStateBlock, nextVisible.id, {
+          edit: true,
+          renderScopeId: destination.renderScopeId,
+          selection: {x: caretX},
         })
-
-        await focusBlock(uiStateBlock, nextVisible.id, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'ArrowDown',
@@ -890,26 +914,26 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Move to previous block when cursor is at start of CodeMirror',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !editorView || !uiStateBlock) return
 
         const selection = editorView.state.selection.main
         if (!(selection.empty && selection.head === 0)) return
 
-        if (!scopeRootId) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface) return
 
         trigger.preventDefault()
 
-        const prevVisible = await previousVisibleBlock(block, scopeRootId)
+        const {block: prevVisible, surface: destination} = await previousDrawnStep(block, surface)
         if (!prevVisible) return
 
         const prevData = await prevVisible.load()
-        await uiStateBlock.set(editorSelection, {
-          blockId: prevVisible.id,
-          start: prevData?.content.length ?? 0,
+        await focusBlock(uiStateBlock, prevVisible.id, {
+          edit: true,
+          renderScopeId: destination.renderScopeId,
+          selection: {start: prevData?.content.length ?? 0},
         })
-
-        await focusBlock(uiStateBlock, prevVisible.id, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'ArrowLeft',
@@ -920,25 +944,25 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Move to next block when cursor is at end of CodeMirror',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !editorView || !uiStateBlock) return
 
         const selection = editorView.state.selection.main
         if (!(selection.empty && selection.head === editorView.state.doc.length)) return
 
-        if (!scopeRootId) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface) return
 
         trigger.preventDefault()
 
-        const nextVisible = await nextVisibleBlock(block, scopeRootId, deps.scopeRootForcesOpen)
+        const {block: nextVisible, surface: destination} = await nextDrawnStep(block, surface)
         if (!nextVisible) return
 
-        await uiStateBlock.set(editorSelection, {
-          blockId: nextVisible.id,
-          start: 0,
+        await focusBlock(uiStateBlock, nextVisible.id, {
+          edit: true,
+          renderScopeId: destination.renderScopeId,
+          selection: {start: 0},
         })
-
-        await focusBlock(uiStateBlock, nextVisible.id, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'ArrowRight',
@@ -949,22 +973,25 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Backspace at block start: delete empty / merge into previous',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !uiStateBlock || !editorView) return
 
         // Only act when the cursor is at position 0 with no selection;
         // otherwise codemirror's default backspace handles it.
-        const sel = editorView.state.selection.main
+        const {doc, selection: {main: sel}} = editorView.state
+        const isCurrent = () => editorView.state.doc.toString() === doc.toString() && editorView.state.selection.main.empty && editorView.state.selection.main.head === 0
         if (!(sel.empty && sel.from === 0)) return
 
-        if (!scopeRootId) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface) return
 
-        // Don't merge the scope root into a block outside the surface —
-        // there's no visible previous block to merge into here.
-        const {canMergeUp} = await structuralEditPolicyForBlock(block, scopeRootId)
+        const source = block.peek() ?? await block.load()
+        if (!source) return
+        const occurrence = nestedWriteLocation(block, surface.renderScopeId)
+        const canMergeUp = block.id !== surface.scopeRootId
 
         // Live content from the editor — SQL may lag (pushChange is debounced).
-        const liveContent = editorView.state.doc.toString()
+        const liveContent = doc.toString()
 
         // Empty block: delete it and move focus up. Both branches are gated on
         // `canMergeUp` because both are the same gesture — "consume this block
@@ -973,7 +1000,10 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // about deletability: explicit Delete on the scope root IS allowed
         // (page deletion), it just isn't something Backspace should trigger on
         // an accidentally-emptied page.
-        if (liveContent === '') {
+        const member = await memberMergePlacement(block, surface, occurrence)
+        if (member === null) return
+        // A member's children survive empty Backspace by following the merge into its predecessor.
+        if (liveContent === '' && !member) {
           if (!canMergeUp) return
           trigger.preventDefault()
           // This path deletes the block's whole subtree, so it needs the same
@@ -985,21 +1015,27 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           // actually happened. A refusal must not leave the cursor somewhere
           // else on a block that survived, which is what "it looks like the
           // block vanished" means here.
-          const landing: {at: {id: string; start: number} | null} = {at: null}
-          const deleted = await deleteBlockThroughUi(block, {
-            beforeWrite: async () => {
-              const prevVisible = await previousVisibleBlock(block, scopeRootId)
-              if (!prevVisible) return
-              const prevData = await prevVisible.load()
-              landing.at = {id: prevVisible.id, start: prevData?.content.length ?? 0}
-            },
+          const landings: DrawnLocation[] = []
+          const expected = captureOccurrenceEdge(block.id, source.parentId, (await occurrence) ?? undefined)
+          const deleted = await deleteAtOccurrenceThroughUi(block, {...expected, isCurrent}, async () => {
+            const previous = await previousDrawnStep(block, surface)
+            if (!previous.block) return
+            landings.push({block: previous.block, surface: previous.surface})
+            if (previous.crossed) {
+              const fallback = await locationAfterSubtreeRemoval(block, surface, new Set([block.id]))
+              if (fallback) landings.push(fallback)
+            }
           })
-          if (deleted && landing.at) {
-            await uiStateBlock.set(editorSelection, {
-              blockId: landing.at.id,
-              start: landing.at.start,
+          if (!deleted) return
+          for (const target of landings) {
+            // A nested surface can draw another occurrence of a removed block.
+            const data = await target.block.load()
+            if (!data) continue
+            await focusBlock(uiStateBlock, target.block.id, {
+              edit: true, renderScopeId: target.surface.renderScopeId,
+              selection: {start: target === landings[0] ? data.content.length : 0},
             })
-            await focusBlock(uiStateBlock, landing.at.id, {edit: true, renderScopeId: deps.renderScopeId})
+            break
           }
           return
         }
@@ -1008,53 +1044,20 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // Refuse if there is none, or if the previous visible block is the
         // panel's top-level block (don't merge into the page/view header).
         // Refuse to merge the scope root upward — its previous visible
-        // block lives outside the surface.
-        if (!canMergeUp) return
-
-        const prevVisible = await previousVisibleBlock(block, scopeRootId)
-        if (!prevVisible || prevVisible.id === scopeRootId) return
-
-        // Roam rule: refuse when both blocks have independent children — the
-        // children would have to be reconciled in a way the user didn't ask
-        // for. When the source is the target's only child, there is no
-        // independent target subtree: source children replace source's slot.
-        await Promise.all([block.load(), prevVisible.load()])
-        const fromChildIds = await block.childIds.load()
-        const intoChildIds = await prevVisible.childIds.load()
-        const intoHasIndependentChildren = intoChildIds.some(childId => childId !== block.id)
-        if (fromChildIds.length > 0 && intoHasIndependentChildren) return
-
-        // Vestigial, and kept only because it costs nothing: every branch above
-        // awaits, so the event has finished dispatching by now and the browser
-        // default has already run — `move_up_from_cm_start` states that rule
-        // and calls preventDefault BEFORE its async hop for exactly this
-        // reason. There is nothing to suppress in any case: block editors pass
-        // `defaultKeymap: false`, so Backspace has no CodeMirror command, and
-        // native backspace at offset 0 of the editing host does nothing.
-        trigger.preventDefault()
-
-        const intoContentBefore = prevVisible.peek()?.content ?? ''
-        const joinOffset = intoContentBefore.length
-        const prevId = prevVisible.id
-
-        // A merge DESTROYS `from` (core.merge soft-deletes it), so it needs the
-        // same veto as an outright delete — otherwise Backspace at offset 0 of a
-        // guarded page merges it away while `Delete` on it is refused.
-        if (!await ensureDeletableThroughUi([block])) return
-
-        // Single tx: flush the editor's live content into `from` first so
-        // core.merge concatenates the latest text, then run the merge.
-        // tx.run sees writes from the same tx via SQL.
-        await repo.tx(async tx => {
-          await tx.update(block.id, {content: liveContent})
-          await tx.run(mergeMutator, {intoId: prevId, fromId: block.id})
-        }, {scope: ChangeScope.BlockDefault, description: 'merge into previous block'})
-
-        await uiStateBlock.set(editorSelection, {
-          blockId: prevId,
-          start: joinOffset,
+        // block lives outside the surface — and across a nested surface,
+        // whose rows, not the block past them, are drawn above this one.
+        const previous = member ?? await previousDrawnStep(block, surface)
+        if (!previous.block || (!member && (!canMergeUp || ('crossed' in previous && previous.crossed) || previous.block.id === surface.scopeRootId))) return
+        await mergeUp({
+          from: block, into: previous.block, liveContent, surface: previous.surface, uiStateBlock,
+          anchor: member?.anchor, isCurrent,
+          // Vestigial, and kept only because it costs nothing: the event has
+          // finished dispatching by now (every step above awaits), and block
+          // editors pass `defaultKeymap: false`, so Backspace at offset 0 has
+          // nothing to suppress. `move_up_from_cm_start` prevents BEFORE its
+          // async hop for exactly this reason.
+          onTaken: () => trigger.preventDefault(),
         })
-        await focusBlock(uiStateBlock, prevId, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'Backspace',
@@ -1065,7 +1068,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Delete at block end: merge the next block into this one (CodeMirror)',
       context: ActionContextTypes.EDIT_MODE_CM,
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
-        const {block, editorView, uiStateBlock, scopeRootId} = deps
+        const {block, editorView, uiStateBlock} = deps
         if (!block || !uiStateBlock || !editorView) return
 
         // Mirror of delete_empty_block_cm in the down direction: Backspace
@@ -1078,29 +1081,25 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         const sel = editorView.state.selection.main
         if (!(sel.empty && sel.to === editorView.state.doc.length)) return
 
-        if (!scopeRootId) return
+        const surface = outlineSurfaceOf(deps)
+        if (!surface) return
 
         // Backspace refuses to merge *into* the scope root (the page/view
         // header). Delete pulls the next block up *into* this one, so the
         // mirror refusal is: don't absorb a child up into the scope root.
-        if (block.id === scopeRootId) return
+        if (block.id === surface.scopeRootId) return
 
         // The next visible block is the one that folds away — the same block
         // Backspace would merge upward if the caret sat at its start
-        // (previousVisibleBlock and nextVisibleBlock are inverses over the
+        // (previousDrawnStep and nextDrawnStep are inverses over the
         // visible-order list, so this stays at the same boundary).
-        const nextVisible = await nextVisibleBlock(block, scopeRootId, deps.scopeRootForcesOpen)
-        if (!nextVisible) return
+        const {block: nextVisible, crossed} = await nextDrawnStep(block, surface)
+        if (!nextVisible || crossed) return
 
-        // Roam rule (mirror of Backspace): refuse when both blocks have
-        // independent children — reconciling two child lists isn't what the
-        // user asked for. When `next` is this block's only child there is no
-        // independent target subtree: next's children take next's slot.
-        await Promise.all([block.load(), nextVisible.load()])
-        const intoChildIds = await block.childIds.load()
-        const fromChildIds = await nextVisible.childIds.load()
-        const intoHasIndependentChildren = intoChildIds.some(childId => childId !== nextVisible.id)
-        if (fromChildIds.length > 0 && intoHasIndependentChildren) return
+        const current = await mergeCheck(nextVisible, block, surface)
+        if (!current) return
+        if (holdsSource(block) || holdsSource(nextVisible)) return
+        if (await bothShowIndependentChildren({into: block, from: nextVisible}, surface)) return
 
         // Ask the deletion guards BEFORE any side effect — the merge destroys
         // `nextVisible`, so a guarded page must not be folded away. This has to
@@ -1124,43 +1123,40 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         const fromContent = nextVisible.peek()?.content ?? ''
         const fromId = nextVisible.id
 
-        // Re-arm the editor synchronously with the merged text (caret parked
-        // at the join) so its debounced pushChange carries the post-merge
-        // content. Unlike Backspace — which hands focus to the previous
+        // The editor shows the merged text (caret parked at the join) while
+        // the merge runs. Unlike Backspace — which hands focus to the previous
         // block's editor — Delete keeps the caret in *this* editor, so a
         // pending flush of the pre-merge text would otherwise clobber the
-        // fold core.merge wrote to SQL. Same precaution as
-        // splitCodeMirrorBlockAtCursor.
-        editorView.dispatch({
-          changes: {from: 0, to: editorView.state.doc.length, insert: liveContent + fromContent},
-          selection: EditorSelection.cursor(joinOffset),
-        })
-
+        // fold core.merge wrote to SQL.
         // Single tx: flush the editor's live content into `into` first so
         // core.merge concatenates the latest text, then fold `next` in.
-        await repo.tx(async tx => {
-          await tx.update(block.id, {content: liveContent})
-          await tx.run(mergeMutator, {intoId: block.id, fromId})
-        }, {scope: ChangeScope.BlockDefault, description: 'merge next block into current'})
+        const merged = await writeWithEditorRearmed(editorView, {end: 'end', remove: 0, insert: fromContent}, () =>
+          repo.tx(async tx => {
+            if (!await current(tx)) return null
+            await tx.update(block.id, {content: liveContent})
+            await tx.run(mergeMutator, {intoId: block.id, fromId})
+            return true
+          }, {scope: ChangeScope.BlockDefault, description: 'merge next block into current'}))
 
-        await uiStateBlock.set(editorSelection, {
-          blockId: block.id,
-          start: joinOffset,
+        if (!merged) return
+        await focusBlock(uiStateBlock, block.id, {
+          edit: true,
+          renderScopeId: deps.renderScopeId,
+          selection: {start: joinOffset},
         })
-        await focusBlock(uiStateBlock, block.id, {edit: true, renderScopeId: deps.renderScopeId})
       },
       defaultBinding: {
         keys: 'Delete',
       },
     },
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, indentBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, outdentBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, zoomInBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, zoomOutBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, openFocusedInPanelBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, closeCurrentPanelBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, toggleMaximizePanelBlock, {idPrefix: 'edit.cm'}),
-    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, insertExampleExtensionsBlock, {idPrefix: 'edit.cm'}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, indentBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, outdentBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, zoomInBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, zoomOutBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, openFocusedInPanelBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, closeCurrentPanelBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, toggleMaximizePanelBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
+    bindBlockActionContext(ActionContextTypes.EDIT_MODE_CM, insertExampleExtensionsBlock, {idPrefix: EDIT_MODE_CM_ACTION_PREFIX}),
     moveBlockUpCM,
     moveBlockDownCM,
     extendSelectionDownEdit,
@@ -1224,26 +1220,12 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
   }
 
   /**
-   * The body of BOTH destructive multi-select gestures. `Delete` and `d` differ
-   * only in whether the selection reaches the clipboard on its way out, so they
-   * share everything else rather than each re-deriving it — the divergence is
-   * what let `d` destroy a daily note that `Delete` refused, and later let
-   * `Delete` leave the pane in multi-select over tombstones that `d` exited
-   * cleanly.
+   * `Delete` on a selection.
    *
-   * Order is load-bearing:
-   *  - guards and the bulk-delete confirmation BEFORE the clipboard write, so
-   *    neither a refused nor a cancelled cut leaves the user believing the
-   *    content was copied — or with their clipboard silently replaced by a cut
-   *    they called off;
-   *  - the copy while the blocks still exist, in SELECTION order (the delete
-   *    runs leaf-first so each removal can't disturb the next, which is not the
-   *    order the markdown should come out in);
-   *  - the selection reset only after a delete actually HAPPENED, so a refusal
-   *    leaves it intact to narrow and retry. `deleteBlocksThroughUi` re-asks
-   *    the guards immediately before writing, and a guard is not contracted to
-   *    answer the same way twice — an answer that flips during the clipboard
-   *    write would otherwise clear the selection having deleted nothing.
+   * The selection reset happens only after a delete actually HAPPENED, so a
+   * refusal leaves it intact to narrow and retry. `deleteBlocksThroughUi`
+   * re-asks the guards immediately before writing, and a guard is not
+   * contracted to answer the same way twice.
    *
    * Focus is moved explicitly rather than left to `PanelFocusRecovery`: that
    * watcher is mounted by the spatial-navigation plugin, which is a toggle, so
@@ -1253,39 +1235,92 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
    * if that lands back inside the selection there is no sensible target and we
    * leave focus alone.
    */
-  const deleteSelectedBlocks = async (
-    deps: MultiSelectModeDependencies,
-    {copyFirst}: {copyFirst: boolean},
-  ): Promise<void> => {
-    const {uiStateBlock, selectedBlocks, scopeRootId} = deps
+  const deleteSelectedBlocks = async (deps: MultiSelectModeDependencies): Promise<void> => {
+    const {uiStateBlock, selectedBlocks} = deps
     if (!selectedBlocks.length) return
 
-    const focus: {target: Block | null} = {target: null}
+    const surface = outlineSurfaceOf(deps)
+    const focus: {target: DrawnLocation | null} = {target: null}
     const deleted = await deleteBlocksThroughUi(selectedBlocks, {
       animate: true,
       beforeWrite: async () => {
-        // Copy exactly the set we're about to delete rather than re-reading the
-        // ui-state selection: with supplied deps the two can differ, and the copy
-        // would quietly no-op while the delete went ahead.
-        //
-        // Stays BEFORE the write, unlike the focus move in the Backspace path,
-        // even though a late guard refusal can then leave the clipboard holding
-        // blocks that survived. Deferring it until after would mean a failed
-        // clipboard write costs the blocks as well: a cut degrading to a copy
-        // is benign, a cut degrading to a delete is not.
-        if (copyFirst) await copyBlockIdsToClipboard(selectedBlocks.map(block => block.id), repo)
-
         const selectedIds = new Set(selectedBlocks.map(block => block.id))
-        const after = scopeRootId
-          ? await blockAfterSubtreeRemoval(selectedBlocks[selectedBlocks.length - 1], scopeRootId)
+        const after = surface
+          ? await locationAfterSubtreeRemoval(selectedBlocks[selectedBlocks.length - 1], surface, selectedIds)
           : null
-        focus.target = after && !selectedIds.has(after.id) ? after : null
+        focus.target = after && !selectedIds.has(after.block.id) ? after : null
       },
     })
     if (!deleted) return
     await uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue)
     if (focus.target) {
-      void focusBlock(uiStateBlock, focus.target.id)
+      void focusBlock(uiStateBlock, focus.target.block.id, {renderScopeId: focus.target.surface.renderScopeId})
+    }
+  }
+
+  /**
+   * Cut the supplied blocks. Deletes nothing: the blocks go on the
+   * clipboard and are armed to MOVE on the next paste in the app, staying
+   * where they are, dimmed, until then. So it consults no deletion guard,
+   * like the move command and drag-and-drop. Taken back by the toast's
+   * Cancel, or by undo before anything else is edited (`undoOrTakeBackCut`).
+   *
+   * Cuts exactly `selectedBlocks` rather than re-reading the ui-state
+   * selection: with supplied deps the two can differ.
+   */
+  const cutBlocks = async (deps: Pick<BlockShortcutDependencies, 'uiStateBlock' | 'scopeRootId' | 'scopeRootForcesOpen' | 'renderScopeId' | 'propertyDisplay'> & {selectedBlocks: Block[]}): Promise<void> => {
+    const {uiStateBlock, selectedBlocks, propertyDisplay} = deps
+    const surface = outlineSurfaceOf(deps)
+    if (!selectedBlocks.length) return
+    const renderScopeId = deps.renderScopeId ?? focusedOccurrenceInSelection(deps)?.renderScopeId
+    const location = await nestedWriteLocation(selectedBlocks[0], renderScopeId)
+    if (location === null) return
+    const foreignRootId = location?.foreignRootId
+    if (foreignRootId && selectedBlocks.some(block => block.id === foreignRootId)) {
+      showInfo('Cut this result from its outline.')
+      return
+    }
+    let outcome: 'cut' | 'empty'
+    try {
+      outcome = await cutBlockIdsToClipboard(selectedBlocks.map(block => block.id), repo, propertyDisplay, foreignRootId)
+    } catch (error) {
+      // A refused clipboard write armed nothing; keep the selection to retry.
+      console.error('[cut] clipboard write failed', error)
+      showError("Couldn't write to the clipboard, so nothing was cut")
+      return
+    }
+    if (outcome === 'empty') {
+      showInfo('Nothing to cut: the block is empty. Drag it or use Move to… instead')
+      return
+    }
+    await uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue)
+    // Focus past the cut, as a delete does: a paste right here (vim `d` then
+    // `p` is a move down) would otherwise land inside the cut and be refused.
+    const selectedIds = new Set(selectedBlocks.map(block => block.id))
+    const after = surface
+      ? await locationAfterSubtreeRemoval(selectedBlocks[selectedBlocks.length - 1], surface, selectedIds)
+      : null
+    if (after && !selectedIds.has(after.block.id)) void focusBlock(uiStateBlock, after.block.id, {renderScopeId: after.surface.renderScopeId})
+
+    const cutId = getArmedCut()?.cutId
+    showInfo(`Cut ${pluralize(selectedBlocks.length, 'block')}: paste to move`, {
+      action: {label: 'Cancel', onClick: () => { if (cutId) disarmCut(cutId) }},
+    })
+  }
+
+  const pasteAtSelectionEdge = async (deps: MultiSelectModeDependencies, position: 'before' | 'after') => {
+    const {uiStateBlock, selectedBlocks} = deps
+    const target = selectedBlocks.at(position === 'after' ? -1 : 0)
+    if (!target) return
+
+    const surface = await surfaceForSelection(deps)
+    let pasted: Block[] = []
+    await withMoveTransition(async () => {
+      pasted = await pasteFromClipboard(target, repo, {...surface, position, placement: 'sibling'})
+    })
+    if (pasted[0]) {
+      await uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue)
+      void focusBlock(uiStateBlock, pasted[0].id)
     }
   }
 
@@ -1296,18 +1331,19 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
     applyToAllBlocksInSelection(togglePropertiesDisplayAction),
     applyToAllBlocksInSelection(indentBlockAction),
     applyToAllBlocksInSelection(outdentBlockAction, {applyInReverseOrder: true}),
-    // Not a per-block fan-out: `Delete` on a selection IS `cut` minus the
-    // clipboard, so both run the same batch below rather than converging on it
-    // by having two code paths remember the same rules.
+    // Not a per-block fan-out: one guarded, confirmed batch delete.
+    // Backspace too: it is the key a Mac laptop labels delete.
     {
       ...makeMultiSelect(deleteBlockAction),
-      handler: (deps: MultiSelectModeDependencies) => deleteSelectedBlocks(deps, {copyFirst: false}),
+      handler: deleteSelectedBlocks,
+      defaultBinding: {keys: ['Delete', 'Backspace']},
     },
     applyToAllBlocksInSelection(moveBlockUpAction),
     applyToAllBlocksInSelection(moveBlockDownAction, {applyInReverseOrder: true}),
     {
       id: 'clear_selection',
       description: 'Clear selection',
+      icon: Check,
       context: ActionContextTypes.MULTI_SELECT_MODE,
       handler: async (deps: MultiSelectModeDependencies) =>
         deps.uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue),
@@ -1319,7 +1355,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       id: 'copy_selected_blocks',
       description: 'Copy selected blocks to clipboard',
       context: ActionContextTypes.MULTI_SELECT_MODE,
-      handler: ({uiStateBlock}) => copySelectedBlocksToClipboard(uiStateBlock, repo),
+      handler: ({uiStateBlock, propertyDisplay}) => copySelectedBlocksToClipboard(uiStateBlock, repo, propertyDisplay),
       defaultBinding: {
         keys: ['$mod+c', 'y'],
         eventOptions: {
@@ -1328,10 +1364,16 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       },
     },
     {
+      id: 'copy_selected_blocks_with_hidden_properties',
+      description: 'Copy selected blocks with hidden properties',
+      context: ActionContextTypes.MULTI_SELECT_MODE,
+      handler: ({uiStateBlock}) => copySelectedBlocksToClipboard(uiStateBlock, repo, 'all'),
+    },
+    {
       id: 'cut_selected_blocks',
       description: 'Cut selected blocks to clipboard',
       context: ActionContextTypes.MULTI_SELECT_MODE,
-      handler: (deps: MultiSelectModeDependencies) => deleteSelectedBlocks(deps, {copyFirst: true}),
+      handler: cutBlocks,
       defaultBinding: {
         keys: ['$mod+x', 'd'],
         eventOptions: {
@@ -1343,24 +1385,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       id: 'paste_after_selection',
       description: 'Paste from clipboard after selection',
       context: ActionContextTypes.MULTI_SELECT_MODE,
-      handler: async (deps: MultiSelectModeDependencies) => {
-        const {uiStateBlock, selectedBlocks} = deps
-        const target = selectedBlocks.at(-1)
-        if (!target) return
-
-        let pasted: Block[] = []
-        await withMoveTransition(async () => {
-          pasted = await pasteFromClipboard(target, repo, {
-            position: 'after',
-            placement: 'sibling',
-            scopeRootId: deps.scopeRootId,
-          })
-        })
-        if (pasted[0]) {
-          await uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue)
-          void focusBlock(uiStateBlock, pasted[0].id)
-        }
-      },
+      handler: deps => pasteAtSelectionEdge(deps, 'after'),
       defaultBinding: {
         keys: 'p',
       },
@@ -1369,24 +1394,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       id: 'paste_before_selection',
       description: 'Paste from clipboard before selection',
       context: ActionContextTypes.MULTI_SELECT_MODE,
-      handler: async (deps: MultiSelectModeDependencies) => {
-        const {uiStateBlock, selectedBlocks} = deps
-        const target = selectedBlocks[0]
-        if (!target) return
-
-        let pasted: Block[] = []
-        await withMoveTransition(async () => {
-          pasted = await pasteFromClipboard(target, repo, {
-            position: 'before',
-            placement: 'sibling',
-            scopeRootId: deps.scopeRootId,
-          })
-        })
-        if (pasted[0]) {
-          await uiStateBlock.set(selectionStateProp, selectionStateProp.defaultValue)
-          void focusBlock(uiStateBlock, pasted[0].id)
-        }
-      },
+      handler: deps => pasteAtSelectionEdge(deps, 'before'),
       defaultBinding: {
         keys: 'Shift+p',
       },

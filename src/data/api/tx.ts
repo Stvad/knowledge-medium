@@ -1,11 +1,18 @@
 import type {
   BlockData,
   BlockDataPatch,
+  BlockReference,
   NewBlockData,
 } from './blockData'
 import type { ChangeScope, TxSource } from './changeScope'
 import type { AnyPropertyAssignment, AnyPropertySchema, PropertySchema } from './propertySchema'
 import type { User } from './user'
+
+/** Which property children a child listing shows: `'all'` every one (the
+ *  structural view), `'non-hidden'` the field rows whose definition is not
+ *  hidden, `'none'` no recognized field row. Also the outline's
+ *  `PropertyDisplayMode`. */
+export type PropertyChildrenView = 'all' | 'non-hidden' | 'none'
 
 /** Per-write opt: skip the engine's automatic `updatedAt`/`updatedBy` bump
  *  (and `createdAt`/`createdBy` on `tx.create`). Used by bookkeeping writes
@@ -42,6 +49,10 @@ export interface TxInsertOpts extends TxWriteOpts {
   sourceTimestamps?: {createdAt: number; userUpdatedAt: number}
 }
 
+/** Plugin-owned context captured for one transaction or a bound Repo host. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface TransactionContext { /* augmented by plugins */ }
+
 /** Tx metadata exposed to mutators / processor `apply` bodies.
  *  - `txId` — uuid for this tx; written into `command_events.tx_id` and
  *    every `row_events.tx_id` for this tx.
@@ -50,6 +61,7 @@ export interface TxInsertOpts extends TxWriteOpts {
  *    lands. `tx.afterCommit` throws `WorkspaceNotPinnedError` if called
  *    before that. */
 export interface TxMeta {
+  context?: Readonly<TransactionContext>
   description?: string
   scope: ChangeScope
   user: User
@@ -71,11 +83,17 @@ export interface SiblingAnchor {
  *  but are referenced by the Tx interface. */
 import type { Mutator } from './mutator'
 import type { ScheduledArgsFor } from './processor'
-import type { SameTxEventPayload } from './sameTxProcessor'
+import type { SameTxEventPayload, SameTxReadDb } from './sameTxProcessor'
 
-/** Transactional session. Async reads, no arbitrary queries. Spec §5.3. */
+/** Named value links carry the alias target resolved for their proposed content. */
+export type ProposedValueChild = Pick<BlockData, 'content' | 'referenceTargetId'>
+
+/** Transactional session. Reads use the current write lock and writes go through the tracked primitives. */
 export interface Tx {
   // ──── Reads ────
+
+  /** Read extension-owned data under this write lock. Use the Tx primitives for writes. */
+  readonly readDb: SameTxReadDb
 
   /** Read with read-your-own-writes. Runs inside `db.writeTransaction`,
    *  so SQL natively sees writes already issued by this tx. Returns null
@@ -84,11 +102,16 @@ export interface Tx {
 
   /** Sync read: tx-private snapshots map first (own writes in this tx),
    *  then the shared (pre-tx) cache. Returns null if neither has it.
-   *  The shared cache is mutated only on commit walk (v4.24), so
+   *  Repeated peeks of the same written version return the same immutable
+   *  snapshot. The shared cache is mutated only on commit walk (v4.24), so
    *  outside-tx readers never observe in-flight tx state. */
   peek(id: string): BlockData | null
 
   // ──── Lifecycle ────
+
+  /** Assert that a workspace may be written by this transaction without
+   *  pinning it. Use before expensive preparation that will lead to writes. */
+  assertWritableWorkspace(workspaceId: string): void
 
   /** Insert a new block. Throws `DuplicateIdError` on PK conflict.
    *  The engine preflights non-null parents and throws
@@ -97,6 +120,39 @@ export interface Tx {
    *  Soft-deleted-parent is a kernel-mutator UX rule and does NOT fire on
    *  raw `tx.create` — see §4.7 Layer 1 (v4.30). */
   create(data: NewBlockData, opts?: TxInsertOpts): Promise<string>
+
+  /** `create` for a caller that already knows its whole write set: one
+   *  batched parent check and one multi-row INSERT per chunk in place of a
+   *  SELECT and an INSERT per row. Same refusals, same id policy, same
+   *  `record` per row, so the same-tx processors see exactly what they would
+   *  see one at a time.
+   *
+   *  A row may name a parent created earlier in the SAME call, so rows are
+   *  inserted in the order given and a forward reference is a
+   *  `ParentNotFoundError`. Returns the ids in that order. */
+  createMany(rows: readonly NewBlockData[], opts?: TxInsertOpts): Promise<string[]>
+
+  /** Live rows for ids already known to the caller, batched through the shared
+   *  `IN (…)` cap rather than a number stated here — see `sqlBinds`.
+   *  Missing and soft-deleted ids are simply absent from the result — the
+   *  caller is a pass that expects some of its candidates to have moved on. */
+  liveRowsForIds(workspaceId: string, ids: readonly string[]): Promise<BlockData[]>
+
+  /** Whether row `id` did not exist at all — not even as a tombstone — when
+   *  this transaction began, and the transaction has written it since: true
+   *  for a row created here, even if deleted again; false for a pre-existing
+   *  row, a restored tombstone included. Synchronous, from the tx's snapshots. */
+  createdInThisTx(id: string): boolean
+
+  /** Every property FIELD ROW under any of `parentIds`, live and tombstoned
+   *  alike, batched through the same shared cap. The union is deliberate: "this owner
+   *  already has a field row for this fieldId" and "this owner had one that was
+   *  reaped" are the two reasons a pass must leave a cell key alone, and asking
+   *  for them separately is two queries per owner to answer one question. */
+  propertyFieldRowsForParents(
+    workspaceId: string,
+    parentIds: readonly string[],
+  ): Promise<BlockData[]>
 
   /** Insert OR fetch the live row at a deterministic id. **No tombstone
    *  resurrection in the primitive** — see §10.4. Throws
@@ -139,6 +195,23 @@ export interface Tx {
    *  change a synced column and go through `update`. */
   stampReferenceTarget(id: string, targetId: string | null, isFieldForm: boolean): Promise<void>
 
+  /** The `references` this content already implies, for a row core is about to
+   *  mint with content it wrote itself — a field row addressing its definition,
+   *  a ref value child addressing its target.
+   *
+   *  Answered by whoever parses content into references in this configuration
+   *  (`contentReferencePrefillsFacet`, snapshotted at tx start like every other
+   *  registry the tx reads), so that the row can be BORN correct and the parse
+   *  never has to write it a second time. `undefined` — including whenever
+   *  nothing contributes, which is what References being off looks like — means
+   *  create the row without references and leave the content to whatever reads
+   *  it afterwards. */
+  derivedReferencesFor(content: string): BlockReference[] | undefined
+
+  /** Encode a cell into value rows using the target and alias ownership visible to this write. */
+  propertyValueChildContents(schema: AnyPropertySchema, encoded: unknown, workspaceId: string):
+    Promise<ProposedValueChild[]>
+
   // ──── Tree moves (structural) ────
 
   /** Move a row to a new `(parentId, orderKey)`. For non-null parents the
@@ -166,7 +239,10 @@ export interface Tx {
    *  into the row's `properties` map, and writes through immediately.
    *  The updater overload runs inside this serialized tx after identity is
    *  accepted and receives `undefined` (not `defaultValue`) when absent.
-   *  Bypassing codecs (raw `properties` writes) goes through `tx.update`. */
+   *  In a child-backed workspace a live owner's field/value children
+   *  converge to the value even when the cell already holds it — that only
+   *  skips the bag write. Bypassing codecs (raw `properties` writes) goes
+   *  through `tx.update`. */
   setProperty<T>(
     id: string,
     schema: PropertySchema<T>,
@@ -189,9 +265,11 @@ export interface Tx {
    *  with setProperty's inline dual-write, recoverable via history — eager
    *  rather than left to the deferred MATERIALIZE pass, whose net-diff would
    *  miss a key set-then-unset in one tx); un-flipped it is a cell-only
-   *  removal. No-op when the key is already absent. Throws
-   *  `PropertySchemaIdentityError` if the schema has no resolvable definition,
-   *  same as `setProperty`. */
+   *  removal. No-op when the key is already absent.
+   *
+   *  In children mode, the schema must resolve to the workspace's durable
+   *  definition. An orphan cell can be removed through a targeted bag update
+   *  without inventing a definition for it. */
   unsetProperty<T>(id: string, schema: PropertySchema<T>, opts?: TxWriteOpts): Promise<void>
 
   /** Atomically set and/or unset several properties in ONE bag rewrite. This
@@ -204,7 +282,8 @@ export interface Tx {
    *  write on an unresolvable/mis-scoped entry). In a child-backed workspace it
    *  EAGERLY reconciles children in the same tx — creating/updating for sets,
    *  soft-deleting for unsets (unset wins on a key in both) — symmetric with
-   *  `setProperty`/`unsetProperty`. A net no-op (bag unchanged) is skipped.
+   *  `setProperty`/`unsetProperty`. A net no-op (bag unchanged) writes no bag
+   *  and deletes nothing, but its sets' children still converge.
    *  `set` values are literals, not updater functions — read via `getProperty`
    *  first if you need the current value. */
   setProperties(
@@ -223,9 +302,10 @@ export interface Tx {
   /** Resolve a durable fieldId (definition block id) to its WINNING schema
    *  against `workspaceId`'s registry snapshot — the §9 recognition/
    *  projection primitive at tx level. Returns null for shadowed losers,
-   *  orphans, and foreign workspaces (their field rows keep classifying at
-   *  read sites but never project, so machinery that folds values into
-   *  cells treats null as "this value exists only in the tree"). */
+   *  winners whose codec this device cannot build, orphans, and foreign
+   *  workspaces (the first two keep their field rows classifying at read
+   *  sites but never project, so machinery that folds values into cells
+   *  treats null as "this value exists only in the tree"). */
   resolvePropertyFieldSchema(
     workspaceId: string,
     fieldId: string,
@@ -234,7 +314,8 @@ export interface Tx {
   /** §9 recognition, condition-3 checker: does `fieldId` name a definition
    *  this workspace's registry can resolve — shadow-tolerant (a shadowed
    *  loser COUNTS: its field rows keep classifying; only the name map and
-   *  projection exclude it, §6). This is the classification predicate's
+   *  projection exclude it, §6), and so does a winner whose codec this
+   *  device cannot build (`isResolvableFieldDefinition`). This is the classification predicate's
    *  fieldId half, exposed so `isPropertyFieldRow` reads the ONE checker
    *  instead of restating the disjunction. (The rename processor and the
    *  deferred migration batch answer the same question from their own
@@ -251,6 +332,27 @@ export interface Tx {
    *  is recognized as machinery, which is data-keyed. Cached per tx. Reads the local synced `workspaces` row; a missing row/column
    *  reads as un-flipped ('cell'). */
   isPropertyChildBackedWorkspace(workspaceId: string): Promise<boolean>
+
+  /** The workspace's `encryption_mode`, read through THIS transaction's
+   *  handle, or null when this device has no local row for it.
+   *
+   *  On Tx, not read from the Repo, because a caller re-checking the mode
+   *  immediately before it mints under a mode-derived namespace has to read it
+   *  under the write lock it already holds — and that read cannot be served on
+   *  the Repo's handle at all (`Repo.assertBackfillMayWrite` states the rule;
+   *  `@/data/localDbVfs` has the mechanism). */
+  workspaceEncryptionMode(workspaceId: string): Promise<string | null>
+
+  /** The two database reads behind `Repo.workspaceViewGap` (`ViewGapReads`,
+   *  which owns why they go together), served by THIS transaction's handle so
+   *  the whole question can be asked under the lock the answer has to hold
+   *  for. Pass the transaction to `repo.workspaceViewGap(workspaceId, tx)`
+   *  rather than calling these.
+   *
+   *  Both REFUSE once this transaction has written: they would then be
+   *  answering about its own uncommitted rows. Ask before the first write. */
+  stagedSyncViewGap(): Promise<string | null>
+  workspaceUnappliedCount(workspaceId: string): Promise<number>
 
   /** The fieldIds `parentId` holds a TOMBSTONED field row for.
    *
@@ -301,9 +403,9 @@ export interface Tx {
    *  field row bound to its fieldId. Inside the write lock no other writer can
    *  commit, so this answer holds for the rest of the transaction.
    *
-   *  Reads the LAST occurrence of the name key, matching `JSON.parse` rather
-   *  than `json_extract` — a raw write can produce a bag with a repeated key,
-   *  and SQLite and JavaScript disagree about which one wins. */
+   *  A bag with a repeated name key resolves to its LAST occurrence, which is
+   *  the one the runtime reads — `readPropertyDefinitionBags` owns that rule
+   *  and this goes through it. */
   livePropertyDefinitionNames(
     workspaceId: string,
     names: readonly string[],
@@ -324,11 +426,13 @@ export interface Tx {
    *  Returns EVERY child by default — property field/value rows included.
    *  This is the structural view: the actual tree, no hidden rows, so a
    *  traversal can never silently miss machinery it needs to carry (delete
-   *  cascade, copy, merge). The display-visible view — which excludes
-   *  recognized property field rows (docs/properties-as-blocks-migration.html §9) — is opt-IN via
-   *  `{hidePropertyChildren: true}`. Recognition is data-keyed, not
-   *  flip-gated, so it prunes in every workspace: the cell→children backfill
-   *  mints field rows while the workspace still reads cells.
+   *  cascade, copy, merge). The view without recognized property field rows
+   *  (docs/properties-as-blocks-migration.html §9) is opt-IN via
+   *  `{propertyChildren: 'none'}`; `'non-hidden'` drops only the field rows
+   *  whose definition is hidden (see {@link PropertyChildrenView}).
+   *  Recognition is data-keyed, not flip-gated, so it prunes in every
+   *  workspace: the cell→children backfill mints field rows while the
+   *  workspace still reads cells.
    *
    *  Pass `null` to enumerate workspace-root rows (rows with
    *  `parent_id IS NULL`); the result is scoped to a workspace by
@@ -345,7 +449,7 @@ export interface Tx {
   childrenOf(
     parentId: string | null,
     workspaceId?: string,
-    options?: {hidePropertyChildren?: boolean},
+    options?: {propertyChildren?: PropertyChildrenView},
   ): Promise<BlockData[]>
 
   /** Existence probe: does `parentId` have any child row? Live-only by
@@ -421,6 +525,17 @@ export interface Tx {
    *  own writes. */
   aliasesOf(blockId: string): Promise<string[]>
 
+  /** Does any LIVE block in `workspaceId` reference `targetId` by an edge in
+   *  `block_references`? Edges mirror the `references` column — committed, or
+   *  written in this tx — and the references parse derives that column
+   *  post-commit, so a link written into content or a property in THIS tx has
+   *  no edge yet and reads as no referrer.
+   *
+   *  The in-tx half of a delete-if-unreferenced decision: a probe taken before
+   *  the tx is stale by the time the lock is held, because a reference can
+   *  commit in between. */
+  hasLiveReferrer(targetId: string, workspaceId: string): Promise<boolean>
+
   // ──── Post-commit scheduling ────
 
   /** Schedule a follow-up post-commit job. Runs in its own
@@ -435,17 +550,25 @@ export interface Tx {
 
   /** Emit a same-tx domain event. Event processors registered for
    *  `name` run later in the same writeTransaction, after the user fn
-   *  returns and before commit. The tx must already have performed a
-   *  write so the event has a pinned workspace and rolls back with the
-   *  originating mutation. */
-  emitEvent<P extends string>(name: P, payload: SameTxEventPayload<P>): void
+   *  returns and before commit. Supply a workspace for event-only transactions;
+   *  otherwise the event uses the workspace pinned by an earlier write. */
+  emitEvent<P extends string>(name: P, payload: SameTxEventPayload<P>, workspaceId?: string): void
 
   readonly meta: TxMeta
 }
 
 export interface RepoTxOptions {
+  context?: Readonly<TransactionContext>
   scope: ChangeScope
   description?: string
+  /** Permit deliberate writes outside the captured open workspace. The caller
+   *  accepts unavailable or stale registry behavior, must verify target write
+   *  access, and must account for this option not loading target membership.
+   *  This changes only workspace admission: it does not load definitions or
+   *  relax property-schema validation, the client's read-only mode, or
+   *  single-workspace checks. Intended for controlled background seeding and
+   *  repair tooling. */
+  allowUnloadedWorkspace?: boolean
   /** Undo-group token (issue #306). Txs sharing a `groupId` merge into
    *  one undo entry at record time and stamp `group_id` into
    *  `tx_context` / `row_events`. Minted by `repo.undoGroup` and
@@ -482,6 +605,10 @@ export interface RepoTxOptions {
    *  Prefer a non-undoable SCOPE when the write genuinely is not a document
    *  edit (`UiState`, `UserPrefs`, `Automation`). This flag exists for the case
    *  where the scope must stay `BlockDefault` for gating reasons but the entry
-   *  would be a trap. Default false (entries are recorded as usual). */
+   *  would be a trap. Default false (entries are recorded as usual).
+   *
+   *  A skipped tx does not clear the redo stack, so a redo can find its rows
+   *  moved since and refuse (as after a synced edit) — accepted: it writes
+   *  nothing. */
   skipUndo?: boolean
 }

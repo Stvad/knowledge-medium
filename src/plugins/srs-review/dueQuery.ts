@@ -66,12 +66,8 @@ export const buildDueCardsQuery = ({
  *    page, but ENROLLING a block is only ever triggered by a tag on the
  *    block itself. Ancestor scope here would enqueue every bullet under a
  *    tagged page — answers, prose, scratch notes — as a new card.
- *  - No type filter, because the predicate language has no "does NOT carry
- *    type X" primitive (`types` is positive-only; `exclude` predicates
- *    carry `where`/`referencedBy`/`id`, and the types property is a list,
- *    so no `where` operator expresses non-membership). The tag narrows the
- *    scan to `block_references`; `selectNewCards` applies the type test to
- *    that result.
+ *  - No type filter: the tag narrows the scan to `block_references`, and
+ *    `selectNewCards` applies the type test to that result.
  *
  *  An absent `tagBlockId` (the untagged "all due" deck, or a tag whose page
  *  doesn't exist) targets `UNRESOLVED_TAG_ID`, so the query matches nothing:
@@ -149,5 +145,21 @@ const lacksSrsType = (data: BlockData): boolean => {
  *  property the scheduler writes. A de-typed card falls through both tests
  *  and stays invisible to the deck, exactly as before this feature existed;
  *  re-adding its type restores it as the mature card it still is. */
-export const selectNewCards = (candidates: readonly BlockData[]): BlockData[] =>
-  candidates.filter(data => lacksSrsType(data) && !hasStoredSrsState(data))
+export const selectNewCards = (
+  candidates: readonly BlockData[],
+  contentCopyTypes: readonly string[] = [],
+): BlockData[] =>
+  candidates.filter(data => lacksSrsType(data) && !hasStoredSrsState(data) && !isContentCopy(data, contentCopyTypes))
+
+/** A block whose content is a copy of other text, such as a comment thread
+ *  quoting a card, carries that text's `[[Tag]]` without being tagged itself.
+ *  The types come from backlinks' `contentCopyTypes`. Unreadable types count
+ *  as a copy, the same conservative direction as `lacksSrsType`. */
+const isContentCopy = (data: BlockData, contentCopyTypes: readonly string[]): boolean => {
+  if (contentCopyTypes.length === 0) return false
+  try {
+    return getBlockTypes(data).some(type => contentCopyTypes.includes(type))
+  } catch {
+    return true
+  }
+}

@@ -21,9 +21,10 @@
  * Recognizing a row is not the same as HIDING it, and this file owns only the
  * first. Property children are ordinary blocks — that is the point of the
  * model, not a leak — so listing them is the default and exclusion is opt-IN
- * (`hidePropertyChildren`), which most queries do not even offer. The one
- * surface that hides ALL recognized rows today does so as an accepted interim
- * pending §10's tier-aware predicate; see `visibleChildren.ts`.
+ * (`propertyChildren`), which most queries do not even offer. Which rows a
+ * listing leaves out is its view ({@link isLeftOutOfChildrenView}); the
+ * outline's comes from its property display mode (`usePropertyDisplayMode`),
+ * and the gestures' from the same mode (`visibleChildren.ts`).
  * Content-intrinsic and
  * identical at every depth: a `::` child of ANY block — value rows included —
  * is that block's field row, and an unmarked ref targeting a definition is a
@@ -45,6 +46,8 @@ import {
   type AnyCodec,
   type AnyPropertySchema,
   type BlockData,
+  type ProposedValueChild,
+  type PropertyChildrenView,
   type Tx,
 } from '@/data/api'
 import {
@@ -67,6 +70,15 @@ export const getPropertyFieldTargetId = (
  *  stay fieldId-resolvable so their field rows keep classifying (§6). */
 export type IsPropertyFieldDefinition = (fieldId: string) => boolean
 
+// §9 selection: the bit + target pair (the JS twin of
+// SELECT_PROPERTY_FIELD_CHILD_SQL) — without the bit an unmarked
+// `((fieldId))` link row would be selected as the field row.
+export const fieldRowsForSchema = (
+  children: readonly BlockData[],
+  fieldId: string,
+): BlockData[] => children.filter(child =>
+  child.isFieldForm === true && getPropertyFieldTargetId(child) === fieldId)
+
 /** The flat §9 predicate, bit/column/definition half — the caller supplies
  *  only the flip gate. All three conditions here are content-intrinsic
  *  (recognition is move-proof at any non-root position): the marker bit,
@@ -86,6 +98,27 @@ export const isPropertyFieldInstance = (
   return fieldId !== undefined && isFieldDefinition(fieldId)
 }
 
+/** The definition facts a child view needs, bound to one workspace. */
+export interface PropertyRowClassifier {
+  readonly isFieldDefinition: IsPropertyFieldDefinition
+  /** Does the outline's `'non-hidden'` view skip this definition (`outlineSkippedFieldIds`)? */
+  readonly isOutlineSkipped: (fieldId: string) => boolean
+}
+
+/** Does a child listing under `view` leave `row` out? The JS twin of the SQL
+ *  child views (`VISIBLE_CHILDREN_SQL`, `NON_HIDDEN_CHILDREN_SQL`), shared by
+ *  `tx.childrenOf` and the copy serializer's prune. A skipped id is a
+ *  definition the registry resolved, so that view needs no recognition leg. */
+export const isLeftOutOfChildrenView = (
+  row: Pick<BlockData, 'referenceTargetId' | 'parentId' | 'isFieldForm'>,
+  view: PropertyChildrenView,
+  classifier: PropertyRowClassifier,
+): boolean => {
+  if (view === 'all') return false
+  return isPropertyFieldInstance(row,
+    view === 'non-hidden' ? classifier.isOutlineSkipped : classifier.isFieldDefinition)
+}
+
 /** The value-set half of §9's binding selection discipline: a field row's
  *  values are exactly its children where the bit is NOT set. The bit is
  *  NULL for every underived/unmarked row (never stamped `0`), so the JS
@@ -95,7 +128,16 @@ export const isFieldValueChild = (
   data: Pick<BlockData, 'isFieldForm'>,
 ): boolean => data.isFieldForm !== true
 
-/** A field row's value set — `childrenOf` narrowed by `isFieldValueChild`.
+/** Does `content` carry the field-form marker — the bit DERIVE will stamp?
+ *  Inside an open tx the column lags a same-tx create or content edit until
+ *  DERIVE runs, which is after MATERIALIZE and after every eager write. */
+const contentIsFieldForm = (content: string): boolean =>
+  parseExactReferenceBlockContent(content)?.fieldForm === true
+
+/** A field row's value set — `childrenOf` narrowed by `isFieldValueChild`,
+ *  minus any child whose content is already field form: a nested `::` row
+ *  created earlier in the same tx has no bit yet, and must not be selected as
+ *  a value and overwritten or folded away.
  *
  *  One helper for both writers on purpose: `tx.setProperty`'s eager
  *  dual-write and the deferred materialize processor each select this set
@@ -106,7 +148,8 @@ export const fieldValueChildren = async (
   tx: Pick<Tx, 'childrenOf'>,
   fieldRowId: string,
 ): Promise<BlockData[]> =>
-  (await tx.childrenOf(fieldRowId, undefined)).filter(isFieldValueChild)
+  (await tx.childrenOf(fieldRowId, undefined))
+    .filter(child => isFieldValueChild(child) && !contentIsFieldForm(child.content))
 
 
 /** Field-row content: the §7 marked field form — the `::` marker + an exact
@@ -120,12 +163,7 @@ export const propertyFieldContent = (fieldId: string): string =>
 
 const finiteNumberFromContent = (content: string): number => {
   const trimmed = content.trim()
-  // `Number('')` and `Number('   ')` are 0, not NaN, so the isFinite guard
-  // below waves blank content through as a real zero — a cleared value row
-  // would silently project 0 over the cell. Blank is not the
-  // encoding of any number (`encodedValueToContent` writes `String(n)`, and
-  // reserves '' for undefined), so it's unparseable: throwing preserves the
-  // row's text and surfaces the count, rather than inventing a value.
+  // Number converts whitespace to zero. Only the optional codec's exact empty spelling denotes unset.
   if (trimmed === '') throw new CodecError('finite number content', content)
   const value = Number(trimmed)
   if (!Number.isFinite(value)) throw new CodecError('finite number content', content)
@@ -169,6 +207,11 @@ const codecAcceptsNull = (codec: AnyCodec): boolean => {
   return accepts
 }
 
+// Blank is the unset spelling for optional refs and numbers. String codecs
+// already use blank for a stored empty string, and JSON spells null explicitly.
+const canSpellUnsetAsEmpty = (codec: AnyCodec): boolean =>
+  codec.type === 'ref' || codec.type === 'number'
+
 /** The codec ONE value child's content is encoded by: the MEMBER codec for a
  *  multi-valued property, the property's own codec otherwise.
  *
@@ -178,7 +221,7 @@ const codecAcceptsNull = (codec: AnyCodec): boolean => {
  *  directly would read a list codec's whole-array grammar against one member's
  *  text: `["a","b"]` and the string `a` are both "not an array", so the errors
  *  are silent rather than loud. */
-const valueChildCodec = (schema: AnyPropertySchema): AnyCodec =>
+export const valueChildCodec = (schema: AnyPropertySchema): AnyCodec =>
   memberCodecOf(schema.codec) ?? schema.codec
 
 /** The characters every reference span OPENS with. Escaping these is what
@@ -194,6 +237,30 @@ const SPAN_OPENERS_RE = /[[(]/g
  *  across calls, so testing with one answers differently on alternate calls. */
 const SPAN_OPENER_RE = /[[(]/
 
+/** Does this codec store a value as RAW content, so that the text in the row
+ *  is the value itself rather than a formatting of it?
+ *
+ *  These are the codecs that escape ({@link needsEscape} /
+ *  {@link escapeContent}) and whose decode can therefore be looking at an
+ *  envelope. One owner because the sites must agree: disagree on the
+ *  write/read pair and a value is escaped and never unwrapped; disagree in
+ *  {@link contentLosesPropertyValue} and find-replace writes a
+ *  value-destroying content instead of refusing it.
+ *
+ *  `enum` is in the set but reads through its OWN unwrap
+ *  ({@link enumValueFromContent}), which claims the whole quoted form rather
+ *  than only what `escapeContent` could have produced — it has to keep reading
+ *  the JSON spelling its children were written with. Membership in this set is
+ *  still what it needs from here: that its text is the value, so it escapes on
+ *  the way out and find-replace must refuse content that destroys it.
+ *
+ *  A discriminator and not a probe, unlike the neighbouring
+ *  {@link codecAcceptsNull}: `date` also returns a string unchanged, so
+ *  running the codec cannot tell it apart, and it is deliberately NOT in this
+ *  set — its text is a canonical instant, not raw content. */
+const storesContentVerbatim = (codec: AnyCodec): boolean =>
+  codec.type === 'string' || codec.type === 'url' || codec.type === 'enum'
+
 /** Would this text, stored VERBATIM as a value row's content, read back as
  *  something other than itself? A whole-content reference does — one of the
  *  two readers takes it as a pointer rather than text, EMBEDS included
@@ -206,6 +273,115 @@ const SPAN_OPENER_RE = /[[(]/
  *  {@link contentLosesPropertyValue}'s — see there for why the two differ. */
 const verbatimContentLosesValue = (content: string): boolean =>
   isWholeContentReference(content) || hasLoneSurrogate(content)
+
+/** The option value an ENUM value child's content names. The ONE reader, so
+ *  that {@link needsEscape}'s enum clause can be stated as its exact negation
+ *  and the write/read pair cannot drift.
+ *
+ *  BOTH spellings, and permanently. The plain one is new (#1080); every value
+ *  child written before it holds the JSON one, nothing migrates them, and each
+ *  drifts to plain on its next write. So the whole JSON-string-literal form
+ *  stays reserved — which is why an option value that is ITSELF quote-shaped
+ *  has to be escaped, and not only a reference-shaped one.
+ *
+ *  Trimmed, like the `date`/`number`/`boolean` readers: this is text a person
+ *  types, and a stray space must not read as a different option. An option
+ *  whose own value carries edge whitespace is escaped instead, so the round
+ *  trip stays total.
+ *
+ *  One-way across app versions: a client from before #1080 reads only the JSON
+ *  spelling. Accepted rather than versioned, because the only spelling such a
+ *  client decodes is the one this exists to stop writing (#671). */
+const enumValueFromContent = (content: string): string => {
+  const trimmed = content.trim()
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (typeof parsed === 'string') return parsed
+    } catch {
+      // not a JSON string literal — plain text, returned verbatim below
+    }
+  }
+  return trimmed
+}
+
+/** Would `s`, written VERBATIM as a value child's content, read back as
+ *  something other than `s`? A {@link storesContentVerbatim} codec stores a
+ *  value as raw content, so any divergence is silent value loss — the
+ *  projection reads the child back and writes THAT over the owner's cell. Only
+ *  strings that hit one of these cases are escaped; every other string stays
+ *  verbatim in the tree.
+ *   - the encoded-null SENTINEL: bare `null` content IS the null value to a
+ *     codec that accepts one. Gated on `codecAcceptsNull` — elsewhere there is
+ *     no collision, and the string stays verbatim.
+ *   - anything {@link verbatimContentLosesValue} names, which is where those
+ *     two shapes and why they lose the value are written down.
+ *   - for `enum` ONLY, anything {@link enumValueFromContent} would read as a
+ *     different string. Its reader claims more than the envelope below — the
+ *     whole quoted form, and the trim — so its escape rule is that reader
+ *     negated rather than the recursion.
+ *
+ *  Recursive on the quoted form, or a value that is ITSELF a JSON string
+ *  literal of an escapable string would decode one level short. The recursion
+ *  is unbounded but the ESCAPE is applied once: `escapeContent`'s output opens
+ *  with `"`, carries no span opener and no raw surrogate, so it can never be
+ *  MISREAD once stored.
+ *
+ *  That is not the same as "escaping is idempotent", which it is not: fed back
+ *  in as a VALUE, an envelope escapes again (the quoted-form recursion, and
+ *  correctly so — a value that happens to look like an envelope is still a
+ *  value). Nothing double-escapes today because every re-encode path decodes
+ *  first (`core.migratePropertyDefinition`, the materialize processor).
+ *  A future one must too; content is not a value. */
+const needsEscape = (codec: AnyCodec, s: string): boolean => {
+  const trimmed = s.trim()
+  if (trimmed === 'null' && codecAcceptsNull(codec)) return true
+  if (verbatimContentLosesValue(s)) return true
+  // `enum` reserves MORE than `escapeContent`'s signature, so its escape rule
+  // is not the recursion below: it is literally "would this read back as
+  // itself", asked of the reader that will do the reading.
+  if (codec.type === 'enum') return enumValueFromContent(s) !== s
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (typeof parsed === 'string') return needsEscape(codec, parsed)
+    } catch {
+      // not valid JSON — falls through to "no escaping needed"
+    }
+  }
+  return false
+}
+
+/** Does this content name one declared option at FACE VALUE and READ as a
+ *  different one? The enum-only destroyer, and the whole of it.
+ *
+ *  Both halves are needed. Without the first, every legacy JSON-spelled row is
+ *  refused a safe edit — replacing `open` with `done` inside the stored
+ *  `"open"` yields `"done"`, which reads as `done` and is exactly right, and
+ *  no other reading of that text is an option at all. Without the second there
+ *  is no ambiguity to resolve, so nothing to refuse.
+ *
+ *  Asked of the CODEC both times, which is the only thing that knows the
+ *  option set — `encode` is where `codecs.enum` keeps its membership check. */
+const enumReadingIsAmbiguous = (codec: AnyCodec, content: string): boolean => {
+  const read = enumValueFromContent(content)
+  if (read === content) return false
+  const names = (value: string): boolean => {
+    try {
+      codec.encode(codec.decode(value))
+      return true
+    } catch {
+      return false
+    }
+  }
+  return names(content) && names(read)
+}
+
+export const verbatimValueTextProblem = (content: string): 'lone-surrogate' | 'field-form' | undefined => {
+  if (hasLoneSurrogate(content)) return 'lone-surrogate'
+  if (parseExactReferenceBlockContent(content)?.fieldForm) return 'field-form'
+  return undefined
+}
 
 /** Would writing this text into a value row DESTROY the property's value?
  *  For write paths that set `content` directly rather than encoding a typed
@@ -232,11 +408,25 @@ export const contentLosesPropertyValue = (
   // so a `string-list` member is governed by the string rules its own content
   // was written under, not by the list codec's.
   const codec = valueChildCodec(schema)
-  if (codec.type !== 'string' && codec.type !== 'url') return false
+  if (!storesContentVerbatim(codec)) return false
   if (content.trim() === 'null' && codecAcceptsNull(codec)) return true
-  return parseExactReferenceBlockContent(content)?.fieldForm === true
-    || hasLoneSurrogate(content)
+  // `enum` is the one codec in this set whose text is not simply its own
+  // value, so it has one destroyer the others do not: its reader unwraps the
+  // quoted form, and content carrying none of the shapes below can therefore
+  // land the owner on a DIFFERENT declared option than the text names. Not a
+  // key vanishing — a wrong value, which no later read can tell from a right
+  // one. Narrower than "whatever the encoder would have escaped": that also
+  // refuses a SAFE edit inside a legacy-spelled row, which has only one
+  // reading and is the common case until those rows drift.
+  //
+  // Content naming no option at all needs nothing here — the caller's own
+  // decode throws on it (`valueChildContentToEncoded`).
+  if (codec.type === 'enum' && enumReadingIsAmbiguous(codec, content)) return true
+  return verbatimValueTextProblem(content) !== undefined
 }
+
+const unicodeEscape = (c: string): string =>
+  `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
 
 /** Store `s` as content that reads back as exactly `s` and as nothing else.
  *  `JSON.stringify` carries the value (and spells lone surrogates as ASCII
@@ -244,8 +434,28 @@ export const contentLosesPropertyValue = (
  *  `JSON.parse` undoes both, so the decode needs no counterpart — only
  *  {@link isEscapedEnvelope} to know it is looking at one. */
 const escapeContent = (s: string): string =>
-  JSON.stringify(s).replace(SPAN_OPENERS_RE,
-    c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  JSON.stringify(s).replace(SPAN_OPENERS_RE, unicodeEscape)
+
+/** A whole JSON string literal, or an array bracket that directly opens another. */
+const JSON_STRING_OR_NESTED_BRACKET_RE = /"(?:[^"\\]|\\.)*"|\[(?=\[)/g
+/** A span opener directly followed by the same opener. */
+const DOUBLED_OPENER_RE = /([[(])(?=\1)/g
+
+/** Respell JSON text so that neither reference reader finds a span in it,
+ *  while `JSON.parse` reads back the same value — for every JSON-spelled
+ *  value child, where any span is an accident of serialization that a rename
+ *  or merge would rewrite.
+ *
+ *  Every span form in either reader needs a doubled opener (`[[` or `((`;
+ *  `!((` and `[label](((` included), so breaking each pair is enough: inside a
+ *  string literal the first of the pair is `\u`-escaped, and outside one —
+ *  where JSON has no `(` and `[` only opens an array — a space separates the
+ *  brackets. A lone opener stays as written, so the text stays readable and
+ *  searchable. Narrower than {@link escapeContent}, which must escape every
+ *  opener so an envelope identifies itself. */
+const grammarInertJson = (serialized: string): string =>
+  serialized.replace(JSON_STRING_OR_NESTED_BRACKET_RE, match =>
+    match === '[' ? '[ ' : match.replace(DOUBLED_OPENER_RE, unicodeEscape))
 
 /** Could `trimmed` have come out of {@link escapeContent}? A JSON string
  *  literal carrying no literal span opener — the two properties escapeContent
@@ -255,48 +465,9 @@ const escapeContent = (s: string): string =>
 const isEscapedEnvelope = (trimmed: string): boolean =>
   trimmed.startsWith('"') && trimmed.endsWith('"') && !SPAN_OPENER_RE.test(trimmed)
 
-/** Would `s`, written VERBATIM as a value child's content, read back as
- *  something other than `s`? These codecs (`string` | `url`) store a value as
- *  raw content, so any divergence is silent value loss — the projection reads
- *  the child back and writes THAT over the owner's cell. Only strings that hit
- *  one of the three cases are escaped; every other string stays verbatim in
- *  the tree.
- *   - the encoded-null SENTINEL: bare `null` content IS the null value to a
- *     codec that accepts one. Gated on `codecAcceptsNull` — elsewhere there is
- *     no collision, and the string stays verbatim.
- *   - anything {@link verbatimContentLosesValue} names, which is where those
- *     two shapes and why they lose the value are written down.
- *
- *  Recursive on the quoted form, or a value that is ITSELF a JSON string
- *  literal of an escapable string would decode one level short. The recursion
- *  is unbounded but the ESCAPE is applied once: `escapeContent`'s output opens
- *  with `"`, carries no span opener and no raw surrogate, so it can never be
- *  MISREAD once stored.
- *
- *  That is not the same as "escaping is idempotent", which it is not: fed back
- *  in as a VALUE, an envelope escapes again (the quoted-form recursion, and
- *  correctly so — a value that happens to look like an envelope is still a
- *  value). Nothing double-escapes today because every re-encode path decodes
- *  first (`core.migratePropertyDefinition`, the materialize processor).
- *  A future one must too; content is not a value. */
-const needsEscape = (codec: AnyCodec, s: string): boolean => {
-  const trimmed = s.trim()
-  if (trimmed === 'null' && codecAcceptsNull(codec)) return true
-  if (verbatimContentLosesValue(s)) return true
-  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed)
-      if (typeof parsed === 'string') return needsEscape(codec, parsed)
-    } catch {
-      // not valid JSON — falls through to "no escaping needed"
-    }
-  }
-  return false
-}
-
 const encodedValueToContent = (codec: AnyCodec, encoded: unknown): string => {
   if (encoded === undefined) return ''
-  if (encoded === null) return codecAcceptsNull(codec) ? 'null' : ''
+  if (encoded === null) return !canSpellUnsetAsEmpty(codec) && codecAcceptsNull(codec) ? 'null' : ''
   if (codec.type === 'ref') {
     // A ref value child holds the reference in editable `((id))` form — the
     // same block-reference affordance as everywhere else, and the same shape
@@ -318,10 +489,7 @@ const encodedValueToContent = (codec: AnyCodec, encoded: unknown): string => {
     if (encoded === '') return ''
     return referenceBlockContentForId(encoded)
   }
-  if (
-    codec.type === 'string'
-    || codec.type === 'url'
-  ) {
+  if (storesContentVerbatim(codec)) {
     if (typeof encoded !== 'string') return JSON.stringify(encoded)
     return needsEscape(codec, encoded) ? escapeContent(encoded) : encoded
   }
@@ -333,12 +501,36 @@ const encodedValueToContent = (codec: AnyCodec, encoded: unknown): string => {
     return String(encoded)
   }
   const serialized = JSON.stringify(encoded)
-  return serialized === undefined ? '' : serialized
+  return serialized === undefined ? '' : grammarInertJson(serialized)
+}
+
+/** Named references require the target derived for this exact stored content.
+ * Proposed content must supply a freshly resolved target, never an old row's. */
+export type ValueChildContent = string | ProposedValueChild
+
+const textOfValueChild = (value: ValueChildContent): string =>
+  typeof value === 'string' ? value : value.content
+
+/** How a `ref` value row's text reads. The decoder and
+ *  {@link awaitsReferenceTarget} both ask here, so they cannot disagree about
+ *  which rows are waiting on a stamp. */
+type RefValueReading =
+  | {readonly kind: 'id'; readonly id: string}
+  | {readonly kind: 'awaits-target'}
+  | {readonly kind: 'not-a-reference'}
+
+export const readRefValue = (content: string, referenceTargetId: string | null | undefined): RefValueReading => {
+  const exact = parseExactReferenceBlockContent(content)
+  if (!exact || exact.fieldForm) return {kind: 'not-a-reference'}
+  // ID forms remain readable before derivation (including sync arrival).
+  if (isIdCarryingReference(exact)) return {kind: 'id', id: exact.id}
+  return referenceTargetId == null ? {kind: 'awaits-target'} : {kind: 'id', id: referenceTargetId}
 }
 
 const contentToEncodedValue = (
   codec: AnyCodec,
   content: string,
+  referenceTargetId?: string | null,
 ): unknown => {
   // Unwrap ONLY what `escapeContent` could have produced. Quote-wrapping alone
   // is not that signature: a person can type `"[[Page]]"` into a value row, and
@@ -347,10 +539,7 @@ const contentToEncodedValue = (
   // user wrote. The discriminator is free, because escaping openers is already
   // what makes the envelope inert: a real envelope carries NO literal `[` or
   // `(`, so content that has one was written by someone else and is text.
-  if (
-    (codec.type === 'string' || codec.type === 'url')
-    && isEscapedEnvelope(content.trim())
-  ) {
+  if (storesContentVerbatim(codec) && isEscapedEnvelope(content.trim())) {
     try {
       const parsed: unknown = JSON.parse(content.trim())
       if (typeof parsed === 'string' && needsEscape(codec, parsed)) return parsed
@@ -358,53 +547,49 @@ const contentToEncodedValue = (
       // not valid JSON — falls through to the sentinel/default handling below
     }
   }
-  if (content.trim() === 'null' && codecAcceptsNull(codec)) {
+  // Continue to read the original null spelling in stored rows.
+  if (((content === '' && canSpellUnsetAsEmpty(codec)) || content.trim() === 'null') && codecAcceptsNull(codec)) {
     return codec.encode(codec.decode(null))
   }
   switch (codec.type) {
     case 'ref': {
-      // The gate is this content's FORM, never `reference_target_id`'s
-      // nullness (§9). The column is not the "is this a ref
-      // value" signal it looks like: `core.deriveReferenceTarget` stamps it
-      // for a whole-block `[[alias]]` too, and a `[[alias]]` nothing claims
-      // MINTS a seat and then resolves. So trusting any non-null target
-      // silently coerced prose typed into a ref property — `[[Mary]]`, or a
-      // typo'd `[[Marry]]` binding a fresh empty seat — into whatever that
-      // name pointed at, overwriting the id the property held.
-      //
-      // `isIdCarryingReference` is the same fragment `deriveReferenceColumns`
-      // branches on, and those forms resolve TEXTUALLY there — no lookup, no
-      // minting — so `exact.id` is exactly what the column would hold,
-      // computed from the same parser rather than as a second policy. Reading
-      // it here also means a row whose stamp hasn't landed yet (raw write,
-      // sync arrival before the derive seam) projects correctly instead of
-      // reading unset.
-      //
-      // Refusing a name row is the whole point: the row keeps its text and
-      // stays visible/fixable in the tree while the cell key reads unset.
-      // Refs are identity, and a ref property that silently followed a name
-      // would be a different feature. For a REQUIRED ref this clause is
-      // defence in depth — `codecs.ref`'s own `decode(undefined)` throws
-      // downstream anyway — but for `optionalRef` it is the only thing that
-      // refuses: `decode(undefined)` there returns undefined, which
-      // `firstProjectedFieldValue` reads as "nothing parsed", so it would
-      // stop scanning and skip a LATER value child that does name an id.
-      //
-      // `fieldForm` is refused because `::((id))` is a FIELD ROW (§7),
-      // machinery rather than a value. Reachable through find-replace, whose
-      // value guard asks this function whether the PROPOSED content still
-      // decodes — a replace that prepends `::` to a ref value would otherwise
-      // pass the guard, get written, leave the value set (the bit stamps
-      // same-tx), and drop the owner's key with no error.
-      const exact = parseExactReferenceBlockContent(content)
-      if (!isIdCarryingReference(exact) || exact.fieldForm) {
-        throw new CodecError('id-carrying reference', content)
-      }
-      return exact.id
+      const read = readRefValue(content, referenceTargetId)
+      if (read.kind === 'not-a-reference') throw new CodecError('whole-value reference', content)
+      if (read.kind === 'awaits-target') throw new CodecError('resolved named reference', content)
+      return read.id
     }
     case 'string':
     case 'url':
       return content
+    case 'enum':
+      // BARE content the encoder would have ESCAPED was not written by the
+      // encoder. `verbatimContentLosesValue` is the encoder's own reason for
+      // escaping ({@link needsEscape}), so an option value in one of those
+      // shapes is only ever stored enveloped — and reading the bare form back
+      // as that option accepts a row the grammar will edit out from under it.
+      // A reference-shaped option typed straight into a value child is the
+      // case: it decodes as the option, and then a rename rewrites the live
+      // span, after which the same row is off-menu and the key is gone.
+      //
+      // Refusing the shape rather than each spelling of it, so a shape added
+      // to `verbatimContentLosesValue` later is covered here without an edit.
+      // The envelope forms are unaffected: an escaped value carries no span
+      // opener by construction, and the legacy JSON spelling of one is
+      // quote-wrapped, so neither is whole-content reference-shaped.
+      if (verbatimContentLosesValue(content)) {
+        throw new CodecError('an escaped enum value', content)
+      }
+      // No membership check here, and deliberately: `valueChildContentToEncoded`
+      // runs the codec's `encode`, which IS `requireMember`, over whatever this
+      // returns — and it is the only route by which a value child reaches a
+      // cell. A second copy here refused nothing the first did not (#1088).
+      //
+      // The unwrap above already answers the ESCAPED subset of what this
+      // reads, and answers it identically — an escaped envelope is a JSON
+      // string literal, so `enumValueFromContent` parses the same payload out
+      // of it. This case is what additionally reads the bare JSON spelling
+      // every value child was written with before #1080.
+      return enumValueFromContent(content)
     case 'date':
       return content.trim() === '' ? null : content.trim()
     case 'number':
@@ -416,12 +601,72 @@ const contentToEncodedValue = (
   }
 }
 
+/** A value row that names its target (`[[name]]`) and has no target derived on
+ *  this device yet. Its member is UNKNOWN here, not absent: the decoder refuses
+ *  it only because the stamp that would answer it has not run, and another
+ *  device may have projected it into the cell. A `::[[name]]` FIELD row awaiting
+ *  its target is not a field row yet, so its values are outside this. */
+export const awaitsReferenceTarget = (
+  schema: AnyPropertySchema,
+  row: ValueChildContent,
+): boolean => valueChildCodec(schema).type === 'ref'
+  && readRefValue(textOfValueChild(row), typeof row === 'string' ? undefined : row.referenceTargetId).kind === 'awaits-target'
+
 /** Encode ONE value child's content, at {@link valueChildCodec} grain — a
  *  whole scalar value, or one member of a multi-valued property. */
 export const encodedToValueChildContent = (
   schema: AnyPropertySchema,
   encoded: unknown,
 ): string => encodedValueToContent(valueChildCodec(schema), encoded)
+
+/** Does a failed `encode` mean this value cannot be STORED, or only that it
+ *  cannot be canonicalized?
+ *
+ *  `enum` alone: its option set is a promise to every consumer that switches
+ *  on it, and nothing else on this path asks the write side (#1088). Every
+ *  other codec keeps its stored encoding — it decoded, so it is readable, and
+ *  a codec a runtime extension registers may use the same lenient-read design
+ *  for the same reason `enum` does, where re-canonicalizing through a stricter
+ *  write side would drop a value the codec means to preserve.
+ *
+ *  THROUGH THE WHOLE MEMBER CHAIN, because a `list(enum)` holds options just
+ *  as a scalar `enum` does and nothing about the nesting changes that. Walking
+ *  it is shorter than justifying a depth: stop at one level and the levels
+ *  below are a limit to explain, while the two directions stay in agreement
+ *  for a separate reason — that `propertyCellValueRejection` asks this at
+ *  every storage grain it would materialize.
+ *
+ *  No cycle guard. A codec whose member chain loops describes an infinitely
+ *  nested value, so its own `encode` and `decode` recur forever too; it is
+ *  broken before this asks it anything. */
+const enforcesWriteSide = (codec: AnyCodec): boolean => {
+  if (codec.type === 'enum') return true
+  const member = memberCodecOf(codec)
+  return member !== undefined && enforcesWriteSide(member)
+}
+
+/** The form `encoded` is STORED as under `codec`, or a throw saying it cannot
+ *  be stored at all. `encode(decode(v))`, so tolerant text ("1" for a number,
+ *  a date string) lands in the canonical shape `tx.setProperty` would write.
+ *
+ *  A codec may READ more than it WRITES: `codecs.enum`'s `decode` requires
+ *  only a string, so a value whose option was removed stays editable, while
+ *  its `encode` rejects that value. Whether the write side is ENFORCED is
+ *  decided HERE for every caller and not at each of them — the cell → children
+ *  direction and the children → cell direction disagreeing about it is exactly
+ *  how a raw write is accepted and then silently dropped by the projection
+ *  that follows it.
+ *
+ *  {@link enforcesWriteSide} says which codecs those are. */
+const storedFormOf = (codec: AnyCodec, encoded: unknown): unknown => {
+  const decoded = codec.decode(encoded)
+  try {
+    return codec.encode(decoded)
+  } catch (cause) {
+    if (enforcesWriteSide(codec)) throw cause
+    return encoded
+  }
+}
 
 /** Why the materialize direction cannot carry `encoded` as a value of
  *  `schema`, or null when it can.
@@ -433,7 +678,12 @@ export const encodedToValueChildContent = (
  *  producer.
  *
  *  TWO legs, because the processor takes two steps on a cell value that can
- *  fail. The second is not redundant: `codecs.ref().decode` accepts any
+ *  fail. The first is {@link storedFormOf} and not a bare `decode`, so this
+ *  asks of a cell exactly what the projection will ask of the children
+ *  materialized from it — the two drifting is how an off-menu `enum` value
+ *  raw-written here was accepted and then dropped by that projection, the
+ *  writing tx long since committed. The second is not redundant:
+ *  `codecs.ref().decode` accepts any
  *  string, while `referenceBlockContentForId` refuses one that cannot be read
  *  back as `((id))` — so a ref-typed key meeting `Some Person` passes the
  *  decode and throws at the render. It asks for EVERY value child the value
@@ -456,7 +706,12 @@ export const propertyCellValueRejection = (
   encoded: unknown,
 ): PropertyCellValueRejection | null => {
   try {
-    schema.codec.decode(encoded)
+    // {@link storedFormOf}, not a bare `decode`: the projection that reads
+    // these children back runs the write side for `enum`, so asking less here
+    // accepts a raw `tx.update({properties})` of an off-menu value, writes its
+    // child, and then has the projection drop the key — the original tx long
+    // since committed. The two directions ask one question.
+    storedFormOf(schema.codec, encoded)
   } catch (cause) {
     return {reason: 'decode', cause}
   }
@@ -468,40 +723,175 @@ export const propertyCellValueRejection = (
   return null
 }
 
-/** Parse ONE value child's content back into its canonical encoded form, at
- *  {@link valueChildCodec} grain. Throws when the content cannot be
- *  interpreted under that codec.
- *
- *  A function of `content` ALONE — for every codec including `ref`, which
- *  parses the id out of the id-carrying span rather than reading the derived
- *  column (see the `ref` case). That makes this decode answerable about
- *  PROPOSED content, which is what find-replace's value guard needs, and
- *  independent of whether a row's stamp has landed yet. */
+/** Decode one scalar value or list member. ID references parse textually;
+ * named references use the row's derived target from ordinary alias resolution. */
 export const valueChildContentToEncoded = (
   schema: AnyPropertySchema,
-  content: string,
+  value: ValueChildContent,
 ): unknown => {
   const codec = valueChildCodec(schema)
-  const encoded = contentToEncodedValue(codec, content)
-  // Decode and re-encode so tolerant user text ("1" for number,
-  // date strings, etc.) lands in the same canonical JSON shape as
-  // tx.setProperty would have stored directly.
-  const decoded = codec.decode(encoded)
+  // {@link storedFormOf} owns the canonicalization AND, for `enum`, the
+  // membership check that keeps an off-menu value child out of the owner's
+  // cell (#1088). Refusing is §9's graceful path: the key reads unset and the
+  // row keeps its text.
+  //
+  // What that costs is NOT "a removed option unsets every block using it" — a
+  // config edit fans out in the editing tx and the fan-out REFUSES rather than
+  // writing, so the removal is rejected and the values stay. It costs where no
+  // row edit fires to be refused: an option set that moves in CODE. #1097.
+  return storedFormOf(codec, contentToEncodedValue(codec, textOfValueChild(value),
+    typeof value === 'string' ? undefined : value.referenceTargetId))
+}
+
+/** What a value child's stored text is worth under a DIFFERENT codec:
+ *  the text to store, or nothing this codec can read.
+ *
+ *  Deliberately NOT a verdict on whether anything was LOST. One unreadable row
+ *  is not a loss — the projection may never have read it, or a sibling may
+ *  carry the same member — and only the aggregate can say. That question has
+ *  one owner, {@link projectedValueCount}, at the grain it is asked about.
+ *  A converted row can carry its encoding for a transaction to choose the target's named link. */
+export type ValueChildConversion =
+  | {readonly outcome: 'converted'; readonly content: string; readonly encoded?: unknown}
+  | {readonly outcome: 'unreadable'}
+
+/** How `to` would spell `held` so that it reads the same value back, at
+ *  {@link valueChildCodec} grain — or null when it has no such spelling.
+ *  Asked by RUNNING it, because only the codec can say: a `to` that re-spells
+ *  the value into text it reads back as something else has moved the value
+ *  rather than carrying it.
+ *
+ *  Null is the answer wherever the two types disagree about the VALUE — the
+ *  number codec reads back 42 where the string `42` went in, so a coercion
+ *  has no spelling that holds and an identity codec has one for anything.
+ *
+ *  `''` is a legal spelling, which is why callers test `=== null`. */
+const spellingThatHolds = (
+  to: AnyPropertySchema,
+  held: unknown,
+): string | null => {
   try {
-    return codec.encode(decoded)
+    const respelled = encodedToValueChildContent(to, held)
+    return jsonValuesEqual(valueChildContentToEncoded(to, respelled), held)
+      ? respelled
+      : null
   } catch {
-    // Lenient-read codec whose write side is stricter than its read side —
-    // `enum` is the case that matters: `decode` deliberately accepts a value
-    // whose option was later removed/renamed so it "still decodes and stays
-    // editable" (codecs.ts), while `encode` rejects it. Canonicalizing through
-    // the CURRENT option set would turn a value the codec intends to preserve
-    // into "unparseable", and the caller (projection / B2 re-encode) would drop
-    // the parent key — silent data loss on a config change, and a regression
-    // against the cell era, which keeps such a value until it is re-set.
-    // It decoded, so it is readable: keep the stored encoding as-is rather
-    // than canonicalizing. A genuine shape error still throws out of `decode`.
-    return encoded
+    // `to` cannot write this value, or cannot read back what it wrote.
+    return null
   }
+}
+
+/** Does `content`, left exactly as stored, already read back as `held` under
+ *  `to`? Asked by RUNNING it, like {@link spellingThatHolds}, because only the
+ *  codec can say. */
+const holdsUnder = (
+  to: AnyPropertySchema,
+  content: ValueChildContent,
+  held: unknown,
+): boolean => {
+  try {
+    return jsonValuesEqual(valueChildContentToEncoded(to, content), held)
+  } catch {
+    return false
+  }
+}
+
+/** The value `from` holds, re-spelled by `to`. Only the codec that WROTE the
+ *  text can say what it holds.
+ *
+ *  Every decline here is a case the text route then answers. */
+const valueRoute = (
+  from: AnyPropertySchema,
+  to: AnyPropertySchema,
+  content: ValueChildContent,
+): ValueChildConversion => {
+  let held: unknown
+  try {
+    held = valueChildContentToEncoded(from, content)
+  } catch {
+    // This ROW is stale under the codec that was publishing it — nothing here
+    // knows what it holds, whatever is true of the rest of the property.
+    return {outcome: 'unreadable'}
+  }
+  // ALREADY RIGHT: the stored text reads back as this value under `to` as it
+  // stands, so re-spelling it would rewrite the row to say the same thing.
+  // Checked before canonicalizing because this pass writes every consuming
+  // row in the user's own tx: an `enum` whose children still hold the JSON
+  // spelling would otherwise have every one of them rewritten by an option
+  // being ADDED, an edit that changes no value and that a person reads as
+  // harmless. Those rows drift to the plain spelling when their value is next
+  // written, which is the only time the text needs to move.
+  if (holdsUnder(to, content, held)) return {outcome: 'converted', content: textOfValueChild(content)}
+  const respelled = spellingThatHolds(to, held)
+  if (respelled === null) return {outcome: 'unreadable'}
+  // A reference must come from the authored span, not an ID manufactured by
+  // encoding arbitrary text (including a name's bracket syntax) as an ID.
+  if (isWholeContentReference(respelled)) return textRoute(to, content)
+  return {outcome: 'converted', content: respelled, encoded: held}
+}
+
+/** `content` re-read under `to`, as if it had just been typed into the row. */
+const textRoute = (
+  to: AnyPropertySchema,
+  content: ValueChildContent,
+): ValueChildConversion => {
+  let encoded: unknown
+  try {
+    encoded = valueChildContentToEncoded(to, content)
+  } catch {
+    return {outcome: 'unreadable'}
+  }
+  try {
+    return {outcome: 'converted', content: encodedToValueChildContent(to, encoded), encoded}
+  } catch {
+    // DEFENCE IN DEPTH, and unreachable through any caller today: `to` just
+    // produced `encoded` from this text, and the only writer that throws
+    // (`referenceBlockContentForId`) is fed an id the same parser canonicalized.
+    // Keeping the stored text rather than throwing, because a throw here aborts
+    // the caller's whole transaction over a row that already projects correctly.
+    return {outcome: 'converted', content: textOfValueChild(content)}
+  }
+}
+
+/**
+ * Re-read ONE value child's text for a property whose codec changed, at
+ * {@link valueChildCodec} grain. The owner of which reading wins.
+ *
+ * THE VALUE FIRST, because what the property HELD is what a re-type has to
+ * carry and the text alone cannot say what that is: the JSON `"x"` and the
+ * three-character string `"x"` are the same text
+ * under two codecs (#1055). Taking the text's own reading keeps the spelling
+ * and swaps the value, and swaps the CELL with it.
+ *
+ * The {@link textRoute} answers wherever the {@link valueRoute} declines.
+ */
+export const convertValueChildContent = (
+  from: AnyPropertySchema,
+  to: AnyPropertySchema,
+  content: ValueChildContent,
+): ValueChildConversion => {
+  const carried = valueRoute(from, to, content)
+  if (carried.outcome === 'converted') return carried
+  return textRoute(to, content)
+}
+
+/** How many VALUES a projected cell holds — the grain every "did this change
+ *  take something away" question is asked at.
+ *
+ *  A multi-valued property's count is its member count; a scalar holds one
+ *  value or none. `null` is NOT a value where the codec accepts one: that is
+ *  the encoded form of CLEARED (`optionalRef`/`optionalNumber` encode `unset`
+ *  as `null`), so narrowing such a property to its required twin drops a
+ *  sentinel rather than losing anything a person typed. */
+export const projectedValueCount = (
+  schema: AnyPropertySchema,
+  encoded: unknown,
+): number => {
+  if (encoded === undefined) return 0
+  if (encoded === null && codecAcceptsNull(valueChildCodec(schema))) return 0
+  return memberCodecOf(schema.codec) === undefined
+    ? 1
+    : (encoded as readonly unknown[]).length
 }
 
 /**
@@ -566,7 +956,14 @@ export const encodedPropertyValueToChildContents = (
   for (const [i, content] of contents.entries()) {
     let readBack: unknown
     try {
-      readBack = contentToEncodedValue(member, content)
+      // {@link storedFormOf} as well as the read, because that is the whole
+      // call the projection makes on this content (`valueChildContentToEncoded`
+      // at member grain). Asking less here is how a `list(enum)` cell took an
+      // off-menu member, had its child written, and then had the projection
+      // drop it — and one level further down, how `list(list(enum))` derived
+      // `[]` from a cell that was accepted. The grains agree because each one
+      // is ASKED, not because a predicate models the nesting.
+      readBack = storedFormOf(member, contentToEncodedValue(member, content))
     } catch {
       throw new CodecError('a list member that reads back from its content', members[i])
     }
@@ -582,8 +979,7 @@ export const encodedPropertyValueToChildContents = (
  * value — `undefined` when nothing parses, which the projection reads as
  * §9's "key unset, rows stay visible and fixable".
  *
- * Single-valued: first parseable wins, unparseable siblings skipped (a
- * divergent peer is a surfaced conflict, and the cell shows the winner).
+ * A scalar reads its first decodable or pending reference row in sibling order.
  * Multi-valued: every parseable member, in sibling order, multiplicity and all
  * ({@link encodedPropertyValueToChildContents} says why the members are not a
  * set). An unparseable MEMBER
@@ -607,18 +1003,11 @@ export const encodedPropertyValueToChildContents = (
  */
 export const childContentsToEncodedPropertyValue = (
   schema: AnyPropertySchema,
-  contents: Iterable<string>,
+  contents: Iterable<ValueChildContent>,
+  storedWhileAwaiting: unknown,
 ): unknown | undefined => {
   if (memberCodecOf(schema.codec) === undefined) {
-    for (const content of contents) {
-      try {
-        return valueChildContentToEncoded(schema, content)
-      } catch {
-        // Invalid child text should not preserve a stale parent cell
-        // projection. Skip it; if none parse the key is left unset.
-      }
-    }
-    return undefined
+    return firstScalarValue(schema, contents, {storedWhileAwaiting})?.value
   }
   const members: unknown[] = []
   for (const content of contents) {
@@ -630,6 +1019,44 @@ export const childContentsToEncodedPropertyValue = (
   }
   return members
 }
+
+/** An unresolved name reserves its position: reading or writing a later peer would change the
+ *  winner when the name resolves. Other unreadable text stays available for editing in the outline. */
+const firstScalarValue = <T extends ValueChildContent>(
+  schema: AnyPropertySchema, contents: Iterable<T>, {writing, storedWhileAwaiting}: {
+    writing?: string; storedWhileAwaiting: unknown
+  },
+): {row: T; value: unknown} | undefined => {
+  let blank: T | undefined
+  for (const row of contents) {
+    try {
+      const value = valueChildContentToEncoded(schema, row)
+      // Enter at the start of a value inserts a blank sibling before it.
+      if (value === null && textOfValueChild(row) === '') {
+        blank ??= row
+        continue
+      }
+      return {row, value}
+    } catch {
+      if (awaitsReferenceTarget(schema, row) || textOfValueChild(row) === writing) {
+        return {row, value: storedWhileAwaiting}
+      }
+    }
+  }
+  return blank === undefined ? undefined : {row: blank, value: null}
+}
+
+/** Writers and editors can repair a sole unreadable row in place. Multiple unreadable peers
+ *  have no identifiable winner. Matching the write's own text keeps a repeated reconcile on
+ *  the same row even when that text cannot decode (a cleared required ref). */
+export const scalarValueRow = <T extends ProposedValueChild>(
+  schema: AnyPropertySchema, values: readonly T[], writing?: string,
+): T | undefined =>
+  firstScalarValue(schema, values, {writing, storedWhileAwaiting: undefined})?.row ?? (values.length === 1 ? values[0] : undefined)
+
+export const scalarDuplicates = (
+  values: readonly BlockData[], primary: BlockData | undefined, content: string,
+): BlockData[] => values.filter(row => row !== primary && row.content === content)
 
 /** What a value row is, for comparison. `denotesValue` is false when the row's
  *  text does not decode: such a row denotes NOTHING, which is why its `key` is
@@ -643,7 +1070,7 @@ export interface MemberKey {
 }
 
 export interface MemberKeys {
-  row: (row: Pick<BlockData, 'id' | 'content'>) => MemberKey
+  row: (row: Pick<BlockData, 'id' | 'content'> & {readonly referenceTargetId?: string | null}) => MemberKey
   /** A DESIRED member's key, from the content the cell implies. Always a value
    *  key in practice — it came from the encoder — and the fallback is shaped so
    *  it can never equal a row key. */
@@ -664,7 +1091,12 @@ export const memberKeysFor = (schema: AnyPropertySchema | null): MemberKeys => {
       content: content => `c${content}`,
     }
   }
-  const valueKey = (content: string): string | undefined => {
+  return decodedMemberKeysFor(schema)
+}
+
+/** A cell folds only rows that denote the same value. Unreadable copies keep independent identities. */
+export const decodedMemberKeysFor = (schema: AnyPropertySchema): MemberKeys => {
+  const valueKey = (content: ValueChildContent): string | undefined => {
     try {
       return `v${persistedJsonKey(valueChildContentToEncoded(schema, content))}`
     } catch {
@@ -673,7 +1105,7 @@ export const memberKeysFor = (schema: AnyPropertySchema | null): MemberKeys => {
   }
   return {
     row: row => {
-      const key = valueKey(row.content)
+      const key = valueKey(row)
       return key === undefined
         ? {key: `r${row.id}`, denotesValue: false}
         : {key, denotesValue: true}
@@ -708,23 +1140,31 @@ export const memberKeysFor = (schema: AnyPropertySchema | null): MemberKeys => {
 export const unionValuesAcrossFieldRows = <T extends Pick<BlockData, 'id' | 'content'>>(
   schema: AnyPropertySchema | null,
   perFieldRow: readonly (readonly T[])[],
+): T[] => unionFieldValues(perFieldRow, memberKeysFor(schema))
+
+export const unionFieldValues = <T extends Pick<BlockData, 'id' | 'content'>>(
+  perFieldRow: readonly (readonly T[])[],
+  keys: MemberKeys,
+  onDuplicate?: (copy: T, survivor: T) => void,
 ): T[] => {
-  const keys = memberKeysFor(schema)
   const unioned: T[] = []
-  const seen = new Set<string>()
+  const seen = new Map<string, T>()
   for (const values of perFieldRow) {
     // Each row is judged against the rows BEFORE it and never against itself,
     // which is what keeps within-row multiplicity a property of every row
     // rather than only the first: a later row's `[b, b]` is two members, and
     // marking `b` seen as we went folded the second into the first.
-    const rowKeys: string[] = []
+    const rowKeys = new Map<string, T>()
     for (const value of values) {
       const {key} = keys.row(value)
-      rowKeys.push(key)
-      if (seen.has(key)) continue
-      unioned.push(value)
+      const survivor = seen.get(key)
+      if (survivor) onDuplicate?.(value, survivor)
+      else {
+        unioned.push(value)
+        if (!rowKeys.has(key)) rowKeys.set(key, value)
+      }
     }
-    for (const key of rowKeys) seen.add(key)
+    for (const [key, row] of rowKeys) seen.set(key, row)
   }
   return unioned
 }
@@ -755,6 +1195,10 @@ export const fieldRowValues = async (
   return groups.length === 0 ? null : groups
 }
 
+export const rowsProjectToValue = (
+  schema: AnyPropertySchema, rows: readonly ValueChildContent[], encoded: unknown,
+): boolean => jsonValuesEqual(childContentsToEncodedPropertyValue(schema, rows, undefined), encoded)
+
 /**
  * Does `encoded` come back UNCHANGED through the value-child machinery?
  *
@@ -772,7 +1216,7 @@ export const valueSurvivesChildRoundTrip = (
 ): boolean => {
   try {
     const contents = encodedPropertyValueToChildContents(schema, encoded)
-    return jsonValuesEqual(childContentsToEncodedPropertyValue(schema, contents), encoded)
+    return !contents.some(hasLoneSurrogate) && rowsProjectToValue(schema, contents, encoded)
   } catch {
     return false
   }

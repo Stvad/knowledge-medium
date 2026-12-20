@@ -17,13 +17,15 @@
 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
-import { visit } from 'unist-util-visit'
+import remarkGfm from 'remark-gfm'
+import { SKIP, visit } from 'unist-util-visit'
 import type { Text } from 'mdast'
 import {
   MAX_ALIAS_LENGTH,
   UUID_RE_SOURCE,
   aliasedBlockRefSpanSource,
   blockRefSpanSource,
+  endsInUnmatchedBracket,
 } from '@/data/referenceBlock'
 
 export interface ParsedReference {
@@ -99,22 +101,6 @@ export const parseBlockRefTarget = (target: string): string | null => {
  *  way. Closing it for real means parsing the index side through markdown
  *  too, which is issue #542. */
 export { MAX_ALIAS_LENGTH } from '@/data/referenceBlock'
-
-/** Every `]` in `s` is closed by an earlier `[`, and every `[` is closed.
- *  Single brackets only — `[[`/`]]` are just two of each, which is what
- *  makes a nested `[[b]]` inside an alias balanced too.
- *
- *  Not used by the scanner (which tracks the same quantity incrementally,
- *  see `closingDelimiterFor`); this is `renderWikilink`'s copy of the
- *  question, asked about a bare alias with no surrounding content. */
-const hasBalancedBrackets = (s: string): boolean => {
-  let depth = 0
-  for (const ch of s) {
-    if (ch === '[') depth++
-    else if (ch === ']' && --depth < 0) return false
-  }
-  return depth === 0
-}
 
 /** One unclosed `[[` the scanner is carrying, plus the bracket bookkeeping
  *  that lets `closingDelimiterFor` answer without re-reading the alias.
@@ -267,6 +253,10 @@ const parseWikilinkReferences = (content: string): ParsedReference[] => {
   return references.sort((a, b) => a.startIndex - b.startIndex)
 }
 
+/** Whether a parsed `[[alias]]` is the `![[alias]]` page-embed form. */
+export const isPageEmbed = (content: string, ref: Pick<ParsedReference, 'startIndex'>): boolean =>
+  ref.startIndex > 0 && content[ref.startIndex - 1] === '!'
+
 /**
  * Parse every balanced `[[alias]]` pattern from text content. Nested
  * wikilinks emit both the outer and inner references, matching Roam's
@@ -282,7 +272,14 @@ export function parseReferences(content: string): ParsedReference[] {
  * overlapping nested spans would corrupt slicing.
  */
 export function parseOutermostReferences(content: string): ParsedReference[] {
-  const references = parseWikilinkReferences(content)
+  return keepOutermostReferences(parseWikilinkReferences(content))
+}
+
+/** The outermost spans of `references`, which must be in parse order (each
+ *  outer reference before the references nested in it). */
+export function keepOutermostReferences(
+  references: readonly ParsedReference[],
+): ParsedReference[] {
   const outermost: ParsedReference[] = []
   let cursor = 0
   for (const ref of references) {
@@ -409,6 +406,41 @@ export function extractBlockRefIds(content: string): string[] {
   return Array.from(new Set(parseBlockRefs(content).map(r => r.blockId)))
 }
 
+interface MarkdownBlockRef extends Pick<ParsedBlockRef, 'blockId' | 'startIndex' | 'endIndex'> {
+  labelSpan?: {startIndex: number, endIndex: number}
+}
+
+/** Source spans for rewriting Markdown. A label can itself contain refs;
+ *  its own span lets callers edit the outer link's delimiters independently. */
+export const parseMarkdownBlockRefs = (content: string): MarkdownBlockRef[] => {
+  if (!content.includes('((')) return []
+  const marks: MarkdownBlockRef[] = []
+  visit(unified().use(remarkParse).use(remarkGfm).parse(content), ['text', 'link'], node => {
+    const startIndex = node.position?.start.offset
+    const endIndex = node.position?.end.offset
+    if (startIndex === undefined || endIndex === undefined) return SKIP
+    if (node.type === 'link') {
+      // Autolink display text is the URL itself, so leave it opaque.
+      if (content[startIndex] !== '[') return SKIP
+      const blockId = parseBlockRefTarget(node.url)
+      if (blockId) {
+        const labelStart = node.children[0]?.position?.start.offset
+        const labelEnd = node.children.at(-1)?.position?.end.offset
+        const labelSpan = labelStart === undefined || labelEnd === undefined
+          ? undefined : {startIndex: labelStart, endIndex: labelEnd}
+        marks.push({blockId, startIndex, endIndex, labelSpan})
+      }
+      return
+    }
+    for (const mark of parseBlockRefs(content.slice(startIndex, endIndex))) {
+      const start = startIndex + mark.startIndex
+      const labelSpan = mark.label ? {startIndex: start + 1, endIndex: content.indexOf(']', start + 1)} : undefined
+      marks.push({blockId: mark.blockId, startIndex: start, endIndex: startIndex + mark.endIndex, labelSpan})
+    }
+  })
+  return marks
+}
+
 // ──── Rendering helpers (centralized so callers don't build wikilink
 //      / blockref syntax via string templates and accidentally diverge
 //      from parser expectations). ────
@@ -440,7 +472,7 @@ const renderWikilinkUnchecked = (alias: string): string => {
   // simply is not spellable as a wikilink. Callers that need identity rather
   // than syntax find out via `faithfulWikilinkReplacement`, which round-trips
   // and refuses.
-  const padded = safe.endsWith(']') && !hasBalancedBrackets(safe) ? safe + ' ' : safe
+  const padded = endsInUnmatchedBracket(safe) ? safe + ' ' : safe
   return `[[${padded}]]`
 }
 
@@ -802,8 +834,7 @@ const spliceFor = (
   // working late-binding embed they already are. (A wikilink→wikilink swap
   // is safe under `!` — still a page embed — so this is opt-in, not
   // automatic.)
-  if (rewrite.skipEmbeds
-    && mark.startIndex > 0 && content[mark.startIndex - 1] === '!') return null
+  if (rewrite.skipEmbeds && isPageEmbed(content, mark)) return null
   return {start: mark.startIndex, end: mark.endIndex, text: rewrite.text}
 }
 
@@ -819,30 +850,7 @@ export const rewriteWikilinks = (
   alias: string,
   replacement: string,
   opts?: {skipEmbeds?: boolean; pinnedTargetId?: string},
-): string => {
-  if (alias === '') return content  // parser never emits empty-alias marks
-  const marks = parseReferences(content)
-  if (marks.length === 0) return content
-  const rewrite: WikilinkRewrite = {text: replacement, ...opts}
-  let result = ''
-  let cursor = 0
-  for (const mark of marks) {
-    // Nested wikilinks (`[[outer [[inner]] tail]]`) produce overlapping
-    // spans. Skip any whose start falls inside a span we've already
-    // rewritten — replacing both would corrupt the outer's text.
-    if (mark.startIndex < cursor) continue
-    if (mark.alias !== alias) continue
-    const splice = spliceFor(content, mark, rewrite)
-    if (splice === null) continue
-    // A wrapper splice starts BEFORE the mark; if a previous replacement
-    // already consumed that text, widening here would corrupt it.
-    if (splice.start < cursor) continue
-    result += content.slice(cursor, splice.start)
-    result += splice.text
-    cursor = splice.end
-  }
-  return cursor === 0 ? content : result + content.slice(cursor)
-}
+): string => rewriteWikilinksMulti(content, new Map([[alias, {text: replacement, ...opts}]]))
 
 /** Apply SEVERAL alias rewrites in ONE pass over the original spans.
  *
@@ -857,7 +865,7 @@ export const rewriteWikilinks = (
  *
  *  `skipEmbeds` / `pinnedTargetId` are per-alias because they track
  *  whether THAT alias's replacement is the pinned form (see
- *  `rewriteWikilinks` and `linkFormWrapperAround`). */
+ *  `spliceFor` and `linkFormWrapperAround`). */
 export const rewriteWikilinksMulti = (
   content: string,
   replacements: ReadonlyMap<string, WikilinkRewrite>,
@@ -868,12 +876,12 @@ export const rewriteWikilinksMulti = (
   let result = ''
   let cursor = 0
   for (const mark of marks) {
-    if (mark.startIndex < cursor) continue
     const replacement = replacements.get(mark.alias)
     if (replacement === undefined) continue
     const splice = spliceFor(content, mark, replacement)
     if (splice === null) continue
-    // See `rewriteWikilinks`: a wrapper splice reaches back before the mark.
+    // A splice never starts after its mark, so this one check also skips a
+    // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
     if (splice.start < cursor) continue
     result += content.slice(cursor, splice.start)
     result += splice.text

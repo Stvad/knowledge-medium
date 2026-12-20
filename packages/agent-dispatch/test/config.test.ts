@@ -1,34 +1,88 @@
 import {describe, expect, it} from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
-import {configSchema, parseConfig} from '../src/config'
+import {configSchema, MAX_RUN_TIMEOUT_MS, parseConfig} from '../src/config'
 
 describe('parseConfig', () => {
   it('refuses a channel port fetch will not connect to', () => {
     // `new URL` accepts these, so only the request fails — locally and
     // identically every time, which the retry path reads as a transport
-    // outage and defers forever. Caught HERE so it reports as the config
-    // error it is (clean exit, no launchd restart loop) and is found while
-    // reading the config, even when no watcher uses channel delivery.
-    expect(() => parseConfig({watchers: [], channelPort: 6000})).toThrow(/refuses to connect/)
-    expect(() => parseConfig({watchers: [], channelPort: 70_000})).toThrow()
-    expect(parseConfig({watchers: [], channelPort: 8791}).channelPort).toBe(8791)
+    // outage and defers forever.
+    const withPort = (channelPort: number) => ({workspaceId: 'ws-test', watchers: [], channelPort})
+    expect(() => parseConfig(withPort(6000))).toThrow(/refuses to connect/)
+    expect(() => parseConfig(withPort(70_000))).toThrow(/channelPort/)
+    expect(parseConfig(withPort(8791)).channelPort).toBe(8791)
+  })
+
+  const configWithToolRule = (rule: string) => ({
+    workspaceId: 'ws-test',
+    defaultAllowedTools: [rule],
+    watchers: [{
+      kind: 'backlinks', name: 'mentions', target: 'claude',
+      runner: {executor: 'claude', allowedTools: [rule]},
+    }],
+  })
+
+  it.each(['Bash Read', 'Bash,Read', 'Bash\tRead', 'Bash(git *) Read', 'Bash(git *),Read',
+    '', '  ', '(git *)', 'Bash(git *', 'Bash(git *))', 'Bash(git *)(npm *)', 'Bash(git *)Read',
+  ])('rejects %j as a single Claude tool rule in either allowlist', rule => {
+    const result = configSchema.safeParse(configWithToolRule(rule))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['defaultAllowedTools', 0], message: expect.stringMatching(/one Claude tool rule/)}),
+      expect.objectContaining({path: ['watchers', 0, 'runner', 'allowedTools', 0], message: expect.stringMatching(/one Claude tool rule/)}),
+    ])
+  })
+
+  it.each(['WebSearch', 'Bash(echo (a, b))', 'Read(src/a,b.ts)', 'mcp__km__graph_search'])(
+    'preserves the Claude tool rule %j in both allowlists', rule => {
+      const config = parseConfig(configWithToolRule(`  ${rule}  `))
+      expect(config.defaultAllowedTools).toEqual([rule])
+      expect(config.watchers[0].runner).toMatchObject({allowedTools: [rule]})
+    },
+  )
+
+  const configWithPlugin = (plugin: string) => ({
+    workspaceId: 'ws-test',
+    watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', runner: {executor: 'claude', allowedPlugins: [plugin]}}],
+  })
+
+  it.each(['', 'guard', 'guard@', '@local', 'guard@local@x', 'guard @local'])('rejects %j as a plugin id', plugin => {
+    const result = configSchema.safeParse(configWithPlugin(plugin))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, 'runner', 'allowedPlugins', 0], message: expect.stringMatching(/name@marketplace/)}),
+    ])
+  })
+
+  it('keeps a trimmed plugin id', () => {
+    expect(parseConfig(configWithPlugin(' guard@local ')).watchers[0].runner).toMatchObject({allowedPlugins: ['guard@local']})
+  })
+
+  it('refuses the retired quietMs rather than ignoring a meaning that changed', () => {
+    expect(() => parseConfig({
+      workspaceId: 'ws-test',
+      watchers: [{kind: 'backlinks', name: 'claude-mentions', target: 'claude', quietMs: 5_000}],
+    })).toThrow(/quietMs was removed in 0\.8\.0: use settleMs and editHoldMs/)
   })
 
   it('applies defaults for a minimal mention-watcher config', () => {
     const config = parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{kind: 'backlinks', name: 'claude-mentions', target: 'claude'}],
     })
 
     expect(config.profile).toBe('agent-dispatch')
     expect(config.pollIntervalMs).toBe(5_000)
-    expect(config.maxConcurrent).toBe(2)
+    expect(config.maxConcurrent).toBe(4)
     expect(config.billing).toBe('subscription') // safe default
     const watcher = config.watchers[0]
     expect(watcher).toMatchObject({
       kind: 'backlinks',
       target: 'claude',
       resume: true,
+      settleMs: 250,
+      editHoldMs: 120_000,
       runner: {
         executor: 'claude',
         allowedTools: [],
@@ -38,35 +92,69 @@ describe('parseConfig', () => {
   })
 
   it('rejects unknown watcher kinds and missing fields', () => {
-    expect(() => parseConfig({watchers: [{kind: 'webhook', name: 'x'}]})).toThrow()
-    expect(() => parseConfig({watchers: [{kind: 'query', name: 'q'}]})).toThrow()
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'webhook', name: 'x'}]})).toThrow()
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'query', name: 'q'}]})).toThrow()
   })
 
   it('rejects query-watcher SQL that is not read-only (would execute on every poll)', () => {
-    const query = (sql: string) => ({watchers: [{kind: 'query', name: 'q', sql}]})
+    const query = (sql: string) => ({workspaceId: 'ws-test', watchers: [{kind: 'query', name: 'q', sql}]})
     expect(() => parseConfig(query('UPDATE blocks SET content = ? RETURNING id'))).toThrow(/read-only/)
     expect(() => parseConfig(query('WITH c AS (SELECT 1) UPDATE blocks SET content = ? RETURNING id'))).toThrow(/read-only/)
     expect(() => parseConfig(query('SELECT powersync_clear(1)'))).toThrow(/read-only/)
     expect(parseConfig(query('SELECT id FROM blocks')).watchers).toHaveLength(1)
   })
 
+  it.each([['settleMs', 250], ['editHoldMs', 120_000]])('refuses explicit %s on a plain query watcher', (setting, value) => {
+    const result = configSchema.safeParse({
+      workspaceId: 'ws-test',
+      watchers: [{kind: 'query', name: 'q', sql: 'SELECT id FROM blocks', [setting]: value}],
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, setting], message: expect.stringMatching(/requires rowTasks/)}),
+    ])
+  })
+
+  it('refuses row tasks with channel delivery', () => {
+    const result = configSchema.safeParse({workspaceId: 'ws-test', watchers: [{kind: 'query', name: 'q', sql: 'SELECT id FROM blocks', rowTasks: true, delivery: 'channel'}]})
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues).toEqual([
+      expect.objectContaining({path: ['watchers', 0, 'delivery'], message: expect.stringMatching(/rowTasks requires delivery="spawn"/)}),
+    ])
+  })
+
+  // Calls that name no workspace act on whichever one the user's focused app
+  // tab has open; an unattended daemon must not move with them.
+  it('requires the workspace the daemon acts on', () => {
+    expect(() => parseConfig({watchers: []})).toThrow(/workspaceId is required/)
+    expect(() => parseConfig({workspaceId: '  ', watchers: []})).toThrow(/workspaceId is required/)
+    expect(parseConfig({workspaceId: ' ws-1 ', watchers: []}).workspaceId).toBe('ws-1')
+  })
+
   it('rejects an invalid profile name at parse time (config error, not a launchd crash-loop)', () => {
-    expect(() => parseConfig({profile: 'bad name', watchers: []})).toThrow(/[Pp]rofile/)
+    expect(() => parseConfig({workspaceId: 'ws-test', profile: 'bad name', watchers: []})).toThrow(/[Pp]rofile/)
+  })
+
+  it('stores the normalized profile name used by bridge token lookup', () => {
+    expect(parseConfig({workspaceId: 'ws-test', profile: '  dispatch-test  ', watchers: []}).profile)
+      .toBe('dispatch-test')
+    expect(parseConfig({workspaceId: 'ws-test', profile: '   ', watchers: []}).profile)
+      .toBe('default')
   })
 
   it('rejects duplicate watcher names (they would silently share cursor/baseline state)', () => {
-    expect(() => parseConfig({watchers: [
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'query', name: 'inbox', sql: 'SELECT id FROM a'},
       {kind: 'query', name: 'inbox', sql: 'SELECT id FROM b'},
     ]})).toThrow(/duplicate/i)
-    expect(() => parseConfig({watchers: [
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'same', target: 'claude'},
       {kind: 'query', name: 'same', sql: 'SELECT id FROM blocks'},
     ]})).toThrow(/duplicate/i)
   })
 
   it('filters disabled watchers out of the active runtime config', () => {
-    const config = parseConfig({watchers: [
+    const config = parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'old-mentions', target: 'old', disabled: true, runner: {executor: 'codex'}},
       {kind: 'backlinks', name: 'new-mentions', target: 'new'},
     ]})
@@ -78,7 +166,7 @@ describe('parseConfig', () => {
   })
 
   it('exports configSchema as the same active runtime schema parseConfig uses', () => {
-    const config = configSchema.parse({watchers: [
+    const config = configSchema.parse({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'old-mentions', target: 'old', disabled: true},
       {kind: 'backlinks', name: 'new-mentions', target: 'new'},
     ]})
@@ -90,12 +178,12 @@ describe('parseConfig', () => {
   })
 
   it('rejects duplicate watcher names even when one watcher is disabled', () => {
-    expect(() => parseConfig({watchers: [
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'mentions', target: 'parked', disabled: true},
       {kind: 'backlinks', name: 'mentions', target: 'live'},
     ]})).toThrow(/duplicate/i)
 
-    const directResult = configSchema.safeParse({watchers: [
+    const directResult = configSchema.safeParse({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'mentions', target: 'parked', disabled: true},
       {kind: 'backlinks', name: 'mentions', target: 'live'},
     ]})
@@ -104,38 +192,45 @@ describe('parseConfig', () => {
   })
 
   it('still validates disabled watchers as real watchers before filtering them out', () => {
-    expect(() => parseConfig({watchers: [
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'query', name: 'parked-query', disabled: true},
     ]})).toThrow()
-    expect(() => parseConfig({watchers: [
+    expect(() => parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'query', name: 'parked-query', disabled: true, sql: 'UPDATE blocks SET content = ? RETURNING id'},
     ]})).toThrow(/read-only/)
   })
 
   it('rejects misspelled keys instead of silently dropping them', () => {
-    expect(() => parseConfig({maxconcurrent: 5, watchers: []})).toThrow()
+    expect(() => parseConfig({workspaceId: 'ws-test', maxconcurrent: 5, watchers: []})).toThrow()
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{kind: 'backlinks', name: 'm', target: 'claude', allowedtools: ['Bash']}],
     })).toThrow()
   })
 
   it('rejects old flat runner keys; runner-specific config must be nested', () => {
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{kind: 'backlinks', name: 'm', target: 'claude', executor: 'codex'}],
     })).toThrow()
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{kind: 'backlinks', name: 'm', target: 'claude', allowedTools: ['Bash']}],
     })).toThrow()
   })
 
-  it('caps runner timeoutMs below the stale-running sweep window', () => {
-    expect(() => parseConfig({
-      watchers: [{kind: 'backlinks', name: 'm', target: 'claude', runner: {executor: 'claude', timeoutMs: 40 * 60_000}}],
-    })).toThrow()
+  it('caps runner timeoutMs at MAX_RUN_TIMEOUT_MS', () => {
+    const withTimeout = (timeoutMs: number) => parseConfig({
+      workspaceId: 'ws-test',
+      watchers: [{kind: 'backlinks', name: 'm', target: 'claude', runner: {executor: 'claude', timeoutMs}}],
+    })
+    expect(withTimeout(MAX_RUN_TIMEOUT_MS).watchers[0].runner.timeoutMs).toBe(MAX_RUN_TIMEOUT_MS)
+    expect(() => withTimeout(MAX_RUN_TIMEOUT_MS + 1)).toThrow()
   })
 
   it('expands ~ in runner cwd, codex addDirs, and statePath', () => {
     const config = parseConfig({
+      workspaceId: 'ws-test',
       statePath: '~/state.json',
       watchers: [{
         kind: 'backlinks',
@@ -158,6 +253,7 @@ describe('parseConfig', () => {
 
   it('parses codex runner permissions explicitly', () => {
     const config = parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -187,6 +283,7 @@ describe('parseConfig', () => {
 
   it('rejects codex permission combinations the CLI cannot honor', () => {
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -195,6 +292,7 @@ describe('parseConfig', () => {
       }],
     })).toThrow(/networkAccess/)
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -203,6 +301,7 @@ describe('parseConfig', () => {
       }],
     })).toThrow(/addDirs/)
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -211,6 +310,7 @@ describe('parseConfig', () => {
       }],
     })).toThrow(/approvalsReviewer/)
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -219,6 +319,7 @@ describe('parseConfig', () => {
       }],
     })).toThrow()
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex',
@@ -230,6 +331,7 @@ describe('parseConfig', () => {
 
   it('rejects channel delivery for codex runners', () => {
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'codex-channel',
@@ -240,6 +342,7 @@ describe('parseConfig', () => {
     })).toThrow(/Codex has no channel transport/)
 
     expect(() => parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'query',
         name: 'codex-query-channel',
@@ -250,6 +353,7 @@ describe('parseConfig', () => {
     })).toThrow(/Codex has no channel transport/)
 
     expect(parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'backlinks',
         name: 'claude-channel',
@@ -261,12 +365,13 @@ describe('parseConfig', () => {
   })
 
   it('accepts an explicit opt-in to usage-based billing', () => {
-    expect(parseConfig({billing: 'api', watchers: []}).billing).toBe('api')
-    expect(() => parseConfig({billing: 'wallet', watchers: []})).toThrow()
+    expect(parseConfig({workspaceId: 'ws-test', billing: 'api', watchers: []}).billing).toBe('api')
+    expect(() => parseConfig({workspaceId: 'ws-test', billing: 'wallet', watchers: []})).toThrow()
   })
 
   it('parses query watchers with params', () => {
     const config = parseConfig({
+      workspaceId: 'ws-test',
       watchers: [{
         kind: 'query',
         name: 'inbox-growth',
@@ -275,5 +380,13 @@ describe('parseConfig', () => {
       }],
     })
     expect(config.watchers[0]).toMatchObject({kind: 'query', params: ['inbox-id']})
+  })
+
+  it('names a second daemon on the machine by its instance, refusing a name that is not a plain file-name part', () => {
+    expect(parseConfig({workspaceId: 'ws-test'}).instance).toBeUndefined()
+    expect(parseConfig({workspaceId: 'ws-test', instance: 'host'}).instance).toBe('host')
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: '../host'})).toThrow(/instance/)
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: ''})).toThrow(/instance/)
+    expect(() => parseConfig({workspaceId: 'ws-test', instance: 'x'.repeat(65)})).toThrow(/instance/)
   })
 })

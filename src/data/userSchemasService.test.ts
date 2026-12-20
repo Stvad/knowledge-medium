@@ -34,6 +34,7 @@ import {
   type UserSchemasService,
 } from './userSchemasService'
 import { Repo } from './repo'
+import { waitFor } from '@/test/waitFor'
 
 const WS = 'ws-user-schemas'
 const SUBSCRIPTION_TIMEOUT_MS = 3_000
@@ -134,7 +135,10 @@ describe('UserSchemasService.addSchema', () => {
     expect(schema.name).toBe('homepage')
     expect(schema.codec.type).toBe('url')
     // Synchronous: visible in repo.propertySchemas before any subscription tick.
-    expect(env.repo.propertySchemas.get('homepage')).toBe(schema)
+    // The ambient entry is the plain schema that was published; the return is
+    // that same registration RESOLVED, so they share the built codec.
+    expect(env.repo.propertySchemas.get('homepage')?.codec).toBe(schema.codec)
+    expect(schema.fieldId).toBe(env.service.getSchemaBlockId('homepage'))
     expect(env.repo.propertySchemaResolverFor(WS).resolve('homepage')).toEqual({
       status: 'resolved',
       schema: expect.objectContaining({
@@ -191,6 +195,68 @@ describe('UserSchemasService.addSchema', () => {
     await expect(pending).resolves.toMatchObject({name: 'after-prime'})
     expect(whenPrimed).toHaveBeenCalledWith(WS)
     expect(tx).toHaveBeenCalled()
+  })
+
+  it('persists schemas through its bound Repo host', async () => {
+    env = await setup()
+    const tx = vi.spyOn(env.repo, 'tx')
+    const bound = env.repo.withTxContext({
+      contributorId: 'agent-schema-writer',
+      contributorSource: 'agent',
+    })
+
+    await bound.userSchemas.addSchema({name: 'bound-schema', presetId: 'string'})
+
+    expect(tx).toHaveBeenCalledTimes(1)
+    const regularOptions = tx.mock.calls[0]?.[1]
+    expect(regularOptions?.context).toEqual({
+      contributorId: 'agent-schema-writer',
+      contributorSource: 'agent',
+    })
+  })
+
+  it('keeps schema writes context-bound inside undoGroup facades', async () => {
+    env = await setup()
+    const tx = vi.spyOn(env.repo, 'tx')
+    const bound = env.repo.withTxContext({
+      contributorId: 'agent-schema-writer',
+      contributorSource: 'agent',
+    })
+
+    await bound.undoGroup(grouped =>
+      grouped.userSchemas.addSchema({name: 'grouped-bound-schema', presetId: 'string'}),
+    )
+
+    expect(tx).toHaveBeenCalledTimes(1)
+    const groupedOptions = tx.mock.calls[0]?.[1]
+    expect(groupedOptions?.context).toEqual({
+      contributorId: 'agent-schema-writer',
+      contributorSource: 'agent',
+    })
+    expect(groupedOptions?.groupId).toEqual(expect.any(String))
+  })
+
+  it('shares same-name reservations between the Repo service and bound views', async () => {
+    env = await setup()
+    let release!: () => void
+    const primed = new Promise<void>(resolve => { release = resolve })
+    const handle = env.repo.projectors.handle(USER_SCHEMAS_PROJECTOR_ID)!
+    vi.spyOn(handle, 'whenPrimed').mockReturnValueOnce(primed)
+
+    const bound = env.repo.withTxContext({
+      contributorId: 'agent-schema-writer',
+      contributorSource: 'agent',
+    })
+    const first = bound.userSchemas.addSchema({name: 'shared-reservation', presetId: 'string'})
+    try {
+      await expect(env.service.addSchema({name: 'shared-reservation', presetId: 'string'}))
+        .rejects.toThrow('already being created')
+    } finally {
+      release()
+    }
+    await expect(first).resolves.toMatchObject({name: 'shared-reservation'})
+    expect(env.repo.propertyDefinitions?.definitionsByName.get('shared-reservation'))
+      .toHaveLength(1)
   })
 
   it('rejects concurrent same-name creation before either call can persist', async () => {
@@ -278,7 +344,7 @@ describe('UserSchemasService subscription', () => {
     env = await setup()
     // Add the schema block directly through a tx (simulates a sync arrival).
     await createExternalSchemaBlock('tags')
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get('tags')?.codec.type).toBe('string')
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
   })
@@ -302,7 +368,7 @@ describe('UserSchemasService subscription', () => {
     // valuePresets-change -> rebuild chain does NOT settle synchronously
     // within setRuntimeContributions (it flakes under full-suite load), so
     // poll for the resolved schema.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get('priority')?.codec.type).toBe('string')
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
   })
@@ -319,7 +385,7 @@ describe('UserSchemasService subscription', () => {
       },
     )
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertyDefinitions?.definitionsByFieldId.get(id)).toMatchObject({
         fieldId: id,
         workspaceId: WS,
@@ -351,7 +417,7 @@ describe('UserSchemasService subscription', () => {
       [malformedPresetId, 'bad:preset'],
       [throwingBuildId, 'bad:build'],
     ] as const) {
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(env.repo.propertyDefinitions?.definitionsByFieldId.get(id)?.name).toBe(name)
       }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
       expect(env.repo.propertySchemas.has(name)).toBe(false)
@@ -371,7 +437,7 @@ describe('UserSchemasService subscription', () => {
       {[propertyDefaultProp.name]: {not: 'a string'}},
     )
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get('bad:default')).toMatchObject({
         changeScope: ChangeScope.BlockDefault,
         defaultValue: '',
@@ -387,7 +453,7 @@ describe('UserSchemasService subscription', () => {
       [propertyDefaultProp.name]: 'from-definition',
     })
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get('scoped:title')).toMatchObject({
         changeScope: ChangeScope.UserPrefs,
         defaultValue: 'from-definition',
@@ -418,7 +484,7 @@ describe('UserSchemasService subscription', () => {
     env = await setup([normalizingPreset])
     await createExternalSchemaBlock(declaration.name, normalizingPreset.id)
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get(declaration.name)?.defaultValue)
         .toBe(declaration.defaultValue)
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
@@ -451,7 +517,7 @@ describe('UserSchemasService subscription', () => {
       }, {scope: ChangeScope.Automation})
     })
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemaResolverFor(WS).resolve('fallback:title')).toEqual({
         status: 'resolved',
         schema: expect.objectContaining({
@@ -472,10 +538,50 @@ describe('UserSchemasService subscription', () => {
     })
     // Synchronously, the schema is registered. A write through the
     // schema before the subscription tick should encode correctly.
-    expect(env.repo.propertySchemas.get('site')).toBe(schema)
+    expect(env.repo.propertySchemas.get('site')?.codec).toBe(schema.codec)
     // Encoding through the registered schema works (the preset's codec
     // is the URL codec — passes string through).
     expect(schema.codec.encode('https://example.com')).toBe('https://example.com')
+  })
+
+  it('keeps every returned schema writable after later addSchema calls', async () => {
+    env = await setup()
+    // The registering-then-writing rhythm an importer or an extension setup has.
+    // Each projector tick rebuilds the earlier definitions' behavior objects, so
+    // a returned schema that stayed plain would stop being the entry its name
+    // publishes and the write would be refused (#1079).
+    const names = ['batch-a', 'batch-b', 'batch-c']
+    const schemas = []
+    for (const name of names) {
+      schemas.push(await env.service.addSchema({name, presetId: 'string'}))
+    }
+    const targetId = await env.repo.mutate.createChild({parentId: env.repo.propertiesPageId!})
+    for (const [index, schema] of schemas.entries()) {
+      await env.repo.block(targetId).set(schema, `value-${index}`)
+    }
+    const stored = env.repo.block(targetId).peek()!.properties
+    expect(names.map(name => stored[name])).toEqual(['value-0', 'value-1', 'value-2'])
+  })
+
+  it('refuses a superseded ambient entry as stale-schema, not shadowed', async () => {
+    env = await setup()
+    // The ambient registry still hands out the plain built schema, which a
+    // rebuild replaces. Writing through the superseded object is refused — but
+    // the reason must name the staleness rather than claim a rival definition
+    // owns the name (#1079).
+    await env.service.addSchema({name: 'ambient-copy', presetId: 'string'})
+    const captured = env.repo.propertySchemas.get('ambient-copy')!
+    await env.service.addSchema({name: 'unrelated', presetId: 'string'})
+    await waitFor(() => {
+      expect(env.repo.propertySchemas.get('ambient-copy')).not.toBe(captured)
+    }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
+
+    const targetId = await env.repo.mutate.createChild({parentId: env.repo.propertiesPageId!})
+    await expect(env.repo.block(targetId).set(captured, 'refused')).rejects.toMatchObject({
+      name: 'PropertySchemaIdentityError',
+      reason: 'stale-schema',
+    })
+    expect(env.repo.block(targetId).peek()!.properties['ambient-copy']).toBeUndefined()
   })
 
   it('rejects ref config that breaks configCodec.decode contract (null targetTypes element)', async () => {
@@ -514,7 +620,7 @@ describe('UserSchemasService.getSchemaForBlockId', () => {
     // waitForPropertySchemasChange resolves on the first change event, which
     // under full-suite load can precede the rebuild that registers this
     // schema. Poll the reverse-map rather than reading it synchronously.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const resolved = env.service.getSchemaForBlockId(id)
       expect(resolved?.name).toBe('tags')
       expect(resolved?.codec.type).toBe('string')
@@ -531,7 +637,7 @@ describe('UserSchemasService.getSchemaForBlockId', () => {
     const winnerId = await createExternalSchemaBlock('collision', 'url')
     const loserId = await createExternalSchemaBlock('collision', 'number')
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const definitions = env.repo.propertyDefinitions
       expect(definitions?.definitionsByName.get('collision')?.map(({fieldId}) => fieldId))
         .toEqual([winnerId, loserId])
@@ -575,7 +681,7 @@ describe('UserSchemasService.getSchemaForBlockId', () => {
         [seed],
       )
       await materializePropertySeeds(env.repo, WS, [seed])
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const definitions = env.repo.propertyDefinitions
         expect(definitions?.definitionsByName.get(seed.name)?.[0]?.fieldId).toBe(fieldId)
         expect(definitions?.definitionsByFieldId.get(fieldId)?.seedKey).toBe(seed.seedKey)
@@ -600,7 +706,7 @@ describe('UserSchemasService.getSchemaForBlockId', () => {
   it('drops the reverse-map entry when a block stops resolving to a schema', async () => {
     env = await setup()
     const id = await createExternalSchemaBlock('tags')
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.service.getSchemaForBlockId(id)?.name).toBe('tags')
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
 
@@ -612,7 +718,7 @@ describe('UserSchemasService.getSchemaForBlockId', () => {
       }, {scope: ChangeScope.BlockDefault})
     })
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.service.getSchemaForBlockId(id)).toBeUndefined()
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
   })
@@ -628,7 +734,7 @@ describe('UserSchemasService workspace switch', () => {
     expect(env.repo.propertySchemas.get('workspace-only')).toBeUndefined()
 
     env.repo.setActiveWorkspaceId(WS)
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.propertySchemas.get('workspace-only')?.codec.type).toBe('url')
     }, {timeout: SUBSCRIPTION_TIMEOUT_MS})
   })
@@ -668,7 +774,7 @@ describe('UserSchemasService workspace switch', () => {
     })
 
     const pending = env.service.addSchema({name: 'late-switch', presetId: 'url'})
-    await vi.waitFor(() => { expect(tx).toHaveBeenCalled() })
+    await waitFor(() => { expect(tx).toHaveBeenCalled() })
     env.repo.setActiveWorkspaceId('ws-user-schemas-2')
     env.repo.setActiveWorkspaceId(WS)
     const claimant = seedProperty({
@@ -710,7 +816,7 @@ describe('UserSchemasService workspace switch', () => {
     })
 
     const pending = env.service.addSchema({name: 'late-seed', presetId: 'url'})
-    await vi.waitFor(() => { expect(tx).toHaveBeenCalled() })
+    await waitFor(() => { expect(tx).toHaveBeenCalled() })
     const claimant = seedProperty({
       seedKey: 'system:test-plugin/property/late-seed',
       revision: 1,
@@ -803,7 +909,7 @@ describe('Repo.setFacetRuntime — runtime contribution survival', () => {
       kernelValuePresetsExtension,
     ]))
     const schema = await addPromise
-    expect(env.repo.propertySchemas.get('siteUrl')).toBe(schema)
+    expect(env.repo.propertySchemas.get('siteUrl')?.codec).toBe(schema.codec)
   })
 })
 

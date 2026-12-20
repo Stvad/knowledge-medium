@@ -11,10 +11,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  bridgeLogPath,
+  openBridgeLog,
   bridgeSecret as resolveBridgeSecret,
   bridgeUrl as resolveBridgeUrl,
+  defaultProfileName,
   isErrnoException,
+  normalizeProfileName,
   tokenStorePath as resolveTokenStorePath,
 } from './config.js'
 import {
@@ -22,13 +24,15 @@ import {
   type CommandStatusResponse,
   type EventsNextResponse,
   type KnownCommand,
+  isReadOnlyAgentCommand,
+  namedWorkspaceId,
   UNKNOWN_TOKEN_MARKER,
   type WhoamiInfo,
+  neutralizeDisplayText,
 } from './protocol.js'
 
 export { UNKNOWN_TOKEN_MARKER } from './protocol.js'
-
-export const defaultProfileName = 'default'
+export { defaultProfileName, normalizeProfileName } from './config.js'
 
 /** Marks an error as a command the app REJECTED, rather than a failure to
  *  reach it. Carried as a property rather than an Error subclass: an error
@@ -179,15 +183,6 @@ export interface TokenRecord {
 
 export interface TokenStore {
   profiles: Record<string, TokenRecord>
-}
-
-export const normalizeProfileName = (value = ''): string => {
-  const name = value.trim()
-  if (!name) return defaultProfileName
-  if (!/^[A-Za-z0-9_.-]+$/.test(name)) {
-    throw new Error('Profile names may only contain letters, numbers, underscores, dots, and dashes.')
-  }
-  return name
 }
 
 const normalizeTokenRecord = (value: unknown): TokenRecord | null => {
@@ -352,10 +347,8 @@ const authedRetryMaxDelayMs = 1_000
  *  human running `kmagent`). */
 export const startBridgeInBackground = async (): Promise<void> => {
   const serverScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.js')
-  const logPath = bridgeLogPath()
   await resolveBridgeSecret()
-  await fs.mkdir(path.dirname(logPath), {recursive: true})
-  const logFile = await fs.open(logPath, 'a')
+  const logFile = await openBridgeLog()
 
   try {
     const child = spawn(process.execPath, [serverScript], {
@@ -380,8 +373,15 @@ export interface BridgeClientOptions {
   token?: string
   /** Default per-command completion timeout. */
   timeoutMs?: number
-  /** Poll cadence while waiting for a command result. */
+  /** Delay between status requests when the bridge returns an unfinished command. */
   pollIntervalMs?: number
+  /** Workspace to name on every command that names none. Unpinned, such a
+   *  command acts on whichever workspace the user's most recently focused app
+   *  tab has open, which moves as they navigate; an unattended consumer pins
+   *  to stay put. Defaults to AGENT_RUNTIME_WORKSPACE. */
+  workspaceId?: string
+  /** Attribution for writes made by this client; null explicitly opts out. */
+  contributorId?: string | null
 }
 
 export interface BridgeClient {
@@ -401,11 +401,32 @@ export interface BridgeClient {
   resolveToken: () => Promise<string | null>
 }
 
+/** Bind default contributor attribution without discarding prototype methods
+ * on caller-provided clients. An explicit command value, including null,
+ * remains authoritative; read commands are sent untouched. */
+export const withContributorId = (
+  client: BridgeClient,
+  contributorId: string | null | undefined,
+): BridgeClient => contributorId === undefined ? client : ({
+  bridgeUrl: client.bridgeUrl,
+  runCommand: (command, commandOptions) => client.runCommand(
+    !isReadOnlyAgentCommand(command) && command.contributorId === undefined
+      ? {...command, contributorId}
+      : command,
+    commandOptions,
+  ),
+  nextEvents: eventOptions => client.nextEvents(eventOptions),
+  whoami: () => client.whoami(),
+  health: () => client.health(),
+  resolveToken: () => client.resolveToken(),
+})
+
 export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeClient => {
   const bridgeUrl = (options.bridgeUrl ?? resolveBridgeUrl()).replace(/\/+$/, '')
   // AGENT_RUNTIME_PROFILE is the documented shell default; non-CLI
   // consumers (daemon, MCP server) must honor it too, not just cli.ts.
   const profileName = normalizeProfileName(options.profile ?? process.env.AGENT_RUNTIME_PROFILE ?? '')
+  const pinnedWorkspaceId = (options.workspaceId ?? process.env.AGENT_RUNTIME_WORKSPACE ?? '').trim() || undefined
   const defaultTimeoutMs = options.timeoutMs ?? 30_000
   const pollIntervalMs = options.pollIntervalMs ?? 100
 
@@ -452,9 +473,12 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
   }
 
   const submitCommand = async (command: KnownCommand): Promise<string> => {
+    const pinned = pinnedWorkspaceId && namedWorkspaceId(command) === null
+      ? {...command, workspaceId: pinnedWorkspaceId}
+      : command
     const response = await authedRequest<{id: string}>(`${bridgeUrl}/runtime/commands`, {
       method: 'POST',
-      body: JSON.stringify(command),
+      body: JSON.stringify(pinned),
     })
 
     return response.id
@@ -464,10 +488,10 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
     id: string,
     timeoutMs = defaultTimeoutMs,
   ): Promise<CommandResult> => {
-    const start = Date.now()
-
-    while (Date.now() - start < timeoutMs) {
-      const command = await authedRequest<CommandStatusResponse>(`${bridgeUrl}/runtime/commands/${id}`)
+    const deadline = Date.now() + timeoutMs
+    for (let remaining = timeoutMs; remaining > 0; remaining = deadline - Date.now()) {
+      const url = `${bridgeUrl}/runtime/commands/${id}?timeoutMs=${remaining}`
+      const command = await authedRequest<CommandStatusResponse>(url)
       if (command.status === 'completed') {
         return command.result
       }
@@ -477,10 +501,11 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
         // with ClientGone. That is the app becoming unreachable, which
         // callers must treat as the transport failure it is.
         const error = command.result?.error
-        throw new Error(error?.message ?? `Runtime command ${id} failed`)
+        throw new Error(neutralizeDisplayText(error?.message ?? `Runtime command ${id} failed`))
       }
 
-      await sleep(pollIntervalMs)
+      // Older bridges return a snapshot immediately. Limit their poll rate.
+      await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())))
     }
 
     throw new Error(`Timed out waiting for runtime command ${id}`)
@@ -495,11 +520,14 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
 
     if (!result?.ok) {
       const error = result?.error
+      // App error text can echo stored ids and names: neutralize it here, the
+      // one place a bridge error becomes a CLI / MCP message.
+      //
       // MARKED, and only here: the command COMPLETED and the app answered
       // `ok: false`. Callers that retry transport failures must not retry
       // this — an answered command is answered the same way forever. A
       // `failed` status is the opposite case and is left unmarked above.
-      throw Object.assign(new Error(error?.message ?? 'Runtime command failed'), {[COMMAND_REJECTED]: true})
+      throw Object.assign(new Error(neutralizeDisplayText(error?.message ?? 'Runtime command failed')), {[COMMAND_REJECTED]: true})
     }
 
     return result.value
@@ -532,7 +560,7 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
     }
   }
 
-  return {
+  const client: BridgeClient = {
     bridgeUrl,
     runCommand,
     nextEvents,
@@ -540,4 +568,5 @@ export const createBridgeClient = (options: BridgeClientOptions = {}): BridgeCli
     health,
     resolveToken: clientResolveToken,
   }
+  return withContributorId(client, options.contributorId)
 }

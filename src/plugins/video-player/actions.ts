@@ -1,6 +1,7 @@
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { Block } from '../../data/block'
+import { hasSourceContent } from '@/data/blockTypes'
 import { focusBlock, panelViewModeProp } from '@/data/properties.js'
 import type { ShortcutActivationContribution } from '@/extensions/blockInteraction.js'
 import { actionContextsFacet, actionsFacet } from '@/extensions/core.js'
@@ -19,6 +20,7 @@ import { closeVideoNotesView, enterVideoNotesView, focusVideoNote } from './note
 import { VIDEO_NOTES_VIEW_MODE } from './view.ts'
 
 export const VIDEO_PLAYER_CONTEXT = 'video-player'
+export const TOGGLE_VIDEO_NOTES_VIEW_ACTION_ID = 'video.toggle_notes_view'
 
 export interface VideoPlayerShortcutDependencies extends BaseShortcutDependencies {
   block: Block
@@ -81,7 +83,7 @@ const insertIntoEditor = (editorView: EditorView, text: string): void => {
 
 const appendToBlock = async (block: Block, text: string): Promise<void> => {
   const data = block.peek() ?? await block.load()
-  if (!data) return
+  if (!data || hasSourceContent(data)) return
 
   const separator = data.content.trim().length > 0 ? ' ' : ''
   await block.setContent(`${data.content}${separator}${text.trim()}`)
@@ -113,6 +115,7 @@ const insertVideoTimestamp: ActionConfig = {
     if (currentTime === undefined) return
 
     const timestamp = `${formatVideoTimestamp(currentTime)} `
+    // Into source too: it lands at the caret the viewer placed, as typing it would.
     if (deps.editorView) {
       insertIntoEditor(deps.editorView, timestamp)
       return
@@ -134,7 +137,7 @@ const insertVideoTimestamp: ActionConfig = {
 }
 
 const toggleVideoNotesView: ActionConfig = {
-  id: 'video.toggle_notes_view',
+  id: TOGGLE_VIDEO_NOTES_VIEW_ACTION_ID,
   description: 'Toggle video notes view',
   context: VIDEO_PLAYER_CONTEXT,
   handler: async (deps) => {
@@ -151,7 +154,7 @@ const toggleVideoNotesView: ActionConfig = {
     await enterVideoNotesView(deps.videoBlock, panelBlock)
   },
   defaultBinding: {
-    keys: '$mod+Shift+n',
+    keys: 'Alt+Shift+n',
     eventOptions: {
       preventDefault: true,
     },

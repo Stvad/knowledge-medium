@@ -2,6 +2,9 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
+import { outlineSurfaceOf } from '@/data/outlineSurface.js'
+import { childrenViewFacet, surfaceOwnerFacet, type DrawnChild } from '@/data/childrenView.js'
+import { HandleStore, LoaderHandle } from '@/data/internals/handleStore.js'
 import { Repo } from '@/data/repo.js'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb.js'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -22,14 +25,20 @@ import {
 } from '@/shortcuts/types.js'
 import { extendSelectionDown } from '@/shortcuts/blockActions.js'
 import { EXTEND_BLOCK_SELECTION_ACTION_ID } from '@/extensions/blockSelectionAction.js'
-import { getSpatialNavigationDispatchDecorators } from '@/plugins/spatial-navigation/actions.js'
+import {
+  getSpatialNavigationActions,
+  moveVertical,
+  getSpatialNavigationDispatchDecorators,
+} from '@/plugins/spatial-navigation/actions.js'
 import {
   resolveSpatialNavExclusions,
   spatialNavExclusionsFacet,
 } from '@/plugins/spatial-navigation/exclusionsFacet.js'
-import { DEFAULT_NON_NAVIGABLE_SURFACES } from '@/plugins/spatial-navigation/walker.js'
+import { __resetSpatialNavigationForTesting, DEFAULT_NON_NAVIGABLE_SURFACES, findRecoveryAnchor, rememberInstancePosition } from '@/plugins/spatial-navigation/walker.js'
 import { resolveFacetRuntimeSync } from '@/facets/facet.js'
 import { kernelDataExtension } from '@/data/kernelDataExtension.js'
+import { waitFor } from '@/test/waitFor'
+import { PANEL_LANE_ATTRIBUTE } from '@/utils/panelLanes.js'
 
 const WS = 'ws-1'
 const USER: User = {id: 'user-1'}
@@ -164,6 +173,34 @@ const buildPanelDom = (instances: NavInstance[]): void => {
   document.body.appendChild(panel)
 }
 
+const FOREIGN_SCOPE = 'surface.test:foreign'
+const NOTES_SCOPE = 'surface.test:notes'
+
+const declareForeignMembers = async (withNote = false) => {
+  const outer = outlineSurfaceOf({scopeRootId: 'top', renderScopeId: 'panel:outline'})!
+  const store = new HandleStore({gcTimeMs: 0})
+  const key = 'test.foreign-members'
+  const children = store.getOrCreate(key, () => new LoaderHandle<DrawnChild[]>({
+    store, key, loader: async () => [{kind: 'nested-surface', renderScopeId: FOREIGN_SCOPE, members: ['X', 'Q']}],
+  }))
+  const notes = store.getOrCreate(NOTES_SCOPE, () => new LoaderHandle<DrawnChild[]>({
+    store, key: NOTES_SCOPE,
+    loader: async () => [{kind: 'nested-surface', renderScopeId: NOTES_SCOPE, scopeRootId: 'X', members: ['note']}],
+  }))
+  env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+    kernelDataExtension,
+    childrenViewFacet.of(({parent}) => parent.id === 'B' ? {id: key, read: () => children} : null),
+    childrenViewFacet.of(({parent}) => withNote && parent.id === 'X' ? {id: NOTES_SCOPE, read: () => notes} : null),
+    surfaceOwnerFacet.of(({renderScopeId}) => renderScopeId === FOREIGN_SCOPE ? {blockId: 'B', surface: outer} : null),
+    surfaceOwnerFacet.of(({renderScopeId}) => withNote && renderScopeId === NOTES_SCOPE
+      ? {blockId: 'X', surface: {...outer, scopeRootId: 'X', renderScopeId: FOREIGN_SCOPE}} : null),
+  ]))
+  await env.repo.tx(async tx => {
+    await tx.create({id: 'Q', workspaceId: WS, parentId: null, orderKey: 'f0', content: 'Q'})
+    if (withNote) await tx.create({id: 'note', workspaceId: WS, parentId: 'X', orderKey: 'a0', content: 'note'})
+  }, {scope: ChangeScope.UiState})
+}
+
 /** Two panels stacked in one layout column, so `verticalNeighbor` can fall
  *  through from the end of the upper panel's MOUNTED rows into the lower one. */
 const buildStackedColumnDom = (upper: NavInstance[], lower: NavInstance[]): void => {
@@ -257,7 +294,7 @@ const pressExtendSelectionDown = async (
     context: ActionContextTypes.NORMAL_MODE,
     handler: async baseDeps => {
       structuralExtend()
-      await extendSelectionDown(baseDeps.uiStateBlock, env.repo, baseDeps.scopeRootId)
+      await extendSelectionDown(baseDeps.uiStateBlock, env.repo, outlineSurfaceOf(baseDeps))
     },
   })
   await action.handler(deps, {} as ActionTrigger)
@@ -276,7 +313,7 @@ const pressMultiSelectExtendDown = async (
     context: ActionContextTypes.MULTI_SELECT_MODE,
     handler: async baseDeps => {
       structuralExtend()
-      await extendSelectionDown(baseDeps.uiStateBlock, env.repo, baseDeps.scopeRootId)
+      await extendSelectionDown(baseDeps.uiStateBlock, env.repo, outlineSurfaceOf(baseDeps))
     },
   })
   await action.handler(deps, {} as ActionTrigger)
@@ -309,10 +346,32 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  __resetSpatialNavigationForTesting()
   document.body.innerHTML = ''
 })
 
 describe('spatial navigation selection actions', () => {
+  it('stops keyboard extension at a query member on another page in the same render scope', async () => {
+    await declareForeignMembers()
+    buildPanelDom([{blockId: 'B', renderScopeId: 'panel:outline', nested: [
+      {blockId: 'X', renderScopeId: FOREIGN_SCOPE},
+      {blockId: 'Q', renderScopeId: FOREIGN_SCOPE},
+    ]}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'X', {renderScopeId: FOREIGN_SCOPE})
+    await panel.set(selectionStateProp, {anchorBlockId: 'X', selectedBlockIds: ['X']})
+
+    const {structuralExtend} = await pressExtendSelectionDown({
+      block: env.repo.block('X'),
+      uiStateBlock: panel,
+      renderScopeId: FOREIGN_SCOPE,
+    })
+
+    expect(structuralExtend).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['X'])
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'X', renderScopeId: FOREIGN_SCOPE})
+  })
+
   it('extends normal-mode selection through DOM order instead of structural order', async () => {
     buildPanelDom([
       {blockId: 'A', renderScopeId: 'panel:outline'},
@@ -339,6 +398,56 @@ describe('spatial navigation selection actions', () => {
       blockId: 'X',
       renderScopeId: 'panel:backlink',
     })
+  })
+
+  it.each(['up', 'down'] as const)('steps %s across an isolated surface to a mounted row in another scope', async direction => {
+    await declareForeignMembers()
+    const plain = {blockId: 'B', renderScopeId: 'panel:outline'}
+    const embedded = {blockId: 'C', renderScopeId: 'panel:embed'}
+    buildPanelDom([
+      {...plain, nested: [{blockId: 'X', renderScopeId: FOREIGN_SCOPE}]},
+      embedded,
+    ])
+    const panel = env.repo.block('panel')
+    const [from, to] = direction === 'down' ? [plain, embedded] : [embedded, plain]
+    await focusBlock(panel, from.blockId, {renderScopeId: from.renderScopeId})
+    await panel.set(selectionStateProp, {selectedBlockIds: [from.blockId], anchorBlockId: from.blockId})
+    const action = decorateAction({
+      id: `multi_select.extend_selection_${direction}`,
+      description: 'Extend selection',
+      context: ActionContextTypes.MULTI_SELECT_MODE,
+      handler: () => { throw new Error('Spatial range fell through to the structural base') },
+    })
+
+    await action.handler({
+      uiStateBlock: panel, selectedBlocks: [env.repo.block(from.blockId)], anchorBlock: env.repo.block(from.blockId),
+    }, {} as ActionTrigger)
+
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual(to)
+    expect(panel.peekProperty(selectionStateProp)).toEqual({anchorBlockId: from.blockId, selectedBlockIds: ['B', 'C']})
+  })
+
+  it('extends past a nested surface to the next row of the same scope', async () => {
+    buildPanelDom([
+      {
+        blockId: 'P',
+        renderScopeId: 'panel:outline',
+        nested: [{blockId: 'X', renderScopeId: 'panel:backlink:X'}],
+      },
+      {blockId: 'B', renderScopeId: 'panel:outline'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'P', {renderScopeId: 'panel:outline'})
+    await panel.set(selectionStateProp, {selectedBlockIds: ['P'], anchorBlockId: 'P'})
+
+    await pressExtendSelectionDown({
+      block: env.repo.block('P'),
+      uiStateBlock: panel,
+      renderScopeId: 'panel:outline',
+    })
+
+    expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['P', 'B'])
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'B', renderScopeId: 'panel:outline'})
   })
 
   it('Roam-style first press selects only the focused block, not its neighbour', async () => {
@@ -417,6 +526,173 @@ describe('spatial navigation selection actions', () => {
 })
 
 describe('spatial navigation shift-click selection', () => {
+  it.each(['Shift+j', 'Shift-click'])('%s includes an owned member in the same outline range', async gesture => {
+    const scope = 'panel:outline'
+    const shared = 'surface.test:shared'
+    const outer = outlineSurfaceOf({scopeRootId: 'top', renderScopeId: scope})!
+    const store = new HandleStore({gcTimeMs: 0})
+    await env.repo.tx(async tx => {
+      await tx.create({id: 'embed-only', workspaceId: WS, parentId: null, orderKey: 'f0'})
+    }, {scope: ChangeScope.BlockDefault})
+    const key = 'test.shared-members'
+    const children = store.getOrCreate(key, () => new LoaderHandle<DrawnChild[]>({store, key, loader: async () =>
+      ['A', {kind: 'nested-surface', renderScopeId: shared, scopeRootId: 'top', members: ['X', 'B']}, 'C'],
+    }))
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      childrenViewFacet.of(({parent}) => parent.id === 'top' ? {id: key, read: () => children} : null),
+      surfaceOwnerFacet.of(({renderScopeId}) => renderScopeId === shared ? {blockId: 'top', surface: outer} : null),
+    ]))
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: scope},
+      {blockId: 'embed-only', renderScopeId: 'embed:other'},
+      {blockId: 'X', renderScopeId: shared},
+      {blockId: 'B', renderScopeId: shared},
+      {blockId: 'C', renderScopeId: scope},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: scope})
+    await panel.set(selectionStateProp, {selectedBlockIds: ['A'], anchorBlockId: 'A'})
+    if (gesture === 'Shift+j') {
+      await pressExtendSelectionDown({block: env.repo.block('A'), uiStateBlock: panel, renderScopeId: scope})
+      expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'B', renderScopeId: shared})
+      expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['A', 'B'])
+    } else {
+      await shiftClick({block: env.repo.block('C'), uiStateBlock: panel, targetElement: blockNavItem('C')})
+      expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['A', 'B', 'C'])
+    }
+  })
+
+  it.each([
+    { name: 'the focused occurrence', cursorId: 'X', anchorId: 'A' },
+    { name: 'the saved anchor occurrence', cursorId: 'A', anchorId: 'X' },
+  ])('refuses when $name belongs to a different foreign member', async ({cursorId, anchorId}) => {
+    await declareForeignMembers()
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'C', renderScopeId: 'panel:outline'},
+      {blockId: 'X', renderScopeId: FOREIGN_SCOPE},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, cursorId, {renderScopeId: cursorId === 'X' ? FOREIGN_SCOPE : 'panel:outline'})
+    await panel.set(selectionStateProp, {selectedBlockIds: [anchorId], anchorBlockId: anchorId})
+    await shiftClick({block: env.repo.block('C'), uiStateBlock: panel, targetElement: blockNavItem('C')})
+    expect(panel.peekProperty(selectionStateProp)).toEqual({selectedBlockIds: [anchorId], anchorBlockId: anchorId})
+  })
+
+  it('extends within one foreign member when the note renders in its own scope', async () => {
+    await declareForeignMembers(true)
+    const noteScope = 'embed:foreign-note'
+    buildPanelDom([{blockId: 'B', renderScopeId: 'panel:outline', nested: [
+      {blockId: 'X', renderScopeId: FOREIGN_SCOPE, nested: [{blockId: 'note', renderScopeId: noteScope}]},
+    ]}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'X', {renderScopeId: FOREIGN_SCOPE})
+
+    await shiftClick({block: env.repo.block('note'), uiStateBlock: panel, targetElement: blockNavItem('note')})
+
+    expect(panel.peekProperty(selectionStateProp)).toEqual({anchorBlockId: 'X', selectedBlockIds: ['X']})
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'note', renderScopeId: noteScope})
+  })
+
+  it('stops a range from a foreign member into a different page embedded beneath it', async () => {
+    await declareForeignMembers()
+    const embedScope = 'embed:foreign-other-page'
+    buildPanelDom([{blockId: 'B', renderScopeId: 'panel:outline', nested: [
+      {blockId: 'X', renderScopeId: FOREIGN_SCOPE, nested: [{blockId: 'Q', renderScopeId: embedScope}]},
+    ]}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'X', {renderScopeId: FOREIGN_SCOPE})
+
+    const {structuralSelect} = await shiftClick({
+      block: env.repo.block('Q'), uiStateBlock: panel, targetElement: blockNavItem('Q'),
+    })
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toBeUndefined()
+  })
+
+  it('passes over an unrelated embedded page inside an isolated member', async () => {
+    await declareForeignMembers(true)
+    await env.repo.tx(async tx => {
+      await tx.create({id: 'embedded', workspaceId: WS, parentId: null, orderKey: 'g0', content: 'Nested page'})
+      await tx.create({id: 'other-page', workspaceId: WS, parentId: null, orderKey: 'h0'})
+      await tx.create({id: 'embedded-note', workspaceId: WS, parentId: 'embedded', orderKey: 'a0', content: 'Nested note'})
+    }, {scope: ChangeScope.UiState})
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'B', renderScopeId: 'panel:outline', nested: [
+        {blockId: 'X', renderScopeId: FOREIGN_SCOPE, nested: [
+          {blockId: 'note', renderScopeId: NOTES_SCOPE, nested: [
+            {blockId: 'embedded', renderScopeId: 'panel:embedded', nested: [{blockId: 'embedded-note', renderScopeId: 'panel:embedded'}]},
+            {blockId: 'other-page', renderScopeId: 'embed:other'},
+          ]},
+        ]},
+      ]},
+      {blockId: 'C', renderScopeId: 'panel:other'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'note', {renderScopeId: NOTES_SCOPE})
+    await shiftClick({block: env.repo.block('embedded'), uiStateBlock: panel, targetElement: blockNavItem('embedded')})
+    expect(panel.peekProperty(selectionStateProp)).toBeUndefined()
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+    await shiftClick({block: env.repo.block('embedded'), uiStateBlock: panel, targetElement: blockNavItem('embedded')})
+    expect(panel.peekProperty(selectionStateProp)).toBeUndefined()
+    await shiftClick({block: env.repo.block('C'), uiStateBlock: panel, targetElement: blockNavItem('C')})
+    expect(panel.peekProperty(selectionStateProp)).toEqual({anchorBlockId: 'A', selectedBlockIds: ['A', 'B', 'C']})
+
+    await panel.set(selectionStateProp, undefined)
+    await focusBlock(panel, 'embedded', {renderScopeId: 'panel:embedded'})
+    await shiftClick({block: env.repo.block('other-page'), uiStateBlock: panel, targetElement: blockNavItem('other-page')})
+    expect(panel.peekProperty(selectionStateProp)).toBeUndefined()
+    await shiftClick({block: env.repo.block('embedded-note'), uiStateBlock: panel, targetElement: blockNavItem('embedded-note')})
+    expect(panel.peekProperty(selectionStateProp)).toEqual({anchorBlockId: 'embedded', selectedBlockIds: ['embedded']})
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'embedded-note', renderScopeId: 'panel:embedded'})
+  })
+
+  it('consumes a range whose target is a foreign query member', async () => {
+    await declareForeignMembers()
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'B', renderScopeId: 'panel:outline', nested: [{blockId: 'X', renderScopeId: FOREIGN_SCOPE}]},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+
+    const {structuralSelect} = await shiftClick({
+      block: env.repo.block('X'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('X'),
+    })
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toBeUndefined()
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'A', renderScopeId: 'panel:outline'})
+  })
+
+  it.each([
+    {blockId: 'X', renderScopeId: FOREIGN_SCOPE},
+    {deferredBlockId: 'Q', deferredScopeId: FOREIGN_SCOPE},
+  ])('passes over a foreign query member (%j) with both endpoints outside it', async member => {
+    await declareForeignMembers()
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'B', renderScopeId: 'panel:outline', nested: [member]},
+      {blockId: 'C', renderScopeId: 'panel:embed'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+
+    const {structuralSelect} = await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+    })
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toEqual({anchorBlockId: 'A', selectedBlockIds: ['A', 'B', 'C']})
+  })
+
   const blockNavItem = (blockId: string): HTMLElement => {
     const el = document.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`)
     if (!el) throw new Error(`missing nav item ${blockId}`)
@@ -426,10 +702,9 @@ describe('spatial navigation shift-click selection', () => {
   it('selects the visible DOM range from the anchor to the clicked block', async () => {
     // Anchor is the focused A; shift-clicking the backlink result X selects the
     // DOM-order range A..X — across the backlink, not the data tree.
-    buildPanelDom([
-      {blockId: 'A', renderScopeId: 'panel:outline'},
+    buildPanelDom([{blockId: 'A', renderScopeId: 'panel:outline', nested: [
       {blockId: 'X', renderScopeId: 'panel:backlink'},
-    ])
+    ]}])
     const panel = env.repo.block('panel')
     await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
 
@@ -443,6 +718,162 @@ describe('spatial navigation shift-click selection', () => {
     expect(panel.peekProperty(selectionStateProp)).toEqual({
       selectedBlockIds: ['A', 'X'],
       anchorBlockId: 'A',
+    })
+  })
+
+  // A scrollbar drag mounts the rows it lands on and none it passed over, so the
+  // rows between the two ends can still be placeholders when the click lands.
+  it('includes rows still deferred between the anchor and the clicked block', async () => {
+    buildPanelDom([{
+      blockId: 'top',
+      renderScopeId: 'panel:outline',
+      nested: [
+        {blockId: 'A', renderScopeId: 'panel:outline'},
+        {deferredBlockId: 'B', deferredScopeId: 'panel:outline'},
+        {blockId: 'C', renderScopeId: 'panel:outline'},
+      ],
+    }])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+    await panel.set(selectionStateProp, {selectedBlockIds: ['A'], anchorBlockId: 'A'})
+
+    const {structuralSelect} = await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+    })
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toEqual({
+      selectedBlockIds: ['A', 'B', 'C'],
+      anchorBlockId: 'A',
+    })
+  })
+
+  // An expanded section renders other blocks between a row and its own children.
+  // They are not part of a range the user drew within the outline, and a selected
+  // range is what `d` deletes.
+  it('leaves nested surfaces out of a range within one scope', async () => {
+    buildPanelDom([{
+      blockId: 'top',
+      renderScopeId: 'panel:outline',
+      nested: [
+        {
+          blockId: 'P',
+          renderScopeId: 'panel:outline',
+          nested: [
+            {blockId: 'X', renderScopeId: 'panel:backlink:X'},
+            {deferredBlockId: 'Y'},
+            {blockId: 'C', renderScopeId: 'panel:outline'},
+          ],
+        },
+      ],
+    }])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'P', {renderScopeId: 'panel:outline'})
+
+    await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+    })
+
+    const selected = panel.peekProperty(selectionStateProp)?.selectedBlockIds
+    expect(selected).toContain('P')
+    expect(selected).not.toContain('X')
+    expect(selected).not.toContain('Y')
+  })
+
+  // A backlink entry reserves its slot without naming the scope it will mint,
+  // which keeps navigation off it; a range needs only the block.
+  it('includes a deferred row whose slot names no scope', async () => {
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {deferredBlockId: 'X'},
+      {blockId: 'B', renderScopeId: 'panel:backlink:B'},
+    ] as NavInstance[])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+
+    await shiftClick({
+      block: env.repo.block('B'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('B'),
+    })
+
+    expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['A', 'X', 'B'])
+  })
+
+  it('leaves out deferred rows inside an excluded surface, as it does mounted ones', async () => {
+    buildPanelDom([{
+      blockId: 'top',
+      renderScopeId: 'panel:outline',
+      nested: [
+        {blockId: 'A', renderScopeId: 'panel:outline'},
+        {
+          blockId: 'X',
+          renderScopeId: 'panel:crumbs',
+          surface: 'breadcrumb',
+          nested: [{deferredBlockId: 'B1', deferredScopeId: 'panel:crumbs:B1'}],
+        },
+        {blockId: 'C', renderScopeId: 'panel:outline'},
+      ],
+    }])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: 'panel:outline'})
+
+    await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+    })
+
+    expect(panel.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual(['A', 'C'])
+  })
+
+  it('extends from the range origin the gesture carries rather than the focused row', async () => {
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'B', renderScopeId: 'panel:outline'},
+      {blockId: 'C', renderScopeId: 'panel:outline'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'B', {renderScopeId: 'panel:outline'})
+
+    const {structuralSelect} = await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+      rangeOrigin: {blockId: 'A', renderScopeId: 'panel:outline'},
+    })
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toEqual({
+      selectedBlockIds: ['A', 'B', 'C'],
+      anchorBlockId: 'A',
+    })
+  })
+
+  it('lets an active selection anchor win over the range origin', async () => {
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: 'panel:outline'},
+      {blockId: 'B', renderScopeId: 'panel:outline'},
+      {blockId: 'C', renderScopeId: 'panel:outline'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'B', {renderScopeId: 'panel:outline'})
+    await panel.set(selectionStateProp, {selectedBlockIds: ['B'], anchorBlockId: 'B'})
+
+    await shiftClick({
+      block: env.repo.block('C'),
+      uiStateBlock: panel,
+      targetElement: blockNavItem('C'),
+      rangeOrigin: {blockId: 'A', renderScopeId: 'panel:outline'},
+    })
+
+    expect(panel.peekProperty(selectionStateProp)).toEqual({
+      selectedBlockIds: ['B', 'C'],
+      anchorBlockId: 'B',
     })
   })
 
@@ -539,6 +970,90 @@ describe('spatial navigation jump-to-edge actions', () => {
 })
 
 describe('spatial navigation vertical actions', () => {
+  it('Down from an unmounted final grid row takes its drawn exit even when recovery points back', async () => {
+    await declareForeignMembers()
+    buildPanelDom([{blockId: 'B', renderScopeId: 'panel:outline', nested: [
+      {blockId: 'X', renderScopeId: FOREIGN_SCOPE}, {blockId: 'Q', renderScopeId: FOREIGN_SCOPE},
+    ]}])
+    const previous = document.querySelector<HTMLElement>('[data-block-id="X"]')!
+    previous.getBoundingClientRect = () => new DOMRect(20, 20, 100, 40)
+    const last = document.querySelector<HTMLElement>('[data-block-id="Q"]')!
+    rememberInstancePosition('panel', last)
+    last.remove()
+    expect(findRecoveryAnchor('panel', {blockId: 'Q', renderScopeId: FOREIGN_SCOPE})).toBe(previous)
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'Q', {renderScopeId: FOREIGN_SCOPE})
+    await moveVertical({block: env.repo.block('Q'), uiStateBlock: panel, renderScopeId: FOREIGN_SCOPE, scopeRootId: 'Q'},
+      'down', {descend: false, modelFallback: true})
+    await waitFor(() => expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
+      blockId: 'C', renderScopeId: 'panel:outline',
+    }))
+  })
+
+  it('declines a model-only Down at the final block when neither a row nor a destination is mounted', async () => {
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'C', {renderScopeId: 'panel:outline'})
+    expect(await moveVertical({
+      block: env.repo.block('C'), uiStateBlock: panel, scopeRootId: 'top', renderScopeId: 'panel:outline',
+    }, 'down', {modelFallback: true})).toBe(false)
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'C', renderScopeId: 'panel:outline'})
+  })
+
+  it.each([
+    {blockId: 'B1', renderScopeId: FOREIGN_SCOPE},
+    {deferredBlockId: 'B1', deferredScopeId: FOREIGN_SCOPE},
+  ])('skips a stale mounted or reserved row in the model destination scope (%j)', async staleRow => {
+    await declareForeignMembers()
+    buildPanelDom([{blockId: 'B', renderScopeId: 'panel:outline', nested: [
+      staleRow, {blockId: 'X', renderScopeId: FOREIGN_SCOPE},
+    ]}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'B', {renderScopeId: 'panel:outline'})
+    await moveVertical({
+      block: env.repo.block('B'), uiStateBlock: panel, renderScopeId: 'panel:outline', scopeRootId: 'top',
+    }, 'down', {modelFallback: true})
+    await waitFor(() => expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
+      blockId: 'X', renderScopeId: FOREIGN_SCOPE,
+    }))
+  })
+
+  it.each([
+    {blockId: 'B1', renderScopeId: 'embed:current-note'},
+    {deferredBlockId: 'B1', deferredScopeId: 'embed:current-note'},
+  ])('grid-style exit skips a mounted or reserved current subtree entry (%j)', async note => {
+    buildPanelDom([
+      {blockId: 'B', renderScopeId: 'grid', nested: [note]},
+      {blockId: 'X', renderScopeId: 'panel:outline'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'B', {renderScopeId: 'grid'})
+    await moveVertical({
+      block: env.repo.block('B'), uiStateBlock: panel, renderScopeId: 'grid', scopeRootId: 'B',
+    }, 'down', {descend: false, modelFallback: true})
+    await waitFor(() => expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
+      blockId: 'X', renderScopeId: 'panel:outline',
+    }))
+  })
+
+  it('delegates to the outline model when the next model row is excluded from the DOM walk', async () => {
+    const scope = 'panel:outline'
+    const excluded = 'grid-cell'
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([kernelDataExtension, spatialNavExclusionsFacet.of(excluded)]))
+    buildPanelDom([
+      {blockId: 'A', renderScopeId: scope},
+      {blockId: 'B', renderScopeId: scope, surface: excluded},
+      {blockId: 'C', renderScopeId: scope},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: scope})
+
+    const {modelWalk} = await pressNavigationKey('move_down', {
+      block: env.repo.block('A'), uiStateBlock: panel, renderScopeId: scope, scopeRootId: 'top',
+    })
+
+    expect(modelWalk).toHaveBeenCalledOnce()
+  })
+
   it('does not fall through when the focused rendered location is missing and has no safe recovery anchor', async () => {
     buildPanelDom([{blockId: 'A', renderScopeId: 'panel:outline'}])
     const panel = env.repo.block('panel')
@@ -757,7 +1272,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'embed:A:X',
@@ -769,7 +1284,10 @@ describe('spatial navigation vertical actions', () => {
   // a whole subtree tall, which puts the row after it far outside the overscan.
   // The deferred row still HOLDS ITS PLACE in the document, which is all the
   // decision needs.
-  it('steps into a nested surface even when the model row after it has not mounted', async () => {
+  it.each([
+    {blockId: 'X', renderScopeId: 'embed:A:X', surface: 'embedded'},
+    {deferredBlockId: 'X', deferredScopeId: 'embed:A:X'},
+  ])('steps onto a mounted or reserved nested row before the model slot (%j)', async nestedRow => {
     buildPanelDom([{
       blockId: 'top',
       renderScopeId: 'panel:outline',
@@ -779,7 +1297,7 @@ describe('spatial navigation vertical actions', () => {
           blockId: 'A',
           renderScopeId: 'panel:outline',
           surface: 'outline',
-          nested: [{blockId: 'X', renderScopeId: 'embed:A:X', surface: 'embedded'}],
+          nested: [nestedRow],
         },
         // 'B' follows 'A' in the model; its row is still a placeholder.
         {deferredBlockId: 'B', deferredScopeId: 'panel:outline'},
@@ -796,7 +1314,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'embed:A:X',
@@ -874,7 +1392,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'embed:B:X',
@@ -1114,7 +1632,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'B1',
         renderScopeId: 'panel:outline',
@@ -1153,7 +1671,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'B1',
         renderScopeId: 'panel:outline',
@@ -1259,7 +1777,7 @@ describe('spatial navigation vertical actions', () => {
 
     expect(modelWalk).not.toHaveBeenCalled()
     // The mounted row after the embed, not the collapsed child inside it.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'C',
         renderScopeId: 'panel:outline',
@@ -1301,7 +1819,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'C',
         renderScopeId: 'panel:outline',
@@ -1424,7 +1942,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'backlink:B',
@@ -1455,7 +1973,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'embed:A:X',
@@ -1507,7 +2025,7 @@ describe('spatial navigation vertical actions', () => {
     expect(modelWalk).not.toHaveBeenCalled()
     // NOT the backlink: it was the neighbour before 'B' mounted, and taking it
     // would jump the row that had just appeared in between.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'B',
         renderScopeId: 'panel:outline',
@@ -1570,7 +2088,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'B',
         renderScopeId: 'panel:outline',
@@ -1624,7 +2142,7 @@ describe('spatial navigation vertical actions', () => {
     })
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'panel:backlink',
@@ -1652,12 +2170,131 @@ describe('spatial navigation vertical actions', () => {
     // sibling test can actually be false.)
 
     expect(modelWalk).not.toHaveBeenCalled()
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(env.repo.block('panel-below').peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'X',
         renderScopeId: 'below:outline',
       })
     })
+  })
+})
+
+describe('spatial navigation across a lane beside the panel content', () => {
+  const placeAt = (el: HTMLElement, top: number, left: number, right: number): void => {
+    el.getBoundingClientRect = () =>
+      ({top, bottom: top + 30, left, right, width: right - left, height: 30, x: left, y: top, toJSON: () => ({})}) as DOMRect
+  }
+  const OUTLINE = 'panel:outline'
+  const CARD = 'panel:margin:thread'
+
+  /** The panel's outline (A, C) and a lane right of it, after it in document
+   *  order as a panel mount is, holding `laneRows` level with C; then a panel in
+   *  the next layout column. */
+  const buildLaneLayout = (laneRows: readonly NavChild[]): void => {
+    const columns = [document.createElement('div'), document.createElement('div')]
+    columns.forEach((column, i) => { column.dataset.layoutColumnId = `col-${i}` })
+    const panelEl = document.createElement('div')
+    panelEl.dataset.panelId = 'panel'
+    appendInstances(panelEl, [
+      {blockId: 'A', renderScopeId: OUTLINE, surface: 'outline'},
+      {blockId: 'C', renderScopeId: OUTLINE, surface: 'outline'},
+    ])
+    const lane = document.createElement('div')
+    lane.setAttribute(PANEL_LANE_ATTRIBUTE, 'margin')
+    appendInstances(lane, laneRows)
+    panelEl.appendChild(lane)
+    columns[0].appendChild(panelEl)
+    const right = document.createElement('div')
+    right.dataset.panelId = 'panel-below'
+    appendInstances(right, [{blockId: 'X', renderScopeId: 'below:outline', surface: 'outline'}])
+    columns[1].appendChild(right)
+    document.body.append(...columns)
+    const rows = panelEl.querySelectorAll<HTMLElement>('[data-block-nav-item]')
+    rows.forEach((row, i) => placeAt(row, i < 2 ? 100 * i : 100 + 40 * (i - 2), i < 2 ? 0 : 640, i < 2 ? 600 : 900))
+    lane.getBoundingClientRect = () =>
+      ({top: 0, bottom: 700, left: 640, right: 900, width: 260, height: 700, x: 640, y: 0, toJSON: () => ({})}) as DOMRect
+  }
+
+  const pressHorizontal = async (id: 'move_left' | 'move_right', deps: BlockShortcutDependencies) => {
+    const action = getSpatialNavigationActions().find(candidate => candidate.id === id)!
+    await action.handler(deps, {} as ActionTrigger)
+  }
+
+  beforeEach(async () => { await seedPanelBelow(env.repo) })
+
+  it('moves right onto the lane row level with it, and left back', async () => {
+    buildLaneLayout([{blockId: 'B1', renderScopeId: CARD, surface: 'nested'}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'C', {renderScopeId: OUTLINE})
+
+    await pressHorizontal('move_right', {block: env.repo.block('C'), uiStateBlock: panel, renderScopeId: OUTLINE})
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'B1', renderScopeId: CARD})
+
+    await pressHorizontal('move_left', {block: env.repo.block('B1'), uiStateBlock: panel, renderScopeId: CARD})
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'C', renderScopeId: OUTLINE})
+  })
+
+  it('leaves for the next column from the lane, where nothing lies further right', async () => {
+    buildLaneLayout([{blockId: 'B1', renderScopeId: CARD, surface: 'nested'}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'B1', {renderScopeId: CARD})
+
+    await pressHorizontal('move_right', {block: env.repo.block('B1'), uiStateBlock: panel, renderScopeId: CARD})
+
+    await waitFor(() => {
+      expect(env.repo.block('panel-below').peekProperty(focusedBlockLocationProp)).toEqual({
+        blockId: 'X',
+        renderScopeId: 'below:outline',
+      })
+    })
+  })
+
+  it('jumps to the last row of the lane focus is in', async () => {
+    buildLaneLayout([
+      {blockId: 'B', renderScopeId: CARD, surface: 'nested'},
+      {blockId: 'B1', renderScopeId: CARD, surface: 'nested'},
+    ])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: OUTLINE})
+
+    await pressNavigationKey('jump_to_last_visible_block', {
+      block: env.repo.block('A'), uiStateBlock: panel, renderScopeId: OUTLINE, scopeRootId: 'top',
+    })
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'C', renderScopeId: OUTLINE})
+
+    await focusBlock(panel, 'B', {renderScopeId: CARD})
+    await pressNavigationKey('jump_to_last_visible_block', {
+      block: env.repo.block('B'), uiStateBlock: panel, renderScopeId: CARD, scopeRootId: 'B',
+    })
+    expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({blockId: 'B1', renderScopeId: CARD})
+  })
+
+  it('starts a new selection at a row shift-clicked in the other lane', async () => {
+    buildLaneLayout([{blockId: 'B1', renderScopeId: CARD, surface: 'nested'}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'A', {renderScopeId: OUTLINE})
+    const target = document.querySelector<HTMLElement>(`[data-block-id="B1"]`)!
+
+    const {structuralSelect} = await shiftClick({block: env.repo.block('B1'), uiStateBlock: panel, targetElement: target})
+
+    expect(structuralSelect).not.toHaveBeenCalled()
+    expect(panel.peekProperty(selectionStateProp)).toEqual({selectedBlockIds: ['B1'], anchorBlockId: 'B1'})
+  })
+
+  it('stops at the end of the outline rather than stepping onto a row reserved in the lane', async () => {
+    // 'C' is the last child of 'top', so the scope edge asks the rendered order.
+    buildLaneLayout([{deferredBlockId: 'B1', deferredScopeId: CARD}])
+    const panel = env.repo.block('panel')
+    await focusBlock(panel, 'C', {renderScopeId: OUTLINE})
+    const focusWrites = vi.spyOn(panel.repo, 'tx')
+
+    const {modelWalk} = await pressNavigationKey('move_down', {
+      block: env.repo.block('C'), uiStateBlock: panel, renderScopeId: OUTLINE, scopeRootId: 'top',
+    })
+
+    // A step onto the reserved row is a focus write the handler doesn't await.
+    expect(focusWrites).not.toHaveBeenCalled()
+    expect(modelWalk).not.toHaveBeenCalled()
   })
 })
 
@@ -1701,7 +2338,7 @@ describe('spatial navigation exclusion facet — real consumer path', () => {
     // not just a direct walker call. The same-panel step writes via a
     // fire-and-forget `void focusBlock(...)` (actions.ts), so poll rather
     // than assert immediately after `action.handler` resolves.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(panel.peekProperty(focusedBlockLocationProp)).toEqual({
         blockId: 'B',
         renderScopeId: 'panel:outline',

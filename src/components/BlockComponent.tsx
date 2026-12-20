@@ -1,12 +1,13 @@
 import { Block } from '../data/block'
 import { useRenderer } from '../hooks/useRendererRegistry.tsx'
 import { useBlockContext } from '@/context/block.js'
+import { PropertyRowListingContext } from '@/context/propertyDisplay.js'
 import { useRepo } from '@/context/repo.js'
 import { Suspense } from 'react'
 import { BlockLoadingPlaceholder } from '@/components/BlockLoadingPlaceholder.js'
 import { FallbackComponent } from '@/components/util/error.js'
 import { ErrorBoundary } from 'react-error-boundary'
-import { useChildIds } from '@/hooks/block.js'
+import { useRetainedFieldRows } from '@/hooks/useRetainedFieldRows.js'
 import { LazyBlockComponent } from './LazyBlockComponent.tsx'
 
 interface BlockComponentProps {
@@ -56,15 +57,17 @@ export const BlockChildren = ({block}: { block: Block }) => {
   // thousands of them — the per-block subscription fan-out the spatial-nav
   // shell decorator documents as the pitfall to avoid. Children render in this
   // context, so its scope is the one they will have.
-  const {renderScopeId} = useBlockContext()
+  const {renderScopeId, eagerChildrenScope} = useBlockContext()
+  const Child = renderScopeId !== undefined && renderScopeId === eagerChildrenScope ? BlockComponent : LazyBlockComponent
+  const {childIds, hasUnlistedChild, mode} = useRetainedFieldRows(block, renderScopeId)
 
-  return <>
-    {useChildIds(block).map((childId) => (
-      <LazyBlockComponent
+  return <PropertyRowListingContext value={mode !== 'none' || hasUnlistedChild ? block.id : null}>
+    {childIds.map((childId) => (
+      <Child
         key={childId}
         blockId={childId}
         renderScopeId={renderScopeId}
       />
     ))}
-  </>
+  </PropertyRowListingContext>
 }

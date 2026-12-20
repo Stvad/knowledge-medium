@@ -4,6 +4,7 @@
  */
 
 import { defineFacet, keyedMapFacet } from '@/facets/facet'
+import { editTimeSql } from '@/data/blockSchema'
 import type { ResolvedPropertySchema } from '@/data/api/propertySchema'
 import type {
   AnyMutator,
@@ -15,13 +16,23 @@ import type {
   AnyValuePresetCore,
   AnyValuePresetPresentation,
   BlockData,
+  BlockReference,
+  Dependency,
+  WhereValue,
   Tx,
 } from '@/data/api'
-import type {ProjectedPropertyDefinition} from '@/data/propertyDefinitionRegistry'
+import {
+  combineProjectedPropertyDefinitions,
+  type ProjectedPropertyDefinition,
+} from '@/data/propertyDefinitionRegistry'
 import type {ProjectedTypeDefinition} from '@/data/typeDefinitionRegistry'
 import type { AnyDefinitionBlockProjector } from './projectorRuntime.ts'
-import type { InvalidationRule } from './invalidation.ts'
+import { TYPED_BLOCKS_TIMESTAMP_CHANNEL, typedBlocksTimestampKey, type InvalidationRule } from './invalidation.ts'
+import type { KernelPageSpec } from './kernelPage.ts'
 import type { Repo } from './repo.ts'
+import type { BlockSearchFilter } from './searchFilter.ts'
+
+export { isActiveSearchFilter, matchesTypeFilter, type BlockSearchFilter } from './searchFilter.ts'
 import {isPropertySeedDeclaration} from './propertySeeds.ts'
 import {isTypeSeedDeclaration, type TypeSeedDeclaration} from './typeSeeds.ts'
 
@@ -38,8 +49,8 @@ export interface LocalSchemaBackfill {
 /** One table a contribution owns that the ANALYZE paths have to reach.
  *
  *  Both pieces, because the two paths need different things and asking for them
- *  separately is what lets them drift apart. The one-shot exact-stats repair
- *  wants a NAME, to `ANALYZE` it. The arming probes want SQL, and a name cannot
+ *  separately is what lets them drift apart. `runAnalyzeInstalledTables` wants a
+ *  NAME, to `ANALYZE` it. The arming probes want SQL, and a name cannot
  *  be turned into one: measured on the shipped wa-sqlite build against
  *  degenerate stats, every generic name-only shape (`SELECT 1 FROM t`,
  *  `… LIMIT 1`, a covering scan, `WHERE rowid = 0`, `ORDER BY <indexed col>`)
@@ -62,10 +73,9 @@ export interface LocalSchemaContribution {
   triggerNames?: readonly string[]
   backfills?: readonly LocalSchemaBackfill[]
   /** Tables this contribution owns that core's ANALYZE paths must reach, so
-   *  core never has to name a plugin's table. Consumed by
-   *  `resolveAnalyzeArmingProbes` (`src/data/localSchema.ts`), and by the
-   *  one-shot exact-stats repair's table list — deliberately the same set, so
-   *  it is declared once here rather than twice in core. */
+   *  core never has to name a plugin's table. Read through
+   *  `resolveAnalyzeTables` (`src/data/localSchema.ts`): the probes arm the
+   *  staleness check, the names are what `runAnalyzeInstalledTables` analyzes. */
   analyzeTables?: readonly LocalSchemaAnalyzeTable[]
 }
 
@@ -152,10 +162,16 @@ export interface BackfillCompletionClaim {
     backfillId: string,
     opts?: {reclaimCompleted?: boolean},
   ): Promise<ClaimAttempt>
+  /** Read the live claim through the writing transaction so a sync drain
+   *  cannot replace it between this check and the guarded batch. Never creates,
+   *  restores, or reclaims a missing or completed claim. */
+  stillOwned(tx: Pick<Tx, 'get'>, workspaceId: string, backfillId: string): Promise<boolean>
   /** The claimed run finished. Record completion where every device sees it. */
   markComplete(workspaceId: string, backfillId: string): Promise<void>
   /** The claimed run aborted without finishing (a transient precondition, a
-   *  thrown backfill). Give the claim back, or the pass never runs again. */
+   *  thrown backfill). Give the claim back, or the pass never runs again — and
+   *  a claim taken over a COMPLETED one back to that completion, so a failed
+   *  re-run does not erase the record that an earlier run finished. */
   releaseClaim(workspaceId: string, backfillId: string): Promise<void>
 }
 
@@ -201,6 +217,17 @@ export interface WorkspaceBackfill {
 }
 
 export interface WorkspaceBackfillContext {
+  /** Sync activity this run waited for or saw. A scan spanning a change in
+   *  this count must revisit its candidates before declaring convergence. */
+  readonly syncWaitCount: number
+  /** Ask the full view-gap check — downloads in flight included — and throw
+   *  why the view is incomplete. An `operator` pass waits for it to clear; a
+   *  `workspace-open` pass is refused at once. An `operator` batch checks only
+   *  rows already on this device, so a pass that re-reads from the top asks
+   *  here first. It does not wait for this device's own upload queue: until
+   *  their checkpoint arrives, queued uploads read as settled, and the sweep
+   *  that sees them land counts it through `syncWaitCount`. */
+  awaitCaughtUp: () => Promise<void>
   /** The single workspace this run is scoped to. Every read and write MUST be
    *  filtered to it — a backfill never touches another workspace (that was the
    *  cross-workspace cold-start hazard the original raw backfill had). */
@@ -267,6 +294,63 @@ export const mutatorsFacet = keyedMapFacet<AnyMutator>('data.mutators', m => m.n
 
 export const queriesFacet = keyedMapFacet<AnyQuery>('data.queries', q => q.name)
 
+type QueryableFieldDependency = (workspaceId: string) => Dependency
+
+/** A trusted plugin SQL expression over one block. Return SQL NULL for a missing or malformed value. */
+export interface QueryableField {
+  name: string
+  /** Parentheses group expressions. Plugins already have full SQL access through queriesFacet. */
+  value: (alias: string) => {sql: string; params: readonly unknown[]}
+  encode: (operand: unknown) => WhereValue
+  /** A positive predicate on this field may bound an ancestor walk. */
+  bounding?: boolean
+  dependencies: readonly [QueryableFieldDependency, ...QueryableFieldDependency[]]
+}
+
+const isQueryableField = (value: unknown): value is QueryableField =>
+  isRecord(value) && typeof value.name === 'string' && !!value.name.trim() &&
+  typeof value.value === 'function' && typeof value.encode === 'function' &&
+  (value.bounding === undefined || typeof value.bounding === 'boolean') &&
+  Array.isArray(value.dependencies) && value.dependencies.length > 0 &&
+  [...value.dependencies].every(dependency => typeof dependency === 'function')
+
+const queryableFieldsByName = keyedMapFacet<QueryableField>('data.queryable-fields', field => field.name)
+
+export const queryableFieldsFacet = defineFacet({
+  id: queryableFieldsByName.id,
+  empty: queryableFieldsByName.empty,
+  validate: isQueryableField,
+  // Runtime buckets reach the combiner without the static contribution check.
+  combine: (fields, context) => queryableFieldsByName.combine(fields.filter(isQueryableField), context),
+})
+
+const timestampOperand = (field: string, operand: unknown): number => {
+  if (typeof operand === 'number' && Number.isFinite(operand)) return operand
+  if (operand instanceof Date && Number.isFinite(operand.getTime())) return operand.getTime()
+  if (typeof operand === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(operand)) {
+      throw new TypeError(`Date-only timestamp operand for ${field}: supply an instant`)
+    }
+    const date = new Date(operand)
+    // Date normalizes some invalid dates. Require the original spelling to round-trip.
+    if (Number.isFinite(date.getTime()) && date.toISOString() === operand) return date.getTime()
+  }
+  throw new TypeError(`Expected a timestamp operand for ${field}`)
+}
+
+// Timestamp-only filters follow workspace liveness; edit-time filters also wake on user edits in that workspace.
+const timestampField = (name: 'created' | 'updated', column: (alias: string) => string): QueryableField => ({
+  name,
+  value: alias => ({sql: column(alias), params: []}),
+  encode: operand => timestampOperand(name, operand),
+  dependencies: [workspaceId => ({kind: 'plugin', channel: TYPED_BLOCKS_TIMESTAMP_CHANNEL, key: typedBlocksTimestampKey(workspaceId, name)})],
+})
+
+export const KERNEL_QUERYABLE_FIELDS: readonly QueryableField[] = [
+  timestampField('created', alias => `${alias}.created_at`),
+  timestampField('updated', editTimeSql),
+]
+
 /** Code-owned property definitions. The declaration object is also the typed
  * PropertyHandle returned by seedProperty. This is deliberately a list facet,
  * not a last-wins map: duplicate seed identities are an authoring error the
@@ -279,12 +363,17 @@ export const definitionSeedsFacet = defineFacet<
   validate: isPropertySeedDeclaration,
 })
 
-/** Block-built property definitions keyed by durable field id. Metadata is
- * always present; locally-buildable behavior is optional. */
-export const projectedPropertyDefinitionsFacet = keyedMapFacet<ProjectedPropertyDefinition>(
-  'data.projected-property-definitions',
-  definition => definition.metadata.fieldId,
-)
+/** Block-built property definitions keyed by durable field id: parsed
+ * metadata with optional locally-buildable behavior, or the marker for a
+ * `property-schema` block whose metadata does not parse. */
+export const projectedPropertyDefinitionsFacet = defineFacet<
+  ProjectedPropertyDefinition,
+  ReadonlyMap<string, ProjectedPropertyDefinition>
+>({
+  id: 'data.projected-property-definitions',
+  combine: combineProjectedPropertyDefinitions,
+  empty: () => new Map(),
+})
 
 /** Block-built type definitions keyed by durable block id — the type-side
  * twin of `projectedPropertyDefinitionsFacet`. The `userTypesProjector`
@@ -345,67 +434,93 @@ export const workspaceBackfillsFacet = defineFacet<WorkspaceBackfill, readonly W
 })
 
 /**
- * A per-workspace singleton page that must exist EARLY — before the workspace's
- * landing/first-run seed runs. Owners (kernel + plugins) declare theirs; the
- * bootstrap materialises them all via `Repo.ensureSystemPages` before any
- * landing resolver runs.
+ * What a block's WHOLE content already says about its `references`, for rows
+ * core mints with content it authored itself.
  *
- * Why eager: `[[Name]]` is auto-create (Roam-style) — the references processor
- * mints a page at an alias-"seat" id when no page with that alias exists yet.
- * Singleton pages (Journal/Properties/Types/Locations) are created elsewhere at
- * their OWN deterministic ids and claim a reserved alias, so a wiki-link that
- * resolves first auto-creates a rival claimant → two blocks, one alias →
- * `alias.collision`. Creating the canonical page first means `aliasLookup` hits
- * and no rival is minted.
+ * Core owns the column — `core.normalizeReferences` canonicalizes every write
+ * of it — but not the reading of content that fills it: that is the References
+ * plugin's parser, and the parser is behind a `systemToggle`. So a contributor
+ * here is answering one question only, "what would YOUR parse of this content
+ * produce", and the contract is agreement with that parse: a prefill the parser
+ * would not reproduce is a reference it retracts on the next write, which costs
+ * the write, the upload and the retraction this exists to avoid. `undefined` —
+ * the safe answer, and the right one for anything needing an alias lookup or a
+ * seat probe — leaves the content to the parser.
  *
- * `ensure` MUST be idempotent and write at a deterministic, workspace-derived
- * id (see `getOrCreateKernelPage`) so repeated bootstraps and offline-
- * converging clients all land on the same row.
+ * Declared in core so core can fill the column at `tx.create` instead of paying
+ * a second write per row, and contributed from the plugin so it lives beside
+ * the parse it predicts and leaves with it when References is off.
+ */
+export interface ContentReferencePrefill {
+  id: string
+  derive: (content: string) => BlockReference[] | undefined
+}
+
+const isContentReferencePrefill = (value: unknown): value is ContentReferencePrefill =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.derive === 'function'
+
+export const contentReferencePrefillsFacet = defineFacet<
+  ContentReferencePrefill, readonly ContentReferencePrefill[]
+>({
+  id: 'data.contentReferencePrefills',
+  validate: isContentReferencePrefill,
+})
+
+/** First contributor with an answer wins; no contributor means no prefill, and
+ *  every row is left to whatever parses content in that configuration. */
+export const contentReferencePrefillFor = (
+  prefills: readonly ContentReferencePrefill[],
+) => (content: string): BlockReference[] | undefined => {
+  for (const prefill of prefills) {
+    const derived = prefill.derive(content)
+    if (derived !== undefined) return derived
+  }
+  return undefined
+}
+
+/**
+ * An owner-installed kernel page. The shared spec defines its deterministic
+ * identity, bootstrap creation and UI deletion refusal. Register lazy pages too:
+ * protection follows the owner even before the page's first use.
  *
- * It MAY be skipped: `ensureSystemPages` reports a failing `ensure` and carries
- * on, so one page cannot stop the workspace opening. Whether that skip is
- * momentary or lasts the session is YOUR consumers' doing — one that
- * get-or-creates the page at its point of use retries the moment the feature is
- * touched, while one that navigates straight to the derived id finds nothing
- * there until the next workspace open. Prefer the former.
+ * Eager pages are created by `Repo.ensureSystemPages` before landing/first-run
+ * seeds, so wiki-links to reserved aliases find the canonical page instead of
+ * auto-creating a rival. Lazy pages are created only at their point of use.
+ *
+ * Bootstrap logs and skips a failed eager page so the workspace can still open.
+ * Consumers should get-or-create at point of use to retry a failed bootstrap.
  */
 export interface SystemPage {
-  /** Stable id, for facet dedup. */
-  readonly id: string
-  /** Returns `Promise<unknown>` so the existing get-or-create helpers
-   *  (which resolve to the created `Block`) assign directly; the result is
-   *  ignored by `ensureSystemPages`. */
-  ensure: (repo: Repo, workspaceId: string) => Promise<unknown>
+  readonly spec: KernelPageSpec
+  readonly eager: boolean
 }
 
 const isSystemPage = (value: unknown): value is SystemPage =>
-  isRecord(value) && typeof value.id === 'string' && typeof value.ensure === 'function'
+  isRecord(value) && isRecord(value.spec) &&
+  typeof value.spec.namespace === 'string' && typeof value.spec.alias === 'string' &&
+  (value.spec.markerType === null || typeof value.spec.markerType === 'string') &&
+  typeof value.eager === 'boolean'
 
 export const systemPagesFacet = defineFacet<SystemPage, readonly SystemPage[]>({
   id: 'data.systemPages',
   validate: isSystemPage,
 })
 
-/** Default inner-property to use when filtering a `ref`/`refList`
- *  property whose target is of a given block type. Contributed by the
- *  *target* type's plugin (e.g. daily-notes contributes
- *  `{targetType: 'daily-note', property: 'daily-note:date'}`) so that
- *  filter UIs can present "filter this ref as a date" without baking
- *  daily-note knowledge into the filter component. The compiled
- *  predicate uses the typed-query `target` traversal — no
- *  query-engine extension required.
- *
- *  Lookup is by target type id; last-wins on collision. Keyed by
- *  target type (not ref property name) because the contract belongs to
- *  the target — any user-defined ref pointing at a daily note should
- *  get the same affordance without per-property registration. */
-export interface RefTargetFilterDefault {
+/** The property holding the value a block of this type stands for — a daily
+ *  note's day. A ref to such a block is compared through it (queries, filters,
+ *  sort) AND read as it (the agent views' `refs[].value`), so contribute only a
+ *  property that IS the block's value, never a mere sort key. Contributed by the
+ *  target type's plugin, so user-defined references get it without per-property
+ *  registration. Lookup is by target type, with the last contribution winning on
+ *  collision. Writes do not read it: accepting a calendar expression for a day
+ *  ref is the agent runtime's own rule. */
+export interface RefTargetValueProperty {
   readonly targetType: string
   /** Name of a registered `PropertySchema` on the target block type. */
   readonly property: string
 }
 
-export const refTargetFilterDefaultsFacet = keyedMapFacet<RefTargetFilterDefault>('data.refTargetFilterDefaults', d => d.targetType)
+export const refTargetValuePropertiesFacet = keyedMapFacet<RefTargetValueProperty>('data.refTargetValueProperties', d => d.targetType)
 
 export const invalidationRulesFacet = defineFacet<InvalidationRule, readonly InvalidationRule[]>({
   id: 'data.invalidationRules',
@@ -459,6 +574,9 @@ export interface SearchSourceArgs {
    *  participates in the cross-source sort at the merge point. */
   readonly limit: number
   readonly recentBlockIds?: ReadonlyArray<string>
+  /** Applied by the source itself when it declares `supportsFilter`;
+   *  otherwise see that flag. */
+  readonly filter?: BlockSearchFilter
 }
 
 /** A pluggable block-search backend. `search` is called alongside every
@@ -481,6 +599,13 @@ export interface SearchSourceArgs {
  *  rather than resolving to an empty result. */
 export interface SearchSourceContribution {
   readonly id: string
+  /** Applies `SearchSourceArgs.filter` in its own query, before its limit.
+   *  For a source without it the merge point drops candidates the filter's
+   *  type clauses exclude, and the source sits out a filter with `underId`.
+   *  Its share of a filtered result is therefore best effort (it limits
+   *  before the filter) — kept over sitting it out, so contributed sources
+   *  still take part in the agent's default, extension-excluding search. */
+  readonly supportsFilter?: boolean
   search: (repo: Repo, args: SearchSourceArgs) => Promise<readonly SearchSourceCandidate[]>
 }
 

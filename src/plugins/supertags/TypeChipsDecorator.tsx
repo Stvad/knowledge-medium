@@ -1,7 +1,7 @@
 /** Block content decorator that renders a block's types as trailing
  *  `#label` chips (Tana-style supertags), each with a remove button.
  *
- *  Unlike the character-counter/geo decorators, the contribution does
+ *  Unlike the geo decorator, the contribution does
  *  NOT gate on `ctx.types` — the wrap applies to every block and the
  *  component decides whether to render chips. NOTE the honest scope of
  *  this: a types change still remounts the content subtree regardless,
@@ -13,9 +13,7 @@
  *  edits, late type
  *  publication) re-renders in place instead of re-resolving decorator
  *  gates, and if the renderer's slot identity is ever stabilized the
- *  no-remount invariant holds here without changes. The WeakMap cache
- *  keeps identity stable across parent re-renders (same invariant as
- *  CharacterCountDecorator). */
+ *  no-remount invariant holds here without changes. */
 
 import { useContext } from 'react'
 import type { TypeContribution } from '@/data/api'
@@ -27,7 +25,7 @@ import { useBlockOpener } from '@/utils/navigation'
 import { appHashForSession, LayoutWsContext } from '@/context/layoutWsContext'
 import { TypeChip } from '@/components/typeChip/TypeChip'
 import {
-  type BlockContentDecorator,
+  cachedContentDecorator,
   type BlockContentDecoratorContribution,
 } from '@/extensions/blockInteraction.js'
 import type { BlockRenderer } from '@/types.js'
@@ -114,22 +112,12 @@ const VisibleTypeChipsLayout = ({
   const alignment = content.trim().length === 0 ? 'items-center' : 'items-baseline'
 
   return (
-    <div className={`flex w-full flex-wrap ${alignment} gap-x-1.5 gap-y-0.5`}>
-      {/* Visible chips → intrinsic width so they hug the end of the
-          text, with a 2rem floor for empty editors and a small end
-          gutter so the caret at the final character is not painted
-          flush against the following chip. In edit mode the gutter must
-          also live inside `.cm-content`: CodeMirror's clipped scroller
-          can otherwise crop the end-of-doc cursor. Scope that padding to
-          the direct block text editor so typed blocks don't restyle
-          nested CodeMirror viewers inside embeds.
-          Embed CONTENT renderers (video player etc.) sit inside this
-          wrapper even though the decorator is innermost — a 100%-width
-          iframe/video/audio has no useful intrinsic width (react-player
-          renders an audio element for audio-file URLs), so fit-content
-          would collapse it; give those the full row and let the chips
-          wrap below. */}
-      <div className="min-w-8 max-w-full pr-1 [&>.km-block-text-editor_.cm-content]:!pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
+    <div className={`flex w-full flex-wrap ${alignment} gap-x-2.5 gap-y-0.5`}>
+      {/* The flex gap lets full-width text reach the right edge, where it
+          can flow beneath top-right gutter items. Keep the caret clearance
+          inside the direct CodeMirror editor's clipped scroller.
+          Embedded media has no useful intrinsic width and takes the full row. */}
+      <div className="min-w-8 max-w-full [&>.km-block-text-editor_.cm-content]:!pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
         <Inner block={block}/>
       </div>
       <TypeChips block={block} typeIds={visible} registry={registry}/>
@@ -162,17 +150,6 @@ const TypeChipsDecorator = ({block, Inner}: TypeChipsDecoratorProps) => {
   )
 }
 
-const cache = new WeakMap<BlockRenderer, BlockRenderer>()
-
-const decorate: BlockContentDecorator = inner => {
-  const existing = cache.get(inner)
-  if (existing) return existing
-  const Decorated: BlockRenderer = ({block}) => (
-    <TypeChipsDecorator block={block} Inner={inner}/>
-  )
-  Decorated.displayName = 'WithTypeChips'
-  cache.set(inner, Decorated)
-  return Decorated
-}
+const decorate = cachedContentDecorator(TypeChipsDecorator, 'WithTypeChips')
 
 export const typeChipsDecoratorContribution: BlockContentDecoratorContribution = () => decorate

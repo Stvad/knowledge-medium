@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment node
 //
 // Exercises the bridge's data commands (`backlinks`, `grouped-backlinks`,
 // `data-model`, `page`, `daily-note`, `search`) end-to-end against a real
@@ -17,14 +17,15 @@ import type { BlockProperties } from '@/types.js'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { type Repo } from '@/data/repo'
-import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
 import { backlinksDataExtension } from '@/plugins/backlinks/dataExtension'
 import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataExtension'
 import { dailyNoteBlockId } from '@/plugins/daily-notes/dailyNotes'
 import { keyAtEnd } from '@/data/orderKey'
-import { createAgentRuntimeContext, executeCommand } from '../commands'
+import { executeCommand } from '../commands'
+import { createTestAgentContext } from './createTestAgentContext'
 import type { AgentRuntimeContext } from '../protocol'
+import { DATA_MODEL_TOPICS, knownCommandRegistry } from '@knowledge-medium/agent-cli/protocol'
 
 const WS = 'ws-1'
 const USER = {id: 'user-1', name: 'Alice'}
@@ -63,18 +64,13 @@ afterAll(async () => { await sharedDb.cleanup() })
 beforeEach(async () => {
   await resetTestDb(sharedDb.db)
   repo = createTestRepo({db: sharedDb.db, user: USER}).repo
-  repo.setActiveWorkspaceId(WS)
-  const runtime = resolveFacetRuntimeSync(
-    [kernelDataExtension, backlinksDataExtension, groupedBacklinksDataExtension],
-    {repo, workspaceId: WS, safeMode: false},
-  )
-  repo.setFacetRuntime(runtime)
-  context = createAgentRuntimeContext({repo, runtime, safeMode: false})
+  context = createTestAgentContext(repo, WS, [kernelDataExtension, backlinksDataExtension, groupedBacklinksDataExtension])
 })
 
 const create = async (args: {
   id: string
   content?: string
+  workspaceId?: string
   parentId?: string | null
   orderKey?: string
   references?: BlockReference[]
@@ -83,7 +79,7 @@ const create = async (args: {
   await repo.tx(async tx => {
     await tx.create({
       id: args.id,
-      workspaceId: WS,
+      workspaceId: args.workspaceId ?? WS,
       parentId: args.parentId ?? null,
       orderKey: args.orderKey ?? `key-${args.id}`,
       content: args.content ?? args.id,
@@ -213,12 +209,43 @@ describe('grouped-backlinks command', () => {
 })
 
 describe('data-model command', () => {
-  it('returns the guide markdown', async () => {
-    const guide = await executeCommand({commandId: 'dm-1', type: 'data-model'}, context)
-    expect(typeof guide).toBe('string')
-    expect(guide).toContain('block_references')
-    expect(guide).toContain('grouped-backlinks')
-    expect(guide).toContain('source_field')
+  const guide = async (topic?: string) =>
+    await executeCommand({commandId: 'dm', type: 'data-model', ...(topic === undefined ? {} : {topic})}, context) as string
+
+  it('returns the whole guide markdown for topic all', async () => {
+    const all = await guide('all')
+    expect(all).toContain('block_references')
+    expect(all).toContain('grouped-backlinks')
+    expect(all).toContain('source_field')
+  })
+
+  it('answers with an index of its topics by default, and one section per topic', async () => {
+    const index = await guide()
+    expect(index).toContain('`properties` — Types & properties')
+    expect(index.length).toBeLessThan((await guide('all')).length / 5)
+    const section = await guide('properties')
+    expect(section.startsWith('## Types & properties')).toBe(true)
+    expect(section).not.toContain('## Lower-level access')
+  })
+
+  it('indexes exactly the topics the command registry lists', async () => {
+    const indexed = [...(await guide()).matchAll(/^- `([^`]+)` — /gm)].map(match => match[1])
+    expect(indexed).toEqual([...DATA_MODEL_TOPICS])
+    expect(knownCommandRegistry['data-model'].description).toContain(`(${indexed.join(', ')})`)
+  })
+
+  it('reads the section a guessed topic plainly means, and the index for any other guess', async () => {
+    const byName = await guide('Page')
+    expect(byName).toMatch(/^\(No topic "Page"; reading `pages`\.\)\n\n## Pages, aliases/)
+    expect(await guide('property')).toMatch(/^\(No topic "property"; reading `properties`\.\)/)
+    const byText = await guide('spaced-repetition')
+    expect(byText).toMatch(/^\(No topic "spaced-repetition"; reading `block-kinds`\.\)\n\n## Other block kinds/)
+
+    // Two headings name backlinks, and so does more than one section's text.
+    const ambiguous = await guide('backlinks')
+    expect(ambiguous.startsWith('No topic "backlinks".\n\n# Knowledge Medium')).toBe(true)
+    expect(ambiguous).toContain('`grouped-backlinks` — ')
+    expect((await guide('nope')).startsWith('No topic "nope".\n\n# Knowledge Medium')).toBe(true)
   })
 })
 
@@ -386,10 +413,13 @@ describe('delete-block / restore-block commands', () => {
 describe('reconcile-markdown-subtree command', () => {
   type ReconcileResult = {ids: string[], rootIds: string[]}
   const KEY = 'reply:test:1'
+  const MISSING = '22222222-2222-4222-8222-222222222222'
+  const DELETED = '33333333-3333-4333-8333-333333333333'
+  const FOREIGN = '44444444-4444-4444-8444-444444444444'
 
   const reconcile = (
     markdown: string,
-    opts: {key?: string, shape?: 'outline' | 'block', final?: boolean, commandId?: string} = {},
+    opts: {key?: string, shape?: 'outline' | 'block', final?: boolean, commandId?: string, properties?: BlockProperties} = {},
   ) => executeCommand({
     commandId: opts.commandId ?? `rms-${markdown.length}-${opts.final ? 'f' : 'p'}`,
     type: 'reconcile-markdown-subtree',
@@ -398,7 +428,7 @@ describe('reconcile-markdown-subtree command', () => {
     key: opts.key ?? KEY,
     ...(opts.shape ? {shape: opts.shape} : {}),
     ...(opts.final ? {final: true} : {}),
-    properties: {'agent:reply': true},
+    properties: opts.properties ?? {'agent:reply': true},
   }, context) as Promise<ReconcileResult>
 
   const replyRoots = async () =>
@@ -427,6 +457,97 @@ describe('reconcile-markdown-subtree command', () => {
       expect(row.properties?.['agent:reply']).toBe(true)
       expect(row.properties?.['agent:subtreeKey']).toBe(KEY)
     }
+  })
+
+  it('keeps reply prose and live links while marking missing, deleted, and foreign targets', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    await create({id: DELETED})
+    await repo.tx(tx => tx.delete(DELETED), {scope: ChangeScope.BlockDefault})
+    repo.setActiveWorkspaceId('ws-other')
+    try {
+      await create({id: FOREIGN, workspaceId: 'ws-other'})
+    } finally {
+      repo.setActiveWorkspaceId(WS)
+    }
+
+    const live = `[mention](((${TOPIC_A})))`
+    const code = `\`((${MISSING}))\``
+    const web = `[web](https://example.com/((${MISSING})))`
+    const result = await reconcile([
+      `- See [the source](((${MISSING}))) and ${live}.`,
+      `  - See ((${DELETED})) and !((${FOREIGN})).`,
+      `  - Example syntax: ${code} and ${web}.`,
+      `  - [Use \`this\`](<((${MISSING}))>)`,
+    ].join('\n'), {final: true})
+
+    const subtree = await context.getSubtree(TOPIC_A)
+    const rows = result.ids.map(id => subtree.find(row => row.id === id)!)
+    expect(rows.map(row => row.content)).toEqual([
+      `See ⚠ the source (broken block link: ${MISSING}) and ${live}.`,
+      `See (broken block link: ${DELETED}) and (broken block link: ${FOREIGN}).`,
+      `Example syntax: ${code} and ${web}.`,
+      `⚠ Use \`this\` (broken block link: ${MISSING})`,
+    ])
+    expect(rows[1].parentId).toBe(rows[0].id)
+  })
+
+  it('preserves autolink URLs and keeps a broken link label inline', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const url = `https://example.com/((${MISSING}))`
+    await reconcile(`- ${url} and <${url}>\n- [> quote](((${MISSING})))`, {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `${url} and <${url}>`,
+      `⚠ > quote (broken block link: ${MISSING})`,
+    ])
+  })
+
+  it('checks both the outer link and the references inside its label', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const inner = `See !((${MISSING}))`
+    const marked = `See (broken block link: ${MISSING})`
+    const liveInner = `See ((${TOPIC_A}))`
+    await reconcile([
+      `- [${inner}](((${TOPIC_A})))`,
+      `- [${inner}](((${MISSING})))`,
+      `- [${liveInner}](((${MISSING})))`,
+    ].join('\n'), {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `[${marked}](((${TOPIC_A})))`,
+      `⚠ ${marked} (broken block link: ${MISSING})`,
+      `⚠ ${liveInner} (broken block link: ${MISSING})`,
+    ])
+  })
+
+  it('treats a link to a reply block pruned by the same write as broken', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile('- One\n- Two')
+    const tailId = draft.rootIds[1]
+    const text = `- See [two](((${tailId})))`
+    await reconcile(text)
+    expect((await replyRoots()).map(row => row.content)).toEqual([text.slice(2), 'Two'])
+
+    await reconcile(text, {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([`See ⚠ two (broken block link: ${tailId})`])
+  })
+
+  it('preserves the supplied Markdown in a generic reconciliation', async () => {
+    await create({id: TOPIC_A, content: 'parent'})
+    const text = `See [the source](((${MISSING})))`
+    await reconcile(text, {properties: {}, final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([text])
+  })
+
+  it('flags a broken streamed link and restores it in place when the final reply corrects it', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile(`See [the source](((${MISSING})))`, {shape: 'block'})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `See ⚠ the source (broken block link: ${MISSING})`,
+    ])
+
+    const corrected = `See [the source](((${TOPIC_A})))`
+    const final = await reconcile(corrected, {shape: 'block', final: true})
+    expect(final.rootIds).toEqual(draft.rootIds)
+    expect((await replyRoots()).map(row => row.content)).toEqual([corrected])
   })
 
   it('is idempotent by key: re-sending the same markdown adds no blocks', async () => {

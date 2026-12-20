@@ -6,7 +6,7 @@
  *    - all values are `[[…]]` page tokens          → 'refList' preset
  *    - all values are finite numbers               → 'number' preset
  *    - all values are true/false                   → 'boolean' preset
- *    - mixed string scalars + string arrays         → 'list' preset
+ *    - mixed string scalars + string arrays         → 'string-list' preset
  *    - otherwise                                   → 'string' preset
  *
  *  refList classification is paired with `normalizeRefPropertyValues`
@@ -16,6 +16,7 @@
  *  reject the raw token strings on first read.
  */
 
+import {PromotionViewGapError} from '@/data/userSchemasService'
 import type { AnyPropertySchema, BlockData } from '@/data/api'
 import type { Repo } from '@/data/repo'
 import { resolveEditorOverride } from '@/data/propertyDefinitionRegistry'
@@ -29,7 +30,7 @@ import {
   parsePageTokenList,
 } from './properties'
 
-type ClassifiedPresetId = 'string' | 'number' | 'boolean' | 'list' | 'refList'
+type ClassifiedPresetId = 'string' | 'number' | 'boolean' | 'string-list' | 'refList'
 
 interface SampledNameStats {
   totalValues: number
@@ -42,7 +43,7 @@ interface SampledNameStats {
    *  path in `propertiesFromRoam` already produces these). */
   pageTokenArrays: number
   /** Array values whose items are plain strings (no `[[X]]` wrapping).
-   *  These map to the `list` preset, not `refList`, since the strings
+   *  These map to the `string-list` preset, not `refList`, since the strings
    *  aren't aliases to resolve — we keep them as-is in the value. */
   plainStringArrays: number
   /** Scalar strings that are not pure `[[X]]` token lists. If these
@@ -140,18 +141,25 @@ const classify = (stats: SampledNameStats): ClassifiedPresetId => {
   // string-array, though, the property is structurally a list; scalar
   // string cases are normalized to one-item arrays before writing.
   const plainTextValues = stats.plainStrings + stats.plainStringArrays
-  if (stats.plainStringArrays > 0 && plainTextValues === stats.totalValues) return 'list'
+  if (stats.plainStringArrays > 0 && plainTextValues === stats.totalValues) return 'string-list'
   return 'string'
 }
+
+/** The shapes a near-miss is worth reporting for: a property that landed on
+ *  free text rather than on references. Both list spellings are here because
+ *  the two channels name a shape differently — see `effectiveShape`. */
+const NEAR_MISS_SHAPES: ReadonlySet<string> = new Set(['string', 'list', 'string-list'])
 
 const schemaNearMissDiagnostic = (
   name: string,
   stats: SampledNameStats,
-  effectivePreset: string,
+  /** A preset id from the inferred channel, a codec TYPE from the
+   *  existing-schema one — which is `list` for either list preset. */
+  effectiveShape: string,
   schemaSource: 'existing' | 'inferred',
 ): string | null => {
   if (stats.totalValues < SCHEMA_NEAR_MISS_MIN_VALUES) return null
-  if (effectivePreset !== 'string' && effectivePreset !== 'list') return null
+  if (!NEAR_MISS_SHAPES.has(effectiveShape)) return null
 
   const refListLike = stats.pageTokenStrings + stats.pageTokenArrays
   if (refListLike === 0 || refListLike === stats.totalValues) return null
@@ -159,8 +167,8 @@ const schemaNearMissDiagnostic = (
   if (ratio < SCHEMA_NEAR_MISS_THRESHOLD) return null
 
   const sourceLabel = schemaSource === 'existing'
-    ? `uses existing ${effectivePreset} schema`
-    : `inferred ${effectivePreset}`
+    ? `uses existing ${effectiveShape} schema`
+    : `inferred ${effectiveShape}`
   const percent = Math.round(ratio * 100)
   const nonRefListValues = stats.totalValues - refListLike
   const samples = stats.nonRefListSamples.length > 0
@@ -267,7 +275,7 @@ export const collectSchemaReconciliationPlan = (
 }
 
 /** Apply phase: register every classified schema synchronously through
- *  `userSchemas.addSchema`. Each call persists a property-schema block
+ *  `userSchemas.ensurePromotedSchema`. Each call persists a property-schema block
  *  under the workspace's Properties page AND adds the runtime
  *  contribution before content blocks are written. Failures are
  *  logged into `diagnostics` and the schema is skipped — content blocks
@@ -282,8 +290,9 @@ export const applySchemaReconciliation = async (
     const {name, presetId} = entry
     const config = entry.targetTypes ? {targetTypes: entry.targetTypes} : undefined
     try {
-      await repo.userSchemas.addSchema({name, presetId, config})
+      await repo.userSchemas.ensurePromotedSchema({name, presetId, config})
     } catch (err) {
+      if (err instanceof PromotionViewGapError) throw err
       const message = err instanceof Error ? err.message : String(err)
       diagnostics.push(`Failed to register schema "${name}" (preset ${presetId}): ${message}`)
     }
@@ -481,17 +490,14 @@ export { isRegistrablePropertyName } from '@/data/userSchemasService'
  *
  *  Two known limits, both deliberate:
  *
- *  - **refList is downgraded to `list`.** The importer earns refList by
+ *  - **refList is downgraded to `string-list`.** The importer earns refList by
  *    building an `aliasIdMap` and rewriting `[[X]]` tokens to ids via
  *    `normalizeRefPropertyValues`. A streaming consumer has neither, so
  *    registering refList would store token strings under a codec that
  *    rejects them on read.
- *  - **Two devices meeting one new key before syncing can still disagree**
- *    if they happen to observe different shapes first; the registry keeps one
- *    definition per name, so the loser's cells would not decode. Not
- *    corrupting — the values are intact and the definition is editable — and
- *    `kmagent audit-properties` surfaces it. Converging this properly needs a
- *    deterministic definition id, which is an `addSchema` API change.
+ *  - **Independent samples can infer different presets.** The first uploaded
+ *    create selects the stored codec for the shared definition. Writers that
+ *    need different shapes must sync the definition before importing them.
  *
  *  This does NOT delete anything from `bags`. A key it cannot register is
  *  reported and left alone: the helper cannot know whether its caller kept
@@ -532,12 +538,13 @@ export const ensurePromotedPropertySchemas = async (
     }
     // refList would need `normalizeRefPropertyValues` + an aliasIdMap, which
     // only the importer builds; storing tokens under it rejects them on read.
-    const presetId = entry.presetId === 'refList' ? 'list' as const : entry.presetId
+    const presetId = entry.presetId === 'refList' ? 'string-list' as const : entry.presetId
     const config = entry.targetTypes ? {targetTypes: entry.targetTypes} : undefined
     try {
-      await repo.userSchemas.addSchema(
-        config ? {name: entry.name, presetId, config} : {name: entry.name, presetId})
+      await repo.userSchemas.ensurePromotedSchema(
+        {name: entry.name, presetId, config})
     } catch (err) {
+      if (err instanceof PromotionViewGapError) throw err
       notes.push(
         `Could not register promoted property ${JSON.stringify(entry.name)} `
         + `(preset ${presetId}): ${err instanceof Error ? err.message : String(err)}`,

@@ -55,12 +55,13 @@ import { readWorkspaceEncryptionMode } from '@/data/workspaceSchema'
 import { deriveWorkspaceIdNamespace } from '@/sync/crypto/derivedIdNamespace'
 import { getWorkspaceKeyStore } from '@/sync/keys/keyStore'
 import { getModePin, type ModePin } from '@/sync/keys/modePin'
-import { readContentKeyHmac } from '@/sync/keys/resolver'
+import { orNullWhenKeyUnavailable, requireWorkspaceKeys } from '@/sync/keys/openWorkspaceKeys'
+import { describeNames, firstFew } from '@/utils/nameList'
 import {
   valueSurvivesChildRoundTrip,
 } from '@/data/propertyChildren'
 import {
-  OBJECT_BAG, keyOf, requirePropertyRegistryFor, scanPropertyKeys,
+  LIVE_CELLS_FOR_NAMES, keyOf, requirePropertyRegistryFor, scanPropertyKeys,
   type UnresolvedPropertyKey,
 } from './propertyKeyScan'
 
@@ -278,6 +279,11 @@ export type SynthesisNamespace =
 const resolveSynthesisMode = async (
   repo: Repo,
   workspaceId: string,
+  /** Who serves the row read: `tx.workspaceEncryptionMode` under a write lock,
+   *  `readWorkspaceEncryptionMode(repo.db, …)` outside one. No default,
+   *  because the wrong one does not fail, it hangs
+   *  (`Repo.assertBackfillMayWrite`). */
+  readMode: () => Promise<string | null>,
 ): Promise<{kind: 'refused'; reason: string} | {kind: 'ready'; mode: ModePin}> => {
   const pin = getModePin(repo.user.id, workspaceId)
   if (pin === null) {
@@ -285,7 +291,7 @@ const resolveSynthesisMode = async (
       'this device has not resolved whether the workspace is end-to-end encrypted; open ' +
       'the workspace once so the first-encounter gate settles that, then run this again'}
   }
-  const mode = await readWorkspaceEncryptionMode(repo.db, workspaceId)
+  const mode = await readMode()
   if (mode === null) {
     return {kind: 'refused', reason:
       'this device has no local row for the workspace yet, so its encryption mode cannot ' +
@@ -321,29 +327,32 @@ const resolveSynthesisMode = async (
  *    all refuse; that costs nothing real, since `workspaceAccess.ts` pins every
  *    workspace at first encounter.
  *  - NO FALLBACK TO THE PLAINTEXT NAMESPACE. An E2EE workspace with no `K_id`
- *    refuses rather than minting under the public constant. `resolveWorkspaceEntry`
- *    already treats such a record as LOCKED, so this is the shape of a bug, not
- *    of a workspace the operator is looking at — and quietly publishing
- *    name-derived ids is the one outcome worse than a refusal.
+ *    refuses rather than minting under the public constant — quietly publishing
+ *    name-derived ids is the one outcome worse than a refusal. A key read that
+ *    finds the record gone also locks the workspace (`requireWorkspaceKeys`).
+ *
+ * PRE-LOCK ONLY: it reads the key store, which must never run under the write
+ * lock, so its own reads go through the Repo's handle.
  */
 export const resolveSynthesisNamespace = async (
   repo: Repo,
   workspaceId: string,
 ): Promise<SynthesisNamespace> => {
-  const resolved = await resolveSynthesisMode(repo, workspaceId)
+  const resolved = await resolveSynthesisMode(
+    repo, workspaceId, () => readWorkspaceEncryptionMode(repo.db, workspaceId))
   if (resolved.kind === 'refused') return resolved
   if (resolved.mode === 'plaintext') {
     return {kind: 'ready', mode: 'plaintext', namespace: PLAINTEXT_SYNTHESIZED_DEFINITION_NS}
   }
-  const contentKeyHmac = await readContentKeyHmac(
-    getWorkspaceKeyStore(), repo.user.id, workspaceId)
-  if (contentKeyHmac === null) {
+  const keys = await orNullWhenKeyUnavailable(
+    requireWorkspaceKeys(getWorkspaceKeyStore(), repo.user.id, workspaceId))
+  if (keys === null) {
     return {kind: 'refused', reason:
       'this device holds no content key for the encrypted workspace, so the definition ids ' +
       'it would mint could not be kept private — re-paste the workspace key, then run this again'}
   }
   return {kind: 'ready', mode: 'e2ee', namespace:
-    await deriveWorkspaceIdNamespace(contentKeyHmac, SYNTHESIZED_DEFINITION_NS_LABEL)}
+    await deriveWorkspaceIdNamespace(keys.contentKeyHmac, SYNTHESIZED_DEFINITION_NS_LABEL)}
 }
 
 /** Why this key can never have a definition of any kind, or null.
@@ -426,13 +435,13 @@ const distinctValuesByKey = async (
   // of them judges values nothing can observe: `{"k":"obsolete","k":42}` is a
   // number at runtime but would be proven as `raw-json`, and enough dead
   // occurrences could push a key past the limit and block the flip outright.
-  // Same rule, same reason, as `Tx.livePropertyDefinitionNames` and the scan.
+  // Same rule, same reason, as `readPropertyDefinitionBags` — which gets it
+  // from `JSON.parse` instead, being a per-ROW read. This one is per-CELL
+  // over every key, so it has to say it in SQL.
   const lastPerBlock = `
     SELECT b.id AS block, j.key AS property, j.type AS type, j.value AS value,
            ROW_NUMBER() OVER (PARTITION BY b.id, j.key ORDER BY j.id DESC) AS occurrence
-      FROM blocks b, json_each(${OBJECT_BAG}) j
-     WHERE b.workspace_id = ? AND b.deleted = 0
-       AND j.key IN (SELECT value FROM json_each(?))`
+    ${LIVE_CELLS_FOR_NAMES}`
   // Counted first so an oversized key is never READ. A LIMIT on the value
   // query instead would silently truncate one key's values and prove a preset
   // against a subset, which is the guessing this replaced.
@@ -553,15 +562,24 @@ export const flipBlockedBySynthesis = (
   plan: PropertyDefinitionSynthesisPlan,
   outcome?: SynthesisResult,
 ): string | null => {
+  /** A few of the keys with their reasons, and the rest counted. This text is
+   *  a toast: naming every key of a pathological graph produces one nobody
+   *  reads, and dropping the remainder silently would make the sample read as
+   *  the whole list. */
+  const named = (entries: readonly {key: string; reason: string}[]): string => {
+    const {shown, more} = firstFew(entries)
+    const list = shown.map(e => `${JSON.stringify(e.key)} (${e.reason})`).join('; ')
+    return more > 0 ? `${list} and ${more} more` : list
+  }
   // Asked AGAIN after the write, with its outcome — `plan` is what we expected
   // to be able to do, `outcome.skipped` is what we could not. A key that came
   // back skipped is one the flip must not step over: the backfill excludes
   // unregistered keys from its work list, so the pass would report `ran` with
   // zero failures over a key it silently could not migrate.
   if (outcome && outcome.skipped.length > 0) {
-    const named = outcome.skipped.map(s => `${JSON.stringify(s.key)} (${s.reason})`).join('; ')
     return `${outcome.skipped.length} property key(s) still have no definition after trying ` +
-      `to add one: ${named}. Nothing was switched over; resolve these and run this again.`
+      `to add one: ${named(outcome.skipped)}. Nothing was switched over; resolve these and ` +
+      'run this again.'
   }
   if (plan.unreadableBlocks > 0) {
     return `${plan.unreadableBlocks} block(s) have a property bag this device cannot read, so ` +
@@ -573,10 +591,9 @@ export const flipBlockedBySynthesis = (
       + 'so keys that arrived during it are missing from it. Run this again once sync is idle.'
   }
   if (plan.blockers.length > 0) {
-    const named = plan.blockers.map(b => `${JSON.stringify(b.key)} (${b.reason})`).join('; ')
     return `${plan.blockers.length} property key(s) cannot be given a definition, so this ` +
-      `workspace can never finish the migration while they exist: ${named}. Delete or ` +
-      'remap them, then run this again.'
+      `workspace can never finish the migration while they exist: ${named(plan.blockers)}. ` +
+      'Delete or remap them, then run this again.'
   }
   // Whether or not there is anything to mint: "is there something to
   // synthesize" and "may this workspace flip at all" are different questions.
@@ -585,7 +602,8 @@ export const flipBlockedBySynthesis = (
   // here is safe.
   if (plan.refusal !== null) {
     return plan.candidates.length > 0
-      ? `${plan.candidates.length} property key(s) have no definition, and ${plan.refusal}.`
+      ? `${plan.candidates.length} property key(s) have no definition `
+        + `(${describeNames(plan.candidates.map(c => c.key))}), and ${plan.refusal}.`
       : `This workspace cannot be switched to property blocks: ${plan.refusal}.`
   }
   return null
@@ -711,10 +729,13 @@ export const applyPropertyDefinitionSynthesis = async (
   // ORPHANED to the scan, and this pass answers an orphan by MINTING — so
   // "nothing is in flight" is not the question {@link Repo.workspaceViewGap}
   // is asked here.
-  const syncGap = await repo.workspaceViewGap(workspaceId)
-  if (syncGap !== null) {
-    throw new Error(`[propertyDefinitionSynthesis] ${syncGap.reason}`)
-  }
+  // Asked here as well as under the lock below, and not because one of them is
+  // redundant: this one refuses BEFORE the key-store read and the
+  // Properties-page bootstrap, so a device that is merely behind on sync is
+  // told that rather than being handed the namespace resolver's "no local row
+  // for the workspace yet", which is the wrong diagnosis for the same state.
+  const gap = await repo.workspaceViewGap(workspaceId)
+  if (gap !== null) throw new Error(`[propertyDefinitionSynthesis] ${gap.reason}`)
   // Re-read for the same reason, and because the plan may have been built
   // before this device received the workspace row that says it is encrypted.
   const preflight = await resolveSynthesisNamespace(repo, workspaceId)
@@ -739,19 +760,20 @@ export const applyPropertyDefinitionSynthesis = async (
   let lastOrderKey: string | null = null
 
   await repo.tx(async tx => {
-    // INSIDE the write lock, immediately before the first write, because that
-    // is the only place the answer cannot go stale under us: the checks above
-    // are separated from this transaction by the Properties-page bootstrap and
-    // by the lock wait, and the workspace's real row can arrive from sync in
-    // between. Minting under the wrong namespace is not undoable — deleting the
-    // block afterwards does not unpublish the id.
+    // Under the lock, because that is the only place the answer cannot go
+    // stale under us: the probe above is separated from this point by the
+    // Properties-page bootstrap and by the wait for the writer, and the drain
+    // takes that same writer — so a definition for a key we are about to call
+    // ORPHANED can arrive in the window, and minting over it publishes a rival
+    // at our deterministic id that no later run can undo.
     //
-    // The view gap is re-asked in full, the same discipline
-    // `assertBackfillMayWrite` follows: a delivery that cannot be applied can
-    // land between the preflight and the lock, and a key whose real definition
-    // is the one left unapplied still reads as ORPHANED to the plan we are
-    // about to write from. Affordable here only because the durable half is a
-    // partial-index lookup now rather than a scan.
+    // FIRST, before any write in this transaction — `Tx.stagedSyncViewGap`
+    // refuses later, and says why.
+    const gap = await repo.workspaceViewGap(workspaceId, tx)
+    if (gap !== null) throw new Error(`[propertyDefinitionSynthesis] ${gap.reason}`)
+    // The mode, immediately before the first write. Minting under the wrong
+    // namespace is not undoable — deleting the block afterwards does not
+    // unpublish the id.
     //
     // Of the NAMESPACE inputs only the MODE is re-asked, and that is the whole
     // trick: `K_id` cannot change under us (it is HKDF of the workspace key,
@@ -762,14 +784,10 @@ export const applyPropertyDefinitionSynthesis = async (
     // wedged store would hold the app's single writer indefinitely rather than
     // failing.
     //
-    // Read through `repo.db` rather than a tx handle, deliberately and for the
-    // same reason `assertBackfillMayWrite` does: a concurrent drain is excluded
-    // by the write lock, not by read isolation.
-    const lateGap = await repo.workspaceViewGap(workspaceId)
-    if (lateGap !== null) {
-      throw new Error(`[propertyDefinitionSynthesis] ${lateGap.reason}`)
-    }
-    const late = await resolveSynthesisMode(repo, workspaceId)
+    // Served by the TRANSACTION's handle, which is what lets it keep this
+    // position — see `Tx.workspaceEncryptionMode`.
+    const late = await resolveSynthesisMode(
+      repo, workspaceId, () => tx.workspaceEncryptionMode(workspaceId))
     if (late.kind === 'refused') {
       throw new Error(`[propertyDefinitionSynthesis] ${late.reason}`)
     }

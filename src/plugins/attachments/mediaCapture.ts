@@ -48,29 +48,28 @@ import type { Repo } from '@/data/repo'
 import { getOrCreateKernelPage, kernelPageBlockId } from '@/data/kernelPage'
 import { keyAtEnd } from '@/data/orderKey'
 import { createOrRestoreTargetBlock } from '@/data/targets'
-import { BINARY_ENVELOPE_OVERHEAD_BYTES } from '@/sync/crypto/binaryEnvelope.js'
+import { fitsObjectLimit, MAX_OBJECT_BYTES } from '@/sync/byteTransform.js'
 import { computeContentHash } from '@/sync/crypto/contentHash.js'
 import { deriveContentKey } from '@/sync/crypto/contentKey.js'
+import { orNullWhenKeyUnavailable } from '@/sync/keys/openWorkspaceKeys.js'
 import { materializabilityToMode, type GetMaterializability } from '@/sync/transform.js'
 import type { ByteStore } from './byteStore.js'
 import {
-  ASSETS_ALIAS,
+  assetsPageSpec,
   ASSETS_NS,
-  ASSETS_TYPE,
   MEDIA_TYPE,
   mediaFilenameProp,
   mediaHashProp,
   mediaMimeProp,
   mediaSizeProp,
+  resolveCaptureMime,
 } from './mediaBlock.js'
 import type { ByteUploadStore } from './uploadStore.js'
 
-/** The bucket's `file_size_limit` (§10) — 50 MiB. The client guard rejects an
- *  oversize capture BEFORE staging, so we never queue an upload the server's 413
- *  would only quarantine — and it bounds the ENCODED object (e2ee adds the
- *  envelope overhead, {@link BINARY_ENVELOPE_OVERHEAD_BYTES}), not just the
- *  plaintext, so an e2ee file just under the cap can't 413 at upload. */
-export const DEFAULT_MAX_CAPTURE_BYTES = 50 * 1024 * 1024
+/** The capture cap (§10). The client guard rejects an oversize capture BEFORE
+ *  staging, so we never queue an upload the server's 413 would only quarantine;
+ *  it bounds the ENCODED object ({@link fitsObjectLimit}). */
+export const DEFAULT_MAX_CAPTURE_BYTES = MAX_OBJECT_BYTES
 
 /** uuid v5 namespace for media asset block ids (distinct from ASSETS_NS). */
 const MEDIA_BLOCK_NS = 'a1f4c7e2-9b3d-4e6a-8c5f-2d0b1e7a4c93'
@@ -111,6 +110,8 @@ export interface MediaCaptureDeps {
    *  periodic sweep also drains, so a missed arm only delays, never drops. */
   readonly drain: (userId: string) => void
   readonly maxBytes?: number
+  /** Describes the capture's tx in the change history. Default: `capture media`. */
+  readonly txDescription?: string
   /** Optional MIME allow-list; default allows everything (the bucket does). */
   readonly isAllowedMime?: (mime: string) => boolean
 }
@@ -129,6 +130,19 @@ export type MediaCaptureResult =
   // — capture no longer mints the reference/embed block).
   | { readonly ok: true; readonly assetBlockId: string; readonly deduped: boolean }
   | { readonly ok: false; readonly reason: MediaCaptureFailure }
+
+/** User-facing message per capture failure. `captureMediaFromFiles` returns failures
+ *  as RESOLVED `{ok:false}` values (not throws), so without this a paste that's
+ *  rejected (oversize, locked workspace, …) does nothing visible — the user believes
+ *  it worked. */
+export const CAPTURE_FAILURE_MESSAGE: Record<MediaCaptureFailure, string> = {
+  'no-user': 'Sign in to attach media.',
+  empty: 'That file is empty — nothing to attach.',
+  'too-large': 'That file is too large to attach.',
+  'unsupported-mime': 'That file type can’t be attached.',
+  'workspace-locked': 'Unlock this workspace to attach media.',
+  'no-content-key': 'Re-paste your workspace key to attach media.',
+}
 
 /** Capture ONE file. See the module header for the ordering contract. */
 export const captureMedia = async (
@@ -151,15 +165,11 @@ export const captureMedia = async (
   const mode = materializabilityToMode(await deps.getMaterializability(workspaceId))
   if (mode === null) return { ok: false, reason: 'workspace-locked' }
 
-  // The uploaded OBJECT is the encoded bytes: e2ee wraps the plaintext in the
-  // encb:v1 envelope (magic+nonce+GCM tag); copy is passthrough. Guard the ENCODED
-  // size against the bucket's file_size_limit so an e2ee file in the top envelope-
-  // overhead bytes of the allowance can't pass here, then 413 (permanent) at upload.
-  const maxBytes = deps.maxBytes ?? DEFAULT_MAX_CAPTURE_BYTES
-  const encodedSize = mode === 'e2ee' ? size + BINARY_ENVELOPE_OVERHEAD_BYTES : size
-  if (encodedSize > maxBytes) return { ok: false, reason: 'too-large' }
+  if (!fitsObjectLimit(size, mode, deps.maxBytes)) {
+    return { ok: false, reason: 'too-large' }
+  }
 
-  const contentKeyHmac = mode === 'e2ee' ? await deps.getContentKeyHmac(workspaceId) : null
+  const contentKeyHmac = mode === 'e2ee' ? await orNullWhenKeyUnavailable(deps.getContentKeyHmac(workspaceId)) : null
   if (mode === 'e2ee' && !contentKeyHmac) return { ok: false, reason: 'no-content-key' }
 
   const contentHash = await computeContentHash(bytes)
@@ -179,18 +189,14 @@ export const captureMedia = async (
     contentKey,
   })
 
-  // (4) Mint the asset under the workspace ASSETS container (idempotent ensure
-  // first, its own tx), then the asset block in one tx — one undo entry for the
-  // pair. The `((assetBlockId))` EMBED is NOT minted here — the caller
+  // (4) Mint the asset under the workspace ASSETS container, then the asset
+  // block in one tx. The container's ensure skips undo (a container, see
+  // `getOrCreateKernelPage`), so the asset block is the paste's undo entry. The `((assetBlockId))` EMBED is NOT minted here — the caller
   // (renderer) places it via the text-paste path, so a pasted attachment lands
   // at the caret per the text policy.
   let inserted = false
   await deps.repo.undoGroup(async (repo) => {
-    await getOrCreateKernelPage(repo, workspaceId, {
-      namespace: ASSETS_NS,
-      alias: ASSETS_ALIAS,
-      markerType: ASSETS_TYPE,
-    })
+    await getOrCreateKernelPage(repo, workspaceId, assetsPageSpec, {skipUndo: true})
     const containerId = kernelPageBlockId(workspaceId, ASSETS_NS)
     const typeSnapshot = repo.snapshotTypeRegistries()
 
@@ -213,7 +219,7 @@ export const captureMedia = async (
         },
       })
       inserted = minted.inserted
-    }, { scope: ChangeScope.BlockDefault, description: 'capture media' })
+    }, { scope: ChangeScope.BlockDefault, description: deps.txDescription ?? 'capture media' })
   })
 
   // (5) AFTER commit: the record is safe to drain, and the block exists.
@@ -221,4 +227,34 @@ export const captureMedia = async (
   deps.drain(userId)
 
   return { ok: true, assetBlockId, deduped: !inserted }
+}
+
+/** Capture each File as a media block, one result per file. Files are read and
+ *  captured ONE AT A TIME (bounded memory), and a grossly-oversize file is rejected
+ *  by its declared `size` BEFORE `arrayBuffer()`, so a multi-GB file never allocates
+ *  its full size just to be rejected. `captureMedia` still applies the precise,
+ *  mode-aware limit (the e2ee envelope overhead) to the bytes it reads. */
+export const captureMediaFiles = async (
+  workspaceId: string,
+  files: readonly File[],
+  deps: MediaCaptureDeps,
+): Promise<MediaCaptureResult[]> => {
+  const results: MediaCaptureResult[] = []
+  for (const file of files) {
+    if (file.size > DEFAULT_MAX_CAPTURE_BYTES) {
+      results.push({ ok: false, reason: 'too-large' })
+      continue
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer()) as Uint8Array<ArrayBuffer>
+    const source: MediaSource = {
+      bytes,
+      // Derive the MIME from the bytes when File.type is missing/generic — a typeless
+      // image must still render inline, and the stored MIME must be a function of the
+      // bytes so it can't disagree with a content-dedup'd row.
+      mime: resolveCaptureMime(file.type, bytes),
+      filename: file.name || undefined,
+    }
+    results.push(await captureMedia({ workspaceId, source }, deps))
+  }
+  return results
 }

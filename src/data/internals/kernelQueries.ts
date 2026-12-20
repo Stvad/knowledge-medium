@@ -14,6 +14,8 @@
  */
 
 import { z } from 'zod'
+import { chunk } from 'lodash-es'
+import { buildInClause, MAX_IDS_PER_IN_CLAUSE } from './sqlBinds'
 import {
   defineQuery,
   blockPredicateSchema,
@@ -21,42 +23,74 @@ import {
   type AnyQuery,
   type BlockData,
   type BlockPredicate,
+  type ProcessorReadDb,
   type QueryCtx,
   type ResolvedTypedBlockQuery,
   type Schema,
   type SubtreeRow,
   type TypedBlockQueryReferenceFilter,
   type AnyPropertySchema,
+  type PropertyChildrenView,
 } from '@/data/api'
-import { SELECT_BLOCK_COLUMNS_SQL, buildQualifiedBlockColumnsSql, type BlockRow } from '@/data/blockSchema'
-import { SYSTEM_BLOCK_TYPES, USER_TYPE } from '@/data/blockTypes'
+import { SELECT_BLOCK_COLUMNS_SQL, buildQualifiedBlockColumnsSql, editTimeSql, parseBlockRow, type BlockRow } from '@/data/blockSchema'
+import { declaresExtensionType, EXTENSION_TYPE, SYSTEM_BLOCK_TYPES, USER_TYPE } from '@/data/blockTypes'
 import { userStateRootBlockIds } from '@/data/derivedIds'
 import { seedKeyProp } from '@/data/properties'
 import { propertyDefinitionBlockId } from '@/data/definitionSeeds'
+import { outlineSkippedFieldIds } from '@/data/propertyDefinitionRegistry'
 import type { Repo } from '@/data/repo'
+import { isActiveSearchFilter, type BlockSearchFilter } from '@/data/searchFilter'
+import { queryableFieldsFacet } from '@/data/facets'
 import { refCodecKind } from './refProjection'
 import { ancestorWalk, type AncestorWalk } from './ancestorBatch'
 import {
   CHILDREN_IDS_SQL,
   CHILDREN_SQL,
+  NO_REGISTRY_OUTLINE_SKIP_PARAMS,
+  NO_REGISTRY_RECOGNITION_PARAMS,
+  NON_HIDDEN_CHILDREN_IDS_SQL,
+  NON_HIDDEN_CHILDREN_SQL,
+  recognizedFieldRowSql,
   SUBTREE_SQL,
   VISIBLE_CHILDREN_IDS_SQL,
   VISIBLE_CHILDREN_SQL,
   VISIBLE_SUBTREE_SQL,
+  type OutlineSkipParams,
+  type RecognitionParams,
 } from './treeQueries'
 import {
-  assertAncestorWalkBounded,
+  ANCESTOR_CHAIN_CTE_SQL,
   buildCandidatesCte,
   compileTypedBlockQuery,
-  isSelectiveWhereValue,
+  type TypedBlockQueryProjection,
+  hasSelectiveProperty,
+  needsAncestorChain,
+  type WhereContext,
   normalizeTypedBlockQuery,
+  virtualFieldFor,
+  notPropertyRow,
+  hasCandidateAxis,
+  hasIndexedMembershipTerm,
+  predicateGroups,
   inlineJsonPath,
+  listMembersSql,
 } from './typedBlockQuery'
 import {
   KERNEL_ALIASES_CHANNEL,
   KERNEL_CONTENT_CHANNEL,
+  KERNEL_FIELD_OUTLINE_SKIP_KEY,
+  KERNEL_FIELD_RECOGNITION_CHANNEL,
+  KERNEL_FIELD_RECOGNITION_KEY,
+  QUERY_SCHEMA_CHANNEL,
+  QUERY_PROPERTY_SCHEMAS_KEY,
+  QUERY_VIRTUAL_FIELDS_KEY,
+  KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL,
   TYPED_BLOCKS_LIVE_CHANNEL,
   TYPED_BLOCKS_PROPERTY_CHANNEL,
+  TYPED_BLOCKS_MOVES_CHANNEL,
+  TYPED_BLOCKS_TIMESTAMP_CHANNEL,
+  typedBlocksTimestampKey,
+  TYPED_BLOCKS_PROPERTY_ROWS_CHANNEL,
   TYPED_BLOCKS_REFERENCE_CHANNEL,
   TYPED_BLOCKS_REFERENCE_FIELD_CHANNEL,
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
@@ -77,6 +111,22 @@ export const SELECT_BLOCK_BY_ID_SQL = `
   WHERE id = ?
     AND deleted = 0
 `
+
+export const readLiveRowsForIds = async (
+  db: Pick<ProcessorReadDb, 'getAll'>, workspaceId: string, ids: readonly string[],
+): Promise<BlockData[]> => {
+  if (ids.length === 0) return []
+  const out: BlockData[] = []
+  for (const batch of chunk(ids, MAX_IDS_PER_IN_CLAUSE)) {
+    const rows = await db.getAll<BlockRow>(
+      `SELECT ${SELECT_BLOCK_COLUMNS_SQL} FROM blocks
+        WHERE workspace_id = ? AND deleted = 0 AND id IN (${buildInClause(batch.length)})`,
+      [workspaceId, ...batch],
+    )
+    out.push(...rows.map(parseBlockRow))
+  }
+  return out
+}
 
 /** Type filter — array membership via the trigger-maintained block_types index. */
 export const SELECT_BLOCKS_BY_TYPE_SQL = `
@@ -112,7 +162,7 @@ const stripOuterQuotePair = (query: string): string => {
     : trimmed
 }
 
-const tokenizeContentSearchQuery = (query: string): ContentSearchToken[] => {
+export const tokenizeContentSearchQuery = (query: string): ContentSearchToken[] => {
   const tokens: ContentSearchToken[] = []
   let i = 0
 
@@ -276,8 +326,42 @@ export const compileBlocksContentSearchQuery = (
 export const escapeLikePattern = (value: string): string =>
   value.replace(/[\\%_]/g, c => `\\${c}`)
 
-/** Content search — case-insensitive trigram FTS substring match. */
-export const SELECT_BLOCKS_BY_CONTENT_SQL = `
+const blockTypeInSql = `
+  SELECT 1 FROM block_types bt
+   WHERE bt.block_id = b.id AND bt.workspace_id = b.workspace_id
+     AND bt.type IN (SELECT value FROM json_each(?))
+`
+
+/** A content search's property rows: `'all'` (the default) searches them like
+ *  any other block; `'none'` leaves them out. */
+export type SearchPropertyChildrenView = Exclude<PropertyChildrenView, 'non-hidden'>
+
+/** Content search — case-insensitive trigram FTS substring match, optionally
+ *  narrowed by a {@link BlockSearchFilter}. Every clause sits in the WHERE,
+ *  ahead of the LIMIT. The descendant walk has no depth cap: UNION (not
+ *  UNION ALL) drops a row already seen, so a parent cycle ends it, and the
+ *  root is excluded at every step, so a cycle through it cannot add it, and
+ *  every step stays in the searched workspace (a sync-applied parent edge
+ *  can cross one). The subtree is walked down once, not each match up: the
+ *  ancestry check must run on every match ahead of the LIMIT, and a common
+ *  word matches most of the graph. Binds, in order: `[underId]` when filtering by
+ *  ancestry, workspaceId (twice when filtering by ancestry), the MATCH query, `[typesJson]`, `[excludeTypesJson]`,
+ *  the recognition params twice under `propertyChildren: 'none'`, then the
+ *  two rank parameters and the limit. */
+const selectBlocksByContentSql = (
+  filter: BlockSearchFilter = {},
+  propertyRowClause?: string,
+): string => `
+  ${filter.underId !== undefined ? `WITH RECURSIVE under_root(id, workspace_id) AS (SELECT ?, ?),
+  under_tree(id) AS (
+    SELECT c.id FROM blocks c, under_root
+     WHERE c.parent_id = under_root.id AND c.id != under_root.id AND c.deleted = 0
+       AND c.workspace_id = under_root.workspace_id
+    UNION
+    SELECT c.id FROM blocks c
+      JOIN under_tree ON c.parent_id = under_tree.id, under_root
+     WHERE c.deleted = 0 AND c.id != under_root.id AND c.workspace_id = under_root.workspace_id
+  )` : ''}
   SELECT ${buildQualifiedBlockColumnsSql('b')}
   FROM blocks_fts
   JOIN blocks b
@@ -287,15 +371,21 @@ export const SELECT_BLOCKS_BY_CONTENT_SQL = `
     AND blocks_fts MATCH ?
     AND b.deleted = 0
     AND b.content != ''
+    ${filter.types?.length ? `AND EXISTS (${blockTypeInSql})` : ''}
+    ${filter.excludeTypes?.length ? `AND NOT EXISTS (${blockTypeInSql})` : ''}
+    ${filter.underId !== undefined ? 'AND b.id IN (SELECT id FROM under_tree)' : ''}
+    ${propertyRowClause ? `AND ${propertyRowClause}` : ''}
   ORDER BY
     CASE
       WHEN LOWER(b.content) = LOWER(?) THEN 0
       WHEN LOWER(b.content) LIKE LOWER(?) || '%' ESCAPE '\\' THEN 1
       ELSE 2
     END,
-    coalesce(b.user_updated_at, b.updated_at) DESC
+    ${editTimeSql('b')} DESC
   LIMIT ?
 `
+
+export const SELECT_BLOCKS_BY_CONTENT_SQL = selectBlocksByContentSql()
 
 /** Recent non-empty blocks in a workspace, used by empty-query pickers. */
 export const SELECT_RECENT_BLOCKS_SQL = `
@@ -304,7 +394,7 @@ export const SELECT_RECENT_BLOCKS_SQL = `
   WHERE workspace_id = ?
     AND deleted = 0
     AND content != ''
-  ORDER BY coalesce(user_updated_at, updated_at) DESC, id ASC
+  ORDER BY ${editTimeSql()} DESC, id ASC
   LIMIT ?
 `
 
@@ -366,7 +456,7 @@ export const SELECT_RECENT_USER_BLOCKS_SQL = `
        WHERE bt.block_id = blocks.id
          AND bt.type IN (${SYSTEM_BLOCK_TYPES.map(() => '?').join(', ')})
     )
-  ORDER BY coalesce(blocks.user_updated_at, blocks.updated_at) DESC, blocks.id ASC
+  ORDER BY ${editTimeSql('blocks')} DESC, blocks.id ASC
   LIMIT ?
 `
 
@@ -416,15 +506,35 @@ export const SELECT_ALIASES_IN_WORKSPACE_SQL = `
  *  about where `[[Name]]` points. Lookups go through
  *  `idx_block_aliases_ws_alias`; the blocks JOIN reads the row by
  *  primary key. */
-export const SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL = `
-  SELECT ${buildQualifiedBlockColumnsSql('blocks')}
+const liveAliasLookupSql = (aliasExpression: string, workspaceExpression = '?') => `
   FROM block_aliases ba
   JOIN blocks ON blocks.id = ba.block_id
-  WHERE ba.workspace_id = ?
-    AND ba.alias = ?
+  WHERE ba.workspace_id = ${workspaceExpression}
+    AND ba.alias = ${aliasExpression}
     AND blocks.deleted = 0
   ORDER BY blocks.created_at, blocks.id
   LIMIT 1
+`
+
+export const SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL = `
+  SELECT ${buildQualifiedBlockColumnsSql('blocks')}
+  ${liveAliasLookupSql('?')}
+`
+
+/** Each requested alias uses the same winner policy as a single lookup. */
+export const selectAliasTargetIdsSql = (count: number): string => `
+  WITH requested(alias) AS (VALUES ${Array.from({length: count}, () => '(?)').join(', ')})
+  SELECT requested.alias, (SELECT blocks.id ${liveAliasLookupSql('requested.alias')}) AS id
+  FROM requested
+`
+
+/** Prefer the selected label among names that resolve back to this block. */
+export const SELECT_RESOLVING_ALIASES_FOR_BLOCK_SQL = `
+  SELECT a.alias
+    FROM block_aliases a INDEXED BY sqlite_autoindex_block_aliases_1
+   WHERE a.workspace_id = ? AND a.block_id = ?
+     AND a.block_id = (SELECT blocks.id ${liveAliasLookupSql('a.alias', 'a.workspace_id')})
+   ORDER BY a.alias = ? DESC, a.alias
 `
 
 /** ALL live claimants of an exact alias in a workspace — no `LIMIT 1`.
@@ -444,6 +554,29 @@ export const SELECT_BLOCKS_BY_ALIAS_IN_WORKSPACE_SQL = `
     AND blocks.deleted = 0
   ORDER BY blocks.created_at, blocks.id
 `
+
+const SELECT_LIVE_REFERRER_SQL = `
+  SELECT 1 AS present
+  FROM block_references br
+  JOIN blocks source ON source.id = br.source_id
+  WHERE br.workspace_id = ?
+    AND br.target_id = ?
+    AND source.deleted = 0
+  LIMIT 1
+`
+
+/** Does any LIVE source in `workspaceId` reference `targetId`? Served by
+ *  `idx_block_references_target`. `db` is either a tx handle
+ *  (`tx.hasLiveReferrer`) or committed state (a processor's `ctx.db`). */
+export const readHasLiveReferrer = async (
+  db: Pick<ProcessorReadDb, 'getOptional'>,
+  targetId: string,
+  workspaceId: string,
+): Promise<boolean> =>
+  (await db.getOptional<{present: number}>(
+    SELECT_LIVE_REFERRER_SQL,
+    [workspaceId, targetId],
+  )) !== null
 
 /** Variant of `SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL` that ignores
  *  one specific block. Same plan as above with an extra `blocks.id !=
@@ -487,32 +620,39 @@ export const SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL = `
  *  Falls back to a workspace-scoped scan when `tokenCount === 0` (empty
  *  query) so the same query handle can also serve the "browse all
  *  aliases" path. */
-export const buildFuzzyAliasMatchesSql = (tokenCount: number): string => {
+export const buildFuzzyAliasMatchesSql = (tokenCount: number, constrainTypes = false): string => {
   const filters = tokenCount > 0
-    ? Array(tokenCount).fill(`ba.alias_lower LIKE '%' || ? || '%' ESCAPE '\\'`).join(' AND ')
+    ? Array(tokenCount).fill(`a.alias_lower LIKE '%' || ? || '%' ESCAPE '\\'`).join(' AND ')
     : '1=1'
   return `
     SELECT
-      ba.alias AS alias,
+      a.alias AS alias,
       b.id AS blockId,
       b.content AS content,
-      coalesce(b.user_updated_at, b.updated_at) AS updatedAt
-    FROM block_aliases ba
-    JOIN blocks b ON b.id = ba.block_id
-    WHERE ba.workspace_id = ?
+      ${editTimeSql('b')} AS updatedAt
+    FROM block_aliases a
+    JOIN blocks b ON b.id = a.block_id
+    WHERE a.workspace_id = ?
       AND b.deleted = 0
       AND (${filters})
+      ${constrainTypes ? `AND b.id = (SELECT blocks.id ${liveAliasLookupSql('a.alias', 'a.workspace_id')})
+        AND EXISTS (${blockTypeInSql})` : ''}
     ORDER BY
       CASE
-        WHEN ba.alias_lower = ? THEN 0
-        WHEN ba.alias_lower LIKE ? || '%' ESCAPE '\\' THEN 1
+        WHEN a.alias_lower = ? THEN 0
+        WHEN a.alias_lower LIKE ? || '%' ESCAPE '\\' THEN 1
         ELSE 2
       END,
       b.created_at,
-      ba.alias
+      a.alias
     LIMIT ?
   `
 }
+
+/** How much of a candidate's content an alias match returns: a preview. A
+ *  page whose content is a whole document would otherwise be read in full
+ *  for every candidate. A cost bound. */
+export const ALIAS_MATCH_CONTENT_CHARS = 500
 
 /** Alias substring match used by alias-search surfaces; one row per
  *  (alias, block) pair. Same index plan as the distinct-aliases query
@@ -521,7 +661,7 @@ export const SELECT_ALIAS_MATCHES_IN_WORKSPACE_SQL = `
   SELECT
     ba.alias AS alias,
     b.id AS blockId,
-    b.content AS content
+    substr(b.content, 1, ${ALIAS_MATCH_CONTENT_CHARS}) AS content
   FROM block_aliases ba
   JOIN blocks b ON b.id = ba.block_id
   WHERE ba.workspace_id = ?
@@ -611,6 +751,11 @@ const subtreeRowArraySchema: Schema<SubtreeRow[]> = {
 
 // ──── Tree queries ────
 
+// The child queries' args are `.strict()`: a caller still passing a renamed
+// option (`hidePropertyChildren`) fails loudly instead of silently getting the
+// default structural view.
+const propertyChildrenViewSchema = z.enum(['all', 'non-hidden', 'none'])
+
 /** Subtree rooted at `id`, includeRoot=true (spec §11). Returns
  *  {@link SubtreeRow}s — each block plus its `depth` relative to the root —
  *  in pre-order, siblings by `(order_key, id)`. Identity-stable via the
@@ -618,31 +763,47 @@ const subtreeRowArraySchema: Schema<SubtreeRow[]> = {
  *
  *  Returns the FULL subtree by default (property field/value machinery
  *  included) — the structural view, so a consumer never silently misses
- *  machinery. The display-visible view — excluding recognized machinery
+ *  machinery. The view without recognized machinery
  *  (docs/properties-as-blocks-migration.html §9 — data-keyed, not flip-gated, since the backfill mints field
  *  rows pre-flip; prunes at every recognized `::` field row, see
- *  {@link VISIBLE_SUBTREE_SQL}) — is opt-in via `hidePropertyChildren:
- *  true`, the same option `core.children` / `tx.childrenOf` take. The
- *  outline hooks pass it; structural consumers (copy, navigation) get
- *  everything. */
+ *  {@link VISIBLE_SUBTREE_SQL}) is opt-in via `propertyChildren:
+ *  'none'`, the same option `core.children` / `tx.childrenOf` take. Copy
+ *  needs the per-parent mode, so it prunes the structural subtree itself
+ *  (`copiedSubtree`).
+ *
+ *  `ignorePaneInteraction` swaps each row dep for one that skips writes
+ *  confined to `PANE_INTERACTION_PROPERTY_NAMES`, so a returned row's
+ *  values for those properties may be stale: only for readers that never
+ *  read them. */
 export const subtreeQuery = defineQuery<
-  {id: string; hidePropertyChildren?: boolean},
+  {id: string; propertyChildren?: PropertyChildrenView; ignorePaneInteraction?: boolean},
   SubtreeRow[]
 >({
   name: 'core.subtree',
-  argsSchema: z.object({id: z.string(), hidePropertyChildren: z.boolean().optional()}),
+  argsSchema: z.object({
+    id: z.string(),
+    propertyChildren: propertyChildrenViewSchema.optional(),
+    ignorePaneInteraction: z.boolean().optional(),
+  }).strict(),
   resultSchema: subtreeRowArraySchema,
-  resolve: async ({id, hidePropertyChildren = false}, ctx) => {
+  resolve: async ({id, propertyChildren = 'all', ignorePaneInteraction = false}, ctx) => {
+    // No subtree SQL exists for the outline's default (non-hidden) view.
+    if (propertyChildren === 'non-hidden') {
+      throw new Error("core.subtree supports propertyChildren 'all' and 'none' only")
+    }
     // Upfront deps — declared before SQL so the empty-result case (root
     // missing on first load) and any mid-load invalidations have
     // something to match against. Re-declared per-row below; HandleStore
     // tolerates duplicates.
-    ctx.depend({kind: 'row', id})
+    const dependOnRow = (rowId: string): void => ctx.depend(ignorePaneInteraction
+      ? {kind: 'plugin', channel: KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, key: rowId}
+      : {kind: 'row', id: rowId})
+    dependOnRow(id)
     ctx.depend({kind: 'parent-edge', parentId: id})
-    const rows = hidePropertyChildren
-      ? await ctx.db.getAll<BlockRow & {depth: number}>(VISIBLE_SUBTREE_SQL, [id, ...registrySeedParams(ctx.repo)])
+    const rows = propertyChildren === 'none'
+      ? await ctx.db.getAll<BlockRow & {depth: number}>(VISIBLE_SUBTREE_SQL, [id, ...dependOnRecognitionParams(ctx)])
       : await ctx.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
-    const out = ctx.hydrateBlocks(asBlockRows(rows))
+    const out = ctx.hydrateBlocks(asBlockRows(rows), {declareRowDeps: false})
     // SUBTREE_SQL already computes depth (0 at the root, +1 per level) and
     // hydrateBlocks preserves row order, so `out[i]` ↔ `rows[i]`. depth is
     // root-relative — a property of position in THIS subtree, not of the
@@ -650,6 +811,7 @@ export const subtreeQuery = defineQuery<
     // cached BlockData that hydrateBlocks just stored.
     const withDepth = out.map((data, i): SubtreeRow => ({...data, depth: rows[i].depth}))
     for (const data of withDepth) {
+      dependOnRow(data.id)
       ctx.depend({kind: 'parent-edge', parentId: data.id})
     }
     return withDepth
@@ -763,86 +925,187 @@ export const manyAncestorsQuery = defineQuery<
   },
 })
 
-/** The registry half of the visible-children predicate (#389 item 7): the
- *  seed-definition ids the REGISTRY knows, which `block_types` may not carry
- *  yet, plus the workspace they belong to.
+/** The registry half of the visible-children predicate
+ *  ({@link RecognitionParams}): the `property-schema` blocks the REGISTRY
+ *  cannot parse, which `block_types` still tags, and the seed-definition ids it
+ *  knows, which `block_types` may not carry yet (#389 item 7), plus the
+ *  workspace they belong to.
  *
  *  Pure — seed definition ids are uuidv5 over `workspaceId:seedKey`, so this
- *  is a computation over the loaded declarations with no DB read. It closes
- *  the window where a field row arrives over sync ahead of its definition
- *  block on a warm device, and the SQL view showed a row the tx-layer
- *  recognizer hid.
+ *  is a computation over the snapshot with no DB read.
  *
  *  MEMOIZED on snapshot identity, not as a micro-optimisation: these
  *  constants back `core.children` / `childIds` / `subtree`, which the
  *  outline resolves once per rendered block, and the value only
  *  changes when the registry is REPLACED — which is exactly what a
  *  WeakMap key expresses. */
-const seedParamsBySnapshot = new WeakMap<object, readonly [string, string]>()
+const recognitionParamsBySnapshot = new WeakMap<object, RecognitionParams>()
 
-export const registrySeedParams = (repo: Repo): readonly [string, string] => {
-  const registry = repo.propertyDefinitions
-  if (!registry) return ['[]', '']
-  const cached = seedParamsBySnapshot.get(registry)
+/** {@link registryRecognitionParams} for a query that BINDS them: declares the
+ *  dependency that re-runs it when they change, which no row write announces —
+ *  the registry republishes after the write that moved them. Bind through this,
+ *  never the bare params, or a mounted view keeps the old answer. */
+export const dependOnRecognitionParams = (ctx: QueryCtx, registry = ctx.repo.propertyDefinitions): RecognitionParams => {
+  ctx.depend({
+    kind: 'plugin',
+    channel: KERNEL_FIELD_RECOGNITION_CHANNEL,
+    key: KERNEL_FIELD_RECOGNITION_KEY,
+  })
+  return registryRecognitionParams(ctx.repo, registry)
+}
+
+export const registryRecognitionParams = (repo: Repo, registry = repo.propertyDefinitions): RecognitionParams => {
+  if (!registry) return NO_REGISTRY_RECOGNITION_PARAMS
+  const cached = recognitionParamsBySnapshot.get(registry)
   if (cached) return cached
-  const ids: string[] = []
+  const seedIds: string[] = []
   for (const seedKey of registry.seedsByKey.keys()) {
-    ids.push(propertyDefinitionBlockId(registry.workspaceId, seedKey))
+    seedIds.push(propertyDefinitionBlockId(registry.workspaceId, seedKey))
   }
-  const params = [JSON.stringify(ids), registry.workspaceId] as const
-  seedParamsBySnapshot.set(registry, params)
+  const params: RecognitionParams = [
+    JSON.stringify([...registry.unparseableDefinitionIds]),
+    JSON.stringify(seedIds),
+    registry.workspaceId,
+  ]
+  recognitionParamsBySnapshot.set(registry, params)
   return params
+}
+
+const outlineSkipParamsBySnapshot = new WeakMap<object, OutlineSkipParams>()
+
+/** The bound half of the non-hidden child view, with the dependency that
+ *  re-runs a query binding it when a definition's hidden bit moves — the same
+ *  contract as {@link dependOnRecognitionParams}. */
+const dependOnOutlineSkipParams = (ctx: QueryCtx): OutlineSkipParams => {
+  ctx.depend({
+    kind: 'plugin',
+    channel: KERNEL_FIELD_RECOGNITION_CHANNEL,
+    key: KERNEL_FIELD_OUTLINE_SKIP_KEY,
+  })
+  const registry = ctx.repo.propertyDefinitions
+  if (!registry) return NO_REGISTRY_OUTLINE_SKIP_PARAMS
+  const cached = outlineSkipParamsBySnapshot.get(registry)
+  if (cached) return cached
+  const params: OutlineSkipParams = [
+    JSON.stringify([...outlineSkippedFieldIds(registry)]),
+    registry.workspaceId,
+  ]
+  outlineSkipParamsBySnapshot.set(registry, params)
+  return params
+}
+
+/** The one statement choice for a child listing, so `core.children` and both
+ *  `core.childIds` shapes cannot disagree about a view. */
+const childrenStatement = (
+  view: PropertyChildrenView,
+  shape: 'rows' | 'ids',
+  id: string,
+  ctx: QueryCtx,
+): [string, unknown[]] => {
+  if (view === 'non-hidden') {
+    return [shape === 'rows' ? NON_HIDDEN_CHILDREN_SQL : NON_HIDDEN_CHILDREN_IDS_SQL,
+      [id, ...dependOnOutlineSkipParams(ctx)]]
+  }
+  if (view === 'none') {
+    return [shape === 'rows' ? VISIBLE_CHILDREN_SQL : VISIBLE_CHILDREN_IDS_SQL,
+      [id, ...dependOnRecognitionParams(ctx)]]
+  }
+  return [shape === 'rows' ? CHILDREN_SQL : CHILDREN_IDS_SQL, [id]]
 }
 
 /** Direct children of `id`, ordered `(order_key, id)`. Returns EVERY child
  *  by default (property field rows included) — the structural view. The
- *  display-visible view — excluding recognized field rows
- *  (docs/properties-as-blocks-migration.html §9; data-keyed, not flip-gated) — is opt-in via
- *  `hidePropertyChildren: true` (the outline hooks pass it), the same option
- *  `tx.childrenOf` takes. */
+ *  view without recognized field rows
+ *  (docs/properties-as-blocks-migration.html §9; data-keyed, not flip-gated) is opt-in via
+ *  `propertyChildren: 'none'`, the option `tx.childrenOf` also takes;
+ *  `'non-hidden'` drops only the field rows the outline's default view skips
+ *  (`outlineSkippedFieldIds`). The outline hooks pass
+ *  whichever their property display mode resolves to. */
 export const childrenQuery = defineQuery<
-  {id: string; hidePropertyChildren?: boolean},
+  {id: string; propertyChildren?: PropertyChildrenView},
   BlockData[]
 >({
   name: 'core.children',
-  argsSchema: z.object({id: z.string(), hidePropertyChildren: z.boolean().optional()}),
+  argsSchema: z.object({id: z.string(), propertyChildren: propertyChildrenViewSchema.optional()}).strict(),
   resultSchema: blockDataArraySchema,
-  resolve: async ({id, hidePropertyChildren = false}, ctx) => {
+  resolve: async ({id, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
-    const rows = hidePropertyChildren
-      ? await ctx.db.getAll<BlockRow>(VISIBLE_CHILDREN_SQL, [id, ...registrySeedParams(ctx.repo)])
-      : await ctx.db.getAll<BlockRow>(CHILDREN_SQL, [id])
+    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
+    const rows = await ctx.db.getAll<BlockRow>(sql, params)
     return ctx.hydrateBlocks(asBlockRows(rows))
+  },
+})
+
+export interface PropertyRowsResult {
+  owner: BlockData | null
+  fields: Array<{field: BlockData; values: Array<BlockData & {hasChildren: boolean}>}>
+}
+
+/** One property's rows under its owner: every field row, duplicates included, with its value rows. */
+export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string}, PropertyRowsResult>({
+  name: 'core.propertyRows',
+  argsSchema: z.object({ownerId: z.string(), fieldId: z.string()}).strict(),
+  resultSchema: {parse: input => input as PropertyRowsResult},
+  resolve: async ({ownerId, fieldId}, ctx) => {
+    ctx.depend({kind: 'row', id: ownerId})
+    ctx.depend({kind: 'row', id: fieldId})
+    ctx.depend({kind: 'parent-edge', parentId: ownerId})
+    const recognition = dependOnRecognitionParams(ctx)
+    const ownerRows = await ctx.db.getAll<BlockRow>(SELECT_BLOCK_BY_ID_SQL, [ownerId])
+    const owner = ctx.hydrateBlocks(asBlockRows(ownerRows))[0] ?? null
+    if (!owner) return {owner, fields: []}
+
+    const rows = await ctx.db.getAll<BlockRow>(`
+      SELECT blocks.* FROM blocks
+      WHERE blocks.parent_id = ? AND blocks.workspace_id = ? AND blocks.deleted = 0
+        AND blocks.reference_target_id = ? AND (${recognizedFieldRowSql('blocks')})
+      ORDER BY blocks.order_key, blocks.id
+    `, [ownerId, owner.workspaceId, fieldId, ...recognition])
+    const fields: PropertyRowsResult['fields'] = []
+    for (const field of ctx.hydrateBlocks(asBlockRows(rows))) {
+      ctx.depend({kind: 'parent-edge', parentId: field.id})
+      const values = await ctx.db.getAll<BlockRow & {has_children: number}>(`
+        SELECT blocks.*, EXISTS (
+          SELECT 1 FROM blocks nested
+          WHERE nested.parent_id = blocks.id AND nested.workspace_id = blocks.workspace_id AND nested.deleted = 0
+        ) AS has_children
+        FROM blocks WHERE parent_id = ? AND workspace_id = ? AND deleted = 0 AND is_field_form IS NOT 1
+        ORDER BY order_key, id
+      `, [field.id, owner.workspaceId])
+      fields.push({field, values: ctx.hydrateBlocks(asBlockRows(values)).map((value, index) => {
+        ctx.depend({kind: 'parent-edge', parentId: value.id})
+        return {...value, hasChildren: Boolean(values[index]!.has_children)}
+      })})
+    }
+    return {owner, fields}
   },
 })
 
 /** Child-id list of `id` (lean shape). With `hydrate: true`, also runs
  *  the full row SELECT and primes the cache — the consumer-facing
  *  variant the React hooks use to avoid N+1 row loads on mount. Same
- *  everything-by-default as `core.children` (the hooks opt into the
- *  visible view via `hidePropertyChildren: true`). */
+ *  everything-by-default as `core.children` (the hooks pass the view the
+ *  outline's property display resolved to). */
 export const childIdsQuery = defineQuery<
-  {id: string; hydrate?: boolean; hidePropertyChildren?: boolean},
+  {id: string; hydrate?: boolean; propertyChildren?: PropertyChildrenView},
   string[]
 >({
   name: 'core.childIds',
   argsSchema: z.object({
     id: z.string(),
     hydrate: z.boolean().optional(),
-    hidePropertyChildren: z.boolean().optional(),
-  }),
+    propertyChildren: propertyChildrenViewSchema.optional(),
+  }).strict(),
   resultSchema: z.array(z.string()),
-  resolve: async ({id, hydrate = false, hidePropertyChildren = false}, ctx) => {
+  resolve: async ({id, hydrate = false, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
     if (!hydrate) {
-      const rows = hidePropertyChildren
-        ? await ctx.db.getAll<{id: string}>(VISIBLE_CHILDREN_IDS_SQL, [id, ...registrySeedParams(ctx.repo)])
-        : await ctx.db.getAll<{id: string}>(CHILDREN_IDS_SQL, [id])
+      const [sql, params] = childrenStatement(propertyChildren, 'ids', id, ctx)
+      const rows = await ctx.db.getAll<{id: string}>(sql, params)
       return rows.map(r => r.id)
     }
-    const rows = hidePropertyChildren
-      ? await ctx.db.getAll<BlockRow>(VISIBLE_CHILDREN_SQL, [id, ...registrySeedParams(ctx.repo)])
-      : await ctx.db.getAll<BlockRow>(CHILDREN_SQL, [id])
+    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
+    const rows = await ctx.db.getAll<BlockRow>(sql, params)
     // declareRowDeps:false — result is the id list; per-row deps would
     // wake the handle on content/property edits that can't change the
     // id set. Hydration here is pure cache priming for the React hooks
@@ -877,27 +1140,34 @@ export const byTypeQuery = defineQuery<{workspaceId: string; type: string}, Bloc
   },
 })
 
-const typedBlocksArgsSchema = z.object({
+export const typedBlocksArgsSchema = z.object({
   workspaceId: z.string(),
   types: z.array(z.string()).optional(),
   where: z.record(z.string(), z.unknown()).optional(),
   referencedBy: referenceFilterSchema.optional(),
   match: z.array(blockPredicateSchema).optional(),
   exclude: z.array(blockPredicateSchema).optional(),
-  order: z.enum(['created-asc', 'created-desc']).optional(),
+  anyOf: z.array(blockPredicateSchema).optional(),
+  parentId: z.string().optional(),
+  propertyChildren: z.literal('none').optional(),
+  order: z.union([
+    z.enum(['created-asc', 'created-desc', 'outline']),
+    z.object({property: z.string(), direction: z.enum(['asc', 'desc']), target: z.string().optional()}),
+  ]).optional(),
 })
 
+const limitedTypedBlocksArgsSchema = typedBlocksArgsSchema.extend({limit: z.number().int().nonnegative().optional()})
+
 const ANCESTOR_DEP_KIND = 'a'
-const TARGET_DEP_KIND = 't'
+const STRUCTURE_DEP_KIND = 's'
 
 /** SQL that materializes every (block_id, anc_id) pair the typed query
  *  considers when an ancestor-scoped predicate is present. Returns the
  *  full set of ancestor ids touched so the resolver can register row
  *  deps on them — content / property / parent_id changes on any
- *  ancestor can flip membership and we need to wake. Mirrors the
- *  ancestor_chain CTE the compiler emits, but materializes only the
- *  candidate seed (no per-predicate filtering) since we want every
- *  potentially-relevant ancestor in the dep set.
+ *  ancestor can flip membership and we need to wake. Walks the compiler's
+ *  own `ancestor_chain` CTE, over the candidate seed only (no per-predicate
+ *  filtering) since we want every potentially-relevant ancestor in the dep set.
  *
  *  Each `targetArms` entry rides the SAME walk to return the target ids those
  *  rows point at, for one named property. One statement rather than two so the
@@ -906,30 +1176,27 @@ const TARGET_DEP_KIND = 't'
 const ANCESTOR_DEP_NODES_SQL = (candidatesCte: string, targetArms: readonly string[]) => `
   WITH RECURSIVE
     ${candidatesCte},
-    walk(anc_id, anc_parent_id, depth, path) AS (
-      SELECT seed.id, seed.parent_id, 0, '!' || hex(seed.id) || '/'
-      FROM candidates c
-      JOIN blocks seed ON seed.id = c.id
-      WHERE seed.deleted = 0
-      UNION ALL
-      SELECT
-        parent.id,
-        parent.parent_id,
-        walk.depth + 1,
-        walk.path || '!' || hex(parent.id) || '/'
-      FROM walk
-      JOIN blocks parent ON parent.id = walk.anc_parent_id
-      WHERE parent.deleted = 0
-        AND walk.depth < 100
-        AND INSTR(walk.path, '!' || hex(parent.id) || '/') = 0
-    )
-  SELECT DISTINCT '${ANCESTOR_DEP_KIND}' AS dep_kind, anc_id AS dep_id FROM walk${
+    ${ANCESTOR_CHAIN_CTE_SQL}
+  SELECT DISTINCT '${ANCESTOR_DEP_KIND}' AS dep_kind, anc_id AS dep_id FROM ancestor_chain
+  UNION ALL
+  SELECT '${STRUCTURE_DEP_KIND}', id FROM (
+    SELECT anc_parent_id AS id FROM ancestor_chain WHERE anc_parent_id IS NOT NULL AND depth < 100
+    EXCEPT SELECT anc_id FROM ancestor_chain
+  )${
     targetArms.map(arm => `
   UNION
   ${arm}`).join('')}
 `
 
-
+const dependOnField = (name: string, workspaceId: string, ctx: QueryCtx, context: WhereContext) => {
+  const field = virtualFieldFor(name, context)
+  if (field) {
+    for (const dependency of field.dependencies) ctx.depend(dependency(workspaceId))
+  } else {
+    ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_PROPERTY_CHANNEL, key: typedBlocksPropertyKey(workspaceId, name)})
+  }
+  return field
+}
 
 /** Subscribe to the property channels relevant to a single `where`
  *  map — every direct key, plus the inner keys reached through any
@@ -955,14 +1222,11 @@ const collectWhereDeps = (
    *  target ids (`declareAncestorDeps`); null means fall back to the
    *  workspace-wide live channel. */
   enumerableTargetProps: Set<string> | null,
+  context: WhereContext,
 ): void => {
   if (where === undefined) return
   for (const [name, value] of Object.entries(where)) {
-    ctx.depend({
-      kind: 'plugin',
-      channel: TYPED_BLOCKS_PROPERTY_CHANNEL,
-      key: typedBlocksPropertyKey(workspaceId, name),
-    })
+    if (dependOnField(name, workspaceId, ctx, context)) continue
     if (value === null || typeof value !== 'object' || value instanceof Date || Array.isArray(value)) continue
     const entries = Object.entries(value as Record<string, unknown>)
     if (entries.length !== 1) continue
@@ -970,7 +1234,7 @@ const collectWhereDeps = (
     if (op !== 'target') continue
     if (operand === null || typeof operand !== 'object' || Array.isArray(operand)) continue
     const inner = operand as Record<string, unknown>
-    const innerHasSelective = Object.values(inner).some(isSelectiveWhereValue)
+    const innerHasSelective = hasSelectiveProperty(inner, context)
     if (!innerHasSelective) {
       // An ancestor-scope caller reaches every row this predicate is
       // evaluated against, so it can depend on the handful of target ids
@@ -993,7 +1257,7 @@ const collectWhereDeps = (
     //
     // `null`, not the sink: a nested target hangs off the TARGET row, which
     // the ancestor walk never reaches, so its ids are not enumerable here.
-    collectWhereDeps(inner, workspaceId, ctx, null)
+    collectWhereDeps(inner, workspaceId, ctx, null, context)
   }
 }
 
@@ -1025,11 +1289,19 @@ const collectReferenceFilterDeps = (
   }
 }
 
+/** Keyed by workspace and type, so any block gaining or losing the type wakes the handle; per-row deps would cost the ids projection its point. */
+const dependOnTypes = (types: readonly string[], workspaceId: string, ctx: QueryCtx): void => {
+  for (const type of types) {
+    ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TYPE_CHANNEL, key: typedBlocksTypeKey(workspaceId, type)})
+  }
+}
+
 const collectPredicateDeps = (
   predicates: readonly BlockPredicate[],
   workspaceId: string,
   ctx: QueryCtx,
   ancestorTargetProps: Set<string>,
+  context: WhereContext,
 ): void => {
   for (const predicate of predicates) {
     collectWhereDeps(
@@ -1037,7 +1309,10 @@ const collectPredicateDeps = (
       workspaceId,
       ctx,
       predicate.scope === 'ancestor' ? ancestorTargetProps : null,
+      context,
     )
+    // Ancestor scope too: an ancestor gaining the type fires the same channel.
+    dependOnTypes(predicate.types ?? [], workspaceId, ctx)
     if (predicate.referencedBy !== undefined) {
       collectReferenceFilterDeps(predicate.referencedBy, workspaceId, ctx, {
         includeImplicitAncestorStructure: predicate.scope === 'ancestor',
@@ -1049,37 +1324,31 @@ const collectPredicateDeps = (
 const collectTypedBlockAxisDeps = (
   normalized: ResolvedTypedBlockQuery,
   ctx: QueryCtx,
-): {
-  workspaceId: string
-  types: readonly string[]
-  referencedBy: ResolvedTypedBlockQuery['referencedBy']
-  matchPredicates: readonly BlockPredicate[]
-  excludePredicates: readonly BlockPredicate[]
-  /** Properties whose ancestor-scoped `target:` predicate still needs its
-   *  target ids named — see `declareAncestorDeps`. */
-  ancestorTargetProps: ReadonlySet<string>
-} => {
-  const workspaceId = normalized.workspaceId
-  const types = normalized.types ?? []
-  const referencedBy = normalized.referencedBy
-  const matchPredicates = normalized.match ?? []
-  const excludePredicates = normalized.exclude ?? []
-
-  for (const t of types) {
-    ctx.depend({
-      kind: 'plugin',
-      channel: TYPED_BLOCKS_TYPE_CHANNEL,
-      key: typedBlocksTypeKey(workspaceId, t),
-    })
+  context: WhereContext,
+): ReadonlySet<string> => {
+  const {workspaceId, types = [], referencedBy} = normalized
+  dependOnTypes(types, workspaceId, ctx)
+  if (normalized.parentId !== undefined) ctx.depend({kind: 'parent-edge', parentId: normalized.parentId})
+  if (normalized.order === 'created-asc' || normalized.order === 'created-desc') {
+    ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TIMESTAMP_CHANNEL, key: typedBlocksTimestampKey(workspaceId, 'created')})
+  }
+  if (typeof normalized.order === 'object') {
+    const {property, target} = normalized.order
+    dependOnField(property, workspaceId, ctx, context)
+    if (target !== undefined && dependOnField(target, workspaceId, ctx, context)) {
+      // A virtual value can appear on a newly live row without a stored property write.
+      ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_LIVE_CHANNEL, key: typedBlocksLiveKey(workspaceId)})
+    }
   }
   const ancestorTargetProps = new Set<string>()
   // Top-level `where` is self scope — not enumerable (see collectWhereDeps).
-  collectWhereDeps(normalized.where, workspaceId, ctx, null)
+  collectWhereDeps(normalized.where, workspaceId, ctx, null, context)
   if (referencedBy !== undefined) {
     collectReferenceFilterDeps(referencedBy, workspaceId, ctx)
   }
-  collectPredicateDeps(matchPredicates, workspaceId, ctx, ancestorTargetProps)
-  collectPredicateDeps(excludePredicates, workspaceId, ctx, ancestorTargetProps)
+  for (const group of predicateGroups(normalized)) {
+    collectPredicateDeps(group, workspaceId, ctx, ancestorTargetProps, context)
+  }
 
   // Live channel — only when there's no positive membership axis to
   // catch "fresh row could enter the result". A type/referencedBy
@@ -1093,14 +1362,9 @@ const collectTypedBlockAxisDeps = (
   //     appeared. (Mixed cases like `{status: null, foo: 'bar'}`
   //     don't need live: matching rows must set `foo='bar'` to
   //     match, which fires the foo property channel.)
-  const hasSelectiveWhere = Object.values(normalized.where ?? {}).some(isSelectiveWhereValue)
-  const hasMatchAxis = matchPredicates.some(p =>
-    p.referencedBy !== undefined ||
-    (p.where !== undefined && Object.values(p.where).some(isSelectiveWhereValue)),
-  )
-  const hasPositiveAxis =
-    types.length > 0 || referencedBy !== undefined || hasSelectiveWhere || hasMatchAxis
-  if (!hasPositiveAxis) {
+  const hasEntrySignal = (p: BlockPredicate) => p.scope !== 'ancestor' &&
+    (hasIndexedMembershipTerm(p) || hasSelectiveProperty(p.where, context))
+  if (!hasCandidateAxis(normalized, hasEntrySignal)) {
     ctx.depend({
       kind: 'plugin',
       channel: TYPED_BLOCKS_LIVE_CHANNEL,
@@ -1108,15 +1372,8 @@ const collectTypedBlockAxisDeps = (
     })
   }
 
-  return {workspaceId, types, referencedBy, matchPredicates, excludePredicates, ancestorTargetProps}
+  return ancestorTargetProps
 }
-
-const typedBlockNeedsAncestorChain = (
-  matchPredicates: readonly BlockPredicate[],
-  excludePredicates: readonly BlockPredicate[],
-): boolean =>
-  matchPredicates.some(p => p.scope === 'ancestor') ||
-  excludePredicates.some(p => p.scope === 'ancestor')
 
 /** One UNION arm per named property, reading the target ids out of the SAME
  *  `properties_json` expression the predicate itself compiles to
@@ -1129,7 +1386,11 @@ const typedBlockNeedsAncestorChain = (
  *  target and register no dep. On the `kind: 'structure'` paths the ancestor
  *  deps do not fire on the later `references_json` edit either, so the miss
  *  would be permanent. Reading the property value cannot skew from the
- *  predicate, because it is the same expression. */
+ *  predicate, because it is the same expression.
+ *
+ *  CROSS JOIN for the reason `ANCESTOR_CHAIN_CTE_SQL` gives: left to choose,
+ *  the planner can scan every block and probe an automatic index over the
+ *  chain. Defence in depth, not pinned: it inverted only on large fixtures. */
 const targetLivenessArms = (
   props: ReadonlySet<string>,
   propertySchemas: ReadonlyMap<string, AnyPropertySchema>,
@@ -1140,16 +1401,14 @@ const targetLivenessArms = (
     const kind = refCodecKind(propertySchemas.get(name))
     if (kind === 'ref') {
       arms.push(
-        `SELECT DISTINCT '${TARGET_DEP_KIND}', ${extract}\n` +
-        `  FROM walk JOIN blocks b ON b.id = walk.anc_id\n` +
+        `SELECT DISTINCT '${STRUCTURE_DEP_KIND}', ${extract}\n` +
+        `  FROM ancestor_chain ac CROSS JOIN blocks b ON b.id = ac.anc_id\n` +
         `  WHERE ${extract} IS NOT NULL`,
       )
     } else if (kind === 'refList') {
-      // Same fan-out the predicate uses; `json_each` over a NULL/absent value
-      // yields no rows, which is why it needs no null guard there or here.
       arms.push(
-        `SELECT DISTINCT '${TARGET_DEP_KIND}', je.value\n` +
-        `  FROM walk JOIN blocks b ON b.id = walk.anc_id, json_each(${extract}) je`,
+        `SELECT DISTINCT '${STRUCTURE_DEP_KIND}', je.value\n` +
+        `  FROM ancestor_chain ac CROSS JOIN blocks b ON b.id = ac.anc_id, ${listMembersSql('b', name)} je`,
       )
     }
   }
@@ -1166,38 +1425,22 @@ const declareAncestorDeps = async (
    *  (which `collectWhereDeps` already did) without also picking up the
    *  precise ids that replace it — the under-firing direction. */
   targetProps: ReadonlySet<string>,
+  context: WhereContext,
+  recognition: RecognitionParams | undefined,
+  candidateIds: readonly string[] | undefined,
 ): Promise<void> => {
-  assertAncestorWalkBounded(normalized)
-  const candidatesCte = buildCandidatesCte(normalized, ctx.repo.propertySchemas)
+  const candidatesCte = buildCandidatesCte(normalized, context, recognition, candidateIds)
   const rows = await ctx.db.getAll<{dep_kind: string; dep_id: string | null}>(
     ANCESTOR_DEP_NODES_SQL(
       candidatesCte.sql,
-      targetLivenessArms(targetProps, ctx.repo.propertySchemas),
+      targetLivenessArms(targetProps, context.properties),
     ),
-    candidatesCte.params,
+    [...candidatesCte.params],
   )
   for (const row of rows) {
     if (row.dep_id === null) continue
-    if (row.dep_kind === TARGET_DEP_KIND) {
-      // The predicate compiles to `EXISTS(… AND deleted = 0)`, so this target
-      // being created, deleted or restored flips membership, and
-      // `typedBlocks.structure` is emitted keyed on the changed block's own
-      // id. A target with no row yet still gets a dep — that is the case a
-      // later create would otherwise admit unnoticed.
-      //
-      // The branch only diverges from the fallthrough when `kind === 'row'`:
-      // a row dep would also fire on the target's CONTENT edits, which cannot
-      // change this predicate. Under `kind === 'structure'` both arms land on
-      // the same dep, so deleting this branch fails nothing there — what the
-      // tests pin is the SQL arm that produces these rows at all.
-      ctx.depend({
-        kind: 'plugin',
-        channel: TYPED_BLOCKS_STRUCTURE_CHANNEL,
-        key: typedBlocksStructureKey(normalized.workspaceId, row.dep_id),
-      })
-      continue
-    }
-    if (kind === 'row') {
+    // A missing or foreign parent can become reachable, just as a dangling target can become live.
+    if (kind === 'row' && row.dep_kind === ANCESTOR_DEP_KIND) {
       ctx.depend({kind: 'row', id: row.dep_id})
     } else {
       ctx.depend({
@@ -1209,47 +1452,52 @@ const declareAncestorDeps = async (
   }
 }
 
+const prepareTypedBlockQuery = async (
+  query: ResolvedTypedBlockQuery & {limit?: number},
+  ctx: QueryCtx,
+  projection: TypedBlockQueryProjection,
+  candidateIds?: readonly string[],
+) => {
+  const normalized = normalizeTypedBlockQuery(query, projection)
+  const {workspaceId} = normalized
+  const workspaceSchemas = ctx.repo.propertySchemasFor(workspaceId)
+  const hasWhere = [normalized, ...predicateGroups(normalized).flat()]
+    .some(p => p.where !== undefined && Object.keys(p.where).length > 0)
+  const usesRegistry = hasWhere || typeof normalized.order === 'object' || normalized.propertyChildren === 'none'
+  if (usesRegistry) {
+    ctx.depend({kind: 'plugin', channel: QUERY_SCHEMA_CHANNEL, key: QUERY_PROPERTY_SCHEMAS_KEY})
+    if (hasWhere || typeof normalized.order === 'object') ctx.depend({kind: 'plugin', channel: QUERY_SCHEMA_CHANNEL, key: QUERY_VIRTUAL_FIELDS_KEY})
+    if (!workspaceSchemas) throw new Error('[queryBlocks] property registry unavailable for the requested workspace')
+  }
+  const schemas = workspaceSchemas ?? new Map<string, AnyPropertySchema>()
+  let recognition: RecognitionParams | undefined
+  if (normalized.propertyChildren === 'none') {
+    if (normalized.parentId === undefined) {
+      ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_MOVES_CHANNEL, key: workspaceId})
+    }
+    ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_PROPERTY_ROWS_CHANNEL, key: workspaceId})
+    ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TYPE_CHANNEL, key: typedBlocksTypeKey(workspaceId, 'property-schema')})
+    recognition = dependOnRecognitionParams(ctx, ctx.repo.propertyDefinitionsFor(workspaceId))
+  }
+  const context: WhereContext = {properties: schemas, fields: ctx.repo.facetRuntime?.read(queryableFieldsFacet, workspaceId)}
+  const compiled = compileTypedBlockQuery(normalized, context, {projection, limit: query.limit, recognition, candidateIds})
+  const targetProps = collectTypedBlockAxisDeps(normalized, ctx, context)
+  if (needsAncestorChain(normalized)) {
+    await declareAncestorDeps(normalized, ctx, projection === 'rows' ? 'row' : 'structure', targetProps, context, recognition, candidateIds)
+  }
+  return compiled
+}
+
 /** Resolve a typed block query against the given context. Used both
  *  by `typedBlocksQuery` and by thin wrappers like `backlinksForBlockQuery`
  *  that compose typed-query semantics — sharing this resolver keeps
  *  the dep declarations and SQL in one place. */
 export const resolveTypedBlocks = async (
-  query: ResolvedTypedBlockQuery,
+  query: ResolvedTypedBlockQuery & {limit?: number},
   ctx: QueryCtx,
 ): Promise<BlockData[]> => {
   if (!query.workspaceId) return []
-  const normalized = normalizeTypedBlockQuery(query)
-  const {
-    workspaceId,
-    types,
-    referencedBy,
-    matchPredicates,
-    excludePredicates,
-    ancestorTargetProps,
-  } = collectTypedBlockAxisDeps(normalized, ctx)
-  const needsAncestorChain = typedBlockNeedsAncestorChain(matchPredicates, excludePredicates)
-
-  // Ancestor-scope predicates inspect rows up the parent chain.
-  // Register row deps on every ancestor id touched so a property /
-  // content / parent_id change on any ancestor wakes the handle.
-  if (needsAncestorChain) {
-    await declareAncestorDeps(normalized, ctx, 'row', ancestorTargetProps)
-  }
-
-  if (
-    types.length === 1 &&
-    normalized.where === undefined &&
-    referencedBy === undefined &&
-    matchPredicates.length === 0 &&
-    excludePredicates.length === 0 &&
-    normalized.order !== 'created-desc'
-  ) {
-    const rows = await ctx.db.getAll<BlockRow>(
-      SELECT_BLOCKS_BY_TYPE_SQL, [workspaceId, types[0]],
-    )
-    return ctx.hydrateBlocks(asBlockRows(rows))
-  }
-  const compiled = compileTypedBlockQuery(normalized, ctx.repo.propertySchemas)
+  const compiled = await prepareTypedBlockQuery(query, ctx, 'rows')
   const rows = await ctx.db.getAll<BlockRow>(compiled.sql, [...compiled.params])
   return ctx.hydrateBlocks(asBlockRows(rows))
 }
@@ -1257,19 +1505,15 @@ export const resolveTypedBlocks = async (
 /** Id projection for typed queries. Same typed-query semantics and
  *  membership invalidation as `resolveTypedBlocks`, but it intentionally
  *  avoids hydrating result rows, so content-only edits to current
- *  members do not invalidate collection consumers. */
+ *  members do not invalidate collection consumers. Callers supplying
+ *  candidate ids own the dependencies that determine that set. */
 export const resolveTypedBlockIds = async (
-  query: ResolvedTypedBlockQuery,
+  query: ResolvedTypedBlockQuery & {limit?: number},
   ctx: QueryCtx,
+  candidateIds?: readonly string[],
 ): Promise<string[]> => {
-  if (!query.workspaceId) return []
-  const normalized = normalizeTypedBlockQuery(query)
-  const {matchPredicates, excludePredicates, ancestorTargetProps} =
-    collectTypedBlockAxisDeps(normalized, ctx)
-  if (typedBlockNeedsAncestorChain(matchPredicates, excludePredicates)) {
-    await declareAncestorDeps(normalized, ctx, 'structure', ancestorTargetProps)
-  }
-  const compiled = compileTypedBlockQuery(normalized, ctx.repo.propertySchemas, {projection: 'ids'})
+  if (!query.workspaceId || candidateIds?.length === 0) return []
+  const compiled = await prepareTypedBlockQuery(query, ctx, 'ids', candidateIds)
   const rows = await ctx.db.getAll<{id: string}>(compiled.sql, [...compiled.params])
   return rows.map(row => row.id)
 }
@@ -1288,6 +1532,7 @@ export const resolveTypedBlockIds = async (
  *    - `referencedBy.id + sourceField` → `typedBlocks.referenceField` channel
  *    - per name in any `match`/`exclude` predicate's `where` → `typedBlocks.property`
  *    - per `referencedBy` in any `match`/`exclude` predicate → reference channels
+ *    - per type in any predicate's `types` (either scope) → `typedBlocks.type`
  *    - any ancestor-scope predicate → row deps on every walked ancestor id
  *    - no filter at all           → `typedBlocks.live` channel
  *
@@ -1295,16 +1540,16 @@ export const resolveTypedBlockIds = async (
  *  result. The old `{kind:'workspace', workspaceId}` dep was too coarse
  *  — UiState focus writes (and unrelated content edits) re-fired it
  *  needlessly. */
-export const typedBlocksQuery = defineQuery<ResolvedTypedBlockQuery, BlockData[]>({
+export const typedBlocksQuery = defineQuery<ResolvedTypedBlockQuery & {limit?: number}, BlockData[]>({
   name: 'core.typedBlocks',
-  argsSchema: typedBlocksArgsSchema,
+  argsSchema: limitedTypedBlocksArgsSchema,
   resultSchema: blockDataArraySchema,
   resolve: (query, ctx) => resolveTypedBlocks(query, ctx),
 })
 
-export const typedBlockIdsQuery = defineQuery<ResolvedTypedBlockQuery, string[]>({
+export const typedBlockIdsQuery = defineQuery<ResolvedTypedBlockQuery & {limit?: number}, string[]>({
   name: 'core.typedBlockIds',
-  argsSchema: typedBlocksArgsSchema,
+  argsSchema: limitedTypedBlocksArgsSchema,
   resultSchema: stringArraySchema,
   resolve: (query, ctx) => resolveTypedBlockIds(query, ctx),
 })
@@ -1319,13 +1564,7 @@ export const resolveTypedBlockCount = async (
   ctx: QueryCtx,
 ): Promise<number> => {
   if (!query.workspaceId) return 0
-  const normalized = normalizeTypedBlockQuery(query)
-  const {matchPredicates, excludePredicates, ancestorTargetProps} =
-    collectTypedBlockAxisDeps(normalized, ctx)
-  if (typedBlockNeedsAncestorChain(matchPredicates, excludePredicates)) {
-    await declareAncestorDeps(normalized, ctx, 'structure', ancestorTargetProps)
-  }
-  const compiled = compileTypedBlockQuery(normalized, ctx.repo.propertySchemas, {projection: 'count'})
+  const compiled = await prepareTypedBlockQuery(query, ctx, 'count')
   const row = await ctx.db.get<{count: number}>(compiled.sql, [...compiled.params])
   return row?.count ?? 0
 }
@@ -1339,7 +1578,13 @@ export const typedBlockCountQuery = defineQuery<ResolvedTypedBlockQuery, number>
 
 /** Substring-match content search. Empty `query` returns []. */
 export const searchByContentQuery = defineQuery<
-  {workspaceId: string; query: string; limit?: number},
+  {
+    workspaceId: string
+    query: string
+    limit?: number
+    filter?: BlockSearchFilter
+    propertyChildren?: SearchPropertyChildrenView
+  },
   BlockData[]
 >({
   name: 'core.searchByContent',
@@ -1347,9 +1592,15 @@ export const searchByContentQuery = defineQuery<
     workspaceId: z.string(),
     query: z.string(),
     limit: z.number().optional(),
+    filter: z.object({
+      types: z.array(z.string()).optional(),
+      excludeTypes: z.array(z.string()).optional(),
+      underId: z.string().optional(),
+    }).optional(),
+    propertyChildren: propertyChildrenViewSchema.exclude(['non-hidden']).optional(),
   }),
   resultSchema: blockDataArraySchema,
-  resolve: async ({workspaceId, query, limit = 50}, ctx) => {
+  resolve: async ({workspaceId, query, limit = 50, filter, propertyChildren = 'all'}, ctx) => {
     const compiledQuery = compileBlocksContentSearchQuery(query)
     if (compiledQuery === null) return []
     // Narrow `kernel.content` channel — fires only when content
@@ -1365,11 +1616,21 @@ export const searchByContentQuery = defineQuery<
     // the query rank as literals); the exact `= LOWER(?)` rank takes the
     // raw rankQuery. The FTS MATCH itself is unaffected — LIKE is only a
     // tiebreaker over the already-matched rows.
+    // A filter reads types and ancestry, and the `'none'` view reads each
+    // match's parent, none of which the content channel announces — so such a
+    // handle depends on the whole workspace.
+    const active = isActiveSearchFilter(filter) ? filter : undefined
+    if (active || propertyChildren === 'none') ctx.depend({kind: 'workspace', workspaceId})
+    const propertyRow = propertyChildren === 'none' ? notPropertyRow(dependOnRecognitionParams(ctx)) : undefined
     const rows = await ctx.db.getAll<BlockRow>(
-      SELECT_BLOCKS_BY_CONTENT_SQL,
+      selectBlocksByContentSql(active, propertyRow?.sql),
       [
+        ...(active?.underId !== undefined ? [active.underId, workspaceId] : []),
         workspaceId,
         compiledQuery.matchQuery,
+        ...(active?.types?.length ? [JSON.stringify(active.types)] : []),
+        ...(active?.excludeTypes?.length ? [JSON.stringify(active.excludeTypes)] : []),
+        ...(propertyRow?.params ?? []),
         compiledQuery.rankQuery,
         escapeLikePattern(compiledQuery.rankQuery),
         limit,
@@ -1692,13 +1953,14 @@ export const aliasMatchesQuery = defineQuery<
  *  Empty `prefixes` returns every (alias, block) pair in the workspace
  *  up to `limit`, suitable for the "browse all" path. */
 export const aliasMatchesFuzzyQuery = defineQuery<
-  {workspaceId: string; prefixes: string[]; query?: string; limit?: number},
+  {workspaceId: string; prefixes: string[]; query?: string; limit?: number; targetTypes?: string[]},
   AliasMatchWithRecency[]
 >({
   name: 'core.aliasMatchesFuzzy',
   argsSchema: z.object({
     workspaceId: z.string(),
     prefixes: z.array(z.string()),
+    targetTypes: z.array(z.string()).optional(),
     query: z.string().optional(),
     limit: z.number().optional(),
   }),
@@ -1708,14 +1970,17 @@ export const aliasMatchesFuzzyQuery = defineQuery<
     content: z.string(),
     updatedAt: z.number(),
   })),
-  resolve: async ({workspaceId, prefixes, query = '', limit = 100}, ctx) => {
+  resolve: async ({workspaceId, prefixes, query = '', limit = 100, targetTypes}, ctx) => {
     if (!workspaceId) return []
     ctx.depend({
       kind: 'plugin',
       channel: KERNEL_ALIASES_CHANNEL,
       key: kernelAliasesKey(workspaceId),
     })
-    const sql = buildFuzzyAliasMatchesSql(prefixes.length)
+    for (const type of targetTypes ?? []) {
+      ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TYPE_CHANNEL, key: typedBlocksTypeKey(workspaceId, type)})
+    }
+    const sql = buildFuzzyAliasMatchesSql(prefixes.length, !!targetTypes?.length)
     // The two extra params back the exact/prefix ORDER BY so the LIMIT
     // retains the verbatim match; `alias_lower` is already lowercased.
     // Prefixes are literal token substrings (first-3 of each query token,
@@ -1726,7 +1991,7 @@ export const aliasMatchesFuzzyQuery = defineQuery<
     const queryLower = query.toLowerCase()
     const escapedPrefixes = prefixes.map(escapeLikePattern)
     const params: (string | number)[] = [
-      workspaceId, ...escapedPrefixes, queryLower, escapeLikePattern(queryLower), limit,
+      workspaceId, ...escapedPrefixes, ...(targetTypes?.length ? [JSON.stringify(targetTypes)] : []), queryLower, escapeLikePattern(queryLower), limit,
     ]
     const rows = await ctx.db.getAll<AliasMatchWithRecency>(sql, params)
     // Same reasoning as `aliasMatches`: this query returns a custom row
@@ -1934,9 +2199,9 @@ export const findExtensionBlocksQuery = defineQuery<{workspaceId: string}, Block
   resolve: async ({workspaceId}, ctx) => {
     if (!workspaceId) return []
     const rows = await ctx.db.getAll<BlockRow>(
-      SELECT_BLOCKS_BY_TYPE_SQL, [workspaceId, 'extension'],
+      SELECT_BLOCKS_BY_TYPE_SQL, [workspaceId, EXTENSION_TYPE],
     )
-    return ctx.hydrateBlocks(asBlockRows(rows))
+    return ctx.hydrateBlocks(asBlockRows(rows)).filter(declaresExtensionType)
   },
 })
 
@@ -1951,6 +2216,7 @@ export const KERNEL_QUERIES: ReadonlyArray<AnyQuery> = [
   ancestorsQuery,
   manyAncestorsQuery,
   childrenQuery,
+  propertyRowsQuery,
   childIdsQuery,
   byTypeQuery,
   typedBlocksQuery,
@@ -1983,6 +2249,7 @@ declare module '@/data/api' {
     'core.ancestors': typeof ancestorsQuery
     'core.manyAncestors': typeof manyAncestorsQuery
     'core.children': typeof childrenQuery
+    'core.propertyRows': typeof propertyRowsQuery
     'core.childIds': typeof childIdsQuery
     'core.byType': typeof byTypeQuery
     'core.typedBlocks': typeof typedBlocksQuery

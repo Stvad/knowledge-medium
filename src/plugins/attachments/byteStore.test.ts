@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ASSETS_ROOT, InMemoryByteStore, OpfsByteStore, assetPathSegments } from './byteStore.js'
+import { describeByteStoreContract } from './test/byteStoreContract.js'
 
 const U = 'user-1'
 const WS = 'ws-A'
@@ -10,14 +11,27 @@ const bytes = (...vals: number[]) => new Uint8Array(vals)
 class FakeFileHandle {
   kind = 'file' as const
   data = new Uint8Array(0)
+  /** Fails the next write, as a full disk does. */
+  static failWrites: Error | null = null
+  /** Fails the next writable's opening, as a full disk can. */
+  static failOpens: Error | null = null
+  /** What each next writable's write waits on first, in order: a hold, or a failure. */
+  static nextWrites: Array<() => Promise<void>> = []
   async getFile() {
     // A fresh copy each read, like a real File over OPFS.
     return { arrayBuffer: async () => this.data.slice().buffer }
   }
   async createWritable() {
+    if (FakeFileHandle.failOpens) throw FakeFileHandle.failOpens
     const chunks: Uint8Array[] = []
+    const before = FakeFileHandle.nextWrites.shift()
     return {
-      write: async (chunk: Uint8Array) => void chunks.push(new Uint8Array(chunk)),
+      write: async (chunk: Uint8Array) => {
+        await before?.()
+        if (FakeFileHandle.failWrites) throw FakeFileHandle.failWrites
+        chunks.push(new Uint8Array(chunk))
+      },
+      abort: async () => {},
       close: async () => {
         const total = chunks.reduce((n, c) => n + c.length, 0)
         const out = new Uint8Array(total)
@@ -77,85 +91,8 @@ const opfsWithRoot = () => {
   return { store, root }
 }
 
-// ── The behavioral contract both implementations must satisfy ─────────────────
-describe.each([
-  ['InMemoryByteStore', () => new InMemoryByteStore()],
-  ['OpfsByteStore', () => opfsWithRoot().store],
-])('ByteStore contract — %s', (_name, make) => {
-  it('returns null on a miss', async () => {
-    expect(await make().get(U, WS, KEY)).toBeNull()
-    expect(await make().has(U, WS, KEY)).toBe(false)
-  })
-
-  it('round-trips bytes by (user, workspace, key)', async () => {
-    const store = make()
-    await store.put(U, WS, KEY, bytes(1, 2, 3))
-    expect(await store.get(U, WS, KEY)).toEqual(bytes(1, 2, 3))
-    expect(await store.has(U, WS, KEY)).toBe(true)
-  })
-
-  it('isolates by user, workspace, and key', async () => {
-    const store = make()
-    await store.put(U, WS, KEY, bytes(1))
-    expect(await store.get('other-user', WS, KEY)).toBeNull()
-    expect(await store.get(U, 'other-ws', KEY)).toBeNull()
-    expect(await store.get(U, WS, 'other-key')).toBeNull()
-  })
-
-  it('does not alias the stored buffer (a later mutation of the source is not reflected)', async () => {
-    const store = make()
-    const src = bytes(9, 9, 9)
-    await store.put(U, WS, KEY, src)
-    src[0] = 0 // mutate the caller's buffer after the put
-    expect(await store.get(U, WS, KEY)).toEqual(bytes(9, 9, 9))
-  })
-
-  it('purgeWorkspace drops only that workspace, leaving the user’s other workspaces', async () => {
-    const store = make()
-    await store.put(U, WS, KEY, bytes(1))
-    await store.put(U, 'ws-B', KEY, bytes(2))
-    await store.put('other-user', WS, KEY, bytes(3))
-
-    await store.purgeWorkspace(U, WS)
-
-    expect(await store.get(U, WS, KEY)).toBeNull() // purged
-    expect(await store.get(U, 'ws-B', KEY)).toEqual(bytes(2)) // sibling ws survives
-    expect(await store.get('other-user', WS, KEY)).toEqual(bytes(3)) // other account survives
-  })
-
-  it('purgeWorkspace is a no-op when nothing is stored', async () => {
-    await expect(make().purgeWorkspace(U, WS)).resolves.toBeUndefined()
-  })
-
-  it('delete drops a single object, leaving siblings; no-op when absent', async () => {
-    const store = make()
-    await store.put(U, WS, KEY, bytes(1))
-    await store.put(U, WS, 'other-key', bytes(2))
-
-    await store.delete(U, WS, KEY)
-    expect(await store.get(U, WS, KEY)).toBeNull() // deleted
-    expect(await store.get(U, WS, 'other-key')).toEqual(bytes(2)) // sibling survives
-
-    await expect(store.delete(U, WS, 'never-stored')).resolves.toBeUndefined() // no-op
-  })
-
-  it('listWorkspaceKeys returns the stored content-keys for one (user, workspace), scoped', async () => {
-    const store = make()
-    await store.put(U, WS, 'aaaa', bytes(1))
-    await store.put(U, WS, 'bbbb', bytes(2))
-    await store.put(U, 'ws-B', 'cccc', bytes(3)) // a sibling workspace
-    await store.put('other-user', WS, 'dddd', bytes(4)) // another account
-
-    expect(await store.listWorkspaceKeys(U, WS)).toEqual(new Set(['aaaa', 'bbbb']))
-    expect(await store.listWorkspaceKeys(U, 'empty-ws')).toEqual(new Set()) // nothing stored
-  })
-
-  it('listWorkspaceKeys decodes filenames back to keys (round-trips a reserved char)', async () => {
-    const store = make()
-    await store.put(U, WS, 'a/b', bytes(1)) // '/' is escaped on disk, must decode back
-    expect(await store.listWorkspaceKeys(U, WS)).toEqual(new Set(['a/b']))
-  })
-})
+describeByteStoreContract('InMemoryByteStore', () => new InMemoryByteStore())
+describeByteStoreContract('OpfsByteStore', () => opfsWithRoot().store)
 
 describe('assetPathSegments', () => {
   it('builds assets/<user>/<ws>/<key>, each segment URI-escaped', () => {
@@ -203,6 +140,54 @@ describe('OpfsByteStore — on-disk layout', () => {
     expect(await store.get(U, WS, KEY)).toBeNull()
     expect(await store.has(U, WS, KEY)).toBe(false)
     expect(root.dirs.size).toBe(0) // nothing was created
+  })
+
+  it('a failed write surfaces its own error and leaves no empty entry to read back', async () => {
+    const { store } = opfsWithRoot()
+    await store.put(U, WS, 'kept', bytes(1))
+    FakeFileHandle.failWrites = new DOMException('full', 'QuotaExceededError')
+    try {
+      await expect(store.put(U, WS, KEY, bytes(1, 2))).rejects.toMatchObject({name: 'QuotaExceededError'})
+      // An existing entry is kept as it was.
+      await expect(store.put(U, WS, 'kept', bytes(9))).rejects.toMatchObject({name: 'QuotaExceededError'})
+    } finally {
+      FakeFileHandle.failWrites = null
+    }
+    expect(await store.get(U, WS, KEY)).toBeNull()
+    expect(await store.get(U, WS, 'kept')).toEqual(bytes(1))
+  })
+
+  it('a writer that fails to open leaves no empty entry to read back or list', async () => {
+    const { store } = opfsWithRoot()
+    FakeFileHandle.failOpens = new DOMException('full', 'QuotaExceededError')
+    try {
+      await expect(store.put(U, WS, KEY, bytes(1, 2))).rejects.toMatchObject({name: 'QuotaExceededError'})
+    } finally {
+      FakeFileHandle.failOpens = null
+    }
+    expect(await store.has(U, WS, KEY)).toBe(false)
+    expect([...(await store.listWorkspaceKeys(U, WS))]).toEqual([])
+  })
+
+  it('a failed write never removes the bytes a concurrent put of the same key stored', async () => {
+    const { store } = opfsWithRoot()
+    let failSecond!: () => void
+    const secondFails = new Promise<void>(resolve => { failSecond = resolve })
+    const full = async () => { throw new DOMException('full', 'QuotaExceededError') }
+    // The first put succeeds; the second, started alongside it, fails once
+    // the first has finished, and so does its retry.
+    FakeFileHandle.nextWrites = [async () => {}, () => secondFails.then(full), full]
+    try {
+      const first = store.put(U, WS, KEY, bytes(1, 2))
+      const second = store.put(U, WS, KEY, bytes(1, 2))
+      const secondRejects = expect(second).rejects.toMatchObject({name: 'QuotaExceededError'})
+      await first
+      failSecond()
+      await secondRejects
+    } finally {
+      FakeFileHandle.nextWrites = []
+    }
+    expect(await store.get(U, WS, KEY)).toEqual(bytes(1, 2))
   })
 
   it('purgeWorkspace removes the workspace subtree from disk', async () => {

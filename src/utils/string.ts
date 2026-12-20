@@ -33,6 +33,14 @@ export const truncate = (value: string, max: number): string => {
  *  content has to render as a single line without wrapping. */
 export const firstLine = (value: string): string => value.match(/^[^\r\n]*/)?.[0] ?? ''
 
+/** Runs of whitespace — line breaks included — flattened to single spaces,
+ *  ends trimmed. What every one-line PREVIEW of block content needs so that
+ *  authored indentation and blank lines don't render as gaps. One owner
+ *  because the regex is the whole rule, and three surfaces were spelling it
+ *  out. */
+export const collapseWhitespace = (value: string): string =>
+  value.replace(/\s+/g, ' ').trim()
+
 /** Truncate from the MIDDLE, keeping both ends (`Quarterly Plan…2026`).
  *  Result is always ≤ `max` chars, like {@link truncate}.
  *
@@ -48,7 +56,6 @@ export const truncateMiddle = (value: string, max: number): string => {
   // matter here, so an astral character near either one would break.
   const chars = [...value]
   if (chars.length <= max) return value
-  if (max <= 1) return '…'
   const keep = max - 1
   const head = Math.ceil(keep / 2)
   return `${chars.slice(0, head).join('')}…${chars.slice(chars.length - (keep - head)).join('')}`

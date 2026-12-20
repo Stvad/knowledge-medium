@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
-import {bootWorkerAssets, collectRestAssets, isPrecacheableAsset} from './precache-assets'
+import {bootWorkerAssets, collectPrecacheManifest, collectRestAssets, isPrecacheableAsset} from './precache-assets'
+import {contentDigest} from '../src/sw/assets'
 
 describe('isPrecacheableAsset', () => {
   it('accepts the same-origin runtime asset types the SW serves cache-first', () => {
@@ -93,9 +94,8 @@ describe('collectRestAssets', () => {
 describe('bootWorkerAssets', () => {
   it('selects the DB worker graph and its selectable VFS + wasm variants, never the cipher builds', () => {
     const files = [
-      'assets/WASQLiteDB.worker-1pScv-ee.js',
+      'assets/worker-1pScv-ee.js',
       'assets/writeAheadVfsProbe.worker-BWKVI_xt.js',
-      'assets/SharedSyncImplementation.worker-DLI2cC4_.js',
       'assets/OPFSCoopSyncVFS-BdCNXBiI.js',
       'assets/OPFSWriteAheadVFS-DVmrx1MA.js',
       'assets/FacadeVFS-BssyCf6W.js',
@@ -114,7 +114,7 @@ describe('bootWorkerAssets', () => {
       'assets/FacadeVFS-BssyCf6W.js',
       'assets/OPFSCoopSyncVFS-BdCNXBiI.js',
       'assets/OPFSWriteAheadVFS-DVmrx1MA.js',
-      'assets/WASQLiteDB.worker-1pScv-ee.js',
+      'assets/worker-1pScv-ee.js',
       'assets/wa-sqlite-Di4Pf_yS.js',
       'assets/wa-sqlite-XZW__iJk.wasm',
       'assets/wa-sqlite-async-B563xfYH.js',
@@ -128,6 +128,32 @@ describe('bootWorkerAssets', () => {
       'assets/writeAheadVfsProbe.worker-BWKVI_xt.js',
       'assets/OPFSCoopSyncVFS-BdCNXBiI.js',
       'assets/wa-sqlite-XZW__iJk.wasm',
-    ])).toThrow(/WASQLiteDB/)
+    ])).toThrow(/assets\\\/worker-/)
+  })
+})
+
+describe('collectPrecacheManifest', () => {
+  const files: Record<string, string> = {'index.html': '<html>', 'src/main.js': 'main'}
+  const read = (rel: string) => {
+    if (!(rel in files)) throw new Error(`no ${rel}`)
+    return new TextEncoder().encode(files[rel])
+  }
+
+  it('digests each URL from its dist file, the scope root as index.html', async () => {
+    const digests = await collectPrecacheManifest({
+      urls: ['/knowledge-medium/', '/knowledge-medium/index.html', '/knowledge-medium/src/main.js'],
+      base: '/knowledge-medium/',
+      read,
+    })
+    expect(digests).toEqual({
+      '/knowledge-medium/': await contentDigest(read('index.html')),
+      '/knowledge-medium/index.html': await contentDigest(read('index.html')),
+      '/knowledge-medium/src/main.js': await contentDigest(read('src/main.js')),
+    })
+  })
+
+  it('throws for a URL outside the base', async () => {
+    await expect(collectPrecacheManifest({urls: ['/elsewhere/a.js'], base: '/knowledge-medium/', read}))
+      .rejects.toThrow('/elsewhere/a.js')
   })
 })

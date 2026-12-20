@@ -1,23 +1,21 @@
 import {describe, expect, it, vi} from 'vitest'
-import type {EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
+import {TAB_CONNECTED_EVENT_TYPE, type EventsNextResponse} from '@knowledge-medium/agent-cli/protocol'
 import {parseConfig} from '../src/config'
 import {
   buildRegistrationWatchers,
   CLEAR_REGISTRATION_TIMEOUT_MS,
   clearPushRegistration,
-  createExemptionPool,
-  EXEMPTION_POOL_TTL_MS,
-  MAX_EXEMPTION_AGE_MS,
-  MAX_PENDING_EXEMPT_IDS,
-  PUSH_CONSUMER,
   REGISTRATION_REFRESH_MS,
   REGISTRATION_TTL_MS,
   startPushLoop,
 } from '../src/push'
 
+const PUSH_CONSUMER = 'agent-dispatch'
+
 const config = parseConfig({
+    workspaceId: 'ws-test',
   watchers: [
-    {kind: 'backlinks', name: 'claude-mentions', target: 'claude', quietMs: 5_000},
+    {kind: 'backlinks', name: 'claude-mentions', target: 'claude', settleMs: 5_000},
     {kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', tables: ['blocks', 'block_references']},
   ],
 })
@@ -34,7 +32,10 @@ const settled = (consumer: string, watcher: string, seq: number) => ({
 /** Drive the loop through a script of nextEvents outcomes, then stop it.
  *  Each entry is either a response or an error to throw; when the script
  *  is exhausted the loop sees isStopping() === true. */
-const runLoop = async (script: Array<EventsNextResponse | Error>, overrides: {nowStep?: number} = {}) => {
+const runLoop = async (
+  script: Array<EventsNextResponse | Error>,
+  overrides: {nowStep?: number, config?: typeof config} = {},
+) => {
   const responses = [...script]
   let clock = 0
   const runCommands: Array<Record<string, unknown>> = []
@@ -56,7 +57,7 @@ const runLoop = async (script: Array<EventsNextResponse | Error>, overrides: {no
         return next
       }),
     },
-    config,
+    config: overrides.config ?? config,
     graph,
     requestTick,
     log,
@@ -72,16 +73,26 @@ describe('buildRegistrationWatchers', () => {
   it('maps config watchers to tab-side registrations', async () => {
     const watchers = await buildRegistrationWatchers(config.watchers, graph)
     expect(watchers).toEqual([
-      // Quiet period measured at the source: settleMs = quietMs.
       {kind: 'backlinks', name: 'claude-mentions', targetId: 'page:claude', settleMs: 5_000},
       {kind: 'sql', name: 'inbox', sql: 'SELECT id FROM blocks', params: [], tables: ['blocks', 'block_references'], settleMs: 1_000},
     ])
   })
 
+  it('uses query settleMs for row tasks while plain queries keep burst coalescing', async () => {
+    const watchers = await buildRegistrationWatchers(parseConfig({
+      workspaceId: 'ws-test',
+      watchers: [
+        {kind: 'query', name: 'plain', sql: 'SELECT id FROM blocks'},
+        {kind: 'query', name: 'rows', sql: 'SELECT id FROM blocks', rowTasks: true, settleMs: 7_000},
+      ],
+    }).watchers, graph)
+    expect(watchers.map(watcher => watcher.settleMs)).toEqual([1_000, 7_000])
+  })
+
   it('clears the daemon consumer with an empty registration', async () => {
     const client = {runCommand: vi.fn(async () => ({}))}
 
-    await clearPushRegistration(client)
+    await clearPushRegistration(client, undefined)
 
     expect(client.runCommand).toHaveBeenCalledWith({
       type: 'watch-events',
@@ -92,60 +103,22 @@ describe('buildRegistrationWatchers', () => {
   })
 })
 
-describe('createExemptionPool', () => {
-  const exemptions = (watcher: string, ...ids: string[]) =>
-    new Map([[watcher, new Set(ids)]])
-
-  it('pools per watcher, dedupes, and drains everything fresh', () => {
-    const pool = createExemptionPool(() => 0)
-    pool.add(exemptions('claude-mentions', 'b1', 'b2'))
-    pool.add(exemptions('claude-mentions', 'b2'))
-    pool.add(exemptions('inbox', 'b3'))
-
-    expect(pool.drain()).toEqual(new Map([
-      ['claude-mentions', new Set(['b1', 'b2'])],
-      ['inbox', new Set(['b3'])],
-    ]))
-    // Drain empties the pool.
-    expect(pool.drain()).toEqual(new Map())
-  })
-
-  it('drops exemptions that aged out in the pool (delayed drain)', () => {
-    let clock = 0
-    const pool = createExemptionPool(() => clock)
-    pool.add(exemptions('claude-mentions', 'stale'))
-    clock += EXEMPTION_POOL_TTL_MS + 1
-    pool.add(exemptions('claude-mentions', 'fresh'))
-
-    // A sick bridge stalled the tick; by drain time 'stale' may be
-    // mid-retype again — only 'fresh' survives.
-    expect(pool.drain()).toEqual(new Map([['claude-mentions', new Set(['fresh'])]]))
-  })
-
-  it('caps the pooled id count', () => {
-    const pool = createExemptionPool(() => 0)
-    const ids = Array.from({length: MAX_PENDING_EXEMPT_IDS + 10}, (_, index) => `b${index}`)
-    pool.add(new Map([['claude-mentions', new Set(ids)]]))
-    const drained = pool.drain()
-    expect(drained.get('claude-mentions')!.size).toBe(MAX_PENDING_EXEMPT_IDS)
-  })
-
-  it('evicts aged-out ids at the cap so fresh exemptions still land (stalled-tick squatters)', () => {
-    let clock = 0
-    const pool = createExemptionPool(() => clock)
-    const staleIds = Array.from({length: MAX_PENDING_EXEMPT_IDS}, (_, index) => `stale${index}`)
-    pool.add(new Map([['claude-mentions', new Set(staleIds)]]))
-
-    // A stalled tick left the pool full of now-expired ids; a fresh
-    // blur must displace them, not bounce off the cap.
-    clock += EXEMPTION_POOL_TTL_MS + 1
-    pool.add(exemptions('claude-mentions', 'fresh'))
-
-    expect(pool.drain()).toEqual(new Map([['claude-mentions', new Set(['fresh'])]]))
-  })
-})
-
 describe('startPushLoop', () => {
+  it('registers a named instance as its own consumer and ticks only on its events', async () => {
+    const hostConfig = parseConfig({
+      workspaceId: 'ws-test',
+      instance: 'host',
+      watchers: [{kind: 'backlinks', name: 'host-mentions', target: 'Assistant (host)'}],
+    })
+    const {runCommands, requestTick} = await runLoop([
+      {events: [settled(PUSH_CONSUMER, 'claude-mentions', 1)], nextSeq: 1},
+      {events: [settled('agent-dispatch-host', 'host-mentions', 2)], nextSeq: 2},
+    ], {config: hostConfig})
+
+    expect(runCommands[0]).toMatchObject({type: 'watch-events', consumer: 'agent-dispatch-host'})
+    expect(requestTick).toHaveBeenCalledTimes(1)
+  })
+
   it('registers once, then ticks on events for its consumer', async () => {
     const {runCommands, requestTick} = await runLoop([
       {events: [], nextSeq: 0},
@@ -155,50 +128,6 @@ describe('startPushLoop', () => {
     expect(runCommands).toHaveLength(1)
     expect(runCommands[0]).toMatchObject({type: 'watch-events', consumer: PUSH_CONSUMER, ttlMs: REGISTRATION_TTL_MS})
     expect(requestTick).toHaveBeenCalledTimes(1)
-  })
-
-  it('forwards settledBlocks as per-watcher quiet-exemptions to requestTick', async () => {
-    const {requestTick} = await runLoop([
-      {events: [], nextSeq: 0},
-      {
-        events: [
-          {
-            seq: 1, receivedAt: 0, clientId: 'tab',
-            event: {type: 'watcher-settled', consumer: PUSH_CONSUMER, watcher: 'claude-mentions', settledBlocks: ['block-1', 'block-2']},
-          },
-          {
-            seq: 2, receivedAt: 0, clientId: 'tab',
-            // A DIFFERENT watcher's settle must not merge into the same
-            // exemption pool — its (possibly much shorter) settle window
-            // can't vouch for another watcher's quietMs.
-            event: {type: 'watcher-settled', consumer: PUSH_CONSUMER, watcher: 'inbox', settledBlocks: ['block-3']},
-          },
-        ],
-        nextSeq: 2,
-      },
-    ])
-    expect(requestTick).toHaveBeenCalledWith(new Map([
-      ['claude-mentions', new Set(['block-1', 'block-2'])],
-      ['inbox', new Set(['block-3'])],
-    ]))
-  })
-
-  it('drops exemptions (but still ticks) from stale replayed events', async () => {
-    const {requestTick} = await runLoop([
-      {events: [], nextSeq: 0},
-      {
-        events: [{
-          // Replayed after a backoff: received long before the loop saw
-          // it. The user may have re-entered the block since — exempting
-          // it now would claim mid-typing content.
-          seq: 1, receivedAt: -(MAX_EXEMPTION_AGE_MS + 1), clientId: 'tab',
-          event: {type: 'watcher-settled', consumer: PUSH_CONSUMER, watcher: 'claude-mentions', settledBlocks: ['block-1']},
-        }],
-        nextSeq: 1,
-      },
-    ])
-    expect(requestTick).toHaveBeenCalledTimes(1)
-    expect(requestTick).toHaveBeenCalledWith(new Map())
   })
 
   it('ignores events for other consumers', async () => {
@@ -217,6 +146,17 @@ describe('startPushLoop', () => {
     ])
     expect(requestTick).toHaveBeenCalledTimes(1)
     expect(runCommands).toHaveLength(2) // initial + post-reset
+  })
+
+  it('re-registers and sweeps at once when a tab connects, since a new tab starts with no watchers', async () => {
+    const {runCommands, requestTick, log} = await runLoop([
+      {events: [], nextSeq: 0},
+      {events: [{seq: 1, receivedAt: 0, clientId: 'reloaded-tab', event: {type: TAB_CONNECTED_EVENT_TYPE}}], nextSeq: 1},
+      {events: [], nextSeq: 1},
+    ])
+    expect(runCommands.filter(command => command.type === 'watch-events')).toHaveLength(2) // initial + after the tab connected
+    expect(requestTick).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('a tab connected'))
   })
 
   it('refreshes the registration once the refresh interval elapses', async () => {

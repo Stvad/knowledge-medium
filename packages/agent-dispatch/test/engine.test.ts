@@ -1,55 +1,58 @@
 import {describe, expect, it, vi} from 'vitest'
-import {createEngine, type EngineDeps} from '../src/engine'
+import {createEngine, STREAM_REPLY_INTERVAL_MS, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
 import {parseConfig, PROPS} from '../src/config'
-import type {BlockData, Graph} from '../src/graph'
-import type {AgentRunResult} from '../src/runner'
-import type {StateStore} from '../src/state'
-import {MAX_ATTEMPTS, MAX_CURSOR_IDS} from '../src/watchers'
-import {withRunFailure} from '../src/runFailure'
+import type {CommentThreadView} from '@knowledge-medium/agent-cli/protocol'
+import type {BlockData, Graph, MemoryScope, ReplyWriter} from '../src/graph'
+import {createStreamJsonParser, type AgentRunOptions, type AgentRunResult} from '../src/runner'
+import {createCodexJsonlParser} from '../src/codexRunner'
+import {activityStateFor, chipStateFor} from '../../../src/plugins/agent-dispatch-companion/chipState'
+import type {RowTaskState, StateStore} from '../src/state'
+import type {MemoryEntry} from '../src/memory'
+import {MAX_ATTEMPTS, MAX_CURSOR_IDS, STALE_RUNNING_MS} from '../src/watchers'
 
 const NOW = 1_800_000_000_000
+const firstMentionReplyKey = expect.stringMatching(/^reply:b-1:1:[0-9a-f-]+$/)
 
 interface FakeGraphSeed {
+  beingEdited?: string[]
   pageId?: string
-  backlinks?: Array<{id: string, deepLink?: string}>
-  /** Per-TARGET backlinks, for the multi-watcher tests: with this set,
-   *  each watcher's `target` resolves to its own page and sees only its
-   *  own blocks (the flat `backlinks` above hands every watcher the same
-   *  list, which is all a single-watcher test needs). */
-  backlinksByTarget?: Record<string, Array<{id: string, deepLink?: string}>>
-  blocks?: Record<string, Partial<BlockData>>
+  backlinks?: Array<{id: string, deepLink?: string, sourceFields?: string[]}>
+  blocks?: Record<string, Partial<BlockData> & {workspaceId?: string, deleted?: boolean}>
+  /** What `comments({thread})` answers, by root id. */
+  threads?: Record<string, CommentThreadView>
+  /** The memory block's entries; a run edits this array to write memory. */
+  memory?: MemoryEntry[]
 }
 
-/** Minimal in-memory graph double tracking writes. */
+/** Minimal in-memory graph double tracking writes. One object stands in for
+ *  both handles (pass it as `graph` and `replies`); which handle carries which
+ *  write is pinned against the real ones in dispatchAttribution.test.ts. */
 const fakeGraph = (seed: FakeGraphSeed = {}) => {
-  const blocks = new Map<string, BlockData>(
-    // editedAtMs defaults to NOW: most tests exercise the post-baseline
-    // lifecycle, where a candidate block was just edited.
-    Object.entries(seed.blocks ?? {}).map(([id, data]) => [id, {id, properties: {}, editedAtMs: NOW, ...data}]),
+  const blocks = new Map<string, BlockData & {workspaceId?: string, deleted?: boolean}>(
+    // Creation and edit time default independently for post-baseline candidates.
+    Object.entries(seed.blocks ?? {}).map(([id, data]) => [id, {id, properties: {}, createdAt: NOW, editedAtMs: NOW, workspaceId: 'ws-test', ...data}]),
   )
-  const replies: Array<{parentId: string, content: string}> = []
   const reconciles: Array<{parentId: string, markdown: string, replyKey: string, shape: 'outline' | 'block', final: boolean}> = []
   const propWrites: Array<{id: string, status: string, activity?: string | null}> = []
-  const activityWrites: Array<{id: string, label: string}> = []
+  const activityWrites: Array<{id: string, label: string, nowMs: number}> = []
   const sessionWrites: Array<{id: string, session: string}> = []
-  const contentUpdates: Array<{id: string, content: string}> = []
   const cancelClears: string[] = []
 
-  const graph: Graph = {
-    resolvePageId: vi.fn(async (target: string) =>
-      seed.backlinksByTarget ? `page:${target}` : (seed.pageId ?? 'page-claude')),
-    backlinkSources: vi.fn(async (pageId: string) =>
-      (seed.backlinksByTarget?.[pageId.replace(/^page:/, '')] ?? seed.backlinks ?? []).map(({id, deepLink}) => ({
-        id, content: blocks.get(id)?.content ?? '', types: [], deepLink: deepLink ?? `link:${id}`, sourceFields: ['content'],
+  const memory = seed.memory ?? []
+  const graph: Graph & ReplyWriter = {
+    ensureMemoryBlock: vi.fn(async () => 'mem-1'),
+    propertyValueBlocks: async () => new Set(),
+    memoryOutline: vi.fn(async () => ({
+      text: ['Memory  ^mem-1', ...memory.map(entry => `- ${entry.content}  ^${entry.id}`)].join('\n'),
+      sharedRoots: [],
+    })),
+    memoryEntries: vi.fn(async () => memory.map(entry => ({...entry}))),
+    resolvePageId: vi.fn(async () => seed.pageId ?? 'page-claude'),
+    backlinkSources: vi.fn(async () =>
+      (seed.backlinks ?? []).map(({id, deepLink, sourceFields}) => ({
+        id, content: blocks.get(id)?.content ?? '', types: [], deepLink: deepLink ?? `link:${id}`, sourceFields: sourceFields ?? [''],
       }))),
-    // A SNAPSHOT, like the bridge's: it answers with deserialized JSON, so a
-    // later write cannot reach back and change what an earlier read returned.
-    // Handing out the live object let a claim mutate a caller's pre-claim
-    // block and made correct code look wrong (and would hide the reverse).
-    getBlock: async id => {
-      const target = blocks.get(id)
-      return target ? {...target, properties: {...target.properties}} : null
-    },
+    getBlock: async id => blocks.get(id) ?? null,
     ancestors: async id => {
       const chain: BlockData[] = []
       let current = blocks.get(id)
@@ -71,6 +74,7 @@ const fakeGraph = (seed: FakeGraphSeed = {}) => {
         [PROPS.status]: args.status,
         [PROPS.updatedAt]: args.nowMs,
         ...(args.watcher !== undefined ? {[PROPS.watcher]: args.watcher} : {}),
+        ...(args.watcherKind !== undefined ? {[PROPS.watcherKind]: args.watcherKind} : {}),
         ...(args.executor !== undefined ? {[PROPS.executor]: args.executor} : {}),
         ...(args.session ? {[PROPS.session]: args.session} : {}),
         ...(args.resumeOptions ? {[PROPS.resumeOptions]: args.resumeOptions} : {}),
@@ -78,25 +82,20 @@ const fakeGraph = (seed: FakeGraphSeed = {}) => {
         ...(args.error !== undefined ? {[PROPS.error]: args.error ?? ''} : {}),
         ...(args.activity !== undefined ? {[PROPS.activity]: args.activity ?? ''} : {}),
         ...(args.cancel !== undefined ? {[PROPS.cancel]: args.cancel ?? ''} : {}),
+        ...(args.retryAt !== undefined ? {[PROPS.retryAt]: args.retryAt} : {}),
         ...(args.retryAfter !== undefined ? {[PROPS.retryAfter]: args.retryAfter ?? 0} : {}),
       }
       blocks.set(id, target)
       propWrites.push({id, status: args.status, activity: args.activity})
     },
-    createReply: async (parentId, content) => {
-      replies.push({parentId, content})
-      const reply: BlockData = {id: `reply-${replies.length}`, parentId, content, properties: {[PROPS.reply]: true}}
-      blocks.set(reply.id, reply)
-      return reply
-    },
     reconcileReplyTree: async (parentId, markdown, {replyKey, shape, final}) => {
       reconciles.push({parentId, markdown, replyKey, shape, final: final ?? false})
     },
-    setActivity: async (id, label) => {
+    setActivity: async (id, label, nowMs) => {
       const target = blocks.get(id) ?? {id, properties: {}}
       target.properties = {...target.properties, [PROPS.activity]: label}
       blocks.set(id, target)
-      activityWrites.push({id, label})
+      activityWrites.push({id, label, nowMs})
     },
     setSession: async (id, session, resumeOptions) => {
       const target = blocks.get(id) ?? {id, properties: {}}
@@ -115,34 +114,32 @@ const fakeGraph = (seed: FakeGraphSeed = {}) => {
       blocks.set(id, target)
       cancelClears.push(id)
     },
-    updateBlockContent: async (id, content) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.content = content
-      blocks.set(id, target)
-      contentUpdates.push({id, content})
-    },
     sqlAll: vi.fn(async () => []),
-    blockViews: async ids => new Map(
+    comments: vi.fn(async ({thread}: {thread?: string}) => {
+      const view = thread ? seed.threads?.[thread] : undefined
+      return {total: view ? 1 : 0, offset: 0, nextOffset: null, threads: view ? [view] : []}
+    }),
+    beingEditedBlocks: vi.fn(async () => new Map((seed.beingEdited ?? []).map(id => [id, NOW] as const))),
+    blockViews: async (ids: readonly string[], workspaceId?: string) => new Map(
       ids.flatMap(id => {
         const target = blocks.get(id)
-        return target ? [[id, {id, properties: target.properties ?? {}, editedAtMs: target.editedAtMs ?? null}] as const] : []
+        return target && !target.deleted && (!workspaceId || target.workspaceId === workspaceId)
+          ? [[id, {id, properties: target.properties ?? {}, createdAt: target.createdAt, editedAtMs: target.editedAtMs ?? null}] as const] : []
       }),
     ),
   }
 
-  return {graph, blocks, replies, reconciles, propWrites, activityWrites, sessionWrites, contentUpdates, cancelClears}
+  return {graph, blocks, reconciles, propWrites, activityWrites, sessionWrites, cancelClears, memory}
 }
 
 const memoryState = (
   seedLaunchTimes: number[] = [],
   opts: {armBaselines?: boolean} = {},
-): StateStore & {
-  cursors: Map<string, string[]>, generations: Map<string, number>,
-  baselines: Map<string, number>, launches: number[],
-} => {
+): StateStore & {cursors: Map<string, string[]>, generations: Map<string, number>, baselines: Map<string, number>, launches: number[]} => {
   const cursors = new Map<string, string[]>()
   const generations = new Map<string, number>()
   const baselines = new Map<string, number>()
+  const rowTasks = new Map<string, RowTaskState>()
   // Armed (epoch-0) baseline by default so most tests exercise the
   // post-baseline lifecycle; {armBaselines: false} tests establishment.
   const armed = opts.armBaselines ?? true
@@ -151,13 +148,13 @@ const memoryState = (
     generations,
     baselines,
     launches: [...seedLaunchTimes],
+    getRowTasks: async (name: string) => structuredClone(rowTasks.get(name) ?? null),
+    setRowTasks: async (name: string, snapshot: RowTaskState) => {
+      rowTasks.set(name, structuredClone(snapshot))
+    },
     getCursor: async (name: string) => cursors.get(name) ?? null,
     setCursor: async (name: string, ids: string[]) => { cursors.set(name, ids) },
-    // A real counter, not a stub returning 0: the identity it feeds is only
-    // correct because it CHANGES after an acknowledged delivery.
     getDeliveryGeneration: async (name: string) => generations.get(name) ?? 0,
-    // Both halves in one call, like the real store — a double that advanced
-    // them separately could not observe the bug that made them one.
     commitDelivery: async (name: string, ids: string[]) => {
       generations.set(name, (generations.get(name) ?? 0) + 1)
       cursors.set(name, ids)
@@ -171,44 +168,308 @@ const memoryState = (
 }
 
 const okRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => ({
-  ok: true, resultText: 'Reply text', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '',
-  failureText: '', raw: {},
-  ...overrides,
-})
-
-/** A run that never reached the model: out of credits. The shape
- *  `claude -p` produces when a subscription is spent. */
-const outOfCreditsRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => okRun({
-  ok: false,
-  resultText: '',
-  sessionId: null,
-  exitCode: 1,
-  stderr: 'Claude AI usage limit reached|1800003600',
-  failureText: 'Claude AI usage limit reached|1800003600',
+  ok: true, resultText: 'Reply text', failureText: '', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
   ...overrides,
 })
 
 const mentionConfig = (overrides: object = {}) => parseConfig({
-  watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0}],
+    workspaceId: 'ws-test',
+  watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0}],
   ...overrides,
 })
 
-const engineWith = (deps: Partial<EngineDeps> & Pick<EngineDeps, 'graph'>) =>
+const engineWith = (deps: Partial<EngineDeps> & {graph: Graph & ReplyWriter}) =>
   createEngine({
+    replies: deps.graph,
     config: mentionConfig(),
     state: memoryState(),
     runTask: vi.fn(async () => okRun()),
     deliverToChannel: vi.fn(async () => {}),
-    mcpConfigPath: '/tmp/mcp.json',
+    mcpConfig: {path: 'dispatch.json', serverNames: ['km']},
     log: () => {},
     now: () => NOW,
     delay: async () => {}, // no-op so deliverReply retries don't slow tests
     ...deps,
   })
 
+describe('watcher memory', () => {
+  const seed = (memory: MemoryEntry[] = [{id: 'n-1', content: 'replies short'}]): FakeGraphSeed => ({
+    pageId: 'page-claude', backlinks: [{id: 'b1'}], blocks: {b1: {content: '[[claude]] hi'}}, memory,
+  })
+  const promptOf = (runTask: ReturnType<typeof vi.fn>) => (runTask.mock.calls[0][0] as {prompt: string}).prompt
+  const finalReply = (reconciles: ReturnType<typeof fakeGraph>['reconciles']) => reconciles.filter(write => write.final).at(-1)!.markdown
+
+  it('shows the run the memory under its target page', async () => {
+    const fake = fakeGraph(seed())
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph: fake.graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(fake.graph.ensureMemoryBlock).toHaveBeenCalledWith('page-claude')
+    expect(promptOf(runTask)).toContain('- replies short  ^n-1')
+    expect(promptOf(runTask)).toContain('append_markdown with target mem-1')
+    // Nothing written: the reply says nothing about memory.
+    expect(finalReply(fake.reconciles)).toBe('Reply text')
+  })
+
+  it('says in the reply what the run changed in its memory', async () => {
+    const fake = fakeGraph(seed())
+    const engine = engineWith({graph: fake.graph, runTask: vi.fn(async () => {
+      fake.memory.push({id: 'n-2', content: 'prefers suggestions'})
+      return okRun()
+    })})
+    await engine.tick()
+    await engine.drain()
+
+    expect(finalReply(fake.reconciles)).toBe('Reply text\n\nMemory changed during this run: saved [prefers suggestions](((n-2)))')
+  })
+
+  it('says it on a failed run too, which may have written memory before it ended', async () => {
+    const fake = fakeGraph(seed())
+    const engine = engineWith({graph: fake.graph, runTask: vi.fn(async () => {
+      fake.memory.splice(0, 1)
+      return okRun({ok: false, exitCode: 1, stderr: 'boom'})
+    })})
+    await engine.tick()
+    await engine.drain()
+
+    expect(finalReply(fake.reconciles)).toMatch(/run failed — exit 1: boom\n\nMemory changed during this run: removed "replies short" \(`n-1`\)$/)
+  })
+
+  it('keeps a streamed answer when the memory cannot be read after the run', async () => {
+    const fake = fakeGraph(seed())
+    const entries = fake.graph.memoryEntries
+    fake.graph.memoryEntries = vi.fn(async (scope: MemoryScope) => {
+      if (vi.mocked(fake.graph.memoryEntries).mock.calls.length > 1) throw new Error('bridge blipped')
+      return entries(scope)
+    })
+    const engine = engineWith({
+      graph: fake.graph,
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}]}),
+      runTask: vi.fn(async options => {
+        options.onEvent?.({kind: 'text', text: 'Reply'})
+        return okRun()
+      }),
+    })
+    await engine.tick()
+    await engine.drain()
+
+    expect(finalReply(fake.reconciles)).toBe('Reply text')
+    expect(fake.blocks.get('b1')?.properties?.[PROPS.status]).toBe('done')
+  })
+
+  it('says when the memory is too large to compare', async () => {
+    const fake = fakeGraph(seed())
+    fake.graph.memoryEntries = vi.fn(async () => null)
+    const engine = engineWith({graph: fake.graph})
+    await engine.tick()
+    await engine.drain()
+
+    expect(finalReply(fake.reconciles)).toMatch(/Reply text\n\nMemory and the shared notes it embeds have more than \d+ blocks/)
+  })
+
+  it('reads and shows no memory for a watcher that turns it off', async () => {
+    const fake = fakeGraph(seed())
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({
+      graph: fake.graph, runTask,
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, memory: false}]}),
+    })
+    await engine.tick()
+    await engine.drain()
+
+    expect(fake.graph.ensureMemoryBlock).not.toHaveBeenCalled()
+    expect(promptOf(runTask)).not.toMatch(/memory/i)
+  })
+
+  it('runs without memory when it cannot be read, and never asks the run to keep it', async () => {
+    const fake = fakeGraph(seed())
+    fake.graph.memoryOutline = vi.fn(async () => { throw new Error('bridge blipped') })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph: fake.graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(fake.blocks.get('b1')?.properties?.[PROPS.status]).toBe('done')
+    expect(promptOf(runTask)).not.toMatch(/memory/i)
+    expect(finalReply(fake.reconciles)).toBe('Reply text')
+  })
+
+  it('delivers the memory to a channel session', async () => {
+    const fake = fakeGraph(seed())
+    const deliverToChannel = vi.fn(async () => {})
+    const engine = engineWith({
+      graph: fake.graph, deliverToChannel,
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, delivery: 'channel'}]}),
+    })
+    await engine.tick()
+    await engine.drain()
+
+    expect((deliverToChannel.mock.calls[0] as unknown as [{content: string}])[0].content).toContain('- replies short  ^n-1')
+  })
+})
+
+describe('mention inside a comment thread', () => {
+  const author = (name: string, kind: 'human' | 'agent') => ({id: `p-${name}`, name, kind})
+  const comment = (id: string, by: ReturnType<typeof author>, content: string, replies: CommentThreadView['comments'] = []) => ({
+    id, content, cut: 0, author: by, createdAt: 1, replies,
+  })
+  const alex = author('Alex', 'human')
+  const claude = author('Claude', 'agent')
+  const threadSeed = (): FakeGraphSeed => ({
+    backlinks: [{id: 'c3'}],
+    blocks: {
+      'target': {parentId: 'section', content: 'We moved the launch to Thursday because the vendor slipped.'},
+      'section': {parentId: 'page-root', content: 'Launch details'},
+      'page-root': {parentId: null, content: 'Project plan'},
+      'container': {parentId: null, content: 'Comments (km)'},
+      'root': {parentId: 'container', content: 'Thursday', properties: {types: ['annotation:thread']}},
+      'c1': {parentId: 'root', content: 'Is Thursday confirmed?'},
+      'c2': {parentId: 'c1', content: 'Yes, 9am.'},
+      'c3': {parentId: 'c2', content: '[[claude]] can you check the venue too?'},
+    },
+    threads: {
+      root: {
+        id: 'root', status: 'open', anchor: 'exact', quote: 'Thursday',
+        target: {id: 'target', deleted: false, path: ['Launch plan'], excerpt: '…'},
+        comments: [
+          comment('c1', alex, 'Is Thursday confirmed?', [
+            comment('c2', claude, 'Yes, 9am.', [comment('c3', alex, '[[claude]] can you check the venue too?')]),
+          ]),
+          comment('sibling', author('Sam', 'human'), 'An unrelated sibling comment'),
+        ],
+        omittedComments: 0,
+      },
+    },
+  })
+  const promptOf = (runTask: ReturnType<typeof vi.fn>) => {
+    expect(runTask).toHaveBeenCalled()
+    return (runTask.mock.calls[0][0] as {prompt: string}).prompt
+  }
+
+  it('adds the annotated block, the quote, its path and the chain down to the mention, not the whole thread', async () => {
+    const {graph} = fakeGraph(threadSeed())
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    const prompt = promptOf(runTask)
+    expect(graph.comments).toHaveBeenCalledWith({thread: 'root'})
+    expect(prompt).toContain('The annotated block (id target; page path: Launch plan):\nContaining page id: page-root\nWe moved the launch to Thursday because the vendor slipped.')
+    expect(prompt).toContain('The thread quotes: "Thursday"')
+    expect(prompt).toContain([
+      '- [c1] Alex (human): Is Thursday confirmed?',
+      '  - [c2] Claude (agent): Yes, 9am.',
+      '    - [c3] Alex (human): [[claude]] can you check the venue too?',
+    ].join('\n'))
+    expect(prompt).not.toContain('unrelated sibling')
+    // The seed's view has no replacement, as an app older than suggestions sends.
+    expect(prompt).not.toContain('edit suggestion')
+  })
+
+  it('uses the annotated block itself as the containing page when it is top level', async () => {
+    const seed = threadSeed()
+    seed.blocks!.target = {parentId: null, content: 'A root-level plan.'}
+    const {graph} = fakeGraph(seed)
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(promptOf(runTask)).toContain('Containing page id: target')
+  })
+
+  it('reports the containing page unavailable when the ancestor chain is cut', async () => {
+    const seed = threadSeed()
+    seed.blocks!.target = {parentId: 'section', content: 'A plan with a missing parent.'}
+    seed.blocks!.section = {parentId: 'missing-parent', content: 'An intermediate section.'}
+    const {graph} = fakeGraph(seed)
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(promptOf(runTask)).toContain('Containing page id: unavailable')
+    expect(promptOf(runTask)).not.toContain('Containing page id: section')
+  })
+
+  it('says what an edit suggestion proposes', async () => {
+    const seed = threadSeed()
+    seed.threads!.root = {...seed.threads!.root, replacement: 'Friday'}
+    const {graph} = fakeGraph(seed)
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(promptOf(runTask)).toContain('The thread quotes: "Thursday"\nIt is an edit suggestion to replace that text with: "Friday"')
+  })
+
+  it('answers the mention without the thread when the thread cannot be read', async () => {
+    const {graph} = fakeGraph(threadSeed())
+    graph.comments = vi.fn(async () => { throw new Error('Unknown command type: comments') })
+    const runTask = vi.fn(async () => okRun())
+    const log = vi.fn()
+    const engine = engineWith({graph, runTask, log})
+    await engine.tick()
+    await engine.drain()
+
+    expect(promptOf(runTask)).not.toContain('comment in a thread')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('no thread context for c3'))
+  })
+
+  it('reads no thread for a mention outside one', async () => {
+    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] summarize inbox'}}})
+    const runTask = vi.fn(async () => okRun())
+    const log = vi.fn()
+    const engine = engineWith({graph, runTask, log})
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask).toHaveBeenCalled()
+    expect(graph.comments).not.toHaveBeenCalled()
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('no thread context'))
+  })
+})
+
+describe('channel delivery', () => {
+  it('parks a task stopped before delivery as cancelled, and delivers nothing', async () => {
+    const {graph, blocks, reconciles} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] x'}}})
+    let reading!: () => void
+    const reads = new Promise<void>(resolve => { reading = resolve })
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    const getSubtree = graph.getSubtree
+    graph.getSubtree = async id => {
+      reading()
+      await held
+      return getSubtree(id)
+    }
+    const deliverToChannel = vi.fn(async () => {})
+    const engine = engineWith({
+      graph, deliverToChannel,
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, delivery: 'channel'}]}),
+    })
+
+    await engine.tick()
+    await reads
+    // The Stop chip's write, then the next tick's sweep.
+    blocks.get('b-1')!.properties = {...blocks.get('b-1')!.properties, [PROPS.cancel]: 'requested'}
+    await engine.tick()
+    release()
+    await engine.drain()
+
+    expect(deliverToChannel).not.toHaveBeenCalled()
+    expect(blocks.get('b-1')?.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.cancel]: ''})
+    expect(reconciles.at(-1)?.markdown).toContain('cancelled')
+  })
+})
+
 describe('mention lifecycle', () => {
   it('claims, runs, replies, and marks done with the session id', async () => {
-    const {graph, blocks, replies, reconciles, propWrites} = fakeGraph({
+    const {graph, blocks, reconciles, propWrites} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
     })
@@ -222,9 +483,8 @@ describe('mention lifecycle', () => {
     // splitReply defaults on: one terminal reconcile of the reply subtree,
     // split along the outline (shape 'outline'), keyed by attempt.
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: 'Reply text', replyKey: 'reply:b-1:1:0', shape: 'outline', final: true},
+      {parentId: 'b-1', markdown: 'Reply text', replyKey: firstMentionReplyKey, shape: 'outline', final: true},
     ])
-    expect(replies).toEqual([])
     expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('sess-1')
     expect(blocks.get('b-1')?.properties?.[PROPS.executor]).toBe('claude')
     expect(blocks.get('b-1')?.properties?.[PROPS.attempts]).toBe(1)
@@ -250,6 +510,71 @@ describe('mention lifecycle', () => {
     const claimLog = logs.find(line => line.includes('claiming b-1'))
     // Whitespace-collapsed onto one line, and the text is present.
     expect(claimLog).toContain('"[[browser emacs]] investigate the flaky test"')
+  })
+
+  it('logs a finished run\'s token usage beside its done line', async () => {
+    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[browser emacs]] hi'}}})
+    const logs: string[] = []
+    const runTask = vi.fn(async () => okRun({
+      usage: {inputTokens: 4, cacheReadTokens: 14_244, cacheWriteTokens: 14_625, outputTokens: 34},
+    }))
+    const engine = engineWith({graph, runTask, log: line => logs.push(line)})
+
+    await engine.tick()
+    await engine.drain()
+
+    expect(logs.find(line => line.includes('done b-1')))
+      .toContain('tokens: in 4 · cache read 14.2k · cache write 14.6k · out 34')
+  })
+
+  it('logs how long after the claim the run started, split by step, wrote its first text and ended', async () => {
+    const {graph} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] hi'}}})
+    let now = NOW
+    // Each step the run waits on before it starts takes its own time.
+    const advanceIn = <K extends keyof typeof graph>(key: K, ms: number, when: () => boolean = () => true) => {
+      const original = graph[key] as (...args: never[]) => Promise<unknown>
+      graph[key] = (async (...args: never[]) => {
+        if (when()) now += ms
+        return original(...args)
+      }) as never
+    }
+    let claimed = false
+    const setTaskProps = graph.setTaskProps
+    graph.setTaskProps = async (...args) => {
+      claimed = true
+      return setTaskProps(...args)
+    }
+    let placeholderWritten = false
+    advanceIn('getBlock', 500, () => claimed)
+    advanceIn('getSubtree', 2_000)
+    advanceIn('memoryEntries', 1_500, () => !placeholderWritten)
+    advanceIn('reconcileReplyTree', 300, () => !placeholderWritten)
+    const reconcile = graph.reconcileReplyTree
+    graph.reconcileReplyTree = async (...args) => {
+      const result = await reconcile(...args)
+      placeholderWritten = true
+      return result
+    }
+    const runTask = vi.fn(async (options: AgentRunOptions) => {
+      now += 3_000
+      options.onEvent?.({kind: 'text', text: 'partial'})
+      now += 1_000
+      options.onEvent?.({kind: 'text', text: 'partial and more'})
+      now += 4_500
+      return okRun()
+    })
+    const logs: string[] = []
+    const engine = engineWith({
+      graph, runTask, now: () => now, log: line => logs.push(line),
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}]}),
+    })
+
+    await engine.tick()
+    await engine.drain()
+
+    expect(logs.find(line => line.includes('done b-1'))).toContain(
+      'latency: started 4.3s (claim 0.5s, context 2.0s, memory 1.5s, placeholder 0.3s), first text 7.3s, ended 12.8s after claim',
+    )
   })
 
   it('strips control bytes from the claim-log preview so synced block text cannot spoof the terminal', async () => {
@@ -333,12 +658,63 @@ describe('mention lifecycle', () => {
     await engine.tick()
     for (let i = 0; i < 50; i += 1) await Promise.resolve()
 
-    expect(blocks.get('child')?.properties?.[PROPS.status]).toBeUndefined()
+    expect(blocks.get('child')?.properties?.[PROPS.status]).toBe('queued')
     expect(runTask).toHaveBeenCalledTimes(1) // only the parent
 
     releaseParent()
     await parentTick
     await engine.drain()
+  })
+
+  it('marks a follow-up waiting on its thread as queued, logs it once, and runs it when the thread frees', async () => {
+    const backlinks: Array<{id: string}> = [{id: 'parent'}]
+    const {graph, blocks} = fakeGraph({
+      backlinks,
+      blocks: {parent: {content: '[[claude]] long parent task'}},
+    })
+    let releaseParent = () => {}
+    const parentGate = new Promise<void>(resolve => { releaseParent = resolve })
+    const runTask = vi.fn(async (opts: {prompt: string, onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
+      if (!opts.prompt.includes('quick follow-up')) {
+        opts.onEvent?.({kind: 'session', sessionId: 'sess-parent'})
+        await parentGate
+        return okRun({sessionId: 'sess-parent'})
+      }
+      childActivityAtRun = blocks.get('child')?.properties?.[PROPS.activity]
+      return okRun({resultText: 'child reply', sessionId: 'sess-parent'})
+    })
+    let childActivityAtRun: unknown = 'not run'
+    const logs: string[] = []
+    const engine = engineWith({graph, runTask, log: line => logs.push(line), config: mentionConfig({maxConcurrent: 5})})
+
+    const parentTick = engine.tick()
+    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe('sess-parent'))
+    blocks.set('child', {id: 'child', parentId: 'parent', content: '[[claude]] quick follow-up', properties: {}, editedAtMs: NOW})
+    backlinks.push({id: 'child'})
+
+    await engine.tick()
+    await vi.waitFor(() => expect(blocks.get('child')?.properties?.[PROPS.status]).toBe('queued'))
+    const queuedProps = blocks.get('child')?.properties ?? {}
+    expect(queuedProps[PROPS.executor]).toBe('claude')
+    expect(queuedProps[PROPS.activity]).toBe(THREAD_BUSY_ACTIVITY)
+
+    // A second sweep while still blocked neither re-logs nor re-writes.
+    const queuedStamp = queuedProps[PROPS.updatedAt]
+    await engine.tick()
+    for (let i = 0; i < 50; i += 1) await Promise.resolve()
+    expect(logs.filter(line => line.includes('child') && line.includes('waiting'))).toHaveLength(1)
+    expect(blocks.get('child')?.properties?.[PROPS.updatedAt]).toBe(queuedStamp)
+
+    releaseParent()
+    await parentTick
+    await engine.drain()
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask).toHaveBeenCalledTimes(2)
+    // The claim drops the waiting label; the run's own activity replaces it.
+    expect(childActivityAtRun).toBe('')
+    expect(blocks.get('child')?.properties?.[PROPS.status]).toBe('done')
   })
 
   it('cancels a running task: aborts the run, parks it error:cancelled, and clears the flag', async () => {
@@ -377,7 +753,7 @@ describe('mention lifecycle', () => {
     expect(blocks.get('b-1')?.properties?.[PROPS.cancel]).toBe('') // flag cleared, won't re-cancel a rerun
     // A cancelled run never splits — the note lands as a single block.
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: '⏹️ agent-dispatch run cancelled', replyKey: 'reply:b-1:1:0', shape: 'block', final: true},
+      {parentId: 'b-1', markdown: '⏹️ agent-dispatch run cancelled', replyKey: firstMentionReplyKey, shape: 'block', final: true},
     ])
     expect(runTask).toHaveBeenCalledTimes(1) // not re-run
   })
@@ -459,32 +835,40 @@ describe('mention lifecycle', () => {
     expect(blocks.get('b-1')?.properties?.[PROPS.cancel]).toBe('')
   })
 
-  it('clears an un-actionable agent:cancel with a cancel-only write (never touches status)', async () => {
-    // A channel-delivered task the daemon doesn't own — or a run stranded by
-    // a hard kill — is status:running with a Stop flag but no controller. The
-    // scan clears the inert flag so the chip un-sticks. Crucially it writes
-    // ONLY cancel: a status write would race the ambient session's concurrent
-    // status:done and revert it → the stale-running sweep would then redeliver
-    // (duplicate work). So no setTaskProps here, and status/updatedAt are left
-    // exactly as-is.
-    const {graph, blocks, propWrites, cancelClears} = fakeGraph({
+  it.each(['running', 'queued'])('parks a stranded %s spawn mention on Stop and never retries it after the stale window', async status => {
+    const {graph, blocks} = fakeGraph({
       backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] x', editedAtMs: NOW - 10_000, properties: {
-        [PROPS.status]: 'running', [PROPS.updatedAt]: NOW - 1_000, [PROPS.cancel]: NOW,
+      blocks: {'b-1': {properties: {
+        [PROPS.watcher]: 'mentions', [PROPS.status]: status, [PROPS.attempts]: 1,
+        [PROPS.updatedAt]: NOW, [PROPS.cancel]: NOW,
       }}},
     })
+    let now = NOW
     const runTask = vi.fn(async () => okRun())
-    const engine = engineWith({graph, runTask})
-
+    const engine = engineWith({graph, runTask, now: () => now})
     await engine.tick()
     await engine.drain()
+    expect(blocks.get('b-1')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.cancel]: '', [PROPS.attempts]: 1,
+    })
 
-    expect(cancelClears).toEqual(['b-1'])                       // cancel-only clear fired
-    expect(propWrites.filter(w => w.id === 'b-1')).toEqual([])  // no status write → nothing to revert
-    expect(blocks.get('b-1')?.properties?.[PROPS.cancel]).toBe('')
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('running')      // untouched
-    expect(blocks.get('b-1')?.properties?.[PROPS.updatedAt]).toBe(NOW - 1_000) // untouched
+    now += STALE_RUNNING_MS + 1
+    await engine.tick()
+    await engine.drain()
     expect(runTask).not.toHaveBeenCalled()
+    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
+  })
+
+  it('preserves a spawn mention that finished before the daemon saw its Stop', async () => {
+    const {graph, propWrites, cancelClears} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {properties: {[PROPS.status]: 'done', [PROPS.cancel]: NOW}}},
+    })
+    const engine = engineWith({graph})
+    await engine.tick()
+    await engine.drain()
+    expect(propWrites).toEqual([])
+    expect(cancelClears).toEqual([])
   })
 
   it('is idempotent: a processed mention does not re-run on later ticks', async () => {
@@ -504,21 +888,194 @@ describe('mention lifecycle', () => {
     expect(reconciles).toHaveLength(1)
   })
 
-  it('waits for the quiet period before claiming a just-edited mention', async () => {
+  it('does not treat a block that only credits the target page as its author as a mention', async () => {
+    // The target page doubling as the run's contributor: everything the run
+    // writes outside its reply then references the target through attribution.
+    const {graph, propWrites} = fakeGraph({
+      backlinks: [
+        {id: 'authored', sourceFields: ['attribution:creators', 'attribution:editors']},
+        {id: 'linked', sourceFields: ['', 'attribution:editors']},
+      ],
+      blocks: {'authored': {content: 'a block the run wrote'}, 'linked': {content: '[[claude]] and this'}},
+    })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask).toHaveBeenCalledTimes(1)
+    expect(propWrites.map(write => write.id)).not.toContain('authored')
+    expect(propWrites.map(write => write.id)).toContain('linked')
+  })
+
+  it('waits out the settle window before claiming a just-edited mention', async () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] half-typed…', editedAtMs: NOW - 2_000}},
+      blocks: {'b-1': {content: '[[claude]] half-typed…', editedAtMs: NOW - 500}},
     })
     const runTask = vi.fn(async () => okRun())
     const engine = engineWith({
       graph,
       runTask,
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 15_000}]}),
+      config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 1_000}]}),
     })
 
     await engine.tick()
     await engine.drain()
     expect(runTask).not.toHaveBeenCalled()
+  })
+
+  it('clears the previous error before running a claimed mention', async () => {
+    const {graph, blocks} = fakeGraph({backlinks: [{id: 'm'}], blocks: {m: {properties: {[PROPS.error]: 'earlier failure'}}}})
+    const errorsAtRun: unknown[] = []
+    const engine = engineWith({graph, runTask: async () => {
+      errorsAtRun.push(blocks.get('m')?.properties?.[PROPS.error])
+      return okRun()
+    }})
+    await engine.tick()
+    await engine.drain()
+    expect(errorsAtRun).toEqual([''])
+  })
+
+  it('holds a stale running mention until its editor closes and its edit settles', async () => {
+    const seed: FakeGraphSeed = {
+      beingEdited: ['b-1'],
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] continue', editedAtMs: NOW - 1000, properties: {
+        [PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1,
+        [PROPS.attempts]: 1, [PROPS.watcher]: 'mentions',
+      }}},
+    }
+    const {graph, blocks, propWrites} = fakeGraph(seed)
+    let now = NOW
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, now: () => now, config: mentionConfig({
+      watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', editHoldMs: 30_000, settleMs: 1000}],
+    })})
+    const tick = async () => { await engine.tick(); await engine.drain() }
+    await tick()
+    expect(propWrites).toEqual([])
+
+    seed.beingEdited = []
+    blocks.get('b-1')!.editedAtMs = now
+    await tick()
+    expect(propWrites).toEqual([])
+    expect(runTask).not.toHaveBeenCalled()
+
+    now += 1000
+    await tick()
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('b-1')?.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 2})
+  })
+
+  it.each([1, MAX_ATTEMPTS])('leaves an earlier watcher name’s stale mention untouched at attempt %i', async attempts => {
+    const props = {
+      [PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1,
+      [PROPS.attempts]: attempts, [PROPS.watcher]: 'previous-name',
+    }
+    const {graph, blocks, propWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] continue', properties: props}},
+    })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect(blocks.get('b-1')?.properties).toEqual(props)
+  })
+
+  it('holds a mention open in an editor, and claims it once it leaves', async () => {
+    const {graph, propWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] still thinking', editedAtMs: NOW - 30_000}},
+      beingEdited: ['b-1'],
+    })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    // Held at the scan, so it never spends a launch slot on the re-check.
+    expect(graph.beingEditedBlocks).toHaveBeenCalledTimes(1)
+
+    ;(graph.beingEditedBlocks as ReturnType<typeof vi.fn>).mockResolvedValue(new Map())
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-checks the editor right before claiming, against a re-entry since the scan', async () => {
+    const {graph, propWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] back to it', editedAtMs: NOW - 30_000}},
+    })
+    ;(graph.beingEditedBlocks as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValue(new Map([['b-1', NOW]]))
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+  })
+
+  it('reads edit state before the text, so a leave between the reads cannot pass stale text', async () => {
+    const {graph, propWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] stale text', editedAtMs: NOW - 30_000}},
+    })
+    // Not being edited at the scan, then back in the editor, then out again
+    // the moment the text has been read.
+    let editing = false
+    ;(graph.beingEditedBlocks as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      const result = new Map(editing ? [['b-1', NOW] as const] : [])
+      editing = true
+      return result
+    })
+    const readBlock = graph.getBlock
+    graph.getBlock = async id => {
+      const block = await readBlock(id)
+      editing = false
+      return block
+    }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask})
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+  })
+
+  it('a read that fails before the claim gives its launch slot back', async () => {
+    const {graph} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] do it', editedAtMs: NOW - 30_000}},
+    })
+    const readBlock = graph.getBlock
+    let failures = 1
+    graph.getBlock = async id => {
+      if (failures-- > 0) throw new Error('bridge timed out')
+      return readBlock(id)
+    }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: mentionConfig({runsPerHour: 1})})
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).not.toHaveBeenCalled()
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).toHaveBeenCalledTimes(1)
   })
 
   it('replies with a failure note and marks error on a failed run', async () => {
@@ -539,6 +1096,50 @@ describe('mention lifecycle', () => {
     expect(reconciles[0].shape).toBe('block')
     expect(reconciles[0].markdown).toContain('run failed')
     expect(reconciles[0].markdown).toContain('credit exhausted')
+  })
+
+  it('retries a failed mention on explicit request and preserves its first reply', async () => {
+    const backlinks = [{id: 'b-1'}]
+    const {graph, blocks, reconciles} = fakeGraph({
+      backlinks,
+      blocks: {'b-1': {content: '[[review bot]] summarize this', properties: {[PROPS.session]: 'prior-session'}}},
+    })
+    const runTask = vi.fn<EngineDeps['runTask']>(async () => okRun())
+      .mockResolvedValueOnce(okRun({ok: false, exitCode: 1, stderr: 'Authentication expired', sessionId: null}))
+    const engine = engineWith({graph, runTask, config: mentionConfig({watchers: [
+      {kind: 'backlinks', name: 'review', target: 'review bot', settleMs: 0},
+    ]})})
+    await engine.tick()
+    await engine.drain()
+    const block = blocks.get('b-1')!
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.watcher]: 'review', [PROPS.watcherKind]: 'backlinks', [PROPS.attempts]: 1,
+    })
+    expect(reconciles[0].markdown).toContain('Authentication expired')
+
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).toHaveBeenCalledOnce()
+
+    block.properties = {...block.properties, [PROPS.retryAt]: NOW}
+    backlinks.pop()
+    await engine.tick()
+    await engine.drain()
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(block.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.retryAt]: NOW})
+
+    backlinks.push({id: 'b-1'})
+    vi.mocked(graph.beingEditedBlocks).mockResolvedValue(new Map([['b-1', NOW]]))
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask).toHaveBeenCalledTimes(2)
+    expect(runTask.mock.calls[1][0].resumeSessionId).toBe('prior-session')
+    expect(block.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 2, [PROPS.retryAt]: 0})
+    expect(reconciles.map(reply => reply.replyKey)).toEqual([
+      firstMentionReplyKey,
+      expect.stringMatching(/^reply:b-1:2:[0-9a-f-]+$/),
+    ])
   })
 
   it('leaves a visible reply even when infrastructure fails mid-task', async () => {
@@ -577,13 +1178,13 @@ describe('mention lifecycle', () => {
   })
 
   it('parks a task after MAX_ATTEMPTS with a terminal error write', async () => {
-    const {graph, blocks, replies} = fakeGraph({
+    const {graph, blocks, reconciles} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {
         content: '[[claude]] cursed',
         properties: {
           [PROPS.status]: 'running',
-          [PROPS.updatedAt]: NOW - 60 * 60_000,
+          [PROPS.updatedAt]: NOW - STALE_RUNNING_MS,
           [PROPS.attempts]: MAX_ATTEMPTS,
         },
       }},
@@ -596,25 +1197,27 @@ describe('mention lifecycle', () => {
 
     expect(runTask).not.toHaveBeenCalled()
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
-    expect(replies[0].content).toContain('gave up after')
+    expect(reconciles).toEqual([{
+      parentId: 'b-1', markdown: expect.stringContaining('gave up after'), replyKey: expect.stringMatching(/^park:b-1:[0-9a-f-]+$/), shape: 'block', final: true,
+    }])
 
     // Terminal: later ticks skip it entirely.
     await engine.tick()
     await engine.drain()
-    expect(replies).toHaveLength(1)
+    expect(reconciles).toHaveLength(1)
   })
 
   it('parks props-FIRST so a failed reply write cannot spam ⚠️ blocks', async () => {
-    const {graph, blocks, replies} = fakeGraph({
+    const {graph, blocks} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {
         content: '[[claude]] cursed',
-        properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - 60 * 60_000, [PROPS.attempts]: MAX_ATTEMPTS},
+        properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS, [PROPS.attempts]: MAX_ATTEMPTS},
       }},
     })
     // Reply write is broken; the terminal status must still land so the
     // block isn't re-parked (and re-replied) every tick.
-    graph.createReply = vi.fn(async () => { throw new Error('reply write failed') })
+    graph.reconcileReplyTree = vi.fn(async () => { throw new Error('reply write failed') })
     const engine = engineWith({graph})
 
     await engine.tick()
@@ -623,16 +1226,15 @@ describe('mention lifecycle', () => {
 
     await engine.tick()
     await engine.drain()
-    expect((graph.createReply as ReturnType<typeof vi.fn>).mock.calls.length).toBeLessThanOrEqual(1)
-    expect(replies).toHaveLength(0)
+    expect((graph.reconcileReplyTree as ReturnType<typeof vi.fn>).mock.calls.length).toBeLessThanOrEqual(1)
   })
 
   it('does not re-park a task the channel session already closed (fresh re-read)', async () => {
-    const {graph, replies} = fakeGraph({
+    const {graph, reconciles} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {
         content: '[[claude]] cursed',
-        properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - 60 * 60_000, [PROPS.attempts]: MAX_ATTEMPTS},
+        properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS, [PROPS.attempts]: MAX_ATTEMPTS},
       }},
     })
     // Between the tick snapshot and the park, the ambient session marks it done.
@@ -646,7 +1248,7 @@ describe('mention lifecycle', () => {
 
     await engine.tick()
     await engine.drain()
-    expect(replies).toHaveLength(0)
+    expect(reconciles).toHaveLength(0)
   })
 
   it('does not count a resumed-thread placeholder against maxConcurrent', async () => {
@@ -689,10 +1291,7 @@ describe('mention lifecycle', () => {
 
     let clock = NOW
     const runTask = vi.fn(async () => okRun())
-    const engine = createEngine({
-      config: mentionConfig(), graph, state: memoryState(), runTask,
-      deliverToChannel: vi.fn(async () => {}), mcpConfigPath: '/tmp/mcp.json', log: () => {}, now: () => clock,
-    })
+    const engine = engineWith({graph, runTask, now: () => clock})
 
     await engine.tick()          // resolves page-v1, no backlinks
     await engine.drain()
@@ -707,7 +1306,7 @@ describe('mention lifecycle', () => {
   })
 
   it('backs off when another daemon wins the claim race', async () => {
-    const {graph, replies} = fakeGraph({
+    const {graph, reconciles} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] contested'}},
     })
@@ -727,7 +1326,7 @@ describe('mention lifecycle', () => {
     await engine.drain()
 
     expect(runTask).not.toHaveBeenCalled()
-    expect(replies).toHaveLength(0)
+    expect(reconciles).toHaveLength(0)
   })
 
   it('resumes the nearest ancestor session for follow-up mentions', async () => {
@@ -752,7 +1351,8 @@ describe('mention lifecycle', () => {
     // up under a codex watcher: `codex exec resume <claude-id>` would
     // fail the run outright, so it must start FRESH instead.
     const codexConfig = () => parseConfig({
-      watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, runner: {executor: 'codex'}}],
+    workspaceId: 'ws-test',
+      watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, runner: {executor: 'codex'}}],
     })
     {
       const {graph, blocks} = fakeGraph({
@@ -821,7 +1421,7 @@ describe('mention lifecycle', () => {
       const engine = engineWith({
         graph,
         runTask,
-        config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, runner: {executor}}]}),
+        config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, runner: {executor}}]}),
       })
       await engine.tick()
       await engine.drain()
@@ -999,12 +1599,13 @@ describe('mention lifecycle', () => {
       graph,
       runTask,
       config: parseConfig({
+    workspaceId: 'ws-test',
         watchers: [{
           kind: 'backlinks',
           name: 'mentions',
           target: 'claude',
-          quietMs: 0,
-          runner: {executor: 'claude', allowedTools: ['Bash(git:*)']},
+          settleMs: 0,
+          runner: {executor: 'claude', allowedTools: ['Bash(git:*)'], allowedPlugins: ['guard@local']},
         }],
       }),
     })
@@ -1012,11 +1613,33 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
+    expect(runTask.mock.calls[0][0]).toMatchObject({allowedPlugins: ['guard@local']})
     const tools = (runTask.mock.calls[0][0] as {allowedTools: string[]}).allowedTools
     expect(tools).toContain('mcp__km__get_block')
     expect(tools).toContain('WebSearch')
     expect(tools).toContain('WebFetch')
     expect(tools).toContain('Bash(git:*)')
+  })
+
+  it("passes a claude watcher's effort to its run", async () => {
+    const {graph} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {content: '[[claude]] think it through'}},
+    })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({
+      graph,
+      runTask,
+      config: parseConfig({
+        workspaceId: 'ws-test',
+        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, runner: {executor: 'claude', effort: 'high'}}],
+      }),
+    })
+
+    await engine.tick()
+    await engine.drain()
+
+    expect(runTask.mock.calls[0][0]).toMatchObject({effort: 'high'})
   })
 
   it('defaultAllowedTools: [] keeps runs graph-only (web-tools opt-out)', async () => {
@@ -1029,8 +1652,9 @@ describe('mention lifecycle', () => {
       graph,
       runTask,
       config: parseConfig({
+    workspaceId: 'ws-test',
         defaultAllowedTools: [],
-        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0}],
+        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0}],
       }),
     })
 
@@ -1039,6 +1663,8 @@ describe('mention lifecycle', () => {
 
     const tools = (runTask.mock.calls[0][0] as {allowedTools: string[]}).allowedTools
     expect(tools).toContain('mcp__km__get_block')
+    // Dispatch's km server has no path argument on add_media, so uploading is a graph write like the rest.
+    expect(tools).toContain('mcp__km__add_media')
     expect(tools).not.toContain('WebSearch')
     expect(tools).not.toContain('WebFetch')
   })
@@ -1053,11 +1679,12 @@ describe('mention lifecycle', () => {
       graph,
       runTask,
       config: parseConfig({
+    workspaceId: 'ws-test',
         watchers: [{
           kind: 'backlinks',
           name: 'mentions',
           target: 'claude',
-          quietMs: 0,
+          settleMs: 0,
           runner: {
             executor: 'codex',
             sandbox: 'workspace-write',
@@ -1094,11 +1721,12 @@ describe('mention lifecycle', () => {
       graph,
       runTask,
       config: parseConfig({
+    workspaceId: 'ws-test',
         watchers: [{
           kind: 'backlinks',
           name: 'mentions',
           target: 'claude',
-          quietMs: 0,
+          settleMs: 0,
           runner: {
             executor: 'codex',
             cwd: '/Users/vlad/project',
@@ -1126,72 +1754,291 @@ describe('mention lifecycle', () => {
 })
 
 describe('live progress streaming', () => {
-  it('activity events write setActivity on label CHANGE only, and the terminal write clears it', async () => {
-    const {graph, blocks, activityWrites, propWrites} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] research this'}},
+  it.each(['claude', 'codex'] as const)('%s keeps the oldest outstanding tool visible with its original age', async executor => {
+    const {graph, activityWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
     })
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, label?: string}) => void}) => {
-      options.onEvent?.({kind: 'activity', label: 'km: search'})
-      options.onEvent?.({kind: 'activity', label: 'km: search'}) // duplicate — must not re-write
-      options.onEvent?.({kind: 'activity', label: 'Searching the web'})
+    let clock = NOW
+    const engine = engineWith({graph, now: () => clock, runTask: async options => {
+      const parser = executor === 'claude' ? createStreamJsonParser(options.onEvent) : createCodexJsonlParser(options.onEvent)
+      const start = (id: string) => parser.feed(`${JSON.stringify(executor === 'claude'
+        ? {type: 'assistant', message: {content: [{type: 'tool_use', id, name: 'mcp__km__comments'}]}}
+        : {type: 'item.started', item: {id, type: 'mcp_tool_call', server: 'km', tool: 'comments'}})}\n`)
+      const end = (id: string) => parser.feed(`${JSON.stringify(executor === 'claude'
+        ? {type: 'user', message: {content: [{type: 'tool_result', tool_use_id: id, content: 'result'}]}}
+        : {type: 'item.completed', item: {id, type: 'mcp_tool_call', server: 'km', tool: 'comments'}})}\n`)
+      start('slow-tool')
+      clock += 5_000
+      start('slow-tool')
+      clock += 5_000
+      start('quick-tool')
+      clock += 2_000
+      end('quick-tool')
+      end('quick-tool')
+      clock += 70_000
+      end('slow-tool')
+      end('slow-tool')
       return okRun()
-    })
-    const engine = engineWith({graph, runTask})
-
+    }})
     await engine.tick()
     await engine.drain()
+    expect(activityWrites).toEqual([{id: 'b-1', label: 'km: comments', nowMs: NOW}])
+    const oldest = activityWrites[0]
+    const chip = chipStateFor({'agent:status': 'running', 'agent:activity': oldest.label, 'agent:activity-at': oldest.nowMs})!
+    expect(activityStateFor(chip, NOW + 70_000)).toMatchObject({stalled: true})
+  })
 
+  it('advances to the next oldest tool at its original start when the oldest completes', async () => {
+    const {graph, activityWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
+    })
+    let clock = NOW
+    const engine = engineWith({graph, now: () => clock, runTask: async options => {
+      options.onEvent?.({kind: 'activity', label: 'km: comments', stepId: 'first'})
+      clock += 10_000
+      options.onEvent?.({kind: 'activity', label: 'km: search', stepId: 'second'})
+      clock += 10_000
+      options.onEvent?.({kind: 'activity-end', stepId: 'first'})
+      clock += 10_000
+      options.onEvent?.({kind: 'activity-end', stepId: 'second'})
+      return okRun()
+    }})
+    await engine.tick()
+    await engine.drain()
     expect(activityWrites).toEqual([
-      {id: 'b-1', label: 'km: search'},
-      {id: 'b-1', label: 'Searching the web'},
+      {id: 'b-1', label: 'km: comments', nowMs: NOW},
+      {id: 'b-1', label: 'km: search', nowMs: NOW + 10_000},
     ])
-    // Terminal write clears the transient label so it never outlives the run.
+  })
+
+  it('debounces Thinking and skips its write when a new step starts in the window', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    try {
+      const {graph, activityWrites, propWrites} = fakeGraph({
+        backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
+      })
+      const engine = engineWith({graph, now: Date.now, runTask: async options => {
+        options.onEvent?.({kind: 'activity', label: 'km: comments', stepId: 'first'})
+        options.onEvent?.({kind: 'activity-end', stepId: 'first'})
+        await vi.advanceTimersByTimeAsync(2_999)
+        expect(activityWrites).toHaveLength(1)
+        options.onEvent?.({kind: 'activity', label: 'km: search', stepId: 'second'})
+        await vi.advanceTimersByTimeAsync(1)
+        expect(activityWrites).toHaveLength(2)
+        options.onEvent?.({kind: 'activity-end', stepId: 'unknown'})
+        options.onEvent?.({kind: 'activity', label: 'km: comments', stepId: 'first'})
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(activityWrites).toHaveLength(2)
+        options.onEvent?.({kind: 'activity-end', stepId: 'second'})
+        await vi.advanceTimersByTimeAsync(3_000)
+        expect(activityWrites.map(w => w.label)).toEqual(['km: comments', 'km: search', 'Thinking'])
+        return okRun()
+      }})
+      await engine.tick()
+      await engine.drain()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(activityWrites).toHaveLength(3)
+      expect(activityWrites.at(-1)?.nowMs).toBe(NOW + 6_000)
+      expect(propWrites.at(-1)?.status).toBe('done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([false, true])('cancels the pending Thinking write when a run terminates (throws: %s)', async throws => {
+    vi.useFakeTimers()
+    try {
+      const {graph, activityWrites, propWrites} = fakeGraph({
+        backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
+      })
+      const engine = engineWith({graph, runTask: async options => {
+        options.onEvent?.({kind: 'activity', label: 'km: comments', stepId: 'first'})
+        options.onEvent?.({kind: 'activity-end', stepId: 'first'})
+        if (throws) throw new Error('runner failed')
+        return okRun()
+      }})
+      await engine.tick()
+      await engine.drain()
+      const writeCount = activityWrites.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(activityWrites).toHaveLength(writeCount)
+      expect(propWrites.at(-1)?.status).toBe(throws ? 'error' : 'done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('timestamps consecutive same-label starts before queued writes and clears activity at termination', async () => {
+    const {graph, blocks, activityWrites, propWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
+    })
+    let clock = NOW
+    const engine = engineWith({graph, now: () => clock, runTask: async options => {
+      options.onEvent?.({kind: 'activity', label: 'km: search', stepId: 'first'})
+      clock += 30_000
+      options.onEvent?.({kind: 'activity-end', stepId: 'first'})
+      options.onEvent?.({kind: 'activity', label: 'km: search', stepId: 'second'})
+      clock += 10_000
+      options.onEvent?.({kind: 'activity-end', stepId: 'second'})
+      options.onEvent?.({kind: 'activity', label: 'Searching the web', stepId: 'third'})
+      clock += 90_000
+      return okRun()
+    }})
+    await engine.tick()
+    await engine.drain()
+    expect(activityWrites).toEqual([
+      {id: 'b-1', label: 'km: search', nowMs: NOW},
+      {id: 'b-1', label: 'km: search', nowMs: NOW + 30_000},
+      {id: 'b-1', label: 'Searching the web', nowMs: NOW + 40_000},
+    ])
     expect(propWrites.at(-1)).toMatchObject({status: 'done', activity: null})
     expect(blocks.get('b-1')?.properties?.[PROPS.activity]).toBe('')
   })
 
-  it('streamReply: placeholder, throttled text reconciles, then the terminal reconcile — all one keyed subtree', async () => {
-    const {graph, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] write something long'}},
+  it('starts the step clock only after streamed arguments finalize', async () => {
+    const {graph, activityWrites} = fakeGraph({
+      backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
     })
     let clock = NOW
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, text?: string}) => void}) => {
-      options.onEvent?.({kind: 'text', text: 'Once up'}) // t+0: first write always allowed
-      clock += 500
-      options.onEvent?.({kind: 'text', text: 'Once upon a'}) // t+500: throttled, skipped
-      clock += 1_100
-      options.onEvent?.({kind: 'text', text: 'Once upon a time'}) // t+1600: past 1.5s, writes
-      return okRun({resultText: 'Once upon a time, the end.'})
-    })
-    const engine = createEngine({
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, streamReply: true, splitReply: false}],
-      }),
-      state: memoryState(),
-      graph,
-      runTask,
-      deliverToChannel: vi.fn(async () => {}),
-      mcpConfigPath: '/tmp/mcp.json',
-      log: () => {},
-      now: () => clock,
-    })
-
+    const engine = engineWith({graph, now: () => clock, runTask: async options => {
+      const parser = createStreamJsonParser(options.onEvent)
+      const feed = (line: unknown) => parser.feed(`${JSON.stringify(line)}\n`)
+      feed({type: 'stream_event', event: {type: 'content_block_start', content_block: {type: 'tool_use', id: 'call', name: 'mcp__km__append_markdown'}}})
+      clock += 50_000
+      feed({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'input_json_delta', partial_json: 'long argument'}}})
+      feed({type: 'assistant', message: {content: [{type: 'tool_use', id: 'call', name: 'mcp__km__append_markdown'}]}})
+      clock += 15_000
+      feed({type: 'user', message: {content: [{type: 'tool_result', tool_use_id: 'call'}]}})
+      return okRun()
+    }})
     await engine.tick()
     await engine.drain()
+    expect(activityWrites).toEqual([{id: 'b-1', label: 'km: append_markdown', nowMs: NOW + 50_000}])
+    const chip = chipStateFor({'agent:status': 'running', 'agent:activity': activityWrites[0].label, 'agent:activity-at': activityWrites[0].nowMs})!
+    expect(activityStateFor(chip, clock)).toMatchObject({ageLabel: '15s', stalled: false})
+  })
 
-    // Placeholder, then throttled streamed reconciles (t+500 skipped), then
-    // the terminal reconcile — every one the SAME keyed single-block subtree
-    // (splitReply off → shape 'block'), so the reply grows in place.
-    expect(reconciles.map(r => ({markdown: r.markdown, final: r.final}))).toEqual([
-      {markdown: '💭 Claude is working…', final: false},
-      {markdown: 'Once up', final: false},
-      {markdown: 'Once upon a time', final: false},
-      {markdown: 'Once upon a time, the end.', final: true},
-    ])
-    expect(new Set(reconciles.map(r => r.replyKey))).toEqual(new Set(['reply:b-1:1:0']))
-    expect(reconciles.every(r => r.shape === 'block')).toBe(true)
+  it('writes each of twenty consecutive same-label starts without intermediate Thinking writes', async () => {
+    vi.useFakeTimers()
+    try {
+      const {graph, activityWrites, propWrites} = fakeGraph({
+        backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] research this'}},
+      })
+      const engine = engineWith({graph, runTask: async options => {
+        for (let n = 0; n < 20; n++) {
+          options.onEvent?.({kind: 'activity', label: 'km: search', stepId: `step-${n}`})
+          await vi.advanceTimersByTimeAsync(500)
+          options.onEvent?.({kind: 'activity-end', stepId: `step-${n}`})
+          await vi.advanceTimersByTimeAsync(500)
+        }
+        return okRun()
+      }})
+      await engine.tick()
+      await engine.drain()
+      expect(propWrites.at(-1)?.status).toBe('done')
+      expect(activityWrites).toHaveLength(20)
+      expect(activityWrites.every(write => write.label === 'km: search')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streamReply writes the first text at once, then the latest text at most every interval, flushing during tool work and dropping what is pending at run end', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    try {
+      const {graph, reconciles, propWrites} = fakeGraph({
+        backlinks: [{id: 'b-1'}],
+        blocks: {'b-1': {content: '[[claude]] research this'}},
+      })
+      let beforeFlush: string[] = []
+      let duringTool: string[] = []
+      const engine = engineWith({
+        config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true, splitReply: false}]}),
+        graph,
+        now: Date.now,
+        runTask: async ({onEvent}) => {
+          const parser = createStreamJsonParser(onEvent)
+          const feed = (line: object) => parser.feed(`${JSON.stringify(line)}\n`)
+          const delta = (text: string) => feed({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text}}})
+          delta('H')
+          await vi.advanceTimersByTimeAsync(100)
+          delta('ang on while I look this up.')
+          feed({type: 'assistant', message: {content: [{type: 'tool_use', id: 'search', name: 'WebSearch'}]}})
+          await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS - 101)
+          beforeFlush = reconciles.map(reply => reply.markdown)
+          await vi.advanceTimersByTimeAsync(1)
+          duringTool = reconciles.map(reply => reply.markdown)
+          await vi.advanceTimersByTimeAsync(39_000)
+          feed({type: 'stream_event', event: {type: 'message_start'}})
+          delta('I found the reference.')
+          await vi.advanceTimersByTimeAsync(100)
+          delta(' Here is the')
+          return okRun({resultText: 'I found the reference. Here is the answer.'})
+        },
+      })
+
+      await engine.tick()
+      await engine.drain()
+      await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS)
+
+      expect(beforeFlush).toEqual(['💭 Claude is working…', 'H'])
+      expect(duringTool).toEqual(['💭 Claude is working…', 'H', 'Hang on while I look this up.'])
+      expect(reconciles.map(({markdown, final}) => ({markdown, final}))).toEqual([
+        {markdown: '💭 Claude is working…', final: false},
+        {markdown: 'H', final: false},
+        {markdown: 'Hang on while I look this up.', final: false},
+        {markdown: 'I found the reference.', final: false},
+        {markdown: 'I found the reference. Here is the answer.', final: true},
+      ])
+      expect(reconciles[0].replyKey).toEqual(firstMentionReplyKey)
+      expect(new Set(reconciles.map(r => r.replyKey)).size).toBe(1)
+      expect(reconciles.every(r => r.shape === 'block')).toBe(true)
+      expect(propWrites.at(-1)?.status).toBe('done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streamReply writes only the latest text once a slow write finishes, never a backlog of older text', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    try {
+      // The test alone moves the clock; the run and the writes only sleep on it.
+      const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+      const {graph, reconciles} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] hi'}}})
+      const reconcile = graph.reconcileReplyTree
+      graph.reconcileReplyTree = async (...args) => {
+        const result = await reconcile(...args)
+        if (!args[2].final) await sleep(2.5 * STREAM_REPLY_INTERVAL_MS)
+        return result
+      }
+      const engine = engineWith({
+        config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true, splitReply: false}]}),
+        graph,
+        now: Date.now,
+        runTask: async ({onEvent}) => {
+          for (const text of ['a', 'ab', 'abc', 'abcd']) {
+            onEvent?.({kind: 'text', text})
+            await sleep(STREAM_REPLY_INTERVAL_MS)
+          }
+          await sleep(10 * STREAM_REPLY_INTERVAL_MS)
+          return okRun({resultText: 'abcd!'})
+        },
+      })
+
+      await engine.tick()
+      const drained = engine.drain()
+      await vi.advanceTimersByTimeAsync(20 * STREAM_REPLY_INTERVAL_MS)
+      await drained
+
+      // 'ab' arrived while 'a' was still being written, and 'abc' replaced it
+      // before its turn; the last queued flush finds 'abcd' already written.
+      expect(reconciles.map(reply => reply.markdown)).toEqual(['💭 Claude is working…', 'a', 'abc', 'abcd', 'abcd!'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('default (non-stream) watcher: no streamed reconciles, a single terminal reconcile', async () => {
@@ -1205,14 +2052,14 @@ describe('live progress streaming', () => {
     })
     const engine = engineWith({
       graph, runTask,
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, splitReply: false}]}),
+      config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, splitReply: false}]}),
     })
 
     await engine.tick()
     await engine.drain()
 
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: 'final', replyKey: 'reply:b-1:1:0', shape: 'block', final: true},
+      {parentId: 'b-1', markdown: 'final', replyKey: firstMentionReplyKey, shape: 'block', final: true},
     ])
   })
 
@@ -1225,7 +2072,8 @@ describe('live progress streaming', () => {
       graph,
       runTask: vi.fn(async () => okRun({ok: false, exitCode: 1, stderr: 'boom', resultText: ''})),
       config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, streamReply: true}],
+    workspaceId: 'ws-test',
+        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}],
       }),
     })
 
@@ -1252,7 +2100,7 @@ describe('live progress streaming', () => {
     })
     const engine = engineWith({
       graph, runTask,
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, streamReply: true}]}),
+      config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}]}),
     })
 
     await engine.tick()
@@ -1281,7 +2129,7 @@ describe('live progress streaming', () => {
     const engine = engineWith({
       graph,
       runTask: vi.fn(async () => okRun({resultText: 'the answer'})),
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, splitReply: false}]}),
+      config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, splitReply: false}]}),
     })
 
     await engine.tick()
@@ -1289,7 +2137,7 @@ describe('live progress streaming', () => {
 
     // Exactly the one terminal reconcile — no infra-error reconcile after it.
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: 'the answer', replyKey: 'reply:b-1:1:0', shape: 'block', final: true},
+      {parentId: 'b-1', markdown: 'the answer', replyKey: firstMentionReplyKey, shape: 'block', final: true},
     ])
   })
 
@@ -1311,7 +2159,7 @@ describe('live progress streaming', () => {
       graph,
       delay: async () => {},
       runTask: vi.fn(async () => okRun({resultText: 'the answer'})),
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, splitReply: false}]}),
+      config: parseConfig({workspaceId: 'ws-test', watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, splitReply: false}]}),
     })
 
     await engine.tick()
@@ -1342,7 +2190,7 @@ describe('splitReply (reply as a block hierarchy)', () => {
     // One terminal reconcile of the reply subtree, split along the outline
     // (shape 'outline'). The app parses + reconciles the tree atomically.
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: OUTLINE, replyKey: 'reply:b-1:1:0', shape: 'outline', final: true},
+      {parentId: 'b-1', markdown: OUTLINE, replyKey: firstMentionReplyKey, shape: 'outline', final: true},
     ])
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
 
@@ -1357,24 +2205,17 @@ describe('splitReply (reply as a block hierarchy)', () => {
       blocks: {'b-1': {content: '[[claude]] reflect'}},
     })
     const runTask = vi.fn(async () => okRun({resultText: OUTLINE}))
-    const engine = createEngine({
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, splitReply: false}],
-      }),
-      state: memoryState(),
+    const engine = engineWith({
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, splitReply: false}]}),
       graph,
       runTask,
-      deliverToChannel: vi.fn(async () => {}),
-      mcpConfigPath: '/tmp/mcp.json',
-      log: () => {},
-      now: () => NOW,
     })
 
     await engine.tick()
     await engine.drain()
 
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: OUTLINE, replyKey: 'reply:b-1:1:0', shape: 'block', final: true},
+      {parentId: 'b-1', markdown: OUTLINE, replyKey: firstMentionReplyKey, shape: 'block', final: true},
     ])
     const prompt = (runTask.mock.calls[0][0] as {prompt: string}).prompt
     expect(prompt).not.toContain('block hierarchy')
@@ -1386,17 +2227,10 @@ describe('splitReply (reply as a block hierarchy)', () => {
       blocks: {'b-1': {content: '[[claude]] reflect'}},
     })
     const runTask = vi.fn(async () => okRun({resultText: OUTLINE}))
-    const engine = createEngine({
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, streamReply: true}],
-      }),
-      state: memoryState(),
+    const engine = engineWith({
+      config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true}]}),
       graph,
       runTask,
-      deliverToChannel: vi.fn(async () => {}),
-      mcpConfigPath: '/tmp/mcp.json',
-      log: () => {},
-      now: () => NOW,
     })
 
     await engine.tick()
@@ -1406,8 +2240,8 @@ describe('splitReply (reply as a block hierarchy)', () => {
     // the streamed placeholder block becomes the reply's first block (no
     // orphaning, no separate rootBlockId dance).
     expect(reconciles).toEqual([
-      {parentId: 'b-1', markdown: '💭 Claude is working…', replyKey: 'reply:b-1:1:0', shape: 'outline', final: false},
-      {parentId: 'b-1', markdown: OUTLINE, replyKey: 'reply:b-1:1:0', shape: 'outline', final: true},
+      {parentId: 'b-1', markdown: '💭 Claude is working…', replyKey: firstMentionReplyKey, shape: 'outline', final: false},
+      {parentId: 'b-1', markdown: OUTLINE, replyKey: firstMentionReplyKey, shape: 'outline', final: true},
     ])
   })
 
@@ -1481,10 +2315,7 @@ describe('backlink watcher baseline (stamp timing)', () => {
     })
     const state = memoryState([], {armBaselines: false})
     const runTask = vi.fn(async () => okRun())
-    const engine = createEngine({
-      config: mentionConfig(), graph, state, runTask,
-      deliverToChannel: vi.fn(async () => {}), mcpConfigPath: '/tmp/mcp.json', log: () => {}, now: () => clock,
-    })
+    const engine = engineWith({graph, state, runTask, now: () => clock})
 
     await engine.tick()
     await engine.drain()
@@ -1499,11 +2330,44 @@ describe('backlink watcher baseline (stamp timing)', () => {
 
 describe('channel delivery (experimental)', () => {
   const channelConfig = () => parseConfig({
-    watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, delivery: 'channel'}],
+    workspaceId: 'ws-test',
+    watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, delivery: 'channel'}],
+  })
+
+  it('clears only Stop on a running channel mention so the channel can finish independently', async () => {
+    const {graph, blocks, propWrites, cancelClears} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {properties: {
+        [PROPS.status]: 'running', [PROPS.updatedAt]: NOW - 1_000, [PROPS.cancel]: NOW,
+      }}},
+    })
+    const deliverToChannel = vi.fn(async () => {})
+    const engine = engineWith({graph, deliverToChannel, config: channelConfig()})
+    await engine.tick()
+    await engine.drain()
+    expect(cancelClears).toEqual(['b-1'])
+    expect(propWrites).toEqual([])
+    expect(blocks.get('b-1')?.properties).toMatchObject({
+      [PROPS.cancel]: '', [PROPS.status]: 'running', [PROPS.updatedAt]: NOW - 1_000,
+    })
+    expect(deliverToChannel).not.toHaveBeenCalled()
+  })
+
+  it('delivers a queued channel mention with a Stop before there is a running session to clear it for', async () => {
+    const {graph, cancelClears} = fakeGraph({
+      backlinks: [{id: 'b-1'}],
+      blocks: {'b-1': {properties: {[PROPS.status]: 'queued', [PROPS.cancel]: NOW}}},
+    })
+    const deliverToChannel = vi.fn(async () => {})
+    const engine = engineWith({graph, deliverToChannel, config: channelConfig()})
+    await engine.tick()
+    await engine.drain()
+    expect(deliverToChannel).toHaveBeenCalledOnce()
+    expect(cancelClears).toEqual([])
   })
 
   it('claims and delivers to the channel instead of spawning; lifecycle left open', async () => {
-    const {graph, blocks, replies} = fakeGraph({
+    const {graph, blocks, reconciles} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] ambient task'}},
     })
@@ -1521,13 +2385,10 @@ describe('channel delivery (experimental)', () => {
     expect(event.content).toContain('close the task out yourself')
     // Daemon only claims; the ambient session finishes the lifecycle.
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('running')
-    expect(replies).toHaveLength(0)
+    expect(reconciles).toHaveLength(0)
   })
 
-  it('DEFERS the task when the channel listener is unreachable', async () => {
-    // A listener that isn't up is infrastructure, not a bad task — and it
-    // is down for every task at once, so parking them was the same
-    // whole-queue kill as a credit outage.
+  it('defers the task when the channel listener is unreachable', async () => {
     const {graph, blocks} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] ambient task'}},
@@ -1541,136 +2402,15 @@ describe('channel delivery (experimental)', () => {
     await engine.tick()
     await engine.drain()
 
-    const props = blocks.get('b-1')!.properties!
-    expect(props[PROPS.status]).toBe('queued')
-    expect(props[PROPS.retryAfter]).toBeGreaterThan(NOW)
-    expect(props[PROPS.attempts]).toBe(0)
-  })
-
-  it('posts NO retry note on a deferred channel task — nothing would ever clear it', async () => {
-    // The ambient session owns a channel task's replies and posts its own
-    // blocks, so a daemon-authored keyed note is never reconciled away: the
-    // finished task would keep a child promising a retry that already
-    // happened. The chip carries the deferral instead.
-    const {graph, reconciles, replies} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
+    expect(blocks.get('b-1')?.properties).toMatchObject({
+      [PROPS.status]: 'queued', [PROPS.attempts]: 0, [PROPS.retryAfter]: NOW + 30_000,
     })
-    const engine = engineWith({
-      graph,
-      deliverToChannel: vi.fn(async () => { throw new Error('connection refused') }),
-      config: channelConfig(),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(reconciles).toEqual([])
-    expect(replies).toEqual([])
-  })
-
-  it('backs off instead of re-POSTing every tick while the listener is down', async () => {
-    // A query+channel failure throws to the tick's per-watcher catch, which
-    // correctly leaves the cursor unadvanced — but armed nothing, so the
-    // same rows went out again at every poll (5s by default) for the whole
-    // outage: a retry storm exactly where the backoff was meant to apply.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    let nowMs = NOW
-    const time = {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
-    const deliverToChannel = vi.fn(async () => { throw new Error('connection refused') })
-    const engine = engineWith({
-      graph, state, deliverToChannel, now: time.now,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(deliverToChannel).toHaveBeenCalledTimes(1)
-
-    // Three more ticks inside the backoff window deliver nothing.
-    for (let round = 0; round < 3; round += 1) {
-      await engine.tick()
-      await engine.drain()
-    }
-    expect(deliverToChannel).toHaveBeenCalledTimes(1)
-    // The rows are still pending — holding them, not dropping them.
-    expect(state.cursors.get('inbox')).toEqual([])
-
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-    expect(deliverToChannel).toHaveBeenCalledTimes(2)
-  })
-
-  it('reopens the channel lane once a delivery lands again', async () => {
-    // The channel branch returns before the spawn success path, so nothing
-    // else clears its cooldown: a recovered listener would stay throttled to
-    // one delivery per backoff window forever.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}, {id: 'b-3'}],
-      blocks: {
-        'b-1': {content: '[[claude]] one'},
-        'b-2': {content: '[[claude]] two'},
-        'b-3': {content: '[[claude]] three'},
-      },
-    })
-    let nowMs = NOW
-    const time = {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
-    let listenerDown = true
-    const deliverToChannel = vi.fn(async () => {
-      if (listenerDown) throw new Error('connection refused')
-    })
-    const engine = engineWith({
-      graph, deliverToChannel, now: time.now,
-      config: parseConfig({
-        maxConcurrent: 1,
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()          // b-1 fails — the channel lane cools
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-
-    listenerDown = false
-    time.advance(10 * 60_000)    // the window lapses; one probe goes out
-    await engine.tick()
-    await engine.drain()
-
-    // The probe succeeded, so the lane is open: the very next tick claims
-    // again rather than waiting out another backoff window.
-    await engine.tick()
-    await engine.drain()
-    const claimed = ['b-1', 'b-2', 'b-3'].filter(id => blocks.get(id)?.properties?.[PROPS.status] === 'running')
-    expect(claimed.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('still parks a task whose failure is not an infrastructure one', async () => {
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const engine = engineWith({
-      graph,
-      deliverToChannel: vi.fn(async () => { throw new Error('channel listener rejected the event body') }),
-      config: channelConfig(),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
   })
 })
 
 describe('query watcher lifecycle', () => {
   const queryConfig = (overrides: object = {}) => parseConfig({
+    workspaceId: 'ws-test',
     watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', ...overrides}],
   })
 
@@ -1785,1728 +2525,961 @@ describe('query watcher lifecycle', () => {
   })
 })
 
-describe('retryable infrastructure failures (out of credits, expired login, network)', () => {
-  /** Mutable clock — these tests step past cooldowns/retry-after windows. */
-  const clock = (startMs = NOW) => {
-    let nowMs = startMs
-    return {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
+describe('query row tasks', () => {
+  const config = (watcher: object = {}, global: object = {}) => parseConfig({
+    workspaceId: 'ws-test',
+    ...global,
+    watchers: [{
+      kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', rowTasks: true,
+      settleMs: 0, prompt: 'Watcher {{watcherName}} block {{blockId}}\n{{row}}\n{{subtree}}',
+      ...watcher,
+    }],
+  })
+
+  const tick = async (engine: ReturnType<typeof engineWith>) => {
+    await engine.tick()
+    await engine.drain()
   }
 
-  it('leaves the task PENDING instead of parking it — "we could not try" is not "it failed"', async () => {
-    const {graph, blocks, propWrites, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const state = memoryState()
-    const time = clock()
-    const engine = engineWith({graph, state, now: time.now, runTask: vi.fn(async () => outOfCreditsRun())})
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(propWrites.map(write => write.status)).toEqual(['running', 'queued'])
-    const props = blocks.get('b-1')!.properties!
-    // Attempts are handed BACK: they cap a task that keeps CRASHING, and
-    // counting an outage against them parks the queue after three ticks.
-    expect(props[PROPS.attempts]).toBe(0)
-    expect(props[PROPS.error]).toContain('out of credits')
-    expect(props[PROPS.retryAfter]).toBeGreaterThan(NOW)
-    // A run that never reached the model billed nothing, so the hourly
-    // spend budget must not be spent on it either.
-    expect(state.launches).toEqual([])
-    // The visible trace says "waiting", not "failed", and collapses to one
-    // block so the retry's real answer converges onto it.
-    expect(reconciles.at(-1)).toMatchObject({markdown: expect.stringContaining('retrying automatically'), shape: 'block'})
-  })
-
-  it('does not chew the rest of the queue into the same state', async () => {
-    // The reported bug: one credit outage marked every queued task failed,
-    // because the daemon kept picking work up and each pickup burned a task.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}, {id: 'b-3'}],
-      blocks: {
-        'b-1': {content: '[[claude]] one'},
-        'b-2': {content: '[[claude]] two'},
-        'b-3': {content: '[[claude]] three'},
-      },
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)
-
-    // Cooldown: further ticks claim NOTHING, so the untouched tasks keep
-    // their pristine (unclaimed) state instead of being spent one per tick.
-    await engine.tick()
-    await engine.drain()
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)
-    expect(blocks.get('b-2')?.properties).toEqual({})
-    expect(blocks.get('b-3')?.properties).toEqual({})
-
-    // Once it lapses exactly one probe goes out — not the whole backlog.
-    time.advance(30_000)
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-  })
-
-  it('never exhausts MAX_ATTEMPTS while the outage lasts', async () => {
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] do the thing'}},
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({graph, runTask, now: time.now, config: mentionConfig({runsPerHour: 100})})
-
-    for (let round = 0; round < MAX_ATTEMPTS + 3; round += 1) {
-      await engine.tick()
-      await engine.drain()
-      time.advance(10 * 60_000)   // past both the cooldown and retry-after
-      const props = blocks.get('b-1')!.properties!
-      expect(props[PROPS.status]).toBe('queued')
-      // The counter itself must not creep: `queued` is re-fired without an
-      // attempts check, so a task that merely never PARKS would pass while
-      // silently spending its real retry budget — the next genuine crash
-      // after the outage would then park it immediately.
-      expect(props[PROPS.attempts]).toBe(0)
-    }
-    expect(runTask.mock.calls.length).toBeGreaterThan(MAX_ATTEMPTS)
-  })
-
-  it('runs the deferred task normally once the outage lifts', async () => {
-    const {graph, blocks, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const time = clock()
-    let credits = false
-    const engine = engineWith({
-      graph, now: time.now,
-      runTask: vi.fn(async () => credits ? okRun() : outOfCreditsRun()),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-
-    credits = true
-    time.advance(60_000)
-    await engine.tick()
-    await engine.drain()
-
-    const props = blocks.get('b-1')!.properties!
-    expect(props[PROPS.status]).toBe('done')
-    expect(props[PROPS.attempts]).toBe(1)     // the deferral cost nothing
-    expect(props[PROPS.retryAfter]).toBe(0)   // and the clock is cleared
-    // Same reply subtree throughout: the answer REPLACES the waiting note
-    // rather than stacking under it.
-    expect(new Set(reconciles.map(reconcile => reconcile.replyKey))).toEqual(new Set(['reply:b-1:1:0']))
-    expect(reconciles.at(-1)?.markdown).toBe('Reply text')
-  })
-
-  it('backs off further while the outage persists, and resets once a run gets through', async () => {
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] one'}, 'b-2': {content: '[[claude]] two'}},
-    })
-    const time = clock()
-    let succeed = false
-    const engine = engineWith({
-      graph, now: time.now,
-      runTask: vi.fn(async () => succeed ? okRun() : outOfCreditsRun()),
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.retryAfter]).toBe(NOW + 30_000)
-
-    // Same task comes due, fails again — second failure in a row, so the
-    // next wait is longer.
-    time.advance(30_000)
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.retryAfter]).toBe(NOW + 30_000 + 60_000)
-
-    // A run that reaches the model proves the infrastructure is back, so a
-    // later blip starts the schedule over instead of inheriting the ramp.
-    succeed = true
-    time.advance(60_000)
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
-
-    succeed = false
-    const afterReset = time.now()
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-2')?.properties?.[PROPS.retryAfter]).toBe(afterReset + 30_000)
-  })
-
-  it('lets exactly ONE probe through a lapsed cooldown, at maxConcurrent > 1', async () => {
-    // The cooldown gate opens for EVERY source in the scan the instant the
-    // window lapses, and nothing re-arms until a run's async result lands
-    // — so without a synchronous reservation the daemon fires a full
-    // concurrency-worth of doomed runs at each lapse instead of one probe.
-    // maxConcurrent defaults to 2, so the default config had this bug.
-    const {graph} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}, {id: 'b-3'}],
-      blocks: {
-        'b-1': {content: '[[claude]] one'},
-        'b-2': {content: '[[claude]] two'},
-        'b-3': {content: '[[claude]] three'},
-      },
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 2, runsPerHour: 100}),
-    })
-
-    // No outage known yet, so the first tick uses its full concurrency.
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-    // One more, not two: the probe reserves the lane as it launches.
-    expect(runTask).toHaveBeenCalledTimes(3)
-  })
-
-  it('cools down only the FAILING executor, leaving another one working', async () => {
-    // A spent Claude subscription says nothing about a Codex watcher. A
-    // single global window stalls it for up to five minutes.
-    const {graph, blocks} = fakeGraph({
-      backlinksByTarget: {claude: [{id: 'b-1'}], codex: [{id: 'c-1'}]},
-      blocks: {'b-1': {content: '[[claude]] one'}, 'c-1': {content: '[[codex]] one'}},
-    })
-    const time = clock()
-    const runTask = vi.fn(async (options: {executor?: string}) =>
-      options.executor === 'codex' ? okRun() : outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: parseConfig({
-        // maxConcurrent 1 so the claude run FAILS (arming its lane) before
-        // the codex watcher is ever scanned — the ordering the bug needs.
-        maxConcurrent: 1,
-        runsPerHour: 100,
-        watchers: [
-          {kind: 'backlinks', name: 'claude-mentions', target: 'claude', quietMs: 0},
-          {kind: 'backlinks', name: 'codex-mentions', target: 'codex', quietMs: 0, runner: {executor: 'codex'}},
-        ],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-    expect(blocks.get('c-1')?.properties).toEqual({})
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('c-1')?.properties?.[PROPS.status]).toBe('done')
-  })
-
-  it('does not let a healthy executor\'s success clear the failing one\'s cooldown', async () => {
-    // The worse half of a global window: the failing lane resumes chewing
-    // its queue because an unrelated watcher happened to succeed.
-    const {graph, blocks} = fakeGraph({
-      backlinksByTarget: {claude: [{id: 'b-1'}, {id: 'b-2'}], codex: [{id: 'c-1'}]},
-      blocks: {
-        'b-1': {content: '[[claude]] one'},
-        'b-2': {content: '[[claude]] two'},
-        'c-1': {content: '[[codex]] one'},
-      },
-    })
-    const time = clock()
-    const runTask = vi.fn(async (options: {executor?: string}) =>
-      options.executor === 'codex' ? okRun() : outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: parseConfig({
-        maxConcurrent: 1,
-        runsPerHour: 100,
-        watchers: [
-          {kind: 'backlinks', name: 'claude-mentions', target: 'claude', quietMs: 0},
-          {kind: 'backlinks', name: 'codex-mentions', target: 'codex', quietMs: 0, runner: {executor: 'codex'}},
-        ],
-      }),
-    })
-
-    await engine.tick()   // b-1 runs out of credits — the claude lane cools
-    await engine.drain()
-    await engine.tick()   // c-1 succeeds on the codex lane
-    await engine.drain()
-    expect(blocks.get('c-1')?.properties?.[PROPS.status]).toBe('done')
-
-    await engine.tick()
-    await engine.drain()
-    // b-2 is untouched: the codex success proved nothing about credits.
-    expect(blocks.get('b-2')?.properties).toEqual({})
-  })
-
-  it('lets an explicit user retry through the cooldown — but only one of a batch', async () => {
-    // "Retry now" clears the block's durable agent:retry-after, but the
-    // daemon's in-memory cooldown is the other half of the clock: without
-    // a bypass the gesture silently does nothing for up to five minutes.
-    // And a bulk "Retry all failed" must still probe with ONE run, not
-    // fire the whole batch into an outage that may still be on.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}, {id: 'b-3'}],
-      blocks: {
-        'b-1': {content: '[[claude]] one'},
-        'b-2': {content: '[[claude]] two'},
-        'b-3': {content: '[[claude]] three'},
-      },
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 2, runsPerHour: 100}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-
-    // What the app's Retry writes: terminal props dropped, asked-at stamped.
-    time.advance(1_000)
-    for (const id of ['b-1', 'b-2', 'b-3']) {
-      const target = blocks.get(id)!
-      target.properties = {[PROPS.askedAt]: time.now()}
-      target.editedAtMs = time.now()
-    }
-
-    // Still inside the cooldown window — no clock advance past it.
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(3)
-  })
-
-  // A mid-stream ECONNRESET classifies as `network`, but the model was
-  // reached and the tokens are spent. Deferring it would hand back the
-  // attempt AND the runsPerHour slot, so a repeating disconnect could
-  // re-bill the same task without limit, outside the spend cap entirely.
-  // Two independent proofs the model was reached, pinned separately:
-  // streamed text, and a result payload on a non-streaming watcher.
-  it('parks a run that STREAMED an answer before dying, rather than replaying it', async () => {
-    const {graph, blocks, propWrites, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const state = memoryState()
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, text?: string}) => void}) => {
-      options.onEvent?.({kind: 'text', text: 'Here is most of the answer'}) // billed
-      return okRun({ok: false, resultText: '', sessionId: null, exitCode: 1, stderr: 'ECONNRESET', failureText: 'ECONNRESET'})
-    })
-    const engine = engineWith({
-      graph, state, runTask,
-      config: parseConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', quietMs: 0, streamReply: true}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(propWrites.map(write => write.status)).toEqual(['running', 'error'])
-    expect(blocks.get('b-1')!.properties![PROPS.attempts]).toBe(1)
-    // The slot stays spent — this run cost real tokens.
-    expect(state.launches).toHaveLength(1)
-    // The billed partial survives, with the failure note appended.
-    expect(reconciles.at(-1)?.markdown).toContain('Here is most of the answer')
-  })
-
-  it('counts streamed text as work done even when the watcher does not publish it', async () => {
-    // streamReply defaults OFF, and it controls PUBLISHING, not observing.
-    // If the engine only recorded streamed text for streaming watchers, a
-    // default watcher whose run died mid-answer would look like it produced
-    // nothing — and get its attempt and spend slot handed back for a run
-    // that had already billed.
-    const {graph, blocks, propWrites} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const state = memoryState()
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, text?: string}) => void}) => {
-      options.onEvent?.({kind: 'text', text: 'Here is most of the answer'}) // billed
-      return okRun({ok: false, resultText: '', sessionId: null, exitCode: 1, stderr: 'ECONNRESET', failureText: ''})
-    })
-    const engine = engineWith({graph, state, runTask})   // streamReply off
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(propWrites.map(write => write.status)).toEqual(['running', 'error'])
-    expect(blocks.get('b-1')!.properties![PROPS.attempts]).toBe(1)
-    expect(state.launches).toHaveLength(1)
-  })
-
-  it('shows the CLI\'s own error in the failure note when stderr is empty', async () => {
-    // A failed claude envelope puts its cause in failureText and leaves
-    // resultText empty, so a reason built only from stderr/resultText would
-    // read "no output" for every one of them.
-    const {graph, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const engine = engineWith({
-      graph,
-      runTask: vi.fn(async () => okRun({
-        ok: false, resultText: '', sessionId: null, exitCode: 1, stderr: '',
-        failureText: 'Claude Code process exited with code 1: model refused',
-      })),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(reconciles.at(-1)?.markdown).toContain('model refused')
-  })
-
-  it('parks a run that RETURNED an answer before dying (the codex shape)', async () => {
-    // codex keeps assistant text in resultText on a failed run and puts its
-    // structured error in failureText, so resultText alone is the evidence
-    // here. (claude cannot produce this shape — a failed claude envelope
-    // carries the error and leaves resultText empty; see runner.ts.)
-    const {graph, blocks, propWrites} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const state = memoryState()
-    const engine = engineWith({
-      graph, state,
-      runTask: vi.fn(async () => okRun({
-        ok: false, resultText: 'Here is most of the answer', sessionId: null,
-        exitCode: 1, stderr: 'ECONNRESET', failureText: 'ECONNRESET',
-      })),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(propWrites.map(write => write.status)).toEqual(['running', 'error'])
-    expect(blocks.get('b-1')!.properties![PROPS.attempts]).toBe(1)
-    expect(state.launches).toHaveLength(1)
-  })
-
-  it('rolls the query cursor back when the runner REJECTS, not just when it returns a failure', async () => {
-    // The spawn-mode query watcher advances its cursor BEFORE the run, and
-    // has no graph-side task state to sweep. A rejecting runTask (the
-    // executor binary missing from launchd's PATH — the very outage this
-    // path exists for) escaped through launch()'s catch, leaving the
-    // cursor advanced: those rows were dropped permanently.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
-    const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    const time = clock()
-    const runTask = vi.fn(async () => { throw new Error('spawn claude ENOENT') })
-    const engine = engineWith({
-      graph, state, runTask, now: time.now,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(runTask).toHaveBeenCalledTimes(1)
-    // Cursor back at its pre-launch value, so row 'b' re-fires.
-    expect(state.cursors.get('inbox')).toEqual(['a'])
-    // The doomed launch billed nothing, so it must not eat a spend slot.
-    expect(state.launches).toEqual([])
-
-    // And it does re-fire, once the cooldown lapses.
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-  })
-
-  it('leaves the query cursor advanced when a retryable-looking failure still produced a reply', async () => {
-    // Same "did it reach the model" test the mention path applies: rows
-    // whose run produced billed output must not re-fire on the next tick.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
-    const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    const runTask = vi.fn(async () => okRun({
-      ok: false, resultText: 'Here is most of the answer', exitCode: 1,
-      stderr: 'ECONNRESET', failureText: 'ECONNRESET',
-    }))
-    const engine = engineWith({
-      graph, state, runTask,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])
-    expect(state.launches).toHaveLength(1)
-  })
-
-  it('leaves the query cursor advanced when the runner rejects for an UNRECOGNISED reason', async () => {
-    // The other half of the same guard: an unclassifiable crash stays
-    // terminal, so a prompt that kills the runner every time cannot
-    // re-fire and re-bill forever.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
-    const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    const runTask = vi.fn(async () => { throw new Error('unparseable transcript') })
-    const engine = engineWith({
-      graph, state, runTask,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])
-  })
-
-  it('does not clobber a Retry that lands between the scan snapshot and the stop write', async () => {
-    // The Stop-on-deferred branch parks off a batched `blockViews` snapshot
-    // taken at the top of the scan. A "Retry now" in that window clears the
-    // lifecycle props and asks for a fresh run — parking off the stale
-    // snapshot would silently revert the gesture to `cancelled`.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {
-        'b-1': {
-          content: '[[claude]] deferred task',
-          properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: NOW + 60_000, [PROPS.cancel]: NOW},
-        },
-      },
-    })
-    // The re-read is where the race is observed: answer it with the state a
-    // concurrent Retry would have left behind.
-    const getBlock = graph.getBlock
-    graph.getBlock = async id => {
-      const target = blocks.get(id)
-      if (target?.properties?.[PROPS.status] === 'queued') target.properties = {[PROPS.askedAt]: NOW}
-      return getBlock(id)
-    }
-    const engine = engineWith({graph, config: mentionConfig({runsPerHour: 100})})
-
-    await engine.tick()
-    await engine.drain()
-
-    // Not parked as cancelled — the retry stands.
-    expect(blocks.get('b-1')?.properties?.[PROPS.error]).not.toBe('cancelled')
-  })
-
-  it('replaces the "retrying automatically" note when the user stops retrying', async () => {
-    // Otherwise a cancelled task keeps a child block promising a retry that
-    // will never come — the chip and the reply say opposite things.
-    const {graph, blocks, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {
-        'b-1': {
-          content: '[[claude]] deferred task',
-          properties: {
-            [PROPS.status]: 'queued', [PROPS.retryAfter]: NOW + 60_000,
-            [PROPS.cancel]: NOW, [PROPS.attempts]: 0,
-          },
-        },
-      },
-    })
-    const engine = engineWith({graph})
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.error]).toBe('cancelled')
-    // Same key deferForRetry used: it rolled attempts back to attempt-1, so
-    // the note's attempt number is the stored count plus one.
-    expect(reconciles.at(-1)).toMatchObject({
-      parentId: 'b-1', replyKey: 'reply:b-1:1:0', shape: 'block', final: true,
-      markdown: expect.stringContaining('stopped retrying'),
-    })
-  })
-
-  it('finds an explicit retry that sorts AFTER a source the cooldown blocks', async () => {
-    // The cooldown decision is per-source now that an explicit retry can
-    // pass one its neighbour cannot. Ending the sweep at the first blocked
-    // source made "Retry now" depend on scan order — a newer pending
-    // mention scanned first hid the retried task until the window lapsed.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-blocker'}, {id: 'b-retried'}],
-      blocks: {
-        'b-blocker': {content: '[[claude]] blocked by the cooldown'},
-        'b-retried': {content: '[[claude]] explicitly retried'},
-      },
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
-
-    await engine.tick()          // b-blocker runs out of credits, arming the lane
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)
-
-    // A fresh mention on b-blocker keeps it PENDING and scanned first, while
-    // the user explicitly retries the later one.
-    time.advance(1_000)
-    blocks.get('b-blocker')!.properties = {}
-    blocks.get('b-blocker')!.editedAtMs = time.now()
-    blocks.get('b-retried')!.properties = {[PROPS.askedAt]: time.now()}
-    blocks.get('b-retried')!.editedAtMs = time.now()
-
-    await engine.tick()
-    await engine.drain()
-
-    // The explicit retry got the probe; the blocked neighbour did not.
-    expect(blocks.get('b-retried')?.properties?.[PROPS.status]).toBeDefined()
-    expect(blocks.get('b-blocker')?.properties).toEqual({})
-  })
-
-  it('clears the deferral reason when the retry finally succeeds', async () => {
-    // agent:error is meaningful only for `error` and a deferred `queued`. A
-    // merged terminal write left the outage reason on a task that had since
-    // finished, so synced data said "done" and "out of credits" at once.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const time = clock()
-    let credits = false
-    const engine = engineWith({
-      graph, now: time.now, config: mentionConfig({runsPerHour: 100}),
-      runTask: vi.fn(async () => (credits ? okRun() : outOfCreditsRun())),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.error]).toContain('out of credits')
-
-    credits = true
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
-    expect(blocks.get('b-1')?.properties?.[PROPS.error]).toBe('')
-  })
-
-  it('an explicit Retry posts a NEW reply instead of editing the previous answer', async () => {
-    // A Retry clears agent:attempts — that counter is the crash budget and
-    // resetting it is the gesture's point — so the next run recomputed
-    // attempt 1 and reused the FIRST run's reply key. The retry then edited
-    // the earlier answer in place, and a shorter one truncated it. Losing
-    // the reply a retry was meant to supersede is the outcome to prevent.
-    const {graph, blocks, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const time = clock()
-    const engine = engineWith({
-      graph, now: time.now, config: mentionConfig({runsPerHour: 100}),
-      runTask: vi.fn(async () => okRun({resultText: 'first answer'})),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    const firstKey = reconciles.at(-1)!.replyKey
-
-    // What the app's Retry writes: terminal props dropped, asked-at stamped.
-    time.advance(1_000)
-    blocks.get('b-1')!.properties = {[PROPS.askedAt]: time.now()}
-    blocks.get('b-1')!.editedAtMs = time.now()
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(reconciles.at(-1)!.replyKey).not.toBe(firstKey)
-  })
-
-  it('a DEFERRED retry still converges onto the note it left', async () => {
-    // The other half of the same key: a deferral is the same attempt trying
-    // again, so its ⏳ note must be replaced by the real answer rather than
-    // sitting beside it. Nothing writes asked-at on that path.
-    const {graph, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const time = clock()
-    let credits = false
-    const engine = engineWith({
-      graph, now: time.now, config: mentionConfig({runsPerHour: 100}),
-      runTask: vi.fn(async () => (credits ? okRun() : outOfCreditsRun())),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    credits = true
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-
-    expect(new Set(reconciles.map(reconcile => reconcile.replyKey)).size).toBe(1)
-    expect(reconciles.at(-1)?.markdown).toBe('Reply text')
-  })
-
-  it('gives a retried channel delivery the same event id, so the listener can drop it', async () => {
-    // The listener starts the ambient session working BEFORE it acknowledges,
-    // so a lost ack is indistinguishable from "never arrived" and the retry
-    // would duplicate billed, write-capable agent work. A retry carrying the
-    // SAME id is what lets the listener drop it (mcp.ts).
-    const {graph} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const time = clock()
-    let listenerDown = true
-    const deliverToChannel = vi.fn(async () => {
-      if (listenerDown) throw new Error('connection refused')
-    })
-    const engine = engineWith({
-      graph, deliverToChannel, now: time.now,
-      config: parseConfig({
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    listenerDown = false
-    time.advance(10 * 60_000)
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    // Asserted non-empty first: `undefined === undefined` would otherwise
-    // report a missing id as a stable one.
-    expect(ids[0]).toBeTruthy()
-    expect(ids[0]).toBe(ids[1])   // the deferral rolls `attempt` back, so the id is stable
-  })
-
-  it('counts streamed query output as work done, so its rows are not re-fired', async () => {
-    // The query callback recorded only `session` events, so it was blind to
-    // the evidence the mention path relies on — and a claude run that
-    // streamed a billed reply before a transport error left resultText empty.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
-    const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, text?: string}) => void}) => {
-      options.onEvent?.({kind: 'text', text: 'Here is most of the answer'})   // billed
-      return okRun({ok: false, resultText: '', exitCode: 1, stderr: 'ECONNRESET', failureText: ''})
-    })
-    const engine = engineWith({
-      graph, state, runTask,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])
-    expect(state.launches).toHaveLength(1)
-  })
-
-  it('gives an explicitly rerun channel task a FRESH event id, so it is not dropped', async () => {
-    // The listener drops an id it has already dispatched. Deriving that id
-    // from `attempt` alone made a manual Retry — which clears agent:attempts —
-    // reuse the first delivery's id, so the rerun was discarded as a
-    // duplicate and the task sat until the 30-minute stale sweep. Same defect
-    // the reply key had, in a second place; hence one shared derivation.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const time = clock()
-    const deliverToChannel = vi.fn(async () => {})
-    const engine = engineWith({
-      graph, deliverToChannel, now: time.now,
-      config: parseConfig({
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    // What the app's Retry writes: terminal props dropped, asked-at stamped.
-    time.advance(1_000)
-    blocks.get('b-1')!.properties = {[PROPS.askedAt]: time.now()}
-    blocks.get('b-1')!.editedAtMs = time.now()
-
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).toBeTruthy()
-    expect(ids[1]).not.toBe(ids[0])
-  })
-
-  it('refuses to claim a deferred task whose Stop landed after the scan snapshot', async () => {
-    // The tick's stop branch reads a batched snapshot; a Stop arriving after
-    // it is invisible there but visible in the pre-claim re-read. Claiming
-    // anyway spawns the executor and bills work the user explicitly stopped,
-    // which the next sweep can only abort mid-run.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {
-        'b-1': {
-          content: '[[claude]] deferred task',
-          properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: NOW - 1_000},
-        },
-      },
-    })
-    // The Stop lands between the batched scan and the pre-claim read.
-    const getBlock = graph.getBlock
-    graph.getBlock = async id => {
-      const target = blocks.get(id)
-      if (target?.properties?.[PROPS.status] === 'queued') {
-        target.properties = {...target.properties, [PROPS.cancel]: NOW}
-      }
-      return getBlock(id)
-    }
+  const oversizedRows = () => Array.from({length: MAX_CURSOR_IDS + 1}, (_, id) => ({id: `overflow-${id}`}))
+  const rowTaskKey = JSON.stringify(['ws-test', 'inbox'])
+
+  it('dispatches Ask Agent on a finished row only through the mention watcher', async () => {
+    const backlinks: NonNullable<FakeGraphSeed['backlinks']> = []
+    const {graph, blocks, propWrites} = fakeGraph({backlinks, blocks: {alpha: {content: 'Original text'}}})
     const runTask = vi.fn(async () => okRun())
-    const engine = engineWith({graph, runTask, config: mentionConfig({runsPerHour: 100})})
+    const engine = engineWith({graph, runTask, config: mentionConfig({watchers: [
+      config({reply: false}).watchers[0],
+      {kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0},
+    ]})})
+    await tick(engine)
+    graph.sqlAll = async () => blocks.get('alpha')?.properties?.[PROPS.status] ? [] : [{id: 'alpha'}]
+    await tick(engine)
+    const block = blocks.get('alpha')!
+    expect(block.properties).toMatchObject({[PROPS.watcher]: 'inbox', [PROPS.status]: 'done'})
+    expect(runTask).toHaveBeenCalledOnce()
 
-    await engine.tick()
-    await engine.drain()
+    block.content = 'Corrected text [[claude]]'
+    block.properties = {[PROPS.askedAt]: NOW}
+    backlinks.push({id: 'alpha'})
+    propWrites.length = 0
+    await tick(engine)
 
-    expect(runTask).not.toHaveBeenCalled()
+    expect(runTask).toHaveBeenCalledTimes(2)
+    expect(block.properties).toMatchObject({[PROPS.watcher]: 'mentions', [PROPS.status]: 'done'})
+    expect(propWrites.filter(write => write.status === 'running')).toHaveLength(1)
   })
 
-  it('counts a TOOL CALL as work done, even with no assistant text', async () => {
-    // The model can request an MCP write with no textual preamble and then
-    // hit its usage limit on the next turn. Judging by text alone read that
-    // as "nothing ran" and replayed it — repeating a graph write, which is
-    // worse than the double-billing the text-only test was written for.
-    const {graph, blocks, propWrites} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] file the inbox'}},
-    })
+  const askHandoffFixture = () => {
+    const backlinks: NonNullable<FakeGraphSeed['backlinks']> = []
+    const fake = fakeGraph({backlinks, blocks: {alpha: {content: 'Original row text'}}})
+    const {graph, blocks} = fake
+    const block = blocks.get('alpha')!
     const state = memoryState()
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, label?: string}) => void}) => {
-      options.onEvent?.({kind: 'activity', label: 'Updating a block'})   // an MCP write
-      return outOfCreditsRun()
+    const clock = {now: NOW}
+    const now = () => clock.now
+    const log = vi.fn()
+    const mentionRun = vi.fn(async () => okRun({sessionId: 'mention-session'}))
+    const mentions = engineWith({graph, runTask: mentionRun, now})
+    const rowEngine = (runTask: EngineDeps['runTask']) => engineWith({
+      graph, state, runTask, now, log, config: config(),
     })
-    const engine = engineWith({graph, state, runTask})
+    const showRow = () => {
+      graph.sqlAll = async () => block.properties?.[PROPS.status] ? [] : [{id: 'alpha', label: 'saved row'}]
+    }
+    const ask = () => {
+      block.content = 'Ask about this result [[claude]]'
+      block.properties = {...block.properties, [PROPS.askedAt]: clock.now}
+      block.editedAtMs = clock.now
+      backlinks.push({id: block.id})
+    }
+    return {...fake, block, state, clock, log, mentionRun, mentions, rowEngine, showRow, ask}
+  }
 
-    await engine.tick()
-    await engine.drain()
-
-    expect(propWrites.map(write => write.status)).toEqual(['running', 'error'])
-    expect(blocks.get('b-1')!.properties![PROPS.attempts]).toBe(1)
-    expect(state.launches).toHaveLength(1)
+  it('leaves an asked claim discovered only by SQL with its current owner', async () => {
+    const {graph, block, rowEngine, propWrites, ask} = askHandoffFixture()
+    const rowRun = vi.fn(async () => okRun())
+    const engine = rowEngine(rowRun)
+    await tick(engine)
+    block.properties = {[PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1}
+    ask()
+    graph.sqlAll = async () => [{id: block.id}]
+    await tick(engine)
+    expect(propWrites).toEqual([])
+    expect(rowRun).not.toHaveBeenCalled()
   })
 
-  it('counts a tool call on a QUERY run too, so its rows are not re-fired', async () => {
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
-    const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    const runTask = vi.fn(async (options: {onEvent?: (event: {kind: string, label?: string}) => void}) => {
-      options.onEvent?.({kind: 'activity', label: 'Updating a block'})
-      return outOfCreditsRun()
-    })
-    const engine = engineWith({
-      graph, state, runTask,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])
-    expect(state.launches).toHaveLength(1)
+  it('leaves a saved asked block with an old owner name and no claim available to mentions', async () => {
+    const {block, state, rowEngine, propWrites, ask, mentions, mentionRun} = askHandoffFixture()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: block.id}]})
+    block.properties = {[PROPS.watcher]: 'inbox'}
+    ask()
+    await tick(rowEngine(vi.fn(async () => okRun())))
+    expect(propWrites).toEqual([])
+    await tick(mentions)
+    expect(mentionRun).toHaveBeenCalledOnce()
   })
 
-  it('refunds and cools down when pre-claim bridge traffic fails', async () => {
-    // The launch slot is charged at the decision, so a throw between there
-    // and the claim used to leak it: the source stayed pending and repeated
-    // every tick until runsPerHour was gone and real work was deferred for
-    // an hour — by the path meant to prevent exactly that.
-    const {graph} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
+  it('retires saved input once an asked block belongs to a different watcher', async () => {
+    const {block, state, rowEngine, propWrites, ask} = askHandoffFixture()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: block.id}]})
+    block.properties = {[PROPS.status]: 'running', [PROPS.watcher]: 'mentions'}
+    ask()
+    await tick(rowEngine(vi.fn(async () => okRun())))
+    expect(propWrites).toEqual([])
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([])
+  })
+
+  it('hands a failed row omitted from SQL to a separate mention watcher on the same block', async () => {
+    const {graph, block, state, rowEngine, showRow, ask, mentions, mentionRun, reconciles} = askHandoffFixture()
+    const rowRun = vi.fn(async () => okRun({ok: false, exitCode: 1, stderr: 'rewrite failed', sessionId: 'row-session'}))
+    const rows = rowEngine(rowRun)
+    await tick(rows)
+    showRow()
+    await tick(rows)
+    expect(await graph.sqlAll('', [])).toEqual([])
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1, [PROPS.session]: 'row-session',
     })
-    graph.ancestors = vi.fn(async () => { throw new Error('Target client is not currently connected.') })
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([{id: 'alpha', label: 'saved row'}])
+
+    ask()
+    await tick(mentions)
+    expect(mentionRun).not.toHaveBeenCalled()
+    await tick(rows)
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'queued', [PROPS.watcher]: '', [PROPS.attempts]: 0,
+      [PROPS.askedAt]: NOW, [PROPS.session]: 'row-session',
+    })
+
+    await tick(mentions)
+    await tick(rows)
+    expect(rowRun).toHaveBeenCalledOnce()
+    expect(mentionRun).toHaveBeenCalledOnce()
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'done', [PROPS.watcher]: 'mentions', [PROPS.attempts]: 1, [PROPS.askedAt]: NOW,
+    })
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([])
+    const replies = reconciles.filter(reply => reply.final)
+    expect(replies.map(reply => reply.parentId)).toEqual(['alpha', 'alpha'])
+    expect(replies[0].markdown).toContain('rewrite failed')
+    expect(replies[1].markdown).toContain('Reply text')
+    expect(replies[0].replyKey).not.toBe(replies[1].replyKey)
+  })
+
+  it('waits for a stranded running row to become stale before handing off its Ask', async () => {
+    const {block, state, clock, rowEngine, ask, mentionRun, mentions} = askHandoffFixture()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'alpha'}]})
+    block.properties = {
+      [PROPS.status]: 'running', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1, [PROPS.updatedAt]: NOW,
+    }
+    ask()
+    const rowRun = vi.fn(async () => okRun())
+    await tick(rowEngine(rowRun))
+    await tick(mentions)
+    expect(block.properties).toMatchObject({[PROPS.status]: 'running', [PROPS.watcher]: 'inbox'})
+    expect(mentionRun).not.toHaveBeenCalled()
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([{id: 'alpha'}])
+
+    clock.now += STALE_RUNNING_MS + 1
+    await tick(rowEngine(rowRun))
+    await tick(mentions)
+    expect(rowRun).not.toHaveBeenCalled()
+    expect(mentionRun).toHaveBeenCalledOnce()
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'done', [PROPS.watcher]: 'mentions', [PROPS.attempts]: 1, [PROPS.askedAt]: NOW,
+    })
+  })
+
+  it('lets a live row finish before handing off an Ask made during its run', async () => {
+    const {block, clock, rowEngine, showRow, ask, mentionRun, mentions} = askHandoffFixture()
+    const rowFinished = Promise.withResolvers<AgentRunResult>()
+    const rowStarted = Promise.withResolvers<void>()
+    const rowRun = vi.fn(() => {
+      rowStarted.resolve()
+      return rowFinished.promise
+    })
+    const rows = rowEngine(rowRun)
+    await tick(rows)
+    showRow()
+    await rows.tick()
+    await rowStarted.promise
+
+    try {
+      ask()
+      // A long live run can outlast the persisted stale-claim window.
+      clock.now += STALE_RUNNING_MS + 1
+      await rows.tick()
+      await tick(mentions)
+      expect(mentionRun).not.toHaveBeenCalled()
+      expect(block.properties).toMatchObject({[PROPS.status]: 'running', [PROPS.watcher]: 'inbox'})
+    } finally {
+      rowFinished.resolve(okRun({sessionId: 'row-session'}))
+      await rows.drain()
+    }
+    await tick(rows)
+    await tick(mentions)
+    expect(rowRun).toHaveBeenCalledOnce()
+    expect(mentionRun).toHaveBeenCalledOnce()
+    expect(block.properties).toMatchObject({
+      [PROPS.status]: 'done', [PROPS.watcher]: 'mentions', [PROPS.attempts]: 1, [PROPS.askedAt]: NOW,
+    })
+  })
+
+  it.each([
+    {change: 'a newer foreign claim', replacement: {
+      [PROPS.status]: 'running', [PROPS.watcher]: 'another-watcher', [PROPS.attempts]: 2, [PROPS.askedAt]: NOW,
+    }},
+    {change: 'a withdrawn Ask', replacement: {
+      [PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1,
+    }},
+  ])('rechecks the handoff against a fresh block read showing $change', async ({replacement}) => {
+    const {graph, block, state, rowEngine, ask, propWrites, log} = askHandoffFixture()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'alpha'}]})
+    block.properties = {[PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1}
+    ask()
+    const readBlock = graph.getBlock
+    const freshRead = vi.fn(async (id: string) => {
+      if (id === block.id) block.properties = {...replacement}
+      return readBlock(id)
+    })
+    graph.getBlock = freshRead
+
+    await tick(rowEngine(vi.fn(async () => okRun())))
+    expect(freshRead).toHaveBeenCalledWith('alpha')
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('tick failed'))
+    expect(propWrites).toEqual([])
+    expect(block.properties).toEqual(replacement)
+  })
+
+  it.each([NOW, 0])('drops a saved pending row with Ask Agent timestamp %i before any claim', async askedAt => {
+    const seed: FakeGraphSeed = {beingEdited: ['alpha'], blocks: {alpha: {}}}
+    const {graph, blocks, propWrites} = fakeGraph(seed)
     const state = memoryState()
     const runTask = vi.fn(async () => okRun())
-    const time = clock()
-    const engine = engineWith({graph, state, runTask, now: time.now, config: mentionConfig({runsPerHour: 2})})
+    const engine = engineWith({graph, state, runTask, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha', label: 'saved input'}]
+    await tick(engine)
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([{id: 'alpha', label: 'saved input'}])
 
-    await engine.tick()
-    await engine.drain()
+    graph.sqlAll = async () => []
+    blocks.get('alpha')!.properties = {[PROPS.askedAt]: askedAt}
+    seed.beingEdited = []
+    await tick(engine)
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([])
+  })
+
+  it.each(['late sync', 'restore'])('skips historical rows surfaced by %s despite their recent edits', async source => {
+    const restoring = source === 'restore'
+    const old = {id: 'old', workspaceId: 'ws-test', createdAt: NOW - 100_000, editedAtMs: NOW}
+    const {graph, blocks, propWrites} = fakeGraph({blocks: {
+      ...(restoring ? {old: {...old, deleted: true}} : {}),
+      current: {},
+    }})
+    const runTask = vi.fn(async () => okRun())
+    const state = memoryState()
+    const deps = {graph, runTask, state, config: config()}
+    graph.sqlAll = async () => restoring ? [{id: 'old'}] : []
+    await tick(engineWith(deps))
+    expect((await state.getRowTasks(rowTaskKey))?.baselineIds).toEqual([])
+
+    blocks.set('old', old)
+    graph.sqlAll = async () => [{id: 'old'}, {id: 'current'}]
+    await tick(engineWith(deps))
+
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(propWrites.filter(write => write.status === 'running').map(write => write.id)).toEqual(['current'])
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([{id: 'current'}])
+  })
+
+  it('captures the cutoff before the first SQL scan so rows created while it runs remain eligible', async () => {
+    const {graph} = fakeGraph({blocks: {alpha: {createdAt: NOW + 1}}})
+    const state = memoryState()
+    let now = NOW
+    const runTask = vi.fn(async () => okRun())
+    const deps = {graph, state, runTask, now: () => now, config: config()}
+    graph.sqlAll = async () => {
+      now += 1000
+      return []
+    }
+    await tick(engineWith(deps))
+    expect(await state.getRowTasks(rowTaskKey)).toEqual({baselineIds: [], baselineMs: NOW, pending: []})
+
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    {label: 'a queued block awaiting its first claim', props: {[PROPS.status]: 'queued'}},
+    {label: 'an unclaimed block with a leftover attempt count', props: {[PROPS.attempts]: 1}},
+  ])('keeps $label behind the creation cutoff', async ({props}) => {
+    const {graph, propWrites} = fakeGraph({blocks: {old: {createdAt: NOW - 1, properties: props}}})
+    const state = memoryState()
+    const engine = engineWith({graph, state, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'old'}]
+    await tick(engine)
+    expect(propWrites).toEqual([])
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([])
+  })
+
+  it('recovers a saved retry of an old block after SQL drops it, but skips an old row without a prior claim', async () => {
+    const {graph, blocks, propWrites} = fakeGraph({blocks: {
+      retry: {
+        createdAt: NOW - 100_000,
+        properties: {[PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1},
+      },
+      unclaimed: {
+        createdAt: NOW - 100_000,
+        properties: {[PROPS.status]: 'queued', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 0},
+      },
+    }})
+    const state = memoryState()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'retry'}, {id: 'unclaimed'}]})
+    const runTask = vi.fn(async () => okRun())
+    await tick(engineWith({graph, state, runTask, config: config()}))
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(propWrites.filter(write => write.status === 'running').map(write => write.id)).toEqual(['retry'])
+    expect(blocks.get('retry')?.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 2})
+  })
+
+  it('preserves a SQL task failure carrying a mention retry request', async () => {
+    const failure = {
+      [PROPS.status]: 'error', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 3,
+      [PROPS.error]: 'Authentication expired', [PROPS.retryAt]: NOW,
+    }
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {properties: failure}}})
+    const state = memoryState()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'alpha'}]})
+    const runTask = vi.fn(async () => okRun())
+
+    await tick(engineWith({graph, state, runTask, config: config({reply: false})}))
 
     expect(runTask).not.toHaveBeenCalled()
-    expect(state.launches).toEqual([])          // slot handed back
-    // And the lane cooled, so the next tick does not immediately repeat it.
-    await engine.tick()
-    await engine.drain()
-    expect(graph.ancestors).toHaveBeenCalledTimes(1)
+    expect(blocks.get('alpha')?.properties).toEqual(failure)
   })
 
-  it('believes a cause the thrower stated, over what its message would say', async () => {
-    // The message here matches NO classifier pattern — that is the point.
-    // A delivery failure travels with its cause attached, so the engine
-    // stops depending on having been taught every phrasing in advance.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const deliverToChannel = vi.fn(async () => {
-      throw withRunFailure('… …', {kind: 'network', retryable: true, label: 'listener is down'})
-    })
-    const engine = engineWith({
-      graph, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    // Deferred, not parked: the fallback string match would have said `task`.
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-  })
-
-  it('gives the same query rows the same event id whatever order they arrive in', async () => {
-    // Watcher SQL need not ORDER BY, so the same pending rows can come back
-    // in a different order on the retry. Joining them in arrival order made
-    // a different id for identical work, which walks past the listener's
-    // dedup and runs it twice.
-    const {graph} = fakeGraph()
-    const orders = [[{id: 'a'}, {id: 'b'}], [{id: 'b'}, {id: 'a'}]]
-    let call = 0
-    graph.sqlAll = vi.fn(async () => orders[Math.min(call++, 1)])
+  it.each([null, undefined])('skips an unclaimed row with creation timestamp %s', async createdAt => {
+    const {graph, propWrites} = fakeGraph({blocks: {alpha: {createdAt}}})
     const state = memoryState()
-    state.cursors.set('inbox', [])
-    let nowMs = NOW
-    const time = {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
-    const deliverToChannel = vi.fn(async () => { throw new Error('connection refused') })
-    const engine = engineWith({
-      graph, state, deliverToChannel, now: time.now,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    time.advance(10 * 60_000)          // past the cooldown the failure armed
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).toBeTruthy()
-    expect(ids[0]).toBe(ids[1])
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, state, runTask, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect((await state.getRowTasks(rowTaskKey))?.pending).toEqual([])
   })
 
-  it('does not resurrect a channel task the ambient session already finished', async () => {
-    // The session owns a channel run and writes `done` itself. Our POST can
-    // land, the work complete, and the ACK still be lost — deferring then
-    // overwrites `done` with `queued`, the same-id retry is dropped as a
-    // duplicate, and nobody completes the block again until the stale sweep
-    // re-runs work that was already done.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
+  it('bounds retries when a failed row rewrite drops its attempt counter', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {}}})
+    const claimAttempts: unknown[] = []
+    const runTask = vi.fn(async () => {
+      const props = blocks.get('alpha')!.properties!
+      claimAttempts.push(props[PROPS.attempts])
+      delete props[PROPS.attempts]
+      graph.sqlAll = async () => []
+      return okRun({ok: false, exitCode: 1, stderr: 'rewrite failed'})
     })
-    const deliverToChannel = vi.fn(async () => {
-      // The listener notified the session, which finished — then the ack was
-      // lost, so the sender still sees a failure.
-      await graph.setTaskProps('b-1', {status: 'done', nowMs: NOW})
-      throw new Error('connection refused')
-    })
-    const engine = engineWith({
-      graph, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
+    const engine = engineWith({graph, runTask, config: config({reply: false})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
 
-    await engine.tick()
-    await engine.drain()
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      await tick(engine)
+      expect(blocks.get('alpha')?.properties).toMatchObject({[PROPS.status]: 'queued', [PROPS.attempts]: attempt})
+    }
+    await tick(engine)
+    await tick(engine)
 
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
+    expect(claimAttempts).toEqual(Array.from({length: MAX_ATTEMPTS}, (_, index) => index + 1))
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.attempts]: MAX_ATTEMPTS, [PROPS.error]: expect.stringContaining('rewrite failed'),
+    })
   })
 
-  it('reopens the lane when a lost acknowledgement turns out to have delivered', async () => {
-    // A real outage arms the lane; the post-cooldown probe then gets
-    // THROUGH — the session finishes the task and only the acknowledgement
-    // is lost. That is the probe succeeding, so the window reserveProbe
-    // re-armed at launch must not keep throttling unrelated work.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] one'}, 'b-2': {content: '[[claude]] two'}},
-    })
-    const time = clock()
-    let delivery = 0
-    const deliverToChannel = vi.fn(async () => {
-      delivery += 1
-      // First: a genuine outage, which arms the lane.
-      if (delivery === 1) throw new Error('connection refused')
-      // Second: it landed and the session finished it — only the ack is lost.
-      if (delivery === 2) {
-        await graph.setTaskProps('b-1', {status: 'done', nowMs: time.now()})
-        throw new Error('connection refused')
-      }
-      // Anything after: the listener is plainly fine.
-    })
-    const engine = engineWith({
-      graph, deliverToChannel, now: time.now,
-      config: parseConfig({
-        maxConcurrent: 1,
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()                 // b-1 fails — lane armed
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-
-    time.advance(10 * 60_000)           // window lapses; the probe re-arms it
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
-
-    // No clock advance: b-2 moves only if that completion reopened the lane.
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-2')?.properties?.[PROPS.status]).toBe('running')
-  })
-
-  it('keeps ids with commas from colliding into one delivery key', async () => {
-    // Ids are arbitrary text. A comma delimiter makes ['a,b'] and ['a','b']
-    // the same key, so the second batch is dropped as a duplicate and its
-    // work silently never happens.
-    const {graph} = fakeGraph()
-    const batches = [[{id: 'a,b'}], [{id: 'a,b'}, {id: 'a'}, {id: 'b'}]]
-    let call = 0
-    graph.sqlAll = vi.fn(async () => batches[Math.min(call++, 1)])
+  it('waits for an in-bounds initial result to establish the baseline', async () => {
+    const {graph, propWrites} = fakeGraph({blocks: {existing: {}}})
     const state = memoryState()
-    state.cursors.set('inbox', [])
-    const deliverToChannel = vi.fn(async () => {})
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, state, runTask, config: config()})
+    graph.sqlAll = async () => oversizedRows()
+    await tick(engine)
+    expect(await state.getRowTasks(rowTaskKey)).toBeNull()
+    graph.sqlAll = async () => [{id: 'existing'}]
+    await tick(engine)
 
-    await engine.tick()
-    await engine.drain()
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).not.toBe(ids[1])
+    expect(await state.getRowTasks(rowTaskKey)).toEqual({baselineIds: ['existing'], baselineMs: NOW, pending: []})
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
   })
 
-  it('keeps a deferral pending when its own state write fails', async () => {
-    // A transient blip while WRITING the deferral must not convert the
-    // outage into the dead task this path exists to prevent. The block stays
-    // `running` for the stale sweep to re-queue, which is the documented
-    // fallback — what it must not become is a terminal error.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const realSetTaskProps = graph.setTaskProps
-    graph.setTaskProps = async (id, args) => {
-      if (args.status === 'queued') throw new Error('bridge blipped')
-      return realSetTaskProps(id, args)
-    }
-    const engine = engineWith({graph, runTask: vi.fn(async () => outOfCreditsRun())})
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('running')
-  })
-
-  it('does not let an older run reopen a lane a newer failure just closed', async () => {
-    // Runs on one lane overlap at maxConcurrent > 1 and finish out of order.
-    // B, launched first, succeeds AFTER A has failed and armed a window; its
-    // success says nothing about the outage A found, and clearing on it lets
-    // the next tick launch straight into that outage.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}, {id: 'b-3'}],
-      blocks: {
-        'b-1': {content: '[[claude]] slow ok'},
-        'b-2': {content: '[[claude]] fast failure'},
-        'b-3': {content: '[[claude]] should not launch'},
-      },
-    })
-    const time = clock()
-    let release: (() => void) | null = null
-    const runTask = vi.fn(async (options: {prompt: string}) => {
-      if (options.prompt.includes('slow ok')) {
-        // B finishes only after A has failed and armed the lane.
-        await new Promise<void>(resolve => { release = resolve })
-        return okRun()
-      }
-      return outOfCreditsRun()
-    })
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 2, runsPerHour: 100}),
-    })
-
-    await engine.tick()
-    await vi.waitFor(() => expect(blocks.get('b-2')?.properties?.[PROPS.status]).toBe('queued'))
-    release?.()                      // now B succeeds, on a stale generation
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
-
-    // The lane must still be closed: b-3 stays untouched.
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-3')?.properties).toEqual({})
-  })
-
-  it('writes the durable deferral before the note that depends on it', async () => {
-    // The note is keyed by the attempt number the state write rolls back. If
-    // the note lands and the state does not, the stale sweep's re-run gets a
-    // different key and can never replace the "retrying automatically"
-    // child, which then sits on the block for good.
-    const {graph, reconciles} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const order: string[] = []
-    const realSetTaskProps = graph.setTaskProps
-    graph.setTaskProps = async (id, args) => {
-      if (args.status === 'queued') order.push('state')
-      return realSetTaskProps(id, args)
-    }
-    const realReconcile = graph.reconcileReplyTree
-    graph.reconcileReplyTree = async (parentId, markdown, opts) => {
-      if (markdown.includes('retrying automatically')) order.push('note')
-      return realReconcile(parentId, markdown, opts)
-    }
-    const engine = engineWith({graph, runTask: vi.fn(async () => outOfCreditsRun())})
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(order).toEqual(['state', 'note'])
-    expect(reconciles.at(-1)?.markdown).toContain('retrying automatically')
-  })
-
-  it('still cools the lane when a run reaches the model and then the transport dies', async () => {
-    // "Do not replay this task" and "the lane is healthy" are different
-    // questions. A run that answered and then hit ECONNRESET keeps its
-    // attempt — replaying would repeat work — but the transport is still
-    // broken, and calling the lane healthy let a persistent disconnect bill
-    // and terminally fail the whole queue without ever backing off.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] one'}, 'b-2': {content: '[[claude]] two'}},
-    })
-    const time = clock()
-    const engine = engineWith({
-      graph, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-      runTask: vi.fn(async () => okRun({
-        ok: false, resultText: 'most of an answer', sessionId: null,
-        exitCode: 1, stderr: 'ECONNRESET', failureText: 'ECONNRESET',
-      })),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')   // not replayed
-
-    // ...but the lane backed off, so b-2 is not fed into the same transport.
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-2')?.properties).toEqual({})
-  })
-
-  it('cools the lane for a QUERY run that reached the model before the transport died', async () => {
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}])
+  it('takes a separate baseline when enabled over a plain cursor and keeps it across SQL rotation', async () => {
+    const {graph, propWrites} = fakeGraph({blocks: {existing: {}, other: {}}})
     const state = memoryState()
-    state.cursors.set('inbox', ['a'])
-    let nowMs = NOW
-    const time = {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
-    const runTask = vi.fn(async () => okRun({
-      ok: false, resultText: 'most of an answer', exitCode: 1,
-      stderr: 'ECONNRESET', failureText: 'ECONNRESET',
-    }))
-    const engine = engineWith({
-      graph, state, runTask, now: time.now,
-      config: parseConfig({watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}]}),
+    const runTask = vi.fn(async () => okRun())
+    await state.setCursor('inbox', ['other'])
+    graph.sqlAll = async () => [{id: 'existing'}]
+    const deps = {graph, state, runTask, config: config()}
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => []
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'existing'}]
+    await tick(engineWith(deps))
+
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect(await state.getRowTasks(rowTaskKey)).toMatchObject({baselineIds: ['existing']})
+  })
+
+  it('gives each row its own prompt and outline reply without reading ancestors or memory', async () => {
+    const {graph, reconciles, blocks} = fakeGraph({blocks: {
+      alpha: {content: 'First subtree'},
+      beta: {content: 'Second subtree'},
+    }})
+    const ancestors = vi.spyOn(graph, 'ancestors')
+    const runTask = vi.fn<(options: {prompt: string}) => Promise<AgentRunResult>>(async () => okRun({resultText: '- One\n  - Child'}))
+    const state = memoryState()
+    const deps = {graph, state, runTask, config: config()}
+    const engine = engineWith(deps)
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha', label: 'First column'}, {id: 'beta', label: 'Second column'}]
+    await tick(engine)
+
+    const prompts = runTask.mock.calls.map(([options]) => options.prompt)
+    expect(prompts).toHaveLength(2)
+    const first = prompts.find(prompt => prompt.includes('block alpha'))
+    const second = prompts.find(prompt => prompt.includes('block beta'))
+    expect(first).toContain('"label": "First column"')
+    expect(first).toContain('First subtree')
+    expect(first).not.toContain('Second column')
+    expect(second).toContain('"label": "Second column"')
+    expect(second).toContain('Second subtree')
+    expect(second).not.toContain('First subtree')
+    expect(first).toContain('Watcher inbox')
+    expect(reconciles.filter(write => write.final).map(({parentId, shape}) => ({parentId, shape})))
+      .toEqual(expect.arrayContaining([{parentId: 'alpha', shape: 'outline'}, {parentId: 'beta', shape: 'outline'}]))
+    expect(blocks.get('alpha')?.properties?.[PROPS.status]).toBe('done')
+    expect(blocks.get('beta')?.properties?.[PROPS.status]).toBe('done')
+    expect(ancestors).not.toHaveBeenCalled()
+    expect(graph.ensureMemoryBlock).not.toHaveBeenCalled()
+    expect(graph.memoryOutline).not.toHaveBeenCalled()
+    expect(graph.memoryEntries).not.toHaveBeenCalled()
+
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['returns a failure', 'throws'])('retries a claimed row that %s after SQL removes it', async failure => {
+    const {graph, blocks, reconciles} = fakeGraph({blocks: {alpha: {}}})
+    let failures = 0
+    const runTask = vi.fn(async () => {
+      graph.sqlAll = async () => []
+      const reason = `failed attempt ${++failures}`
+      if (failure === 'throws') throw new Error(reason)
+      return okRun({ok: false, exitCode: 1, resultText: '', stderr: reason})
     })
+    const deps = {graph, runTask, state: memoryState(), config: config({reply: false})}
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    for (let attempt = 0; attempt <= MAX_ATTEMPTS; attempt++) await tick(engineWith(deps))
 
-    await engine.tick()
-    await engine.drain()
-    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])   // not re-fired
+    expect(runTask).toHaveBeenCalledTimes(MAX_ATTEMPTS)
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.attempts]: MAX_ATTEMPTS,
+      [PROPS.error]: expect.stringContaining(`failed attempt ${MAX_ATTEMPTS}`),
+    })
+    expect(reconciles).toEqual([])
+  })
 
-    // A new row arrives; the cooled lane must hold it rather than feed the
-    // same broken transport again.
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}, {id: 'b'}, {id: 'c'}])
-    await engine.tick()
-    await engine.drain()
+  it.each([
+    {result: 'drops the row', rows: () => []},
+    {result: 'changes the row columns', rows: () => [{id: 'beta', tag: 'replacement'}]},
+    {result: 'exceeds the row bound', rows: oversizedRows},
+  ])('resumes a budget-deferred row with its original columns when SQL $result', async ({rows}) => {
+    const {graph, blocks, reconciles} = fakeGraph({blocks: {alpha: {}, beta: {}}})
+    let now = NOW
+    const runTask = vi.fn<(options: {prompt: string}) => Promise<AgentRunResult>>(async () => okRun())
+    const deps = {
+      graph, runTask, state: memoryState(), now: () => now,
+      config: config({reply: false}, {runsPerHour: 1}),
+    }
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'alpha', tag: 'first'}, {id: 'beta', tag: 'original'}]
+    await tick(engineWith(deps))
     expect(runTask).toHaveBeenCalledTimes(1)
+    expect(runTask.mock.calls[0][0].prompt).toContain('"tag": "first"')
+    graph.sqlAll = async () => rows()
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledTimes(1)
+    now += 60 * 60_000 + 1
+    await tick(engineWith(deps))
+
+    expect(runTask).toHaveBeenCalledTimes(2)
+    expect(runTask.mock.calls[1][0].prompt).toContain('"tag": "original"')
+    expect(blocks.get('beta')?.properties?.[PROPS.status]).toBe('done')
+    expect(reconciles).toEqual([])
   })
 
-  it('gives a legitimate recurrence of the same rows a fresh delivery id', async () => {
-    // The cursor forgets ids past MAX_CURSOR_IDS, so the same rows can
-    // become new again much later. With only the ids in the key, the
-    // listener answers that recurrence `duplicate` and the work is dropped
-    // in silence — the generation is what tells the two apart.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    const deliverToChannel = vi.fn(async () => {})
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
+  it('leaves a row unclaimed while the only worker is occupied', async () => {
+    const {graph, propWrites} = fakeGraph({blocks: {'session:one': {}, beta: {}}})
+    const runGate = Promise.withResolvers<void>()
+    const runTask = vi.fn(async () => {
+      await runGate.promise
+      return okRun()
     })
-
-    await engine.tick()
-    await engine.drain()
-    // The cursor forgot it, exactly as MAX_CURSOR_IDS eviction would.
-    state.cursors.set('inbox', [])
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).toBeTruthy()
-    expect(ids[1]).not.toBe(ids[0])
-  })
-
-  it('defers rather than parks when a pre-run bridge command times out', async () => {
-    // Everything between the claim and the run goes through the bridge, and
-    // every one of those failures means the app tab is slow or gone — never
-    // that the task is bad. The 60s command timeout renders as prose the
-    // string matcher never recognised, so a slow tab parked each claimed
-    // mention as a dead task.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] summarize inbox'}},
-    })
-    const realGetSubtree = graph.getSubtree
-    graph.getSubtree = async () => {
-      throw withRunFailure('Timed out waiting for runtime command get-subtree', {
-        kind: 'network', retryable: true, label: 'network or upstream failure',
-      })
-    }
-    void realGetSubtree
-    const engine = engineWith({graph, config: mentionConfig({runsPerHour: 100})})
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
-  })
-
-  it('backs off a channel query whose delivery fails PERMANENTLY, not just transiently', async () => {
-    // A configured port answered by something that is not our listener never
-    // recovers, and it left the tightest loop of the two: the cursor stays
-    // put and nothing is charged (a launch is recorded only after a delivery
-    // lands), so the same rows went out on every poll, outside runsPerHour.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    let nowMs = NOW
-    const time = {now: () => nowMs, advance: (ms: number) => { nowMs += ms }}
-    const deliverToChannel = vi.fn(async () => {
-      throw withRunFailure('channel listener replied 404', {kind: 'task', retryable: false, label: 'run failed'})
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel, now: time.now,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(deliverToChannel).toHaveBeenCalledTimes(1)
-
-    // Three more polls inside the window POST nothing.
-    for (let round = 0; round < 3; round += 1) {
-      await engine.tick()
+    const engine = engineWith({graph, runTask, config: config({}, {maxConcurrent: 1})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'session:one'}, {id: 'beta'}]
+    const running = engine.tick()
+    try {
+      await vi.waitFor(() => expect(runTask).toHaveBeenCalledOnce())
+      await running
+      expect(propWrites.filter(write => write.status === 'running').map(write => write.id)).toEqual(['session:one'])
+    } finally {
+      runGate.resolve()
+      await running
       await engine.drain()
     }
-    expect(deliverToChannel).toHaveBeenCalledTimes(1)
-    expect(state.cursors.get('inbox')).toEqual([])   // the rows are held, not lost
+    await tick(engine)
+    expect(propWrites.filter(write => write.status === 'running').map(write => write.id)).toEqual(['session:one', 'beta'])
   })
 
-  it('keeps the spend slot when the transport cannot say the work did not start', async () => {
-    // The listener starts the session before it acknowledges. A lost ack
-    // means work may be running now, so refunding let a task whose acks keep
-    // timing out launch forever outside the hourly cap.
-    const {graph} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const state = memoryState()
-    const deliverToChannel = vi.fn(async () => {
-      throw Object.assign(
-        withRunFailure('channel listener replied 503', {kind: 'network', retryable: true, label: 'network'}),
-        {dispatched: 'unknown'},
-      )
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
+  it('honors the edit hold and settle window when retrying a stale claim created before the baseline', async () => {
+    const seed: FakeGraphSeed = {beingEdited: ['alpha'], blocks: {alpha: {
+      createdAt: NOW - STALE_RUNNING_MS - 1,
+      properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1, [PROPS.attempts]: 1},
+    }}}
+    const {graph, blocks} = fakeGraph(seed)
+    let now = NOW
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, now: () => now, config: config({editHoldMs: 30_000, settleMs: 1000})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    now += 1000
+    await tick(engine)
+    expect(runTask).not.toHaveBeenCalled()
 
-    await engine.tick()
-    await engine.drain()
+    seed.beingEdited = []
+    blocks.get('alpha')!.editedAtMs = now
+    await tick(engine)
+    expect(runTask).not.toHaveBeenCalled()
 
-    expect(state.launches).toHaveLength(1)
+    now += 1000
+    await tick(engine)
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('alpha')?.properties?.[PROPS.attempts]).toBe(2)
   })
 
-  it('gives the slot back when the connection never opened', async () => {
-    const {graph} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const state = memoryState()
-    const deliverToChannel = vi.fn(async () => {
-      throw Object.assign(
-        withRunFailure('channel listener unreachable', {kind: 'network', retryable: true, label: 'network'}),
-        {dispatched: 'no'},
-      )
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
+  it('leaves fresh claims alone, parks stale exhausted claims, and never retries cancellation', async () => {
+    const {graph, blocks, propWrites, reconciles} = fakeGraph({blocks: {
+      fresh: {properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW, [PROPS.attempts]: 1}},
+      exhausted: {properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1, [PROPS.attempts]: MAX_ATTEMPTS}},
+      cancelled: {properties: {[PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.attempts]: 1}},
+    }})
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: config({reply: false})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'fresh'}, {id: 'exhausted'}, {id: 'cancelled'}]
+    await tick(engine)
 
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.launches).toEqual([])
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites.map(({id, status}) => ({id, status}))).toEqual([{id: 'exhausted', status: 'error'}])
+    expect(blocks.get('exhausted')?.properties?.[PROPS.error]).toContain(String(MAX_ATTEMPTS))
+    expect(reconciles).toEqual([])
   })
 
-  it('clears the deferral reason when the task is re-claimed', async () => {
-    // A channel task's lifecycle is finished by the ambient session, which
-    // only sets agent:status — so without this a retried one stayed `done`
-    // while still carrying "waiting to retry" and a retry-after.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {
-        'b-1': {
-          content: '[[claude]] ambient task',
-          properties: {
-            [PROPS.status]: 'queued', [PROPS.retryAfter]: NOW - 1_000,
-            [PROPS.error]: 'out of credits — waiting to retry', [PROPS.watcher]: 'ambient',
-          },
-        },
-      },
+  it('aborts an active row when stopped and leaves it cancelled across restart', async () => {
+    const {graph, blocks, reconciles} = fakeGraph({blocks: {alpha: {}}})
+    const runGate = Promise.withResolvers<void>()
+    const runTask = vi.fn(async ({signal}: {signal?: AbortSignal}) => {
+      signal?.addEventListener('abort', () => runGate.resolve(), {once: true})
+      await runGate.promise
+      return okRun({ok: false, exitCode: null, resultText: ''})
     })
-    const engine = engineWith({
-      graph, deliverToChannel: vi.fn(async () => {}),
-      config: parseConfig({
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
+    const deps = {graph, runTask, state: memoryState(), config: config({reply: false})}
+    const engine = engineWith(deps)
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    const running = engine.tick()
+    await vi.waitFor(() => expect(runTask).toHaveBeenCalledOnce())
 
-    await engine.tick()
-    await engine.drain()
-
-    const props = blocks.get('b-1')!.properties!
-    expect(props[PROPS.status]).toBe('running')
-    expect(props[PROPS.error]).toBe('')
-    expect(props[PROPS.retryAfter]).toBe(0)
-  })
-
-  it('charges a query delivery the sender cannot vouch for', async () => {
-    // A launch is normally recorded only after a delivery lands, but the
-    // listener starts the session before it acknowledges — so an ambiguous
-    // failure may already be running work, and leaving it uncharged ran
-    // query work outside runsPerHour for the length of the outage.
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    const deliverToChannel = vi.fn(async () => {
-      throw Object.assign(
-        withRunFailure('channel listener replied 503', {kind: 'network', retryable: true, label: 'network'}),
-        {dispatched: 'unknown'},
-      )
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.launches).toHaveLength(1)
-    expect(state.cursors.get('inbox')).toEqual([])   // rows still held
-  })
-
-  it('leaves a query delivery uncharged when the sender vouches nothing ran', async () => {
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    const deliverToChannel = vi.fn(async () => {
-      throw Object.assign(
-        withRunFailure('channel listener unreachable', {kind: 'network', retryable: true, label: 'network'}),
-        {dispatched: 'no'},
-      )
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel,
-      config: parseConfig({
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(state.launches).toEqual([])
-  })
-
-  it('does not claim over a completion that landed since the pre-claim read', async () => {
-    // A channel task's lifecycle is finished by the ambient session, so a run
-    // accepted before an ack timed out can write `done` in that window.
-    // Claiming over it loses the completion, the listener answers the retry
-    // `duplicate`, and the stale sweep eventually re-runs finished work.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const state = memoryState()
-    // The completion lands between the pre-claim read and the claim write.
-    const realGetBlock = graph.getBlock
-    let reads = 0
-    graph.getBlock = async id => {
-      reads += 1
-      if (reads === 2) await graph.setTaskProps(id, {status: 'done', nowMs: NOW})
-      return realGetBlock(id)
+    const source = blocks.get('alpha')!
+    source.properties = {...source.properties, [PROPS.cancel]: NOW}
+    try {
+      await engine.tick()
+      expect(runTask.mock.calls[0][0].signal?.aborted).toBe(true)
+    } finally {
+      runGate.resolve()
+      await running
+      await engine.drain()
     }
-    const engine = engineWith({
-      graph, state, deliverToChannel: vi.fn(async () => {}),
-      config: parseConfig({
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.cancel]: '',
     })
-
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('done')
-    expect(state.launches).toEqual([])   // the slot comes back, nothing spawned
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(reconciles).toEqual([])
   })
 
-  it('keeps an EXPEDITED deferral on its original delivery id', async () => {
-    // The deferral may exist only because an acknowledgement was lost while
-    // work was already running. A fresh id walks past the receiver's dedup
-    // and dispatches a second billed run beside the first, so expediting
-    // must stay the same logical delivery.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] ambient task'}},
-    })
-    const time = clock()
-    let listenerDown = true
-    const deliverToChannel = vi.fn(async () => {
-      if (listenerDown) throw new Error('connection refused')
-    })
-    const engine = engineWith({
-      graph, deliverToChannel, now: time.now,
-      config: parseConfig({
-        runsPerHour: 100,
-        watchers: [{kind: 'backlinks', name: 'ambient', target: 'claude', quietMs: 0, delivery: 'channel'}],
-      }),
-    })
+  it('retains a row whose terminal write failed after its claim removed it from SQL', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {}}})
+    let now = NOW
+    let bridgeDown = true
+    const setTaskProps = graph.setTaskProps
+    graph.setTaskProps = async (id, props) => {
+      if (props.status === 'running') graph.sqlAll = async () => []
+      if (props.status !== 'running' && bridgeDown) throw new Error('bridge down')
+      await setTaskProps(id, props)
+    }
+    const runTask = vi.fn(async () => okRun())
+    const deps = {graph, runTask, state: memoryState(), now: () => now, config: config({reply: false})}
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('alpha')?.properties?.[PROPS.status]).toBe('running')
 
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('queued')
+    bridgeDown = false
+    now += STALE_RUNNING_MS + 1
+    await tick(engineWith(deps))
 
-    // What the app's "Retry now" writes for a DEFERRED task: the clock goes,
-    // the status and attempts stay, asked-at is stamped.
-    listenerDown = false
-    time.advance(1_000)
-    const props = blocks.get('b-1')!.properties!
-    blocks.get('b-1')!.properties = {...props, [PROPS.retryAfter]: 0, [PROPS.askedAt]: time.now()}
-
-    await engine.tick()
-    await engine.drain()
-
-    const ids = deliverToChannel.mock.calls.map(call => (call[0] as {meta: {event_id?: string}}).meta.event_id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).toBeTruthy()
-    expect(ids[1]).toBe(ids[0])
+    expect(blocks.get('alpha')?.properties?.[PROPS.status]).toBe('done')
   })
 
-  it('hands the probe window back when the reserved launch never runs', async () => {
-    // The reservation happens at the DECISION — that is what stops a second
-    // probe in the same scan — but the checks that can still bail run after
-    // it. A reservation left behind for one of those makes unrelated work on
-    // the lane wait out another full backoff for a probe that never happened.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] vanishes'}, 'b-2': {content: '[[claude]] two'}},
+  it('bounds retries when verification fails after the claim is written', async () => {
+    const {graph, blocks, propWrites} = fakeGraph({blocks: {alpha: {}}})
+    const getBlock = graph.getBlock
+    graph.getBlock = async id => {
+      const block = await getBlock(id)
+      if (block?.properties?.[PROPS.status] === 'running') throw new Error('claim read failed')
+      return block
+    }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: config({reply: false})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    for (let attempt = 0; attempt <= MAX_ATTEMPTS; attempt++) await tick(engine)
+
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites.filter(write => write.status === 'running')).toHaveLength(MAX_ATTEMPTS)
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.attempts]: MAX_ATTEMPTS, [PROPS.error]: 'claim read failed',
     })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
-
-    await engine.tick()               // b-1 runs out of credits — lane cools
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)
-
-    // The window lapses, b-1 is reserved as the probe — and then disappears
-    // before the run can claim it, so nothing launches and no run result
-    // exists to clear the window it just re-armed.
-    time.advance(10 * 60_000)
-    const realGetBlock = graph.getBlock
-    graph.getBlock = async id => (id === 'b-1' ? null : realGetBlock(id))
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)   // nothing ran
-
-    // It is gone for good now, so it stops consuming the scan's one slot.
-    blocks.delete('b-1')
-
-    // Next tick, still inside what that reservation would have covered: b-2
-    // moves only because the unused reservation was given back.
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-2')?.properties?.[PROPS.status]).toBeDefined()
   })
 
-  it('keeps the window a FAILED probe armed, instead of handing back the expired one', async () => {
-    // The probe is the one run allowed through a lapsed window, and it
-    // re-arms that window as it launches. When it then fails, the failure
-    // arms a LONGER one — and the reservation must not be handed back over
-    // it, or the lane reopens instantly and the next tick launches the
-    // backlog into the same outage.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] one'}, 'b-2': {content: '[[claude]] two'}},
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => outOfCreditsRun())
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
+  it('finishes a successful attempt when its first done write fails', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {}}})
+    const setTaskProps = graph.setTaskProps
+    let doneWrites = 0
+    graph.setTaskProps = async (id, props) => {
+      if (props.status === 'done' && ++doneWrites === 1) throw new Error('bridge timed out')
+      await setTaskProps(id, props)
+    }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: config({reply: false})})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+    await tick(engine)
 
-    await engine.tick()                 // b-1 runs out of credits — 30s window
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(1)
-
-    time.advance(30_001)                // it lapses; b-1 goes back out as the probe
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-
-    // The probe failed too, so the lane is cooling for 60s from now. b-2 is
-    // pending and unblocked by anything else, so it moves only if that
-    // window was lost.
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-    expect(blocks.get('b-2')?.properties?.[PROPS.status]).toBeUndefined()
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('alpha')?.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 1})
   })
 
-  it("reopens the lane when a query watcher's probe delivery lands", async () => {
-    // The probe re-arms the window as it launches, so its SUCCESS is what
-    // takes that window away again. A generation read before the reservation
-    // is a generation older than the window being cleared, the clear is
-    // refused, and the watcher goes on holding its rows for the rest of a
-    // backoff there is no longer anything wrong with.
-    const {graph} = fakeGraph()
-    const rows = [[{id: 'a'}], [{id: 'a'}], [{id: 'a'}, {id: 'b'}]]
-    let call = 0
-    graph.sqlAll = vi.fn(async () => rows[Math.min(call++, rows.length - 1)])
-    const state = memoryState()
-    state.cursors.set('inbox', [])
-    const time = clock()
-    let deliveries = 0
-    const deliverToChannel = vi.fn(async () => {
-      deliveries += 1
-      if (deliveries === 1) throw new Error('connection refused')
-    })
-    const engine = engineWith({
-      graph, state, deliverToChannel, now: time.now,
-      config: parseConfig({
-        runsPerHour: 100,
-        watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks', delivery: 'channel'}],
-      }),
-    })
-
-    await engine.tick()                 // the listener is down — lane armed
-    await engine.drain()
-    expect(deliveries).toBe(1)
-
-    time.advance(30_001)                // the window lapses; the probe goes out
-    await engine.tick()
-    await engine.drain()
-    expect(deliveries).toBe(2)
-
-    // No clock advance: row 'b' is delivered only because the probe landing
-    // reopened the lane.
-    await engine.tick()
-    await engine.drain()
-    expect(deliveries).toBe(3)
-  })
-
-  it('a genuine run failure still parks the task and does not arm a cooldown', async () => {
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}, {id: 'b-2'}],
-      blocks: {'b-1': {content: '[[claude]] one'}, 'b-2': {content: '[[claude]] two'}},
-    })
-    const time = clock()
-    const runTask = vi.fn(async () => okRun({ok: false, exitCode: 1, stderr: 'the tool blew up'}))
-    const engine = engineWith({
-      graph, runTask, now: time.now,
-      config: mentionConfig({maxConcurrent: 1, runsPerHour: 100}),
-    })
-
-    await engine.tick()
-    await engine.drain()
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
-
-    // No cooldown: the next task launches on the very next tick.
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-  })
-
-  it('honors Stop on a deferred task — the automatic retry loop has an exit', async () => {
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
+  it('lets each watcher claim only rows without an owner or rows it owns', async () => {
+    const running = {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1, [PROPS.attempts]: 1}
+    const {graph, propWrites} = fakeGraph({
+      backlinks: [{id: 'query-owned'}],
       blocks: {
-        'b-1': {
-          content: '[[claude]] one',
-          properties: {
-            [PROPS.status]: 'queued',
-            [PROPS.retryAfter]: NOW + 300_000,
-            [PROPS.cancel]: NOW,
-          },
-        },
+        'query-owned': {properties: {...running, [PROPS.watcher]: 'inbox'}},
+        'foreign-queued': {properties: {[PROPS.status]: 'queued', [PROPS.watcher]: 'different'}},
+        'foreign-running': {properties: {...running, [PROPS.watcher]: 'different'}},
       },
     })
     const runTask = vi.fn(async () => okRun())
-    const engine = engineWith({graph, runTask})
-
-    await engine.tick()
-    await engine.drain()
-
-    const props = blocks.get('b-1')!.properties!
-    expect(props[PROPS.status]).toBe('error')
-    expect(props[PROPS.error]).toBe('cancelled')
-    expect(props[PROPS.cancel]).toBe('')
-    expect(runTask).not.toHaveBeenCalled()
-  })
-
-  it('defers when the executor binary cannot be spawned at all', async () => {
-    // launchd hands the daemon a different PATH than a login shell, so a
-    // missing `claude` is a real way to lose an entire queue: runTask
-    // THROWS, so this never becomes a run result to classify.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] one'}},
-    })
     const engine = engineWith({
-      graph,
-      now: clock().now,
-      runTask: vi.fn(async () => { throw new Error('spawn claude ENOENT') }),
+      graph, runTask, config: parseConfig({
+        workspaceId: 'ws-test',
+        watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0}, config().watchers[0]],
+      }),
     })
+    await tick(engine)
+    expect(runTask).not.toHaveBeenCalled()
+    graph.sqlAll = async () => [{id: 'query-owned'}, {id: 'foreign-queued'}, {id: 'foreign-running'}]
+    await tick(engine)
 
-    await engine.tick()
-    await engine.drain()
-
-    const props = blocks.get('b-1')!.properties!
-    expect(props[PROPS.status]).toBe('queued')
-    expect(props[PROPS.error]).toContain('executor CLI could not be started')
-    expect(props[PROPS.attempts]).toBe(0)
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(propWrites.map(({id, status}) => ({id, status}))).toEqual([
+      {id: 'query-owned', status: 'running'}, {id: 'query-owned', status: 'done'},
+    ])
   })
 
-  it('still parks a throw that happens AFTER the run — its answer was already billed', async () => {
-    // The distinction the catch keys on: failing to START a run is free to
-    // retry, failing to DELIVER a finished one is not.
-    const {graph, blocks} = fakeGraph({
-      backlinks: [{id: 'b-1'}],
-      blocks: {'b-1': {content: '[[claude]] one'}},
-    })
-    // Reply reconcile fails with a network-shaped error — retryable-looking
-    // text, but the answer behind it has already been paid for.
-    graph.reconcileReplyTree = vi.fn(async () => { throw new Error('fetch failed: ECONNRESET') })
-    const engine = engineWith({graph, now: clock().now, runTask: vi.fn(async () => okRun())})
+  it.each([
+    {change: 'ID', patch: {id: 'different'}},
+    {change: 'workspace', patch: {workspaceId: 'ws-other'}},
+    {change: 'watcher ownership', patch: {properties: {[PROPS.status]: 'queued', [PROPS.watcher]: 'different'}}},
+    {change: 'Ask Agent timestamp', patch: {properties: {[PROPS.askedAt]: 0}}},
+    {change: 'pre-baseline creation time', patch: {createdAt: NOW - 1}},
+    {change: 'missing creation time', patch: {createdAt: undefined}},
+  ])('backs off when the pre-claim read reports $change', async ({patch}) => {
+    const {graph, propWrites} = fakeGraph({blocks: {alpha: {}}})
+    const getBlock = graph.getBlock
+    graph.getBlock = async id => {
+      const block = await getBlock(id)
+      return block ? {...block, ...patch} : null
+    }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
 
-    await engine.tick()
-    await engine.drain()
-
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
   })
 
-  it('query watcher: rolls the cursor back so the rows are not silently dropped', async () => {
-    const config = parseConfig({
-      watchers: [{kind: 'query', name: 'inbox', sql: 'SELECT id FROM blocks'}],
-    })
-    const {graph} = fakeGraph()
-    graph.sqlAll = vi.fn(async () => [{id: 'a'}])
+  it('retains only unfinished task inputs and releases their columns once they finish', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {
+      done: {properties: {[PROPS.status]: 'done'}},
+      error: {properties: {[PROPS.status]: 'error'}},
+      reply: {properties: {[PROPS.reply]: true}},
+      foreign: {properties: {[PROPS.watcher]: 'other', [PROPS.status]: 'queued'}},
+      active: {},
+    }})
     const state = memoryState()
-    state.cursors.set('inbox', [])
-    const time = clock()
-    let credits = false
-    const runTask = vi.fn(async () => credits ? okRun() : outOfCreditsRun())
-    const engine = engineWith({graph, runTask, state, config, now: time.now})
+    const editing = vi.spyOn(graph, 'beingEditedBlocks')
+    const engine = engineWith({graph, state, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [...blocks.keys()].map(id => ({id}))
+    await tick(engine)
+    const key = JSON.stringify(['ws-test', 'inbox'])
+    expect((await state.getRowTasks(key))?.pending).toEqual([{id: 'active'}])
+    editing.mockClear()
+    await tick(engine)
+    expect((await state.getRowTasks(key))?.pending).toEqual([])
+    expect(editing).not.toHaveBeenCalled()
+  })
 
-    await engine.tick()
-    await engine.drain()
-    // The cursor advances BEFORE the run, so an un-attempted run must put
-    // it back — a query watcher has no graph-side task state to sweep.
-    expect(state.cursors.get('inbox')).toEqual([])
-    expect(state.launches).toEqual([])
+  it('replaces a finished pending input with a newly held one of the same queue length', async () => {
+    const {graph, blocks} = fakeGraph({beingEdited: ['alpha', 'beta'], blocks: {alpha: {}, beta: {}}})
+    const state = memoryState()
+    const engine = engineWith({graph, state, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+    blocks.get('alpha')!.properties = {[PROPS.status]: 'done'}
+    graph.sqlAll = async () => [{id: 'beta'}]
+    await tick(engine)
+    expect((await state.getRowTasks(JSON.stringify(['ws-test', 'inbox'])))?.pending).toEqual([{id: 'beta'}])
+  })
 
-    credits = true
-    time.advance(60_000)
-    await engine.tick()
-    await engine.drain()
-    expect(runTask).toHaveBeenCalledTimes(2)
-    expect(state.cursors.get('inbox')).toEqual(['a'])
+  it('accepts an unclaimed row whose previous watcher name remains', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {properties: {[PROPS.watcher]: 'previous'}}}})
+    const engine = engineWith({graph, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+    expect(blocks.get('alpha')?.properties).toMatchObject({[PROPS.watcher]: 'inbox', [PROPS.status]: 'done'})
+  })
+
+  it('leaves another watcher’s cancel request for its own scan', async () => {
+    const {graph, cancelClears} = fakeGraph({
+      backlinks: [{id: 'alpha'}],
+      blocks: {alpha: {properties: {[PROPS.status]: 'running', [PROPS.watcher]: 'other', [PROPS.cancel]: true}}},
+    })
+    await tick(engineWith({graph}))
+    expect(cancelClears).toEqual([])
+  })
+
+  it('parks a successful run if its reply cannot be delivered without repeating its edits', async () => {
+    const {graph, blocks} = fakeGraph({blocks: {alpha: {}}})
+    graph.reconcileReplyTree = async () => { throw new Error('reply unavailable') }
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+    await tick(engine)
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('alpha')?.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.error]: 'reply unavailable'})
+  })
+
+  it('requires an existing live block in the configured workspace before any task writes', async () => {
+    const stale = {[PROPS.status]: 'running', [PROPS.updatedAt]: NOW - STALE_RUNNING_MS - 1, [PROPS.attempts]: MAX_ATTEMPTS}
+    const {graph, propWrites, cancelClears} = fakeGraph({blocks: {
+      finished: {properties: {[PROPS.status]: 'done'}},
+      deleted: {deleted: true, properties: stale},
+      foreign: {workspaceId: 'ws-other', properties: {...stale, [PROPS.cancel]: true}},
+    }})
+    const views = vi.spyOn(graph, 'blockViews')
+    const log = vi.fn()
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, runTask, log, config: config()})
+    await tick(engine)
+    graph.sqlAll = async () => [{id: 'finished'}, {id: 'missing'}, {id: 'deleted'}, {id: 'foreign'}, {id: 123}, {title: 'no id'}]
+    await tick(engine)
+
+    expect(views.mock.calls).toEqual(expect.arrayContaining([
+      [expect.arrayContaining(['missing', 'deleted', 'foreign']), 'ws-test'],
+    ]))
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect(cancelClears).toEqual([])
+    for (const id of ['missing', 'deleted', 'foreign']) {
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(`skipped ${id}: no live block`))
+    }
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('tick failed'))
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('skipped finished'))
+  })
+
+  it('baselines on the first successful SQL read after discovery fails', async () => {
+    const {graph, propWrites} = fakeGraph({blocks: {existing: {}, later: {}}})
+    const state = memoryState()
+    const runTask = vi.fn(async () => okRun())
+    const engine = engineWith({graph, state, runTask, config: config()})
+
+    graph.sqlAll = async () => { throw new Error('query unavailable') }
+    await tick(engine)
+    expect(await state.getRowTasks(rowTaskKey)).toBeNull()
+
+    graph.sqlAll = async () => [{id: 'existing'}]
+    await tick(engine)
+    expect(await state.getRowTasks(rowTaskKey)).toEqual({baselineIds: ['existing'], baselineMs: NOW, pending: []})
+    expect(runTask).not.toHaveBeenCalled()
+
+    graph.sqlAll = async () => [{id: 'existing'}, {id: 'later'}]
+    await tick(engine)
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(propWrites.map(write => write.id)).toEqual(['later', 'later'])
+  })
+
+  it('resumes a saved row when discovery SQL fails', async () => {
+    const seed: FakeGraphSeed = {beingEdited: ['alpha'], blocks: {alpha: {}}}
+    const {graph, blocks} = fakeGraph(seed)
+    const state = memoryState()
+    const runTask = vi.fn<(options: {prompt: string}) => Promise<AgentRunResult>>(async () => okRun())
+    const deps = {graph, state, runTask, config: config()}
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'alpha', label: 'saved input'}]
+    await tick(engineWith(deps))
+    expect(await state.getRowTasks(rowTaskKey)).toMatchObject({pending: [{id: 'alpha', label: 'saved input'}]})
+    expect(runTask).not.toHaveBeenCalled()
+
+    seed.beingEdited = []
+    graph.sqlAll = async () => { throw new Error('query unavailable') }
+    await tick(engineWith(deps))
+
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(runTask.mock.calls[0][0].prompt).toContain('saved input')
+    expect(blocks.get('alpha')?.properties?.[PROPS.status]).toBe('done')
+  })
+
+  it.each(['running', 'queued'])('parks a saved %s row with Stop after restart even when SQL omits it', async status => {
+    const {graph, blocks, reconciles, cancelClears} = fakeGraph({blocks: {alpha: {properties: {
+      [PROPS.status]: status, [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1,
+      [PROPS.updatedAt]: NOW, [PROPS.cancel]: NOW,
+    }}}})
+    const state = memoryState()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'alpha'}]})
+    const runTask = vi.fn(async () => okRun())
+    const deps = {graph, state, runTask, config: config({reply: false})}
+    await tick(engineWith(deps))
+    await tick(engineWith(deps))
+
+    expect(runTask).not.toHaveBeenCalled()
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.cancel]: '', [PROPS.attempts]: 1,
+    })
+    expect(await state.getRowTasks(rowTaskKey)).toMatchObject({pending: []})
+    expect(cancelClears).toEqual([])
+    expect(reconciles).toEqual([])
+  })
+
+  it.each([
+    {change: 'completion', props: {[PROPS.status]: 'done'}},
+    {change: 'a withdrawn Stop', props: {[PROPS.cancel]: ''}},
+    {change: 'an Ask for a mention watcher', props: {[PROPS.askedAt]: NOW}},
+  ])('leaves the row alone when the fresh Stop read shows $change', async ({props}) => {
+    const {graph, blocks, reconciles, propWrites, cancelClears} = fakeGraph({blocks: {alpha: {properties: {
+      [PROPS.status]: 'running', [PROPS.watcher]: 'inbox', [PROPS.attempts]: 1,
+      [PROPS.updatedAt]: NOW, [PROPS.cancel]: NOW,
+    }}}})
+    const state = memoryState()
+    await state.setRowTasks(rowTaskKey, {baselineIds: [], baselineMs: NOW, pending: [{id: 'alpha'}]})
+    const getBlock = graph.getBlock
+    graph.getBlock = async id => {
+      const block = await getBlock(id)
+      if (block) block.properties = {...block.properties, ...props}
+      return block
+    }
+    const runTask = vi.fn(async () => okRun())
+    await tick(engineWith({graph, state, runTask, config: config()}))
+
+    expect(blocks.get('alpha')?.properties).toMatchObject(props)
+    expect(runTask).not.toHaveBeenCalled()
+    expect(propWrites).toEqual([])
+    expect(cancelClears).toEqual([])
+    expect(reconciles).toEqual([])
+  })
+
+  it.each(['returns a failure', 'throws'])('honors Stop stored before the sweep when the runner %s', async outcome => {
+    const {graph, blocks, reconciles} = fakeGraph({blocks: {alpha: {}}})
+    const state = memoryState()
+    const runTask = vi.fn(async ({signal}: {signal?: AbortSignal}) => {
+      expect(signal?.aborted).toBe(false)
+      const block = blocks.get('alpha')!
+      block.properties = {...block.properties, [PROPS.cancel]: NOW}
+      graph.sqlAll = async () => []
+      if (outcome === 'throws') throw new Error('runner failed')
+      return okRun({ok: false, exitCode: 1, stderr: 'runner failed'})
+    })
+    const deps = {graph, state, runTask, config: config({reply: false})}
+    await tick(engineWith(deps))
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engineWith(deps))
+
+    expect(blocks.get('alpha')?.properties?.[PROPS.cancel]).toBe(NOW)
+    await tick(engineWith(deps))
+    expect(blocks.get('alpha')?.properties).toMatchObject({
+      [PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.cancel]: '', [PROPS.attempts]: 1,
+    })
+    await tick(engineWith(deps))
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(reconciles).toEqual([])
+  })
+
+  it.each(['row', 'mention'])('refunds the launch budget when a %s claim write fails before committing', async kind => {
+    const backlinks: NonNullable<FakeGraphSeed['backlinks']> = []
+    const {graph, blocks, propWrites, reconciles} = fakeGraph({backlinks, blocks: {alpha: {content: '[[claude]] continue'}}})
+    const setTaskProps = graph.setTaskProps
+    let failClaim = true
+    graph.setTaskProps = async (id, update) => {
+      if (failClaim && update.status === 'running') throw new Error('bridge unavailable')
+      await setTaskProps(id, update)
+    }
+    const runTask = vi.fn(async () => okRun())
+    const state = memoryState()
+    const budget = {runsPerHour: 1}
+    const engine = engineWith({graph, state, runTask, config: kind === 'row' ? config({}, budget) : mentionConfig(budget)})
+    await tick(engine)
+    backlinks.push({id: 'alpha'})
+    graph.sqlAll = async () => [{id: 'alpha'}]
+    await tick(engine)
+
+    expect(propWrites).toEqual([])
+    expect(reconciles).toEqual([])
+    expect(runTask).not.toHaveBeenCalled()
+    expect(await state.getLaunchTimes()).toEqual([])
+
+    failClaim = false
+    await tick(engine)
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(blocks.get('alpha')?.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 1})
   })
 })

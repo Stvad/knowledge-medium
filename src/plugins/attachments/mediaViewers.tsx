@@ -329,9 +329,9 @@ const PDF_VIEWER_HASH = '#navpanes=0'
  *  download fallback, so this viewer must hold the "every attachment is at least downloadable"
  *  floor (§11), including before/without a preview and when inline rendering fails.
  *
- *  Security / XSS: the object URL's Blob is typed the block's `media:mime`, but this viewer only
- *  matches `application/pdf` ({@link isPdfMime}), so the Blob's type is ALWAYS `application/pdf`
- *  — never attacker-arbitrary. A `blob:` typed `application/pdf` is handed to the browser's PDF
+ *  Security / XSS: the object URL's type comes from `useAssetObjectUrl`'s inert allowlist, and this
+ *  viewer only matches `application/pdf` ({@link isPdfMime}), so it is ALWAYS `application/pdf`.
+ *  A `blob:` typed `application/pdf` is handed to the browser's PDF
  *  viewer (a known non-`text/*` type isn't HTML-sniffed), so even hash-verified-but-non-PDF bytes
  *  render as a broken PDF, never executable same-origin HTML; the native viewer runs out-of-process
  *  and sandboxes any PDF-level JS itself. A `sandbox`ed iframe is deliberately NOT used and is not an

@@ -32,7 +32,7 @@
  * Pure + dependency-injected (`allFiles` / `toBaseUrl`) so it unit-tests
  * without touching a real dist tree.
  */
-import {ASSET_EXTENSION} from '../src/sw/assets'
+import {ASSET_EXTENSION, contentDigest, type PrecacheManifest} from '../src/sw/assets'
 
 export {ASSET_EXTENSION}
 
@@ -49,15 +49,17 @@ export const isPrecacheableAsset = (relPath: string): boolean =>
   ASSET_EXTENSION.test(relPath) && !EXCLUDE_PATHS.has(relPath)
 
 /** The local-database worker's graph, which a cold launch needs before first
- *  paint but which no HTML tag names: the DB and VFS-probe worker scripts, the
- *  VFS variants the app can select (`src/data/localDbVfs.ts`), and the
- *  matching wa-sqlite builds with their wasm. The `mc-` (cipher) builds are
- *  never selected (no `encryptionKey` is passed) and stay in the rest list.
- *  Dist-relative POSIX paths in, the matching subset out. Name-pinned, so a
- *  rename in `@powersync/web` fails the build here instead of silently
- *  moving the DB worker back behind Cache Storage. */
-const BOOT_WORKER_ASSET = /^assets\/(?:(?:WASQLiteDB|writeAheadVfsProbe)\.worker-[^/]+\.js|(?:OPFSCoopSyncVFS|OPFSWriteAheadVFS|FacadeVFS)-[^/]+\.js|wa-sqlite(?:-async)?-[^/]+\.(?:js|wasm))$/
-const BOOT_WORKER_REQUIRED = [/WASQLiteDB\.worker-/, /writeAheadVfsProbe\.worker-/, /OPFSCoopSyncVFS-/, /\.wasm$/]
+ *  paint but which no HTML tag names: PowerSync's worker (database and sync in
+ *  one script) and the VFS-probe worker, the VFS variants the app can select
+ *  (`src/data/localDbVfs.ts`), and the matching wa-sqlite builds with their
+ *  wasm. The `mc-` (cipher) builds are never selected (no `encryptionKey` is
+ *  passed) and stay in the rest list. Dist-relative POSIX paths in, the
+ *  matching subset out. Name-pinned, so a rename in `@powersync/web` fails the
+ *  build here instead of silently moving the DB worker back behind Cache
+ *  Storage. PowerSync's stem is the generic `worker`, so a module of ours
+ *  named `worker` would also satisfy the pin; there is none. */
+const BOOT_WORKER_ASSET = /^assets\/(?:(?:worker|writeAheadVfsProbe\.worker)-[^/]+\.js|(?:OPFSCoopSyncVFS|OPFSWriteAheadVFS|FacadeVFS)-[^/]+\.js|wa-sqlite(?:-async)?-[^/]+\.(?:js|wasm))$/
+const BOOT_WORKER_REQUIRED = [/^assets\/worker-/, /writeAheadVfsProbe\.worker-/, /OPFSCoopSyncVFS-/, /\.wasm$/]
 export const bootWorkerAssets = (allFiles: readonly string[]): string[] => {
   const selected = allFiles.filter(rel => BOOT_WORKER_ASSET.test(rel)).sort()
   const missing = BOOT_WORKER_REQUIRED.filter(required => !selected.some(rel => required.test(rel)))
@@ -100,4 +102,40 @@ export const collectRestAssets = ({
     rest.add(url)
   }
   return [...rest].sort()
+}
+
+// The HTML shell + icons the app boots from, dist-relative; '' is the scope
+// root, which the host answers with index.html.
+export const SHELL_FILES = [
+  '',
+  'index.html',
+  'manifest.webmanifest',
+  'icon.svg',
+  'icon-192.png',
+  'icon-512.png',
+  'icon-maskable.png',
+  'apple-touch-icon.png',
+]
+
+/**
+ * The URL → `contentDigest` manifest install checks each fetched body against,
+ * in the given order. The base itself (the scope root) is served as index.html.
+ */
+export const collectPrecacheManifest = async ({
+  urls,
+  base,
+  read,
+}: {
+  urls: readonly string[]
+  /** the configured base, with leading and trailing slash */
+  base: string
+  /** dist-relative POSIX path → file bytes */
+  read: (rel: string) => Uint8Array<ArrayBuffer>
+}): Promise<PrecacheManifest> => {
+  const digests: Record<string, string> = {}
+  for (const url of urls) {
+    if (!url.startsWith(base)) throw new Error(`precache URL ${url} is outside base ${base}`)
+    digests[url] = await contentDigest(read(url.slice(base.length) || 'index.html'))
+  }
+  return digests
 }

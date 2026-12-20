@@ -17,11 +17,10 @@ import { isReadOnlySql } from '@knowledge-medium/agent-cli/mcpShared'
 /** Block-property namespace the daemon owns. Kept short and stable —
  *  these live on user blocks and act as the durable task state. */
 export const PROPS = {
-  /** queued | running | done | error — presence means "seen".
-   *  `queued` is the daemon's NON-terminal deferral state: a run that
-   *  failed for a retryable infrastructure reason (see runFailure.ts)
-   *  goes back to `queued` with `agent:retry-after`, so an outage never
-   *  parks a task as failed. */
+  /** queued | running | done | error — presence means "seen"; `queued` is
+   *  seen but not yet claimed, so it stays pending. A run that failed for a
+   *  retryable infrastructure reason (runFailure.ts) goes back to `queued`
+   *  with `agent:retry-after`, so an outage never parks a task as failed. */
   status: 'agent:status',
   /** Executor session/thread id (enables resume where supported). */
   session: 'agent:session',
@@ -29,6 +28,7 @@ export const PROPS = {
   resumeOptions: 'agent:resume-options',
   /** Watcher name that claimed the block. */
   watcher: 'agent:watcher',
+  watcherKind: 'agent:watcher-kind',
   /** Executor that claimed the block, used by synced UI chips. */
   executor: 'agent:executor',
   /** Last status-transition timestamp (ms). */
@@ -51,18 +51,18 @@ export const PROPS = {
    *  (written as '') on every terminal status write so a stale label
    *  never outlives the run. */
   activity: 'agent:activity',
+  /** Current activity start (ms epoch); 0 when activity is cleared. */
+  activityAt: 'agent:activity-at',
   /** Cancellation REQUEST written by the UI (companion Stop action) on a
    *  running block. The daemon owns the child process, so it can't be
    *  killed from the app — this is the graph signal: the daemon sees it,
    *  aborts the run, parks the task `error: cancelled`, and clears this
    *  (written as '') on the terminal write so it never re-cancels a rerun. */
   cancel: 'agent:cancel',
-  /** Epoch-ms of an explicit user re-queue (the companion's Ask/Retry
-   *  actions). READ-ONLY here and never written by the daemon: it is the
-   *  only signal that tells a task the USER just asked for apart from one
-   *  the daemon re-derived on its own, which is what lets an explicit
-   *  Retry through an infrastructure cooldown (engine.ts). */
+  /** When the UI's Ask Agent gesture last fired: an explicit "go". */
   askedAt: 'agent:asked-at',
+  /** When the UI requested a retry of the existing failed mention. */
+  retryAt: 'agent:retry-at',
 } as const
 
 export type TaskStatus = 'queued' | 'running' | 'done' | 'error'
@@ -81,23 +81,58 @@ const FETCH_BLOCKED_PORTS: ReadonlySet<number> = new Set([
   2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
   6679, 6697, 10080,
 ])
+/** The longest `runner.timeoutMs` a watcher may set. The stale-running
+ *  sweep window (STALE_RUNNING_MS, watchers.ts) is derived from it, so a
+ *  live slow run is never concurrently re-claimed as crashed. */
+export const MAX_RUN_TIMEOUT_MS = 60 * 60_000
 
 const runnerBase = {
   /** Working directory for the spawned agent process. */
   cwd: z.string().optional(),
   model: z.string().optional(),
-  /** Kill the agent run after this long. Capped WELL below the
-   *  30-minute stale-running sweep (watchers.ts) so a live slow run is
-   *  never concurrently re-claimed as crashed. */
-  timeoutMs: z.number().int().positive().max(25 * 60_000).default(10 * 60_000),
+  /** Kill the agent run after this long. */
+  timeoutMs: z.number().int().positive().max(MAX_RUN_TIMEOUT_MS).default(10 * 60_000),
 }
+
+const claudeEffortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max'])
+
+function isSingleClaudeToolRule(rule: string): boolean {
+  const argumentStart = rule.indexOf('(')
+  const toolName = argumentStart === -1 ? rule : rule.slice(0, argumentStart)
+  if (!/^[^\s,()]+$/.test(toolName)) return false
+  if (argumentStart === -1) return true
+
+  let depth = 0
+  for (let index = argumentStart; index < rule.length; index++) {
+    if (rule[index] === '(') depth++
+    if (rule[index] === ')') {
+      depth--
+      if (depth === 0) return index === rule.length - 1
+    }
+  }
+  return false
+}
+
+const claudeToolRulesSchema = z.array(z.string().trim().refine(isSingleClaudeToolRule, {
+  message: 'Expected one Claude tool rule per entry, such as Read or Bash(git *).',
+}))
 
 const claudeRunnerSchema = z.strictObject({
   executor: z.literal('claude'),
   ...runnerBase,
-  /** EXTRA --allowedTools entries beyond the km MCP graph tools.
-   *  Empty by default: mention tasks get graph access only, no Bash. */
-  allowedTools: z.array(z.string()).default([]),
+  /** `claude --effort`. If unset, Claude uses its default or a project/local setting. */
+  effort: claudeEffortSchema.optional(),
+  /** EXTRA --allowedTools entries beyond the km MCP graph tools and
+   *  defaultAllowedTools. Empty by default, so mention tasks add no Bash
+   *  and are graph-only when defaultAllowedTools is empty. */
+  allowedTools: claudeToolRulesSchema.default([]),
+  /** Non-builtin plugins this watcher's runs may load, as the
+   *  `name@marketplace` source Claude reports (the `enabledPlugins` key in
+   *  runner.cwd's settings). Their tools and MCP servers still need
+   *  allowedTools / the dispatch MCP config like any other. */
+  allowedPlugins: z.array(z.string().trim().regex(/^[^@\s]+@[^@\s]+$/, {
+    message: 'Expected a plugin id as name@marketplace, such as code-guard@team-plugins.',
+  })).default([]),
 })
 
 const codexSandboxSchema = z.enum(['read-only', 'workspace-write', 'danger-full-access'])
@@ -159,9 +194,24 @@ const runnerSchema = z.preprocess(
 })
 
 export type Runner = z.infer<typeof runnerSchema>
+export type ClaudeEffort = z.infer<typeof claudeEffortSchema>
 export type CodexSandbox = z.infer<typeof codexSandboxSchema>
 export type CodexApprovalPolicy = z.infer<typeof codexApprovalPolicySchema>
 export type CodexApprovalsReviewer = z.infer<typeof codexApprovalsReviewerSchema>
+
+const defaultSettleMs = 250
+const defaultEditHoldMs = 120_000
+
+const blockTiming = {
+  /** Wait this long after a block's last change, so the final debounced
+   *  write of an edit lands before the daemon snapshots the block. */
+  settleMs: z.number().int().nonnegative()
+    .max(WATCH_EVENTS_MAX_SETTLE_MS, `settleMs above ${WATCH_EVENTS_MAX_SETTLE_MS} (10min) is not supported`),
+  /** A block still open in an editor is not claimed until it has gone
+   *  unedited this long: the user may just be thinking, but a device that
+   *  vanished mid-edit leaves its editing flag set forever. */
+  editHoldMs: z.number().int().nonnegative(),
+}
 
 const watcherBase = {
   name: z.string().min(1),
@@ -185,19 +235,16 @@ const watcherBase = {
 
 const backlinksWatcherSchema = z.strictObject({
   ...watcherBase,
+  settleMs: blockTiming.settleMs.default(defaultSettleMs),
+  editHoldMs: blockTiming.editHoldMs.default(defaultEditHoldMs),
   kind: z.literal('backlinks'),
   /** Page alias whose NEW backlinks become tasks (e.g. "claude"). */
   target: z.string().min(1),
   /** Resume the nearest ancestor thread session when present. */
   resume: z.boolean().default(true),
-  /** Don't claim a mention until the block has been quiet this long —
-   *  otherwise the daemon snapshots (and bills) a half-typed request.
-   *  Capped at the tab-side settleMs bound: the push watcher registers
-   *  with settleMs = quietMs, and an over-cap value would fail the
-   *  tab's schema — misdiagnosed as an unsupported bundle. */
-  quietMs: z.number().int().nonnegative()
-    .max(WATCH_EVENTS_MAX_SETTLE_MS, `quietMs above ${WATCH_EVENTS_MAX_SETTLE_MS} (10min) is not supported`)
-    .default(15_000),
+  /** Removed in 0.8.0: refused with a pointer to its replacements, since
+   *  keeping the name would turn an old quiet period into the edit-hold cap. */
+  quietMs: z.never({error: 'quietMs was removed in 0.8.0: use settleMs and editHoldMs (README "Upgrade to 0.8.0")'}).optional(),
   /** Show the reply being BUILT LIVE as the run streams, instead of posting
    *  it only once at the end. Orthogonal to `splitReply`: streaming just
    *  reconciles the reply subtree with the growing text on each tick (a
@@ -216,10 +263,16 @@ const backlinksWatcherSchema = z.strictObject({
    *  nested outline so the split threads naturally. Ignored for
    *  `delivery: 'channel'` (the ambient session posts its own reply). */
   splitReply: z.boolean().default(true),
+  /** Keep a memory under the target page (memory.ts), injected into every
+   *  run and kept by the run itself. Off for a watcher whose custom `prompt`
+   *  should not write to the notes. */
+  memory: z.boolean().default(true),
 })
 
 const queryWatcherSchema = z.strictObject({
   ...watcherBase,
+  settleMs: blockTiming.settleMs.optional(),
+  editHoldMs: blockTiming.editHoldMs.optional(),
   kind: z.literal('query'),
   /** Read-only SQL run through the bridge; rows must expose an `id`
    *  column — new ids (vs the state file) trigger a run. Enforced at
@@ -235,7 +288,26 @@ const queryWatcherSchema = z.strictObject({
    *  in-tab watch-events registration; default: blocks). The polling
    *  sweep ignores this. */
   tables: z.array(z.string().min(1)).max(WATCH_EVENTS_MAX_TABLES).optional(),
-})
+  /** Run once per new row with retryable block lifecycle state. */
+  rowTasks: z.boolean().default(false),
+  /** Post each row task result as a reply block. */
+  reply: z.boolean().default(true),
+}).superRefine((watcher, ctx) => {
+  if (!watcher.rowTasks) {
+    for (const setting of ['settleMs', 'editHoldMs'] as const) {
+      if (Object.hasOwn(watcher, setting)) {
+        ctx.addIssue({code: 'custom', path: [setting], message: `${setting} requires rowTasks=true`})
+      }
+    }
+  }
+  if (watcher.rowTasks && watcher.delivery === 'channel') {
+    ctx.addIssue({code: 'custom', path: ['delivery'], message: 'rowTasks requires delivery="spawn"; channel delivery cannot guarantee cancellation or retries'})
+  }
+}).transform(watcher => ({
+  ...watcher,
+  settleMs: watcher.settleMs ?? defaultSettleMs,
+  editHoldMs: watcher.editHoldMs ?? defaultEditHoldMs,
+}))
 
 const rawWatcherSchema = z.discriminatedUnion('kind', [
   backlinksWatcherSchema,
@@ -252,20 +324,35 @@ export type BacklinksWatcher = ActiveWatcher<RawBacklinksWatcher>
 export type QueryWatcher = ActiveWatcher<RawQueryWatcher>
 export type Watcher = BacklinksWatcher | QueryWatcher
 
+const workspaceIdRequired = 'workspaceId is required: the id of the workspace this daemon acts on. List yours with `kmagent --profile <profile> sql all "SELECT id, name FROM workspaces"`.'
+
 const rawConfigSchema = z.strictObject({
+  /** Names this daemon among the daemons on one machine: its pidfile, state
+   *  file, generated MCP config and push registration are named after it
+   *  (instance.ts). Unset keeps the original names; set it on every config
+   *  beyond the first. */
+  instance: z.string().max(64).regex(/^[A-Za-z0-9_.-]+$/, 'instance may only contain letters, numbers, underscores, dots, and dashes').optional(),
   /** kmagent token profile the daemon pairs under. Keep it dedicated
    *  (not "default") so its access can be revoked independently.
    *  Validated here with the bridge client's own rules — an invalid
    *  name must be a CONFIG error (clean exit 0) rather than a later
    *  client throw that launchd restart-loops on. */
-  profile: z.string().default('agent-dispatch').refine(name => {
+  profile: z.string().default('agent-dispatch').transform((name, ctx) => {
     try {
-      normalizeProfileName(name)
-      return true
+      return normalizeProfileName(name)
     } catch {
-      return false
+      ctx.addIssue({
+        code: 'custom',
+        message: 'profile names may only contain letters, numbers, underscores, dots, and dashes',
+      })
+      return z.NEVER
     }
-  }, {message: 'profile names may only contain letters, numbers, underscores, dots, and dashes'}),
+  }),
+  /** The workspace the daemon acts on. Every bridge call it and its runs
+   *  make names it: one that named none would act on whichever workspace the
+   *  user's focused app tab has open, and move as they navigate. Its writes
+   *  run only while an app tab has this workspace open. */
+  workspaceId: z.string({error: workspaceIdRequired}).trim().min(1, workspaceIdRequired),
   /** Sweep cadence. With push active (see `push`) this is only the
    *  correctness backstop — 30s is plenty; without push it is the
    *  detection latency, so keep it low. */
@@ -278,32 +365,34 @@ const rawConfigSchema = z.strictObject({
   /** Path/name of the codex CLI, for watchers with `runner.executor: 'codex'`. */
   codexBin: z.string().default('codex'),
   /** Which account a run's tokens bill to. 'subscription' (default,
-   *  safe): scrub every API-key/token/provider-reroute env var from the
+   *  safe): scrub known API-key/token/provider-reroute env vars from the
    *  child so an ambient key can't SILENTLY redirect an unattended
-   *  daemon onto usage-based billing — the CLI's plan login (OAuth) then
-   *  wins. 'api': deliberately opt IN to usage-based billing/credits —
+   *  daemon onto usage-based billing, leaving the CLI free to use its plan
+   *  login (OAuth). 'api': deliberately opt IN to usage-based billing/credits —
    *  the scrub is skipped and the CLI uses whatever credential the env
    *  or login provides. Making it a config field (not an env accident)
-   *  is the point: possible on purpose, hard by accident. NB: a key
-   *  stored via `claude`/`codex` login (auth.json / apiKeyHelper) lives
-   *  outside the env and CANNOT be scrubbed — see the startup log. */
+   *  is the point: possible on purpose, hard by accident. Stored Claude/Codex
+   *  credentials and Claude settings (including apiKeyHelper) can still
+   *  select usage-based billing — see the startup log. */
   billing: z.enum(['subscription', 'api']).default('subscription'),
   /** Tools EVERY spawned Claude run may use, beyond the km MCP graph
    *  tools; per-watcher `runner.allowedTools` adds on top. Defaults to
    *  web research (WebSearch + WebFetch) — the common "look this up for
-   *  me" mention needs it, and neither tool touches the local machine.
+   *  me" mention needs it, and neither tool touches the local machine —
+   *  and subagents (Agent), which get only the tools the run itself is
+   *  offered.
    *  TRADE-OFF: WebFetch ingests arbitrary page text, so a
    *  prompt-injected page can steer a run that also holds graph WRITE
    *  tools — including exfiltrating note content through crafted fetch
    *  URLs. Accepted default here; set `defaultAllowedTools: []` to run
    *  Claude graph-only. */
-  defaultAllowedTools: z.array(z.string()).default(['WebSearch', 'WebFetch']),
-  maxConcurrent: z.number().int().positive().default(2),
+  defaultAllowedTools: claudeToolRulesSchema.default(['WebSearch', 'WebFetch', 'Agent']),
+  maxConcurrent: z.number().int().positive().default(4),
   /** Global spend circuit-breaker: at most this many run launches
    *  (spawns or channel deliveries) per rolling hour, across all
    *  watchers. Converts any trigger-loop bug from an unbounded bill
    *  into a bounded one. */
-  runsPerHour: z.number().int().positive().default(10),
+  runsPerHour: z.number().int().positive().default(45),
   /** Loopback port the dispatch channel MCP listener binds when the
    *  ambient session runs (watchers with delivery: 'channel' post here). */
   // Bounded AND not one fetch refuses, because both make `fetch` reject
@@ -320,7 +409,8 @@ const rawConfigSchema = z.strictObject({
     })
     .default(8790),
   /** State file for query-watcher cursors (backlink watchers keep
-   *  their state as block properties in the graph itself). */
+   *  their state as block properties in the graph itself). Unset, it is
+   *  the instance's (instance.ts). */
   statePath: z.string().optional(),
   /** Names must be unique across the whole config: cursors, baselines,
    *  and in-flight run keys are all keyed by watcher name, so even a
@@ -348,9 +438,6 @@ const rawConfigSchema = z.strictObject({
 
 export const defaultConfigPath = () =>
   path.join(agentRuntimeConfigDir(), 'agent-dispatch.json')
-
-export const defaultStatePath = () =>
-  path.join(agentRuntimeConfigDir(), 'agent-dispatch-state.json')
 
 const expandHome = (value: string) =>
   value === '~' || value.startsWith('~/')

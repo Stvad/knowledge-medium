@@ -3,9 +3,9 @@ import {
   decidePending,
   diffQueryRows,
   findThreadSession,
+  isMention,
   MAX_ATTEMPTS,
   MAX_CURSOR_IDS,
-  OWNER_LEASE_MS,
   STALE_RUNNING_MS,
   type BlockView,
 } from '../src/watchers'
@@ -21,22 +21,6 @@ const block = (overrides: Partial<BlockView> = {}): BlockView => ({
 })
 
 describe('decidePending', () => {
-  it('quietExempt bypasses the still-typing gate but not baseline or status', () => {
-    const typing = block({editedAtMs: NOW - 1_000})
-    expect(decidePending({source: typing, nowMs: NOW, quietMs: 5_000}).reason).toBe('still-typing')
-    // Source-confirmed quiet (blur / explicit ask): claim immediately.
-    expect(decidePending({source: typing, nowMs: NOW, quietMs: 5_000, quietExempt: true}).pending).toBe(true)
-
-    // The exemption is ONLY about quiet — history and claimed state hold.
-    const preBaseline = block({editedAtMs: NOW - 10_000})
-    expect(decidePending({source: preBaseline, nowMs: NOW, baselineMs: NOW - 5_000, quietExempt: true}).reason)
-      .toBe('pre-baseline')
-    const claimed = block({properties: {[PROPS.status]: 'done'}, editedAtMs: NOW - 1_000})
-    expect(decidePending({source: claimed, nowMs: NOW, quietMs: 5_000, quietExempt: true}).reason)
-      .toBe('already-processed')
-  })
-
-
   it('marks an unseen mention block as pending', () => {
     expect(decidePending({source: block(), nowMs: NOW}))
       .toEqual({pending: true, reason: 'pending'})
@@ -47,34 +31,33 @@ describe('decidePending', () => {
     expect(decidePending({source, nowMs: NOW}).pending).toBe(false)
   })
 
-  describe('queued = deferred after a retryable infrastructure failure', () => {
-    it('holds the task until agent:retry-after comes due, then re-fires it', () => {
-      const waiting = block({properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: NOW + 30_000}})
-      expect(decidePending({source: waiting, nowMs: NOW}))
-        .toEqual({pending: false, reason: 'retry-waiting'})
+  describe('a task deferred after a retryable infrastructure failure', () => {
+    const deferred = (retryAfter: unknown, extra: Record<string, unknown> = {}) =>
+      block({properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: retryAfter, ...extra}})
 
-      const due = block({properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: NOW}})
-      expect(decidePending({source: due, nowMs: NOW}))
-        .toEqual({pending: true, reason: 'retry-due'})
+    it('waits out agent:retry-after, then is pending like any queued task', () => {
+      expect(decidePending({source: deferred(NOW + 30_000), nowMs: NOW})).toEqual({pending: false, reason: 'retry-waiting'})
+      expect(decidePending({source: deferred(NOW), nowMs: NOW})).toEqual({pending: true, reason: 'pending'})
     })
 
-    it('re-fires a queued task with no readable retry-after rather than stranding it', () => {
-      // Nothing else moves a `queued` block, so "can't tell when" must mean
-      // "now" — the opposite choice wedges the task forever.
+    it('runs at once when a person asked for a retry', () => {
+      expect(decidePending({source: deferred(NOW + 30_000, {[PROPS.retryAt]: NOW - 1}), nowMs: NOW}))
+        .toEqual({pending: true, reason: 'pending'})
+    })
+
+    it('treats an unreadable retry-after as due rather than stranding the task', () => {
       for (const retryAfter of [undefined, 0, 'soon', Number.NaN]) {
-        const source = block({properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: retryAfter}})
-        expect(decidePending({source, nowMs: NOW})).toEqual({pending: true, reason: 'retry-due'})
+        expect(decidePending({source: deferred(retryAfter), nowMs: NOW}).pending).toBe(true)
       }
     })
+  })
 
-    it('ignores the quiet and baseline gates — the task was already claimed once', () => {
-      const source = block({
-        properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: NOW},
-        editedAtMs: NOW - 1_000,
-      })
-      expect(decidePending({source, nowMs: NOW, quietMs: 60_000, baselineMs: NOW + 1_000}))
-        .toEqual({pending: true, reason: 'retry-due'})
-    })
+  it('keeps a queued block pending, behind the same edit gates as an unclaimed one', () => {
+    const queued = block({properties: {[PROPS.status]: 'queued'}})
+    expect(decidePending({source: queued, nowMs: NOW})).toEqual({pending: true, reason: 'pending'})
+
+    const typing = block({properties: {[PROPS.status]: 'queued'}, editedAtMs: NOW - 100})
+    expect(decidePending({source: typing, nowMs: NOW, settleMs: 5_000}).reason).toBe('still-typing')
   })
 
   it('skips a fresh running block but re-queues a stale one (crashed run)', () => {
@@ -86,8 +69,8 @@ describe('decidePending', () => {
       .toEqual({pending: true, reason: 'stale-running'})
   })
 
-  it('treats running with NO timestamp as stale (legacy/corrupt marker)', () => {
-    const source = block({properties: {[PROPS.status]: 'running'}})
+  it.each([undefined, String(NOW)])('treats a running claim with invalid timestamp %s as stale', updatedAt => {
+    const source = block({properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: updatedAt}})
     expect(decidePending({source, nowMs: NOW}).pending).toBe(true)
   })
 
@@ -112,16 +95,72 @@ describe('decidePending', () => {
     expect(decidePending({source: followUp, nowMs: NOW}).pending).toBe(true)
   })
 
-  it('waits out the quiet period so half-typed requests are not claimed', () => {
-    const typing = block({editedAtMs: NOW - 3_000})
-    expect(decidePending({source: typing, nowMs: NOW, quietMs: 15_000}))
+  it('waits out the settle window so an in-flight edit is not claimed', () => {
+    const typing = block({editedAtMs: NOW - 500})
+    expect(decidePending({source: typing, nowMs: NOW, settleMs: 1_000}))
       .toEqual({pending: false, reason: 'still-typing'})
 
-    const settled = block({editedAtMs: NOW - 16_000})
-    expect(decidePending({source: settled, nowMs: NOW, quietMs: 15_000}).pending).toBe(true)
+    const settled = block({editedAtMs: NOW - 1_500})
+    expect(decidePending({source: settled, nowMs: NOW, settleMs: 1_000}).pending).toBe(true)
 
     // No edit timestamp available → don't block on it.
-    expect(decidePending({source: block(), nowMs: NOW, quietMs: 15_000}).pending).toBe(true)
+    expect(decidePending({source: block(), nowMs: NOW, settleMs: 1_000}).pending).toBe(true)
+  })
+
+  describe('a block open in an editor', () => {
+    // The editor's last write to its ui-state row: focus moves, caret moves.
+    const hold = {settleMs: 1_000, editHoldMs: 120_000, nowMs: NOW, editingActiveAtMs: NOW - 5_000}
+
+    it('holds past the settle window while the user pauses to think', () => {
+      expect(decidePending({...hold, source: block({editedAtMs: NOW - 60_000})}))
+        .toEqual({pending: false, reason: 'being-edited'})
+    })
+
+    it('fires as soon as the block leaves the editor', () => {
+      expect(decidePending({...hold, editingActiveAtMs: null, source: block({editedAtMs: NOW - 1_500})}).pending).toBe(true)
+    })
+
+    it('holds an old mention the user has just gone back into', () => {
+      expect(decidePending({...hold, source: block({editedAtMs: NOW - 600_000})}).reason).toBe('being-edited')
+    })
+
+    it('gives up once neither the text nor the editor has moved for the cap', () => {
+      const idle = {...hold, editingActiveAtMs: NOW - 120_000}
+      expect(decidePending({...idle, source: block({editedAtMs: NOW - 130_000})}).pending).toBe(true)
+      // A device that vanished mid-edit leaves its flag set forever.
+      expect(decidePending({...idle, editingActiveAtMs: NOW - 30 * 86_400_000, source: block({editedAtMs: NOW - 130_000})}).pending)
+        .toBe(true)
+    })
+
+    it('holds while the text moves, even if the editor has not written lately', () => {
+      expect(decidePending({...hold, editingActiveAtMs: NOW - 200_000, source: block({editedAtMs: NOW - 1_500})}).reason)
+        .toBe('being-edited')
+    })
+
+    it('holds a mention of unknown edit time only while the editor is active', () => {
+      expect(decidePending({...hold, source: block()}).reason).toBe('being-edited')
+      expect(decidePending({...hold, editingActiveAtMs: null, source: block()}).pending).toBe(true)
+    })
+
+    it('an ask overrides the hold for the text it was made with, but not the settle window', () => {
+      const asked = {[PROPS.askedAt]: NOW - 60_000}
+      expect(decidePending({...hold, source: block({properties: asked, editedAtMs: NOW - 60_000})}).pending).toBe(true)
+      expect(decidePending({...hold, source: block({properties: asked, editedAtMs: NOW - 59_500})}).pending).toBe(true)
+      expect(decidePending({...hold, source: block({properties: {[PROPS.askedAt]: NOW - 500}, editedAtMs: NOW - 500})}).reason)
+        .toBe('still-typing')
+    })
+
+    it('an ask stops overriding the hold once the user writes on', () => {
+      const asked = {[PROPS.askedAt]: NOW - 600_000}
+      expect(decidePending({...hold, source: block({properties: asked, editedAtMs: NOW - 60_000})}).reason).toBe('being-edited')
+    })
+
+    it('holds nothing that is not a pending mention', () => {
+      const claimed = block({properties: {[PROPS.status]: 'done'}, editedAtMs: NOW - 500})
+      expect(decidePending({...hold, source: claimed}).reason).toBe('already-processed')
+      const preBaseline = block({editedAtMs: NOW - 10_000})
+      expect(decidePending({...hold, source: preBaseline, baselineMs: NOW - 5_000}).reason).toBe('pre-baseline')
+    })
   })
 
   it('ignores foreign statuses (does not choke on user-set values)', () => {
@@ -150,6 +189,19 @@ describe('decidePending', () => {
     })
     expect(decidePending({source: stale, nowMs: NOW, baselineMs: NOW}))
       .toEqual({pending: true, reason: 'stale-running'})
+  })
+})
+
+describe('isMention', () => {
+  it('excludes a backlink only when attribution is its sole reference', () => {
+    expect(isMention(['attribution:creators', 'attribution:editors'])).toBe(false)
+    expect(isMention(['', 'attribution:editors'])).toBe(true)
+    expect(isMention(['assignee'])).toBe(true)
+  })
+
+  it('counts a backlink with no reported fields as a mention', () => {
+    expect(isMention([])).toBe(true)
+    expect(isMention(undefined)).toBe(true)
   })
 })
 
@@ -240,58 +292,5 @@ describe('diffQueryRows', () => {
     const diff = diffQueryRows([{id: 'a'}, {name: 'no-id'}, 42], [])
     expect(diff.newRows).toEqual([{id: 'a'}])
     expect(diff.invalidRows).toBe(2)
-  })
-})
-
-describe('a claimed task is its owner\'s, on a lease', () => {
-  const NOW = 1_000_000
-  const deferred = (owner: string, claimedAt: number) => ({
-    id: 'b-1',
-    properties: {
-      [PROPS.status]: 'queued', [PROPS.retryAfter]: 0,
-      [PROPS.watcher]: owner, [PROPS.updatedAt]: claimedAt,
-    },
-  })
-
-  it('refuses a due deferral to a DIFFERENT watcher while the lease holds', () => {
-    // Its prompt, its executor, its allowedTools. A task begun by a narrow
-    // watcher must not resume under a broad one.
-    expect(decidePending({
-      source: deferred('claude-mentions', NOW - 60_000), nowMs: NOW,
-      watcherName: 'codex-mentions',
-    })).toMatchObject({pending: false, reason: 'other-watcher'})
-  })
-
-  it('still fires it for its own watcher, lease or not', () => {
-    expect(decidePending({
-      source: deferred('claude-mentions', NOW - 60_000), nowMs: NOW,
-      watcherName: 'claude-mentions',
-    })).toMatchObject({pending: true, reason: 'retry-due'})
-  })
-
-  it('releases it once the owner has had its chance and not taken it', () => {
-    // Covers every reason an owner stops scanning a block — renamed,
-    // deleted, or still named the same with a different target — without
-    // having to tell them apart, which from here is not possible.
-    expect(decidePending({
-      source: deferred('retired-watcher', NOW - OWNER_LEASE_MS - 1), nowMs: NOW,
-      watcherName: 'codex-mentions',
-    })).toMatchObject({pending: true, reason: 'retry-due'})
-  })
-
-  it('releases one with no claim stamp rather than holding it for ever', () => {
-    expect(decidePending({
-      source: {id: 'b-1', properties: {
-        [PROPS.status]: 'queued', [PROPS.retryAfter]: 0, [PROPS.watcher]: 'gone',
-      }},
-      nowMs: NOW, watcherName: 'codex-mentions',
-    })).toMatchObject({pending: true, reason: 'retry-due'})
-  })
-
-  it('leaves an UNCLAIMED block racy, as designed', () => {
-    expect(decidePending({
-      source: {id: 'b-1', editedAtMs: NOW},
-      nowMs: NOW, watcherName: 'codex-mentions',
-    })).toMatchObject({pending: true})
   })
 })

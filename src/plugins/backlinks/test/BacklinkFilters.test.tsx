@@ -8,7 +8,7 @@ import {
   defineProperty,
   type AnyPropertySchema,
 } from '@/data/api'
-import { refTargetFilterDefaultsFacet, type RefTargetFilterDefault } from '@/data/facets.js'
+import { refTargetValuePropertiesFacet, type RefTargetValueProperty } from '@/data/facets.js'
 import {
   DAILY_NOTE_TYPE,
   dailyNoteDateProp,
@@ -19,7 +19,7 @@ const schemaStore = vi.hoisted(() => ({
   schemas: new Map<string, unknown>(),
   refTargetDefaults: new Map<string, unknown>(),
   // query → candidates, for the mocked ref search
-  searchById: new Map<string, Array<{id: string; label: string; detail: string; key: string}>>(),
+  searchById: new Map<string, Array<{id: string; label: string; detail: string; key: string; context?: string}>>(),
   aliasLookupResult: null as { id: string } | null,
 }))
 
@@ -50,13 +50,11 @@ vi.mock('@/hooks/propertySchemas.ts', () => ({
   usePropertySchemas: () => schemaStore.schemas,
 }))
 
-vi.mock('@/extensions/runtimeContext.ts', () => ({
-  useAppRuntime: () => ({
-    read: (facet: {id: string}) => {
-      if (facet.id === refTargetFilterDefaultsFacet.id) return schemaStore.refTargetDefaults
-      return new Map()
-    },
-  }),
+vi.mock('@/hooks/useFacetValue', () => ({
+  useFacetValue: (facet: {id: string}) => {
+    if (facet.id === refTargetValuePropertiesFacet.id) return schemaStore.refTargetDefaults
+    return new Map()
+  },
 }))
 
 const setSchemas = (...schemas: AnyPropertySchema[]) => {
@@ -68,7 +66,7 @@ const setSchemas = (...schemas: AnyPropertySchema[]) => {
   }
 }
 
-const setRefTargetDefaults = (...entries: RefTargetFilterDefault[]) => {
+const setRefTargetDefaults = (...entries: RefTargetValueProperty[]) => {
   schemaStore.refTargetDefaults = new Map(entries.map(e => [e.targetType, e]))
 }
 
@@ -185,6 +183,30 @@ describe('BacklinkFilters', () => {
           },
         },
       }],
+      exclude: [],
+    })
+  })
+
+  it('offers presence filters for a refList whose target types do not share a comparison property', () => {
+    const datesOrPages = defineProperty<readonly string[]>('dates or pages', {
+      codec: codecs.refList({targetTypes: [DAILY_NOTE_TYPE, 'page']}),
+      defaultValue: [],
+      changeScope: ChangeScope.BlockDefault,
+    })
+    setSchemas(datesOrPages)
+    const onChange = vi.fn()
+    render(<BacklinkFilters workspaceId="ws-1" filter={{}} onChange={onChange} />)
+
+    fireEvent.change(screen.getByLabelText('Include property'), {
+      target: {value: datesOrPages.name},
+    })
+
+    const operator = screen.getByLabelText('operator') as HTMLSelectElement
+    expect([...operator.options].map(option => option.textContent)).toEqual(['is set', 'is unset'])
+    expect(screen.queryByLabelText('Include value')).toBeNull()
+    fireEvent.click(screen.getByRole('button', {name: 'Add include property filter'}))
+    expect(onChange).toHaveBeenCalledWith({
+      include: [{scope: 'ancestor', where: {[datesOrPages.name]: {exists: true}}}],
       exclude: [],
     })
   })
@@ -310,6 +332,34 @@ describe('BacklinkFilters', () => {
       include: [{scope: 'ancestor', referencedBy: {id: 'block-ab'}}],
       exclude: [],
     })
+  })
+
+  it('says where a property row belongs instead of echoing the label it duplicates', async () => {
+    // A page and the `alias` value row under it reach this picker with the
+    // same label, so the row's context is the only thing telling them apart
+    // (km-1iia). Same rule as the property panel's ref editor, one owner.
+    vi.useFakeTimers()
+    schemaStore.searchById.set('Reading List', [
+      {id: 'page', label: 'Reading List', detail: 'Reading List', key: 'page'},
+      {
+        id: 'value', label: 'Reading List', detail: 'Reading List', key: 'value',
+        context: 'alias of Reading List',
+      },
+    ])
+
+    render(<BacklinkFilters workspaceId="ws-1" filter={{}} onChange={vi.fn()} />)
+    const input = screen.getByPlaceholderText('Include reference')
+    fireEvent.focus(input)
+    fireEvent.change(input, {target: {value: 'Reading List'}})
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+
+    // The form's own <select>s contribute `option` elements too; the
+    // suggestion rows are the buttons.
+    const rows = screen.getAllByRole('option').filter(row => row.tagName === 'BUTTON')
+    expect(rows.map(row => row.textContent)).toEqual([
+      'Reading List',
+      'Reading List' + 'alias of Reading List',
+    ])
   })
 
   // Escape has two jobs in the reference-filter field and they must not both

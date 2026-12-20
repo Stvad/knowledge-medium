@@ -18,7 +18,7 @@ const request = (
   const {text = '', intent = 'split', surface = 'editor', caret, files} = over
   return surface === 'shell'
     ? {text, intent, surface, files}
-    : {text, intent, surface, files, caret: caret ?? {line: 1, lineCount: 1, from: 0, to: 0}}
+    : {text, intent, surface, files, caret: caret ?? {line: 1, lineStart: 0, lineCount: 1, from: 0, to: 0}}
 }
 
 const pngFile = () => new File([new Uint8Array([1, 2, 3])], 'cat.png', {type: 'image/png'})
@@ -117,6 +117,33 @@ describe('pasteDecisionVerb', () => {
         .toEqual({kind: 'split'})
     }
     expect(consoleError).toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  it('accepts a split carrying a pre-built block tree', () => {
+    const blocks = [{content: 'Heading', children: [{content: 'a\nb'}, {content: 'c', children: []}]}]
+    const runtime = resolveFacetRuntimeSync([pasteDecisionVerb.impl(() => ({kind: 'split', blocks}))])
+    expect(pasteDecisionVerb.runSync(runtime, request({text: 'x'}))).toEqual({kind: 'split', blocks})
+  })
+
+  it('falls back to the default when a block tree is malformed or not on a split', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const malformed = [
+      {kind: 'split', blocks: 'nope'},
+      {kind: 'split', blocks: [{content: 1}]},
+      {kind: 'split', blocks: [{content: 'ok', children: [{children: []}]}]},
+      {kind: 'single-block', blocks: [{content: 'ok'}]},
+      {kind: 'split', blocks: new Array(1)},
+      {kind: 'split', blocks: [{content: 'ok', children: new Array(2)}]},
+    ]
+    for (const bad of malformed) {
+      const runtime = resolveFacetRuntimeSync([
+        pasteDecisionVerb.impl(() => bad as unknown as PasteDecision),
+      ])
+      expect(pasteDecisionVerb.runSync(runtime, request({text: 'a\nb'})))
+        .toEqual({kind: 'split'})
+    }
+    expect(consoleError).toHaveBeenCalledTimes(malformed.length)
     consoleError.mockRestore()
   })
 

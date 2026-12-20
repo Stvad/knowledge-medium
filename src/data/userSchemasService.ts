@@ -14,16 +14,27 @@ import {
   ChangeScope,
   normalizePresetDefault,
   type AnyPropertySchema,
+  type AnyResolvedPropertySchema,
   type AnyValuePresetCore,
   type BlockData,
+  type Tx,
 } from '@/data/api'
 import type { Repo } from '@/data/repo'
+import {PROMOTION_NAMESPACE, promotedPropertyDefinitionId} from '@/data/derivedIds'
+import {derivedIdNamespaceInTx, resolveDerivedIdNamespace} from '@/data/workspaceIdNamespace'
 import type { DefinitionBlockProjector } from '@/data/projectorRuntime'
 import {
   parsePropertyDefinitionMetadata,
   type PropertyDefinitionMetadata,
 } from '@/data/propertyDefinitionMetadata'
-import type {ProjectedPropertyDefinition} from '@/data/propertyDefinitionRegistry'
+import {
+  effectivePropertyDefinitionName,
+  isParsedPropertyDefinition,
+  projectedPropertyDefinitionFieldId,
+  type ProjectedPropertyDefinition,
+} from '@/data/propertyDefinitionRegistry'
+import {definitionNameOf, readLivePropertyDefinitionNames, requirePropertyRegistryFor} from '@/data/internals/propertyKeyScan'
+import {readLiveRowsForIds} from '@/data/internals/kernelQueries'
 import {resolveSelectedPropertyDefinition} from '@/data/internals/propertySchemaResolution'
 import {peekRowProperty} from '@/data/rowProperty'
 import {
@@ -80,6 +91,29 @@ const rawPresetConfig = (
   return preset.configCodec.encode(preset.defaultConfig)
 }
 
+/** The value `preset.build` is called with for a definition row's stored
+ *  `property-schema:config` — `undefined` for a preset declaring no
+ *  `configCodec`. Throws whatever that codec throws.
+ *
+ *  Exported for the install-time preset-identity check
+ *  (`@/plugins/agent-runtime/presetIdentity`), which has to build the codec a
+ *  definition would ACTUALLY get from a candidate preset core. A second
+ *  reading of the same two inputs beside this one is how the two would drift
+ *  into disagreeing about what a row's codec is.
+ *
+ *  `preset.build` deliberately stays at the call site: a config decode is
+ *  caught here (a stale config is a fixable row), while a throwing `build` is
+ *  extension code failing and each caller has its own answer for it — the
+ *  projector publishes metadata only, `buildSchemaOrNull` swallows it rather
+ *  than aborting the user's transaction, and the check below reports it. */
+export const decodePresetConfig = (
+  preset: AnyValuePresetCore,
+  storedConfig: unknown,
+): unknown =>
+  preset.configCodec
+    ? preset.configCodec.decode(rawPresetConfig(preset, storedConfig))
+    : undefined
+
 /** Decode the row's stored default with the built codec, falling back to the
  *  preset default when the stored value is incompatible. An incompatible stored
  *  default is a stale *value* (e.g. a `null` optional-string default left behind
@@ -107,6 +141,55 @@ const decodeStoredDefault = (
   }
 }
 
+/** Why a definition row builds no codec on this device. */
+export type UnbuildableCause =
+  /** The row names no preset at all. */
+  | 'no-preset'
+  /** No plugin (or app build) on this device registers the preset. */
+  | 'preset-not-loaded'
+  /** The preset is registered and cannot decode the row's stored config. */
+  | 'config-unreadable'
+  /** The preset is registered, reads its config, and `build` throws. */
+  | 'build-failed'
+
+type SchemaSteps =
+  | {readonly schema: AnyPropertySchema}
+  | {
+      readonly schema: null
+      readonly cause: Exclude<UnbuildableCause, 'build-failed'>
+      readonly presetId: string
+      readonly error?: Error
+    }
+
+/** The one walk from a definition row to its codec. Unlogged, and it does
+ *  not catch `preset.build` (or the default's normalization) throwing — each
+ *  caller has its own answer for extension code failing. */
+const buildSchemaSteps = (
+  row: BlockData,
+  presets: ReadonlyMap<string, AnyValuePresetCore>,
+  metadata: PropertyDefinitionMetadata,
+): SchemaSteps => {
+  const presetId = peekRowProperty(row, presetIdProp) ?? ''
+  if (!presetId) return {schema: null, cause: 'no-preset', presetId}
+  const preset = presets.get(presetId)
+  if (!preset) return {schema: null, cause: 'preset-not-loaded', presetId}
+  let config: unknown
+  try {
+    config = decodePresetConfig(preset, peekRowProperty(row, presetConfigProp))
+  } catch (err) {
+    return {schema: null, cause: 'config-unreadable', presetId, error: err as Error}
+  }
+  const codec = preset.build(config as never)
+  return {
+    schema: {
+      name: metadata.name,
+      codec,
+      defaultValue: decodeStoredDefault(row, preset, codec, metadata.name),
+      changeScope: metadata.changeScope,
+    },
+  }
+}
+
 /** Builds optional local behavior for already-validated definition metadata.
  *  Missing presets and invalid configs return null with a diagnostic.
  *
@@ -122,40 +205,68 @@ export const tryBuildSchema = (
   presets: ReadonlyMap<string, AnyValuePresetCore>,
   metadata: PropertyDefinitionMetadata,
 ): AnyPropertySchema | null => {
-  const presetId = peekRowProperty(row, presetIdProp) ?? ''
-  if (!presetId) {
-    console.warn(`[UserSchemasService] schema block ${row.id} has no presetId`)
-    return null
-  }
-  const preset = presets.get(presetId)
-  if (!preset) {
-    console.warn(
-      `[UserSchemasService] schema block ${row.id} references unknown preset ${JSON.stringify(presetId)}; ` +
-      `preset's plugin may not be loaded`,
-    )
-    return null
-  }
-  let config: unknown
-  if (preset.configCodec) {
-    try {
-      const raw = rawPresetConfig(preset, peekRowProperty(row, presetConfigProp))
-      config = preset.configCodec.decode(raw)
-    } catch (err) {
+  const built = buildSchemaSteps(row, presets, metadata)
+  if (built.schema !== null) return built.schema
+  switch (built.cause) {
+    case 'no-preset':
+      console.warn(`[UserSchemasService] schema block ${row.id} has no presetId`)
+      break
+    case 'preset-not-loaded':
       console.warn(
-        `[UserSchemasService] schema "${metadata.name}" has invalid config: ${(err as Error).message}; skipping until fixed`,
+        `[UserSchemasService] schema block ${row.id} references unknown preset ${JSON.stringify(built.presetId)}; ` +
+        `preset's plugin may not be loaded`,
       )
-      return null
-    }
-  } else {
-    config = undefined
+      break
+    case 'config-unreadable':
+      console.warn(
+        `[UserSchemasService] schema "${metadata.name}" has invalid config: ${built.error?.message}; skipping until fixed`,
+      )
+      break
   }
-  const codec = preset.build(config as never)
-  return {
-    name: metadata.name,
-    codec,
-    defaultValue: decodeStoredDefault(row, preset, codec, metadata.name),
-    changeScope: metadata.changeScope,
+  return null
+}
+
+/** The schema a definition row builds on this device, or why it builds none —
+ *  the one answer to "can this device read a definition's values". The
+ *  definition-change processor refuses every change to a definition whose
+ *  CURRENT row builds nothing here, and the schema editor locks its type and
+ *  config controls on the same answer. Never throws: `preset.build` is
+ *  extension code, and a throwing one is the same answer as a missing preset.
+ *  Not logged: the projector warns for the same row on its own rebuild. */
+export const definitionSchema = (
+  row: BlockData,
+  presets: ReadonlyMap<string, AnyValuePresetCore>,
+  metadata: PropertyDefinitionMetadata,
+): {readonly schema: AnyPropertySchema} | {readonly schema: null; readonly cause: UnbuildableCause} => {
+  try {
+    return buildSchemaSteps(row, presets, metadata)
+  } catch {
+    return {schema: null, cause: 'build-failed'}
   }
+}
+
+/** {@link definitionSchema}'s schema alone. */
+export const buildSchemaOrNull = (
+  row: BlockData,
+  presets: ReadonlyMap<string, AnyValuePresetCore>,
+  metadata: PropertyDefinitionMetadata,
+): AnyPropertySchema | null => definitionSchema(row, presets, metadata).schema
+
+const projectDefinition = (row: BlockData, repo: Repo): ProjectedPropertyDefinition => {
+  const metadata = parsePropertyDefinitionMetadata(row)
+  if (!metadata) {
+    return {unparseable: {fieldId: row.id, workspaceId: row.workspaceId}}
+  }
+  let schema: AnyPropertySchema | null = null
+  try {
+    schema = tryBuildSchema(row, repo.valuePresetCores, metadata)
+  } catch (error) {
+    console.warn(
+      `[UserSchemasService] schema block ${row.id} behavior failed; publishing metadata only`,
+      error,
+    )
+  }
+  return {metadata, ...(schema ? {schema} : {})}
 }
 
 /** Descriptor wiring the schema bridge into the shared projector
@@ -170,21 +281,8 @@ export const userSchemasProjector: DefinitionBlockProjector<
   metaType: PROPERTY_SCHEMA_TYPE,
   targetFacet: projectedPropertyDefinitionsFacet,
   sourceId: USER_DATA_SOURCE_ID,
-  keyOf: definition => definition.metadata.fieldId,
-  project: (row, ctx) => {
-    const metadata = parsePropertyDefinitionMetadata(row)
-    if (!metadata) return null
-    let schema: AnyPropertySchema | null = null
-    try {
-      schema = tryBuildSchema(row, ctx.repo.valuePresetCores, metadata)
-    } catch (error) {
-      console.warn(
-        `[UserSchemasService] schema block ${row.id} behavior failed; publishing metadata only`,
-        error,
-      )
-    }
-    return {metadata, ...(schema ? {schema} : {})}
-  },
+  keyOf: projectedPropertyDefinitionFieldId,
+  project: (row, ctx) => projectDefinition(row, ctx.repo),
   secondarySignal: (repo, rebuild) => repo.onValuePresetsChange(rebuild),
 }
 
@@ -198,15 +296,78 @@ export interface AddSchemaArgs {
   config?: unknown
 }
 
+type OnSchemaCreate = (tx: Tx, fieldId: string) => Promise<void>
+
+export class PromotionViewGapError extends Error {
+  override readonly name = 'PromotionViewGapError'
+}
+
+const assertPromotionCanMint = async (repo: Repo, workspaceId: string, tx?: Tx): Promise<void> => {
+  const gap = await repo.workspaceViewGap(workspaceId, tx)
+  if (gap) throw new PromotionViewGapError(`Cannot promote a new property because this device is not caught up. ${gap.reason}`)
+}
+
+const promotionHolders = async (repo: Repo, workspaceId: string, names: readonly string[], tx?: Tx) => {
+  const db = tx?.readDb ?? repo.db
+  const byName = await readLivePropertyDefinitionNames(db, workspaceId, names)
+  const stored = await readLiveRowsForIds(db, workspaceId, [...byName.values()].flat())
+  const holders = new Map<string | undefined, BlockData[]>()
+  for (const row of stored) {
+    const metadata = parsePropertyDefinitionMetadata(row)
+    // A seed only claims its declared name. An unreadable claimant reserves its stored name.
+    const name = metadata
+      ? effectivePropertyDefinitionName(metadata, requirePropertyRegistryFor(repo, workspaceId).seedsByKey)
+      : definitionNameOf(row.properties)
+    const group = holders.get(name) ?? []
+    group.push(row)
+    holders.set(name, group)
+  }
+  return holders
+}
+
+/** Check the whole import before its first write, including definitions that have arrived ahead of projection. */
+export const preflightPropertyPromotion = async (
+  repo: Repo, workspaceId: string, names: readonly string[],
+): Promise<'reuse' | 'mint'> => {
+  const normalized = names.map(name => name.trim())
+  const holders = await promotionHolders(repo, workspaceId, normalized)
+  if (normalized.every(name => holders.has(name))) return 'reuse'
+  await assertPromotionCanMint(repo, workspaceId)
+  return 'mint'
+}
+
+/** A rename uploaded after our last checkpoint, or a download yet to start just after connecting, can still escape the check. */
+const promotionSlot = async (repo: Repo, tx: Tx, workspaceId: string, name: string) => {
+  // A live same-name definition at the derived id is reused with its stored codec, including before projection.
+  // A legacy random-id claimant owns the name on exactly the same terms and keeps all of its field rows.
+  const existing = (await promotionHolders(repo, workspaceId, [name], tx)).get(name)
+  if (existing) return {existing: existing.map(row => projectDefinition(row, repo))} as const
+
+  await assertPromotionCanMint(repo, workspaceId, tx)
+  const namespace = await derivedIdNamespaceInTx(tx, tx.meta.user.id, workspaceId, PROMOTION_NAMESPACE)
+  for (let slot = 0; ; slot++) {
+    const id = promotedPropertyDefinitionId(namespace, workspaceId, name, slot)
+    // A tombstone reserves its slot so promotion preserves the deletion and its history.
+    // A renamed definition reserves its slot so every writer with that history advances without rebinding its fields.
+    if (await tx.get(id) === null) return {id} as const
+  }
+}
+
 /** Thin facade over the `'user-schemas'` projector. Projector lifecycle,
  * contribution state, and indexes live in the `ProjectorHandle`, reached
- * through `repo.projectors`; this facade owns only in-flight name reservations
- * that serialize same-Repo creation attempts. Singleton on `Repo` so
- * imperative callers share both the projector generation and reservations. */
+ * through `repo.projectors`; service views share the in-flight name
+ * reservations that serialize same-Repo creation attempts. */
 export class UserSchemasService {
-  private readonly pendingCreations = new Set<string>()
+  constructor(
+    private readonly repo: Repo,
+    private readonly pendingCreations = new Set<string>(),
+  ) {}
 
-  constructor(private readonly repo: Repo) {}
+  /** Bind imperative writes to another Repo host while sharing the name
+   * reservations owned by the original Repo service. */
+  withRepo(repo: Repo): UserSchemasService {
+    return new UserSchemasService(repo, this.pendingCreations)
+  }
 
   private get handle() {
     return this.repo.projectors.handle<ProjectedPropertyDefinition>(USER_SCHEMAS_PROJECTOR_ID)
@@ -224,7 +385,7 @@ export class UserSchemasService {
    * invalid, and shadowed rows return undefined. */
   getSchemaForBlockId(blockId: string): AnyPropertySchema | undefined {
     const definition = this.handle?.contributionForBlockId(blockId)
-    if (!definition) return undefined
+    if (!definition || !isParsedPropertyDefinition(definition)) return undefined
     return resolveSelectedPropertyDefinition(
       definition.metadata,
       this.repo.propertySchemaResolverFor(definition.metadata.workspaceId),
@@ -245,10 +406,22 @@ export class UserSchemasService {
     this.handle?.upsert({metadata, schema}, blockId, workspaceId)
   }
 
-  /** Create a property-schema block in the workspace's Properties
-   *  page AND register the schema synchronously. Returns the freshly
-   *  registered schema. */
-  async addSchema(args: AddSchemaArgs): Promise<AnyPropertySchema> {
+  /** Create a property-schema block in the workspace's Properties page AND
+   *  register the schema synchronously. Returns the new definition RESOLVED,
+   *  so it keeps resolving by field id through later registry rebuilds. The
+   *  plain schema this publishes into the ambient registry would not: the
+   *  projector rebuilds each definition's behavior object per tick, and the
+   *  boundary admits a plain schema only as the object it currently
+   *  publishes. */
+  addSchema(args: AddSchemaArgs, onCreate?: OnSchemaCreate): Promise<AnyResolvedPropertySchema> {
+    return this.createSchema(args, onCreate)
+  }
+
+  ensurePromotedSchema(args: AddSchemaArgs): Promise<AnyResolvedPropertySchema> {
+    return this.createSchema(args, 'promotion')
+  }
+
+  private async createSchema(args: AddSchemaArgs, creation?: OnSchemaCreate | 'promotion'): Promise<AnyResolvedPropertySchema> {
     const name = args.name.trim()
     const rejection = propertySchemaNameRejection(name)
     if (rejection) throw new Error(`[addSchema] ${rejection}`)
@@ -351,15 +524,24 @@ export class UserSchemasService {
         throw error
       }
       assertGeneration('creation')
-      assertNameAvailable()
+      if (creation === 'promotion') {
+        if (await preflightPropertyPromotion(this.repo, workspaceId, [name]) === 'mint') {
+          await resolveDerivedIdNamespace(this.repo, workspaceId, PROMOTION_NAMESPACE)
+        }
+      } else {
+        assertNameAvailable()
+      }
 
-      const childId = await this.repo.tx(async tx => {
+      const result = await this.repo.tx(async tx => {
         // Recheck after acquiring the write transaction and immediately before
         // return. A queued write must not commit against a projector generation
         // or seed/name registry that changed after the optimistic preflight.
         assertGeneration('creation')
+        const slot = creation === 'promotion' ? await promotionSlot(this.repo, tx, workspaceId, name) : undefined
+        if (slot?.existing) return {existing: slot.existing}
         assertNameAvailable()
         const id = await tx.run(createChildMutator, {
+          id: slot?.id,
           parentId: propertiesPageId,
           position: {kind: 'last'},
         })
@@ -371,14 +553,34 @@ export class UserSchemasService {
         await tx.setProperty(id, propertyNameProp, name)
         await tx.setProperty(id, presetIdProp, args.presetId)
         await tx.setProperty(id, presetConfigProp, persistConfig as Record<string, unknown>)
+        if (typeof creation === 'function') await creation(tx, id)
         assertGeneration('creation')
         assertNameAvailable()
-        return id
-      }, {scope: ChangeScope.BlockDefault, description: `addSchema ${name}`})
+        return {id}
+      }, {
+        scope: ChangeScope.BlockDefault,
+        description: `addSchema ${name}`,
+        // Another writer can already have fields bound to this shared definition when the importer undoes its content.
+        skipUndo: creation === 'promotion',
+      })
 
       assertGeneration('registration')
-      this.appendUserSchema(newSchema, childId, workspaceId)
-      return newSchema
+      if (result.existing) {
+        for (const definition of result.existing) {
+          handle.upsert(definition, projectedPropertyDefinitionFieldId(definition), workspaceId)
+        }
+      } else {
+        this.appendUserSchema(newSchema, result.id, workspaceId)
+      }
+      const resolver = this.repo.propertySchemaResolverFor(workspaceId)
+      const resolution = result.existing ? resolver.resolve(name) : resolver.resolveField(result.id)
+      if (resolution.status !== 'resolved') {
+        throw new Error(
+          `[addSchema] definition for ${JSON.stringify(name)} ` +
+          `does not resolve after registration (${resolution.reason})`,
+        )
+      }
+      return resolution.schema
     } finally {
       this.pendingCreations.delete(reservationKey)
     }

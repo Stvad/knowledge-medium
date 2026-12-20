@@ -18,10 +18,20 @@
  */
 
 import { v4 as uuidv4 } from 'uuid'
-import { Zip, ZipPassThrough } from 'fflate'
 import type { Repo } from '../data/repo'
 import { dbFilenameForUser } from '@/data/localDbStorage'
 import { supportsWriteAheadVfs } from '@/data/localDbVfs.js'
+import { checkpointResultPages } from '@/data/writeAheadLog.js'
+import { untilStopped } from '@/utils/untilStopped.js'
+import { crc32 } from '@/utils/crc32.js'
+import {
+  damagedArchive,
+  readZipMember,
+  writeStoredZip,
+  zipCentralDirectory,
+  type ZipDirectoryEntry,
+  type ZipSource,
+} from '@/utils/zipArchive.js'
 import {
   DB_FILE_SIBLING_SUFFIXES,
   SQLITE_JOURNAL_SUFFIXES,
@@ -44,10 +54,6 @@ export interface RawSqliteDbBackup extends RawSqliteDbBlobExport {
 export interface RawSqliteDbFileExport {
   filename: string
   size: number
-}
-
-interface PowerSyncWriteLockDb {
-  writeLock<T>(callback: (tx: {execute(sql: string): Promise<unknown>}) => Promise<T>): Promise<T>
 }
 
 interface SaveFilePickerOptions {
@@ -93,10 +99,40 @@ export async function chooseRawSqliteExportFile(
   })
 }
 
+/** The user's database file with its write-ahead sidecars: an upper bound on
+ *  the file a checkpoint leaves, since it folds the sidecars in. */
+export async function localDbFileBytes(userId: string): Promise<number> {
+  const root = await navigator.storage.getDirectory()
+  const dbFilename = dbFilenameForUser(userId)
+  // Only a sidecar may be absent; any other failure is no size at all.
+  const sizeOf = async (name: string, optional: boolean) => {
+    try {
+      return (await (await root.getFileHandle(name)).getFile()).size
+    } catch (error) {
+      if (optional && error instanceof DOMException && error.name === 'NotFoundError') return 0
+      throw error
+    }
+  }
+  const sizes = await Promise.all([
+    sizeOf(dbFilename, false),
+    ...WRITE_AHEAD_SIDECAR_SUFFIXES.map(suffix => sizeOf(dbFilename + suffix, true)),
+  ])
+  return sizes.reduce((sum, size) => sum + size, 0)
+}
+
 export async function exportRawSqliteDbToFile(
   repo: Repo,
   destinationHandle: FileSystemFileHandle,
-  options: {timeoutMessage?: string} = {},
+  options: {
+    timeoutMessage?: string
+    /** The slowest destination to wait for: the deadline grows by the time
+     *  the copy takes at this rate, on top of the lock-and-checkpoint budget. */
+    minBytesPerSecond?: number
+    /** Each chunk as it is copied, e.g. to hash it in the same pass. */
+    onChunk?: (chunk: Uint8Array) => void
+    /** Stops the copy, and so releases the database lock, as soon as it aborts. */
+    signal?: AbortSignal
+  } = {},
 ): Promise<RawSqliteDbFileExport> {
   const userId = repo.user.id
   const dbFilename = dbFilenameForUser(userId)
@@ -104,11 +140,15 @@ export async function exportRawSqliteDbToFile(
 
   const root = await navigator.storage.getDirectory()
   const fileHandle = await root.getFileHandle(dbFilename)
+  // The checkpoint folds the sidecars into the file this copies.
+  const copyMs = options.minBytesPerSecond ? ((await localDbFileBytes(userId)) / options.minBytesPerSecond) * 1000 : 0
+  options.signal?.throwIfAborted()
+  // The callback's signal aborts on the deadline or on `options.signal`.
   const size = await withCheckpointedDbLock(repo, async signal => {
     const sourceFile = await fileHandle.getFile()
-    await pipeBlobToFileHandle(sourceFile, destinationHandle, signal)
+    await pipeBlobToFileHandle(sourceFile, destinationHandle, signal, options.onChunk)
     return sourceFile.size
-  }, options.timeoutMessage)
+  }, options.timeoutMessage, EXPORT_LOCK_TIMEOUT_MS + copyMs, options.signal)
 
   return {filename, size}
 }
@@ -337,7 +377,7 @@ const insufficientOpfsSpaceMessage = (
 
 // `downloadBlob` moved to a light standalone util (`./downloadBlob.js`) so callers
 // that only need the transient-anchor download (e.g. the media renderer) don't pull
-// in this module's fflate / repoProvider deps. Re-exported here for existing importers.
+// in this module's repoProvider deps. Re-exported here for existing importers.
 export { downloadBlob } from './downloadBlob.js'
 
 // SQLite db files start with 16 bytes "SQLite format 3" + NUL. Built
@@ -577,15 +617,8 @@ const stageZipMember = async (
   entry: ZipDirectoryEntry,
   stagingName: string,
 ): Promise<void> => {
-  const refuse = (detail: string): never => {
-    throw new Error(
-      `The selected archive is damaged — ${detail}. ` +
-      'Re-download the backup, or extract it and select the files inside.',
-    )
-  }
-
   const content = await readZipMember(archive, entry)
-  let crc = -1
+  let crc = 0
   let written = 0
   const writable = await (await root.getFileHandle(stagingName, {create: true}))
     .createWritable({keepExistingData: false})
@@ -599,10 +632,10 @@ const stageZipMember = async (
     abort: reason => writable.abort?.(reason),
   }))
   if (written !== entry.size) {
-    refuse(`"${entry.name}" should hold ${entry.size} bytes but ${written} could be read`)
+    throw damagedArchive(`"${entry.name}" should hold ${entry.size} bytes but ${written} could be read`)
   }
-  if (((crc ^ -1) >>> 0) !== entry.crc) {
-    refuse(`the contents of "${entry.name}" do not match its checksum`)
+  if (crc !== entry.crc) {
+    throw damagedArchive(`the contents of "${entry.name}" do not match its checksum`)
   }
 }
 
@@ -762,12 +795,17 @@ const DEFAULT_LOCK_TIMEOUT_MESSAGE =
 const ABORT_SETTLE_GRACE_MS = 5_000
 
 const TIMED_OUT = Symbol('timed-out')
+const STOPPED = Symbol('stopped')
 
+/** `stop`: the caller giving up, which ends the wait as the deadline does but
+ *  rejects with its own reason. */
 const withDeadline = async <T,>(
   work: (signal: AbortSignal) => Promise<T>,
   ms: number,
   message: string,
+  stop?: AbortSignal,
 ): Promise<T> => {
+  stop?.throwIfAborted()
   const controller = new AbortController()
   const running = work(controller.signal)
   // Settled either way, so the work is never an unhandled rejection while the
@@ -779,6 +817,7 @@ const withDeadline = async <T,>(
 
   let timer: ReturnType<typeof setTimeout> | undefined
   let graceTimer: ReturnType<typeof setTimeout> | undefined
+  let onStop = () => {}
   try {
     // The race is decided by the TIMER, not by the work's rejection. Racing the
     // work itself hands back its `AbortError` — which this very deadline
@@ -788,8 +827,12 @@ const withDeadline = async <T,>(
       new Promise<typeof TIMED_OUT>(resolve => {
         timer = setTimeout(() => resolve(TIMED_OUT), ms)
       }),
+      new Promise<typeof STOPPED>(resolve => {
+        onStop = () => resolve(STOPPED)
+        stop?.addEventListener('abort', onStop, {once: true})
+      }),
     ])
-    if (outcome !== TIMED_OUT) {
+    if (outcome !== TIMED_OUT && outcome !== STOPPED) {
       if ('error' in outcome) throw outcome.error
       return outcome.value
     }
@@ -802,32 +845,21 @@ const withDeadline = async <T,>(
       settled,
       new Promise<void>(resolve => { graceTimer = setTimeout(resolve, ABORT_SETTLE_GRACE_MS) }),
     ])
-    throw new Error(message)
+    throw outcome === STOPPED ? stop!.reason : new Error(message)
   } finally {
     clearTimeout(timer)
     clearTimeout(graceTimer)
+    stop?.removeEventListener('abort', onStop)
   }
 }
 
 /**
  * Whether a `PRAGMA wal_checkpoint` result says nothing is left outstanding.
  *
- * Read positionally because the two VFSes answer differently, and the first
- * cell means "nothing outstanding" as zero under both: `OPFSWriteAheadVFS`
- * returns one cell whose column NAME is the remaining page count, while under
- * `OPFSCoopSyncVFS` SQLite answers its own pragma with `busy, log, checkpointed`
- * — busy 0 in rollback-journal mode, where there is no WAL to drain at all.
- *
  * An unrecognised shape is NOT drained: the caller is about to copy the main
  * file alone, and a loud refusal beats a backup that quietly omits writes.
  */
-const checkpointDrained = (result: unknown): boolean => {
-  const rows = (result as {rows?: {_array?: unknown[]}} | undefined)?.rows?._array
-  const row = Array.isArray(rows) ? rows[0] : undefined
-  if (!row || typeof row !== 'object') return false
-  const [value] = Object.values(row as Record<string, unknown>)
-  return Number(value) === 0
-}
+const checkpointDrained = (result: unknown): boolean => checkpointResultPages(result) === 0
 
 /**
  * Run `callback` with NO other writer able to touch the database, having first
@@ -851,12 +883,11 @@ const withCheckpointedDbLock = async <T,>(
    *  reload" is wrong for the cause it actually hits — a destination too slow
    *  to finish inside the window a background copy may hold the database. */
   timeoutMessage: string = DEFAULT_LOCK_TIMEOUT_MESSAGE,
+  deadlineMs: number = EXPORT_LOCK_TIMEOUT_MS,
+  /** Ends the wait for the lock, the checkpoint and the callback alike. */
+  stop?: AbortSignal,
 ): Promise<T> => {
-  const maybeDb = repo.db as unknown as Partial<PowerSyncWriteLockDb>
-  if (typeof maybeDb.writeLock !== 'function') {
-    throw new Error('PowerSync database does not expose writeLock; cannot safely snapshot live SQLite DB.')
-  }
-  const db = maybeDb as PowerSyncWriteLockDb
+  const {db} = repo
   // The deadline wraps the WHOLE lock, not the checkpoint inside it. A deadline
   // on the statement alone cannot surface: `writeLock`'s own `finally` awaits
   // `completeAccess` on the same connection, which queues behind the statement
@@ -891,18 +922,29 @@ const withCheckpointedDbLock = async <T,>(
     // deadline, and the copy writes to the caller's chosen destination.
     if (signal.aborted) throw new Error('Export abandoned before the copy began.')
     return callback(signal)
-  }), EXPORT_LOCK_TIMEOUT_MS, timeoutMessage)
+  }), deadlineMs, timeoutMessage, stop)
 }
 
 const pipeBlobToFileHandle = async (
   blob: Blob,
   fileHandle: FileSystemFileHandle,
   signal?: AbortSignal,
+  onChunk?: (chunk: Uint8Array) => void,
 ): Promise<void> => {
-  const writable = await fileHandle.createWritable({keepExistingData: false})
+  // Raced, so a destination that stops answering can't hold the database lock
+  // past an abort; a writable that opens after it is discarded.
+  const writable = await untilStopped(fileHandle.createWritable({keepExistingData: false}), signal, late => void late.abort().catch(() => {}))
+  const source = onChunk
+    ? blob.stream().pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, controller) => {
+        onChunk(chunk)
+        controller.enqueue(chunk)
+      },
+    }))
+    : blob.stream()
   // Through `pipeTo`, so an abort tears down the writable too — a copy that
   // merely stops being awaited keeps writing.
-  await blob.stream().pipeTo(writable, {signal})
+  await source.pipeTo(writable, {signal})
 }
 
 const removeEntryIfExists = async (
@@ -948,57 +990,26 @@ const readOpfsFileIfExists = async (
 }
 
 /**
- * Stream a STORED (uncompressed) zip of the given OPFS files into a new OPFS
- * temp file, returning its handle. Streamed (not `zipSync`) because the `.db`
- * can be gigabytes: each file is piped disk → zip → disk with backpressure, so
- * we never hold the whole archive in memory. On any failure the partial temp
- * file is removed before the error propagates.
+ * Stream a stored zip of the given OPFS files into a new OPFS temp file,
+ * returning its handle. Streamed because the `.db` can be gigabytes: each file
+ * is piped disk → zip → disk with backpressure, so the archive is never held in
+ * memory. On any failure the partial temp file is removed before the error
+ * propagates.
  *
  * Stored for CPU, NOT because compressing a SQLite file would be futile — it
  * compresses well. Deflate in JS runs at tens of MB/s and this path executes
  * when the database will not open, so a multi-gigabyte backup would block at
- * the moment the user most needs their bytes. `CompressionStream` is fast
- * enough but does not fit fflate's writer.
- *
- * Storing also makes the archive's 32-bit size fields bind on the TOTAL rather
- * than on the largest member (#867).
+ * the moment the user most needs their bytes.
  */
 const streamStoredZipToOpfs = async (
   root: FileSystemDirectoryHandle,
-  entries: Array<{ name: string; file: File }>,
+  entries: readonly ZipSource[],
   tempName: string,
 ): Promise<FileSystemFileHandle> => {
   const tempHandle = await root.getFileHandle(tempName, { create: true })
   const writable = await tempHandle.createWritable({ keepExistingData: false })
-
-  let writeChain: Promise<void> = Promise.resolve()
-  let zipError: unknown = null
-  const zip = new Zip((err, chunk) => {
-    if (err) {
-      zipError = err
-      return
-    }
-    writeChain = writeChain.then(() => writable.write(chunk))
-  })
-
   try {
-    for (const { name, file } of entries) {
-      const passthrough = new ZipPassThrough(name)
-      zip.add(passthrough)
-      const reader = file.stream().getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        passthrough.push(value, false)
-        // Backpressure: wait for queued writes so memory stays ~one chunk.
-        await writeChain
-        if (zipError) throw zipError
-      }
-      passthrough.push(new Uint8Array(0), true)
-    }
-    zip.end()
-    await writeChain
-    if (zipError) throw zipError
+    await writeStoredZip(entries, chunk => writable.write(chunk as unknown as FileSystemWriteChunkType))
     await writable.close()
   } catch (err) {
     await writable.abort?.().catch(() => {})
@@ -1006,59 +1017,6 @@ const streamStoredZipToOpfs = async (
     throw err
   }
   return tempHandle
-}
-
-const LOCAL_HEADER_SIZE = 30
-const ZIP_METHOD_STORED = 0
-const ZIP_METHOD_DEFLATE = 8
-
-/**
- * Copy one member's bytes out of the archive, by ADDRESS.
- *
- * Not by streaming search, which is what fflate's `Unzip` does and what made
- * this wrong: `streamStoredZipToOpfs` writes through fflate's streaming `Zip`,
- * which sets the data-descriptor flag and leaves the local header sizes at
- * zero, so a reader that cannot see the directory has to scan the payload for
- * the next zip signature — and a database whose own bytes contain `PK\x07\x08`
- * ends there. The central directory records where every member starts and how
- * long it is, so slicing the range is both correct and cheaper: for a stored
- * member the copy is a Blob view, with no parsing in the middle at all.
- */
-const readZipMember = async (archive: Blob, entry: ZipDirectoryEntry): Promise<ReadableStream<Uint8Array>> => {
-  // The local header repeats the name and carries its OWN extra field, which
-  // the directory's copy does not have to match — so the data offset can only
-  // be computed from this header.
-  const header = new DataView(
-    await archive.slice(entry.localHeaderOffset, entry.localHeaderOffset + LOCAL_HEADER_SIZE).arrayBuffer(),
-  )
-  if (header.byteLength < LOCAL_HEADER_SIZE || header.getUint32(0, true) !== LOCAL_FILE_SIGNATURE) {
-    throw new Error(
-      `The selected archive is damaged — the record for "${entry.name}" is missing. ` +
-      'Re-download the backup, or extract it and select the files inside.',
-    )
-  }
-  const dataAt = entry.localHeaderOffset + LOCAL_HEADER_SIZE
-    + header.getUint16(26, true) + header.getUint16(28, true)
-  const stored = archive.slice(dataAt, dataAt + entry.storedSize)
-  if (stored.size !== entry.storedSize) {
-    throw new Error(
-      `The selected archive is damaged — "${entry.name}" runs past the end of it. ` +
-      'Re-download the backup, or extract it and select the files inside.',
-    )
-  }
-
-  if (entry.method === ZIP_METHOD_STORED) return stored.stream()
-  if (entry.method !== ZIP_METHOD_DEFLATE) {
-    throw new Error(
-      `"${entry.name}" is compressed in a way this app cannot read. ` +
-      'Extract the archive and select the files inside instead.',
-    )
-  }
-  // Raw deflate — only ever from an archive that has been through an
-  // unzip/rezip round trip, since this app writes stored members. Piped, not
-  // buffered: a `Response(...).blob()` here would materialise a whole
-  // multi-gigabyte database in the renderer.
-  return stored.stream().pipeThrough(new DecompressionStream('deflate-raw'))
 }
 
 /**
@@ -1090,169 +1048,6 @@ const readStreamPrefix = async (
     at += chunk.length
   }
   return head.subarray(0, byteCount)
-}
-
-/** The 4-byte little-endian signatures the zip directory records carry. */
-const EOCD_SIGNATURE = 0x06054b50
-const CENTRAL_FILE_SIGNATURE = 0x02014b50
-const LOCAL_FILE_SIGNATURE = 0x04034b50
-const ZIP64_EOCD_LOCATOR_SIGNATURE = 0x07064b50
-const EOCD_SIZE = 22
-const CENTRAL_FILE_HEADER_SIZE = 46
-/** Both 32-bit fields use an all-ones sentinel to mean "see the ZIP64 record". */
-const ZIP64_SENTINEL_32 = 0xffffffff
-
-interface ZipDirectoryEntry {
-  name: string
-  /** Authoritative length. The LOCAL header carries zero for a streamed entry. */
-  size: number
-  crc: number
-  /** 0 = stored, 8 = deflate. Everything this app writes is stored. */
-  method: number
-  storedSize: number
-  localHeaderOffset: number
-}
-
-/**
- * The archive's central directory: one authoritative record per member.
- *
- * This is not belt-and-braces over the streaming reader — it is the only
- * trustworthy account of what the archive holds. `streamStoredZipToOpfs` writes
- * through fflate's streaming `Zip`, which always sets the data-descriptor flag
- * and leaves the sizes in each LOCAL header as zero, so `Unzip` cannot know
- * where a member ends and scans the payload for the next zip signature instead.
- * A `.db` whose own bytes happen to contain `PK\x07\x08` therefore ends early,
- * and every later frame of a sidecar is dropped — silently, because a short
- * `.db` still carries the SQLite magic and a short log reads as end-of-log. On
- * a multi-GB database that sequence is more likely to occur than not.
- *
- * Finding the record also proves the tail is present, which is what rules out a
- * truncated download.
- */
-const zipCentralDirectory = async (archive: Blob): Promise<ZipDirectoryEntry[]> => {
-  // Past 4 GiB the directory's 32-bit offsets cannot address the archive, and
-  // fflate's writer wraps them modulo 2^32 rather than emitting ZIP64 — so an
-  // archive this size is malformed at the source, not damaged in transit, and
-  // no validation below could tell the difference. Measured: a 4 GiB+ archive
-  // records its directory at offset 1076.
-  if (archive.size > ZIP64_SENTINEL_32) {
-    throw new Error(
-      'This backup is larger than 4 GB, which the archive format used to write it cannot ' +
-      'describe, so it cannot be restored. Extract it and select the files inside instead.',
-    )
-  }
-
-  // 22 bytes plus a trailing comment we never write and the format caps at 64K.
-  const tailBytes = Math.min(archive.size, EOCD_SIZE + 0xffff)
-  const tailStart = archive.size - tailBytes
-  const tail = new DataView(await archive.slice(tailStart).arrayBuffer())
-
-  for (let at = tail.byteLength - EOCD_SIZE; at >= 0; at--) {
-    if (tail.getUint32(at, true) !== EOCD_SIGNATURE) continue
-    // Validate the candidate rather than trusting the first signature found:
-    // these bytes can also occur inside member data, or after the record in an
-    // archive comment — and the scan runs backwards, so a decoy is seen first.
-    // A real record ends exactly at EOF and points at a directory that ends
-    // exactly where it begins. The two clauses are independent and either alone
-    // catches an accidental decoy; both are kept because a CRAFTED one can
-    // satisfy either by itself, and neither is individually pinned by a test.
-    if (at + EOCD_SIZE + tail.getUint16(at + 20, true) !== tail.byteLength) continue
-    const count = tail.getUint16(at + 10, true)
-    const size = tail.getUint32(at + 12, true)
-    const offset = tail.getUint32(at + 16, true)
-    if (offset + size !== tailStart + at) continue
-
-    // ZIP64 escapes: reading them is worth doing only once an archive that
-    // needs one can exist. Ours cannot — fflate writes no ZIP64 — so refuse.
-    const zip64 = count === 0xffff || size === ZIP64_SENTINEL_32 || offset === ZIP64_SENTINEL_32
-      || (at >= 20 && tail.getUint32(at - 20, true) === ZIP64_EOCD_LOCATOR_SIGNATURE)
-    if (zip64) {
-      throw new Error(
-        'This archive uses the ZIP64 format, which this app cannot verify. ' +
-        'Extract it and select the files inside instead.',
-      )
-    }
-    return parseCentralDirectory(new DataView(await archive.slice(offset, offset + size).arrayBuffer()), count)
-  }
-  throw new Error(
-    'The selected archive is truncated — its file directory is missing. ' +
-    'Re-download the backup, or extract it and select the files inside.',
-  )
-}
-
-/**
- * Every record in the directory, read until the directory is CONSUMED rather
- * than until the declared count is reached, and only then reconciled with it.
- *
- * Trusting the count is a silent-subset hazard in a 16-bit field: corrupt a 2
- * down to a 1 and the loop stops after the `.db`, the trailing sidecar's record
- * is never seen, and the import restores a convincing database missing every
- * frame the log still held — with the offset validation above still satisfied,
- * because the directory's position and length did not change.
- */
-const parseCentralDirectory = (directory: DataView, count: number): ZipDirectoryEntry[] => {
-  const entries: ZipDirectoryEntry[] = []
-  const names = new TextDecoder()
-  let at = 0
-  while (at < directory.byteLength) {
-    if (at + CENTRAL_FILE_HEADER_SIZE > directory.byteLength
-      || directory.getUint32(at, true) !== CENTRAL_FILE_SIGNATURE) {
-      throw new Error('The selected archive\'s file directory is damaged — re-download the backup.')
-    }
-    const nameLength = directory.getUint16(at + 28, true)
-    const size = directory.getUint32(at + 24, true)
-    if (size === ZIP64_SENTINEL_32) {
-      throw new Error(
-        'This archive uses the ZIP64 format, which this app cannot verify. ' +
-        'Extract it and select the files inside instead.',
-      )
-    }
-    const localHeaderOffset = directory.getUint32(at + 42, true)
-    if (localHeaderOffset === ZIP64_SENTINEL_32) {
-      throw new Error(
-        'This archive uses the ZIP64 format, which this app cannot verify. ' +
-        'Extract it and select the files inside instead.',
-      )
-    }
-    entries.push({
-      name: names.decode(new Uint8Array(directory.buffer, directory.byteOffset + at + CENTRAL_FILE_HEADER_SIZE, nameLength)),
-      size,
-      crc: directory.getUint32(at + 16, true),
-      method: directory.getUint16(at + 10, true),
-      storedSize: directory.getUint32(at + 20, true),
-      localHeaderOffset,
-    })
-    at += CENTRAL_FILE_HEADER_SIZE + nameLength
-      + directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true)
-  }
-  if (entries.length !== count) {
-    throw new Error(
-      `The selected archive is damaged — its directory says ${count} file(s) but holds ` +
-      `${entries.length}. Re-download the backup, or extract it and select the files inside.`,
-    )
-  }
-  return entries
-}
-
-/**
- * CRC-32 (IEEE), streamed. fflate exports no checksum helper, and the archive's
- * directory records one per member — the only content check available on any
- * restore route, so it is worth the table.
- */
-const CRC32_TABLE = (() => {
-  const table = new Int32Array(256)
-  for (let i = 0; i < 256; i++) {
-    let value = i
-    for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1
-    table[i] = value
-  }
-  return table
-})()
-
-const crc32 = (bytes: Uint8Array, seed: number): number => {
-  let crc = seed
-  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC32_TABLE[(crc ^ bytes[i]) & 0xff]
-  return crc
 }
 
 const tempOpfsFilename = (dbFilename: string, purpose: string): string =>

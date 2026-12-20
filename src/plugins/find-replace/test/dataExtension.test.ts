@@ -17,12 +17,14 @@ import {
   FIND_REPLACE_SEARCH_CONTENT_QUERY,
   findReplaceDataExtension,
 } from '../dataExtension.ts'
+import { buildContentSearchMatch } from '../search.ts'
 import type {
   ApplyContentReplaceResult,
   ContentSearchResult,
 } from '../types.ts'
 
 const WS = 'ws-1'
+const insensitive = {matchCase: false, wholeWord: false}
 const OTHER_WS = 'ws-2'
 
 interface Harness {
@@ -67,7 +69,10 @@ const create = async (args: {
       orderKey: `key-${args.id}`,
       content: args.content ?? '',
     })
-  }, {scope: ChangeScope.BlockDefault})
+  }, {
+    scope: ChangeScope.BlockDefault,
+    ...(args.workspaceId !== undefined && args.workspaceId !== WS ? {allowUnloadedWorkspace: true} : {}),
+  })
 }
 
 const load = (id: string): Promise<BlockData | null> =>
@@ -183,6 +188,32 @@ describe('findReplaceDataExtension', () => {
         {id: 'b', count: 2},
         {id: 'a', count: 3},
       ])
+  })
+
+  it('offers every block the case-insensitive matcher matches, whatever the query script', async () => {
+    const contents: Record<string, string> = {
+      'acute-lower': 'élan',
+      'acute-upper': 'ÉCLAIR',
+      cyrillic: 'Привет, МИР',
+      sharp: 'STRAẞE',
+      sigma: 'ΟΔΟΣ οδος',
+      kelvin: '300 \u212A',
+      'long-s': 'mi\u017Fs',
+      brackets: 'É]x [é*?] é[b]',
+      cherokee: '\uAB70',
+      cjk: '日本語',
+    }
+    for (const [id, content] of Object.entries(contents)) await create({id, content})
+    const expected = (query: string) => Object.entries(contents)
+      .filter(([id, content]) => buildContentSearchMatch(id, content, query, insensitive) !== null)
+      .map(([id]) => id)
+      .sort()
+
+    for (const query of ['É', 'é', 'привет', 'мир', 'ß', 'ς', 'k', 'miss', 'é]', '[É*?]', 'É[B]', '\u13A0', '日本']) {
+      const found = (await search({query})).matches.map(match => match.blockId).sort()
+      expect(expected(query), `oracle finds something for ${query}`).not.toEqual([])
+      expect(found, query).toEqual(expected(query))
+    }
   })
 
   it('reports when search results are capped', async () => {
@@ -450,14 +481,7 @@ describe('findReplaceDataExtension', () => {
     })
   })
 
-  // #443 group 3. Both of these replacements produce content whose derived
-  // `reference_target_id` is NON-NULL, which is why the guard used to pass
-  // them: it resolved `deriveReferenceColumns` for the proposed text and asked
-  // a decode that trusted the column. So a replace could re-point a ref
-  // property at a block the user never named, or turn its value row into a
-  // field row and drop the key — with "replace succeeded" reported either way.
-  // Now the decode is a pure form check on the content and both are skips.
-  describe('#404 item 5 — ref-typed value guard is a form check on the proposed text', () => {
+  describe('ref-typed value guard resolves the proposed text', () => {
     const REF_DEF = '66666666-6666-4666-8666-666666666666'
     const TARGET = '77777777-7777-4777-8777-777777777777'
     const relatedSchema = defineProperty<string>('related', {
@@ -466,10 +490,6 @@ describe('findReplaceDataExtension', () => {
       changeScope: ChangeScope.BlockDefault,
     })
 
-    /** Flipped workspace, one ref-typed property on `owner` holding `TARGET`,
-     *  plus a page claiming the alias `Mary` so a `[[Mary]]` replacement
-     *  genuinely RESOLVES — without a claimant the old guard would have
-     *  refused for the wrong reason and proved nothing. */
     const seedRefProperty = (): Promise<{valueId: string}> =>
       seedFlippedWorkspaceWithProperty({
         fieldId: REF_DEF,
@@ -478,7 +498,7 @@ describe('findReplaceDataExtension', () => {
         alsoCreate: [{id: 'mary-page', content: 'Mary', properties: {alias: ['Mary']}}],
       })
 
-    it('skips a replacement that turns the ref into a resolvable wikilink', async () => {
+    it('accepts a replacement that turns the ref into a resolvable wikilink', async () => {
       const {valueId} = await seedRefProperty()
       const original = `((${TARGET}))`
 
@@ -493,11 +513,10 @@ describe('findReplaceDataExtension', () => {
         },
       )
 
-      expect(result.skippedUnparseableProperty).toBe(1)
-      expect(result.unparseableProperties).toEqual([relatedSchema.name])
-      // The ref the user actually set is untouched in both row and cell.
-      expect((await load(valueId))?.content).toBe(original)
-      expect((await load('owner'))?.properties[relatedSchema.name]).toBe(TARGET)
+      expect(result.skippedUnparseableProperty).toBe(0)
+      expect(result.unparseableProperties).toEqual([])
+      expect((await load(valueId))?.content).toBe('[[Mary]]')
+      expect((await load('owner'))?.properties[relatedSchema.name]).toBe('mary-page')
     })
 
     // km-h1hy: a multi-valued property's value children are its MEMBERS, and
@@ -578,6 +597,124 @@ describe('findReplaceDataExtension', () => {
       expect(result.updatedBlocks).toBe(1)
       expect((await load(valueId))?.content).toBe(`((${other}))`)
       expect((await load('owner'))?.properties[relatedSchema.name]).toBe(other)
+    })
+  })
+
+  /** `enum` joined the verbatim-storing family in #1080, and brought a
+   *  destroyer the other two do not have. Its reader unwraps the JSON
+   *  spelling, which value children were written with before that change and
+   *  which therefore stays reserved — so text carrying none of the shapes
+   *  above can still land the owner on a DIFFERENT declared option than the
+   *  text names. Not the key vanishing, a wrong value, which no later read
+   *  can tell from a correct one. */
+  describe('#1080 — enum value guard, where the text is not simply the value', () => {
+    const ENUM_DEF = '77777777-7777-4777-8777-777777777777'
+    // The pathological option set this needs: one option is the quoted
+    // spelling of the other, so `"open"` is BOTH a legal value and the old
+    // spelling of a different legal value.
+    const statusSchema = defineProperty<string>('status', {
+      codec: codecs.enum(['open', '"open"']),
+      defaultValue: 'open',
+      changeScope: ChangeScope.BlockDefault,
+    })
+
+    const seedStatus = (value: string): Promise<{valueId: string}> =>
+      seedFlippedWorkspaceWithProperty({fieldId: ENUM_DEF, schema: statusSchema, value})
+
+    it('skips a replacement whose result the reader would unwrap to another option', async () => {
+      // Stored ESCAPED, because the encoder knows the plain spelling of this
+      // option would be read as the other one.
+      const {valueId} = await seedStatus('"open"')
+      const stored = (await load(valueId))?.content
+      expect(stored).not.toBe('"open"')
+
+      const result = await env.repo.run<ApplyContentReplaceResult>(
+        FIND_REPLACE_APPLY_CONTENT_REPLACE_MUTATOR,
+        {
+          workspaceId: WS,
+          find: stored!,
+          replace: '"open"',
+          options: {matchCase: false, wholeWord: false},
+          items: [{blockId: valueId, originalContent: stored!}],
+        },
+      )
+
+      // Decoding alone never refuses this — `"open"` reads as the option
+      // `open`, which is perfectly valid. Only the escape question catches it.
+      expect(result.skippedUnparseableProperty).toBe(1)
+      expect(result.unparseableProperties).toEqual([statusSchema.name])
+      expect((await load(valueId))?.content).toBe(stored)
+      expect((await load('owner'))?.properties[statusSchema.name]).toBe('"open"')
+    })
+
+    it('allows a safe edit inside a row still in the LEGACY JSON spelling', async () => {
+      // The common case until those rows drift, and the one an
+      // escape-shaped rule gets wrong: a value child written before #1080
+      // holds `"open"`, and replacing open with done leaves `"done"` — which
+      // reads as the option `done` and is exactly right. The text `"done"` is
+      // not itself an option, so there is no second reading to be wrong about.
+      const plainSchema = defineProperty<string>('legacy', {
+        codec: codecs.enum(['open', 'done']),
+        defaultValue: 'open',
+        changeScope: ChangeScope.BlockDefault,
+      })
+      const {valueId} = await seedFlippedWorkspaceWithProperty({
+        fieldId: ENUM_DEF, schema: plainSchema, value: 'open',
+      })
+      // Put the row back into the spelling it would have had before the
+      // change. RAW, so no processor reprojects the owner from it on the way
+      // in — which is also the shape a row synced from an older client has.
+      await env.h.db.execute('UPDATE blocks SET content = ? WHERE id = ?',
+        ['"open"', valueId])
+      expect((await load(valueId))?.content).toBe('"open"')
+
+      const result = await env.repo.run<ApplyContentReplaceResult>(
+        FIND_REPLACE_APPLY_CONTENT_REPLACE_MUTATOR,
+        {
+          workspaceId: WS,
+          find: 'open',
+          replace: 'done',
+          options: {matchCase: false, wholeWord: false},
+          items: [{blockId: valueId, originalContent: '"open"'}],
+        },
+      )
+
+      expect(result.skippedUnparseableProperty).toBe(0)
+      expect(result.updatedBlocks).toBe(1)
+      expect((await load(valueId))?.content).toBe('"done"')
+      expect((await load('owner'))?.properties[plainSchema.name]).toBe('done')
+    })
+
+    it('allows an ordinary replacement between two plainly spelled options', async () => {
+      // The common case has to keep working, or the clause above is a bulk
+      // edit that has silently stopped touching Choice rows. An ORDINARY
+      // option set, because the one above has no pair of options that are
+      // plain spellings of each other.
+      const plainSchema = defineProperty<string>('state', {
+        codec: codecs.enum(['open', 'done']),
+        defaultValue: 'open',
+        changeScope: ChangeScope.BlockDefault,
+      })
+      const {valueId} = await seedFlippedWorkspaceWithProperty({
+        fieldId: ENUM_DEF, schema: plainSchema, value: 'open',
+      })
+      expect((await load(valueId))?.content).toBe('open')
+
+      const result = await env.repo.run<ApplyContentReplaceResult>(
+        FIND_REPLACE_APPLY_CONTENT_REPLACE_MUTATOR,
+        {
+          workspaceId: WS,
+          find: 'open',
+          replace: 'done',
+          options: {matchCase: false, wholeWord: false},
+          items: [{blockId: valueId, originalContent: 'open'}],
+        },
+      )
+
+      expect(result.skippedUnparseableProperty).toBe(0)
+      expect(result.updatedBlocks).toBe(1)
+      expect((await load(valueId))?.content).toBe('done')
+      expect((await load('owner'))?.properties[plainSchema.name]).toBe('done')
     })
   })
 

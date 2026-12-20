@@ -4,6 +4,9 @@ export type PluginInvalidationMap = ReadonlyMap<string, PluginInvalidationKeys>
 export interface ChangeSnapshotSide {
   id?: string
   parentId: string | null
+  createdAt?: number
+  updatedAt?: number
+  userUpdatedAt?: number
   orderKey?: string
   workspaceId: string
   deleted?: boolean
@@ -107,22 +110,47 @@ export const pluginInvalidationSize = (
 // dependency key. Plugin queries declare `{kind:'plugin', channel, key}`
 // deps against these (e.g. backlinks depends on
 // TYPED_BLOCKS_STRUCTURE_CHANNEL + typedBlocksStructureKey). The kernel's
-// own emit rules live in `internals/kernelInvalidation.ts`.
+// own emit rules live in `internals/kernelInvalidation.ts` and
+// `internals/paneInteractionInvalidation.ts`.
 
 export const TYPED_BLOCKS_LIVE_CHANNEL = 'typedBlocks.live'
+export const TYPED_BLOCKS_TIMESTAMP_CHANNEL = 'typedBlocks.timestamp'
 export const TYPED_BLOCKS_TYPE_CHANNEL = 'typedBlocks.type'
 export const TYPED_BLOCKS_PROPERTY_CHANNEL = 'typedBlocks.property'
 export const TYPED_BLOCKS_REFERENCE_CHANNEL = 'typedBlocks.reference'
 export const TYPED_BLOCKS_REFERENCE_FIELD_CHANNEL = 'typedBlocks.referenceField'
+export const TYPED_BLOCKS_MOVES_CHANNEL = 'typedBlocks.moves'
+export const TYPED_BLOCKS_PROPERTY_ROWS_CHANNEL = 'typedBlocks.propertyRows'
 export const TYPED_BLOCKS_STRUCTURE_CHANNEL = 'typedBlocks.structure'
 export const TYPED_BLOCKS_REFS_OF_CHANNEL = 'typedBlocks.refsOf'
 export const TYPED_BLOCKS_LABEL_CHANNEL = 'typedBlocks.label'
 export const KERNEL_ALIASES_CHANNEL = 'kernel.aliases'
 export const KERNEL_CONTENT_CHANNEL = 'kernel.content'
+/** Keyed by block id: the row changed in anything but its pane-interaction
+ *  properties (`isPaneInteractionOnlyChange`). */
+export const KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL = 'kernel.rowBeyondPaneInteraction'
+/** Fired by the Repo, not by a rule, when the active property registry
+ *  changes which field ids it recognizes as definitions — the state a
+ *  visible-children query binds through `RecognitionParams`. It is the
+ *  registry's answer, which moves after the write that caused it, so no
+ *  snapshot rule can see it. One key: there is one active registry. */
+export const KERNEL_FIELD_RECOGNITION_CHANNEL = 'kernel.fieldRecognition'
+export const KERNEL_FIELD_RECOGNITION_KEY = 'active-registry'
+/** Same channel, the outline-skip half: fired when the active registry changes
+ *  which definitions the outline's default view skips — what that child
+ *  view binds. */
+export const KERNEL_FIELD_OUTLINE_SKIP_KEY = 'active-registry-outline-skips'
+
+/** Query inputs supplied by the active or retained registry, outside row-change notifications. */
+export const QUERY_SCHEMA_CHANNEL = 'kernel.querySchema'
+export const QUERY_VIRTUAL_FIELDS_KEY = 'virtual-fields'
+export const QUERY_PROPERTY_SCHEMAS_KEY = 'properties'
 
 const SEP = '\u0000'
 
 export const typedBlocksLiveKey = (workspaceId: string): string => workspaceId
+export const typedBlocksTimestampKey = (workspaceId: string, field: 'created' | 'updated'): string =>
+  `${workspaceId}${SEP}${field}`
 export const typedBlocksTypeKey = (workspaceId: string, type: string): string =>
   `${workspaceId}${SEP}${type}`
 export const typedBlocksPropertyKey = (workspaceId: string, name: string): string =>

@@ -1,0 +1,90 @@
+// @vitest-environment node
+import {describe, expect, it} from 'vitest'
+import {byPlacement, fitColumn, placeCards, type MarginCard} from './placement'
+
+const cards = (...pairs: Array<[anchor: number, height: number]>) => pairs.map(([anchor, height]) => ({anchor, height}))
+
+describe('placeCards', () => {
+  it('puts each card at its anchor while they do not overlap', () => {
+    expect(placeCards(cards([0, 40], [100, 40], [300, 40]), 8)).toEqual([0, 100, 300])
+  })
+
+  it('pushes a card that would overlap the one above below it', () => {
+    expect(placeCards(cards([0, 80], [20, 40], [30, 40]), 8)).toEqual([0, 88, 136])
+  })
+
+  it('places nothing for no cards', () => {
+    expect(placeCards([], 8)).toEqual([])
+  })
+})
+
+describe('fitColumn', () => {
+  const bounds = {
+    text: {min: 480, max: 768},
+    column: {min: 240, max: 520},
+    edge: 16,
+  }
+  const fit = (pane: number, share?: number) => fitColumn({pane, share, ...bounds})
+
+  it('leaves the text centred when the side beside it holds the widest column', () => {
+    expect(fit(2000)).toEqual({width: 520, clearance: 0, left: 1400})
+  })
+
+  it('moves the text left, unchanged in width, by only what the column still needs', () => {
+    expect(fit(1700)).toEqual({width: 520, clearance: 172, left: 1164})
+  })
+
+  it('narrows the text rather than dropping the column in a pane split in two', () => {
+    expect(fit(1000)).toEqual({width: 333, clearance: 365, left: 651})
+  })
+
+  it('takes a set share of the pane over the automatic width, past the automatic maximum', () => {
+    expect(fit(2000, 0.35)).toEqual({width: 700, clearance: 232, left: 1284})
+  })
+
+  it('gives back the width a share was taken from', () => {
+    // 611 / 1500 stores as 0.4073, a hair under the ratio.
+    expect(fit(1500, 0.4073)?.width).toBe(611)
+  })
+
+  it('keeps a set share in a narrower pane, so the text narrows with the column', () => {
+    expect(fit(1200, 0.35)).toEqual({width: 420, clearance: 452, left: 764})
+  })
+
+  it('gives up set share before the text goes under its minimum', () => {
+    expect(fit(1000, 0.7)).toEqual({width: 488, clearance: 520, left: 496})
+  })
+
+  it('never goes under the column minimum, even when set narrower', () => {
+    expect(fit(2000, 0.05)).toEqual({width: 240, clearance: 0, left: 1400})
+  })
+
+  it('refuses a pane that holds the text minimum but not the column minimum beside it', () => {
+    expect(fit(752)).toEqual({width: 240, clearance: 272, left: 496})
+    expect(fit(751)).toBeNull()
+    expect(fit(751, 0.9)).toBeNull()
+  })
+
+  it('gives whole pixels, so the text never lands between them', () => {
+    expect(fit(1000.7)).toEqual({width: 333, clearance: 365, left: 651})
+  })
+})
+
+describe('byPlacement', () => {
+  const card = (name: string, row: number, anchor: number, order: number, trailing = false) =>
+    ({name, row, anchor, order, trailing})
+  const sorted = (...cards: Array<MarginCard & {name: string}>) => cards.sort(byPlacement).map(c => c.name)
+
+  it('orders a row by where each card sits, not its stored order', () => {
+    expect(sorted(card('a', 0, 200, 0), card('b', 0, 20, 1))).toEqual(['b', 'a'])
+  })
+
+  it('keeps rows in outline order, and a trailing card last in its row', () => {
+    expect(sorted(card('next row', 1, 0, 0), card('stub', 0, 0, 0, true), card('quote', 0, 300, 1)))
+      .toEqual(['quote', 'stub', 'next row'])
+  })
+
+  it('breaks a tie in place by stored order', () => {
+    expect(sorted(card('b', 0, 10, 1), card('a', 0, 10, 0))).toEqual(['a', 'b'])
+  })
+})

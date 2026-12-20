@@ -17,13 +17,18 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createBridgeClient, errorMessage, startBridgeInBackground } from '@knowledge-medium/agent-cli/client'
-import { agentRuntimeConfigDir, bridgeUrl as resolveBridgeUrl, isLocalBridgeUrl } from '@knowledge-medium/agent-cli/config'
-import { defaultStatePath, loadConfig, type DaemonConfig } from './config.js'
-import { createGraph } from './graph.js'
+import {
+  bridgeUrl as resolveBridgeUrl,
+  isLocalBridgeUrl,
+  loadContributorSelection,
+} from '@knowledge-medium/agent-cli/config'
+import { loadConfig, type DaemonConfig } from './config.js'
+import { instanceFiles, type InstanceFiles } from './instance.js'
+import { createGraph, createReplyWriter } from './graph.js'
 import { createStateStore } from './state.js'
 import { acquirePidfile, releasePidfile } from './pidfile.js'
 import { createEngine } from './engine.js'
-import { clearPushRegistration, createExemptionPool, startPushLoop } from './push.js'
+import { clearPushRegistration, startPushLoop } from './push.js'
 import { runClaude } from './runner.js'
 import { runCodex } from './codexRunner.js'
 import { createChannelDelivery } from './channelDelivery.js'
@@ -44,28 +49,31 @@ const parseArgs = (argv: string[]) => {
   return args
 }
 
-// Single-instance lock — see pidfile.ts for the takeover semantics.
-const pidfilePath = () => path.join(agentRuntimeConfigDir(), 'agent-dispatch.pid')
+/** Set once the config names this daemon's instance; until then it holds
+ *  no pidfile to release. */
+let files: InstanceFiles | null = null
 
 /** Generated --mcp-config for spawned claude runs: the dispatch km
  *  server, bound to the daemon's own profile, with watcher targets
- *  blocked from write-back by the dispatch-owned MCP write guard. */
-const writeMcpConfig = async (config: DaemonConfig): Promise<string> => {
-  const serverDef = buildMcpServerDef(config)
+ *  blocked from write-back by the dispatch-owned MCP write guard.
+ *  `alwaysLoad` puts its tools in the first prompt instead of behind
+ *  claude's tool search: every run uses them, so deferring them only
+ *  costs each run a lookup turn. */
+const writeMcpConfig = async (serverDef: ReturnType<typeof buildMcpServerDef>, configPath: string) => {
   const mcpConfig = {
     mcpServers: {
       [serverDef.name]: {
         command: serverDef.command,
         args: serverDef.args,
         env: serverDef.env,
+        alwaysLoad: true,
       },
     },
   }
 
-  const configPath = path.join(agentRuntimeConfigDir(), 'agent-dispatch-mcp.json')
   await fs.mkdir(path.dirname(configPath), {recursive: true})
   await fs.writeFile(configPath, `${JSON.stringify(mcpConfig, null, 2)}\n`)
-  return configPath
+  return {path: configPath, serverNames: Object.keys(mcpConfig.mcpServers)}
 }
 
 const main = async () => {
@@ -73,17 +81,30 @@ const main = async () => {
 
   // Config problems exit CLEAN (0) — see exit discipline above.
   let config: DaemonConfig
+  let contributorId: string | null | undefined
   try {
     config = await loadConfig(args.config)
     if (config.configuredWatcherCount === 0) {
       throw new Error('No watchers configured — nothing to do. Add watchers to the config file.')
+    }
+    if (config.watchers.length > 0) {
+      const selection = await loadContributorSelection(config.profile, config.workspaceId)
+      if (selection === undefined) {
+        throw new Error(
+          `No contributor selection saved for profile "${config.profile}" and workspace "${config.workspaceId}". `
+          + `Choose one with: kmagent --profile ${config.profile} contributor use <id|none> --workspace ${config.workspaceId}`,
+        )
+      }
+      contributorId = selection
     }
   } catch (error) {
     process.stderr.write(`config error: ${errorMessage(error)}\nFix the config, then launchctl kickstart (or rerun) the daemon.\n`)
     process.exit(0)
   }
 
-  await acquirePidfile({file: pidfilePath()})
+  files = instanceFiles(config.instance)
+  // Single-instance lock — see pidfile.ts for the takeover semantics.
+  await acquirePidfile({file: files.pidfile})
 
   // Say — up front and every start — what these runs bill to, so an
   // accidental usage-based-billing setup is visible, not silent.
@@ -128,18 +149,27 @@ const main = async () => {
   const nap = (ms: number) => sleep(ms)
   const napOrTick = (ms: number) => sleep(ms, {wakeOnTick: true})
 
-  const client = createBridgeClient({profile: config.profile, timeoutMs: 60_000})
+  const client = createBridgeClient({
+    profile: config.profile,
+    timeoutMs: 60_000,
+    workspaceId: config.workspaceId,
+    contributorId,
+  })
 
   if (config.watchers.length === 0) {
     log('no active watchers (all configured watchers are disabled) — clearing push registration and stopping')
     try {
-      await clearPushRegistration(client)
+      await clearPushRegistration(client, config.instance)
       log('push: watch-events registration cleared')
     } catch (error) {
       log(`push: could not clear watch-events registration (${errorMessage(error)})`)
     }
-    await releasePidfile({file: pidfilePath()})
+    await releasePidfile({file: files.pidfile})
     return
+  }
+  // Defence in depth: active watcher attribution was checked before startup.
+  if (contributorId === undefined) {
+    throw new Error('Active dispatch watchers require an explicit contributor selection.')
   }
 
   // Preflight: make the bridge exist, then wait for a paired tab. Never
@@ -148,13 +178,13 @@ const main = async () => {
   while (!stopping) {
     try {
       const whoami = await client.whoami()
-      log(`paired as user=${whoami.audience?.userId ?? '?'} workspace=${whoami.audience?.workspaceId ?? '?'} tab-connected=${whoami.connected}`)
+      log(`paired as user=${whoami.audience?.userId ?? '?'} acting-on-workspace=${config.workspaceId} focused-tab-workspace=${whoami.audience?.workspaceId ?? '?'} tab-connected=${whoami.connected}`)
       if (!whoami.connected) log('WARNING: no app tab connected — watchers idle until one appears')
       break
     } catch (error) {
       if (args.once) {
         process.stderr.write(`bridge/pairing not ready: ${errorMessage(error)}\n`)
-        await releasePidfile({file: pidfilePath()})
+        await releasePidfile({file: files.pidfile})
         process.exit(1)
       }
       if (!bridgeStartAttempted && !process.env.AGENT_RUNTIME_URL && isLocalBridgeUrl(resolveBridgeUrl())) {
@@ -174,9 +204,9 @@ const main = async () => {
     }
   }
 
-  const mcpConfigPath = await writeMcpConfig(config)
-  log(`mcp config: ${mcpConfigPath}`)
-  const mcpServerDef = buildMcpServerDef(config)
+  const mcpServerDef = buildMcpServerDef(config, contributorId)
+  const mcpConfig = await writeMcpConfig(mcpServerDef, files.mcpConfig)
+  log(`mcp config: ${mcpConfig.path}`)
 
   const channelSecret = config.watchers.some(watcher => watcher.delivery === 'channel')
     ? await loadOrCreateChannelSecret()
@@ -187,7 +217,8 @@ const main = async () => {
   const engine = createEngine({
     config,
     graph,
-    state: createStateStore(config.statePath ?? defaultStatePath()),
+    replies: createReplyWriter(client),
+    state: createStateStore(config.statePath ?? files.state),
     runTask: options => options.executor === 'codex'
       ? runCodex({
         codexBin: config.codexBin,
@@ -213,18 +244,13 @@ const main = async () => {
       secretHeader: CHANNEL_SECRET_HEADER,
       hint: `is the ambient session running? (claude --dangerously-load-development-channels server:km, ${CHANNEL_PORT_ENV}=${config.channelPort})`,
     }),
-    mcpConfigPath,
+    mcpConfig,
     log,
   })
 
   log(`watching: ${config.watchers.map(watcher => `${watcher.name}(${watcher.kind})`).join(', ')} every ${config.pollIntervalMs}ms (max ${config.runsPerHour} runs/hour)`)
 
-  // Exemptions are keyed by the EMITTING watcher — only that watcher's
-  // tick may skip its still-typing gate for these blocks. The pool is
-  // bounded and freshness-checked at drain (see createExemptionPool).
-  const exemptionPool = createExemptionPool()
-  const requestTick: Parameters<typeof startPushLoop>[0]['requestTick'] = exemptions => {
-    if (exemptions) exemptionPool.add(exemptions)
+  const requestTick = () => {
     tickRequested = true
     for (const waiter of [...tickWaiters]) waiter()
     tickWaiters.clear()
@@ -244,20 +270,18 @@ const main = async () => {
 
   while (!stopping) {
     tickRequested = false
-    // Drain the exemptions INTO this tick — ids arriving mid-tick stay
-    // pending and re-tick immediately via tickRequested.
-    await engine.tick({quietExemptByWatcher: exemptionPool.drain()})
+    await engine.tick()
     if (args.once) break
     await napOrTick(config.pollIntervalMs)
   }
 
   await engine.drain()
-  await releasePidfile({file: pidfilePath()})
+  await releasePidfile({file: files.pidfile})
   log('stopped')
 }
 
 main().catch(async error => {
   process.stderr.write(`${errorMessage(error)}\n`)
-  await releasePidfile({file: pidfilePath()})
+  if (files) await releasePidfile({file: files.pidfile})
   process.exit(1)
 })

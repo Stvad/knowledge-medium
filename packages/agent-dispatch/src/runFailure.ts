@@ -83,7 +83,7 @@ const RETRYABLE_SIGNALS: ReadonlyArray<{kind: Exclude<RunFailureKind, 'task'>, p
   },
   {
     kind: 'auth',
-    pattern: /authentication[_ ]error|invalid api key|unauthorized|oauth token (?:has )?expired|please run \/login|(?:not|must be) logged in|credentials? (?:have )?expired|refresh token/i,
+    pattern: /authentication[_ ]error|failed to authenticate|invalid api key|unauthorized|oauth token (?:has )?expired|please run \/login|run `?claude (?:auth )?login|(?:not|must be) logged in|credentials? (?:have )?expired|refresh token/i,
   },
   {
     kind: 'auth',

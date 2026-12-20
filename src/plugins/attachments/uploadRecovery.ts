@@ -53,15 +53,14 @@
  * decodes REMOTE bytes and mutates the queue (`requeue` / `delete`). It NEVER touches the
  * LOCAL byte store — a `failed` record's local bytes are the only copy + the self-heal
  * source and stay put (the eviction-exemption invariant); only an explicit user discard
- * releases them (content-refcount-gated, §8/§9/§16). It does NOT run the drain itself; the
- * app wiring ({@link import('./assetUpload.js').runUploadRecovery}) drains the requeued
- * records after this pass, inside one lane lock.
+ * releases them (content-refcount-gated, §8/§9/§16). The shared lane
+ * ({@link import('./mediaLanes.js').MediaLanes.recover}) drains the requeued records under the same lock.
  */
 
-import { decodeBytes } from '@/sync/byteTransform.js'
-import { verifyContentHash } from '@/sync/crypto/contentHash.js'
+import { verifyObjectBytes } from '@/sync/byteTransform.js'
 import { materializabilityToMode, type GetCek, type GetMaterializability } from '@/sync/transform.js'
 import type { BlobStore } from './blobStore.js'
+import { deriveObjectKey } from './storagePaths.js'
 import type { ByteUploadRecord, ByteUploadStore } from './uploadStore.js'
 
 export interface UploadRecoveryDeps {
@@ -72,10 +71,10 @@ export interface UploadRecoveryDeps {
   readonly getMaterializability: GetMaterializability
   /** The workspace key for the e2ee AEAD-open of a PRESENT object. */
   readonly getCek: GetCek
-  /** Is the QUEUED user still the active account? The probe / decode ride the active
-   *  session + resolve keys against the active user, so a mid-recovery account switch
-   *  must not verify/re-drive userA's record under userB. Defaults to always-active. */
-  readonly isActiveUser?: () => boolean
+  /** The workspace's K_id (§10), which keys an e2ee object's address. */
+  readonly getContentKeyHmac: (workspaceId: string) => Promise<CryptoKey | null>
+  /** Per-record write gate. See {@link import('./mediaLanes.js').MediaLaneDeps.canDrain}. Defaults to true. */
+  readonly canUpload?: () => boolean
   /** The active session's access token (the same getter the blob store PUTs with); null
    *  ⟹ no live Supabase session. Required to TRUST a probe: with no token the read rides
    *  the anon role and an RLS-denied download is 404-shaped (existence-hiding), so a 404
@@ -103,7 +102,8 @@ interface RecoverOneCtx {
   readonly blobStore: BlobStore
   readonly getMaterializability: GetMaterializability
   readonly getCek: GetCek
-  readonly isActiveUser: () => boolean
+  readonly getContentKeyHmac: (workspaceId: string) => Promise<CryptoKey | null>
+  readonly canUpload: () => boolean
   readonly getAccessToken: () => Promise<string | null>
 }
 
@@ -112,15 +112,22 @@ const recoverOne = async (
   rec: ByteUploadRecord,
   ctx: RecoverOneCtx,
 ): Promise<RecoverOutcome> => {
-  // (0) Bind to the active account (same gate as the drain): a probe/decode under the
-  //     wrong session could 403 or open with the wrong key.
-  if (!ctx.isActiveUser()) return 'deferred'
+  // (0) Check upload permission before probing the record.
+  if (!ctx.canUpload()) return 'deferred'
 
   // (1) Can we decode for this workspace right now? A PRESENT object needs the key to
   //     hash-verify, and the absent branch's re-drive can only encode-to-upload when
   //     materializable — so a locked / unpinned / signed-out workspace defers uniformly.
   const mode = materializabilityToMode(await ctx.getMaterializability(rec.workspaceId))
   if (mode === null) return 'deferred'
+
+  // (1a) The address, derived now — a record that failed before an in-place
+  //      conversion probes the keyed one. No K_id (or a malformed hash): defer.
+  //      Under a stale plaintext mode this probes the raw path, which is safe:
+  //      recovery never uploads (a requeue goes through the drain's live-mode
+  //      check), and a raw object it verifies is one the cleaner seals.
+  const objectKey = await deriveObjectKey(rec.contentHash, mode, () => ctx.getContentKeyHmac(rec.workspaceId))
+  if (!objectKey.ok) return 'deferred'
 
   // (1b) A live session is required to TRUST the probe. With no token the read rides the anon
   //      role, where an RLS-denied download is 404-shaped (Storage hides existence) — so a 404
@@ -138,7 +145,7 @@ const recoverOne = async (
   //     OWN authenticated read found the path free, not that we couldn't see it.
   let stored: Uint8Array<ArrayBuffer> | null
   try {
-    stored = await ctx.blobStore.probe(rec.workspaceId, rec.contentKey)
+    stored = await ctx.blobStore.probe(rec.workspaceId, objectKey.objectKey)
   } catch {
     return 'deferred'
   }
@@ -146,7 +153,7 @@ const recoverOne = async (
   // (2b) The probe rode the AMBIENT session; re-confirm the queued user is still active before
   //      acting on its result, so an account switch during the probe can't requeue/clear
   //      userA's record off a read that ran (and maybe 404'd on RLS) under userB.
-  if (!ctx.isActiveUser()) return 'deferred'
+  if (!ctx.canUpload()) return 'deferred'
 
   // (3a) ABSENT → the path is free. Re-drive via the drain (requeue failed→pending); the
   //      `requeue` CAS on `stagedAt` drops the write if a re-paste re-armed the record
@@ -158,16 +165,8 @@ const recoverOne = async (
 
   // (3b) PRESENT → decode + hash-verify against our own content hash (the §5.1 / §17
   //      check the drain's 409-verify runs — an existing object is untrusted).
-  let decoded: Uint8Array<ArrayBuffer>
-  try {
-    decoded = await decodeBytes(stored, mode, ctx.getCek, {
-      contentHash: rec.contentHash,
-      workspaceId: rec.workspaceId,
-    })
-  } catch {
-    return 'poisoned' // present but undecodable (corrupt / wrong envelope) — §17, stay failed
-  }
-  if (await verifyContentHash(decoded, rec.contentHash)) {
+  const verified = await verifyObjectBytes(stored, mode, ctx.getCek, rec)
+  if (verified.ok) {
     // Already materialized on another device — clear the record, DON'T re-upload. The
     // local bytes stay (now eviction-eligible like any replicated byte, §9 tradeoff).
     // `delete` intentionally skips the `stagedAt` CAS the requeue/markFailed writes use:
@@ -180,7 +179,7 @@ const recoverOne = async (
     await ctx.store.delete(userId, rec.assetBlockId)
     return 'cleared'
   }
-  return 'poisoned' // present but wrong content — poisoned path (§17), stay failed
+  return 'poisoned' // present but undecodable or wrong content — poisoned path (§17), stay failed
 }
 
 /** Probe + 3-way every `failed` record for `userId` (design §9/§17). Sequential — the
@@ -195,7 +194,8 @@ export const recoverFailedUploads = async (
     blobStore: deps.blobStore,
     getMaterializability: deps.getMaterializability,
     getCek: deps.getCek,
-    isActiveUser: deps.isActiveUser ?? (() => true),
+    getContentKeyHmac: deps.getContentKeyHmac,
+    canUpload: deps.canUpload ?? (() => true),
     getAccessToken: deps.getAccessToken ?? (async () => 'authed'),
   }
 

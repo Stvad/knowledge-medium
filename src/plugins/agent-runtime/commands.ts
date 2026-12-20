@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom'
 import type { Repo, WorkspaceRematerialization } from '@/data/repo'
 import type { Block } from '@/data/block'
+import { listRejectedUploads, retryRejectedUpload } from '@/data/rejectedUploads'
 import { ChangeScope, type BlockData, type BlockReference, type SubtreeRow } from '@/data/api'
 import { aliasesProp, blockTypeTypeIdProp, extensionDescriptionProp, extensionNameProp, getBlockTypes, seedKeyProp, topLevelBlockIdProp } from '@/data/properties.js'
 import { BLOCK_TYPE_TYPE, EXTENSION_TYPE, PAGE_TYPE } from '@/data/blockTypes'
@@ -21,13 +22,30 @@ import { searchBlocksAcrossSources } from '@/utils/linkTargetAutocomplete.js'
 import { formatRoamDate } from '@/utils/dailyPage.js'
 import { dailyNoteBlockId } from '@/plugins/daily-notes/dailyNotes.js'
 import { assertCanonicalBlockId } from '@/data/blockId.js'
-import { DATA_MODEL_GUIDE } from './dataModelGuide.ts'
+import { getLocalWorkspace } from '@/data/workspaces.js'
+import { dataModelGuide } from './dataModelGuide.ts'
 import { runHealthCommand } from './healthCommand.ts'
+import { resolveBlockRef, runViewCommand } from './agentViews/index.ts'
+import { boundSqlRows, limitedSelectSql, MAX_SQL_ROWS } from './agentViews/sqlRows.ts'
 import { watchEventsRegistry } from './watchEvents.ts'
+import { agentTxOptions, runAgentMutator } from './agentWrites.ts'
+import { resolveAgentDayProperties } from './dayPropertyInputs.ts'
+import { markDanglingReplyLinks, refuseDanglingBlockRefs } from './blockRefTargets.ts'
+import { getAssetResolver } from '@/plugins/attachments/assetResolver.js'
+import { captureMediaFromFiles } from '@/plugins/attachments/assetUpload.js'
+import { CHOOSE_CONTRIBUTOR_MESSAGE } from '@/plugins/contributors/processor.js'
+import { addMedia } from './addMedia.ts'
+import { readMedia } from './readMedia.ts'
+import { blockIdField, blockPositionField, resolveAgentTarget, resolveBlockId } from './targets.ts'
+import { buildCommentsView, runAddComment } from './commentsCommands.ts'
+import { THREAD_IDS_FOR_BLOCK_QUERY } from '@/plugins/annotations/queries.js'
+import { appendMarkdown, contentEcho, createPage, editBlock, parseAgentMarkdown, renderAppendView } from './writeCommands.ts'
+import { blockHistory, recentChanges } from './changeHistory.ts'
 import { keyAtEnd, keyBetween } from '@/data/orderKey.js'
 import { deleteSubtreeInTx } from '@/data/subtreeDelete.js'
 import { syncedWriteTarget } from '@/data/syncedTableWriteGuard.js'
-import { parseMarkdownToBlocks, type ParsedBlock } from '@/utils/markdownParser.js'
+import type { ParsedBlock } from '@/utils/markdownParser.js'
+import { createChild, deleteBlock, move, restoreBlock } from '@/data/mutators.js'
 import {
   actionsFacet,
   appEffectsFacet,
@@ -38,22 +56,48 @@ import { readRuntimeActions } from '@/extensions/runtimeActions.js'
 import { invokeAction } from '@/shortcuts/actionDispatch.js'
 import type { BaseShortcutDependencies } from '@/shortcuts/types.js'
 import { refreshAppRuntime } from '@/facets/runtimeEvents.js'
-import { dynamicExtensionsExtension } from '@/extensions/dynamicExtensions.js'
+import { dynamicExtensionsExtension, isExtensionContribution } from '@/extensions/dynamicExtensions.js'
 import { resolveAppRuntime } from '@/facets/resolveAppRuntime.js'
-import { applyToggle, isEnabled } from '@/facets/togglable.js'
+import { combineFacetContributions, type FacetContribution } from '@/facets/facet.js'
+import { applyToggle, isEnabled, type Overrides } from '@/facets/togglable.js'
 import { userExtensionToggle } from '@/extensions/extensionToggles.js'
 import {
   approveExtension,
   createCompileCache,
+  ExtensionTranspileError,
   hashExtensionSource,
+  lookupApproval,
   readApproval,
   revokeExtensionApproval,
 } from '@/extensions/compileExtensionModule.js'
 import { findExtensionBlock } from '@/extensions/extensionLookup.js'
+import { normalizeExtensionSource } from '@/extensions/normalizeExtensionSource.js'
+import {
+  definitionSeedsFacet,
+  queriesFacet,
+  sameTxProcessorsFacet,
+  projectedTypeDefinitionsFacet,
+  typeSeedsFacet,
+  valuePresetCoresFacet,
+} from '@/data/facets.js'
+import { resolveSeedsByName } from '@/data/propertyDefinitionRegistry.js'
+import {
+  buildTypeDefinitionRegistry,
+  harvestNestedPropertySeeds,
+} from '@/data/typeDefinitionRegistry.js'
+import type { AnyValuePresetCore } from '@/data/api'
+import { v4 as uuidv4 } from 'uuid'
 import { lintExtensionSource } from './extensionLint.ts'
+import {
+  findPresetIdentityConflicts,
+  presetIdentityRefusal,
+  type PresetIdentityConflict,
+  type PresetIdentityScan,
+  type PresetRegistryAfter,
+} from './presetIdentity.ts'
 import { auditExtensionData, writeWarnings, type GrainWarning } from './grainAudit.ts'
 import { auditPropertyRegistration, type PropertyRegistrationAudit } from './propertyRegistrationAudit.ts'
-import { getPluginPrefsBlock } from '@/data/stateBlocks.js'
+import { getPluginPrefsBlock, readPluginPref, userPageBlockId } from '@/data/stateBlocks.js'
 import {
   extensionsOverridesProp,
   extensionsPrefsType,
@@ -65,12 +109,17 @@ import {
   pingRuntime,
 } from './describeRuntime.ts'
 import type {KnownAgentCommand} from '@knowledge-medium/agent-cli/protocol'
+import {isReadOnlyAgentCommand} from '@knowledge-medium/agent-cli/protocol'
+import {assertContributor, createContributor, listContributors} from '@/plugins/contributors/profiles'
+import {contributorAttributionProcessor} from '@/plugins/contributors/processor'
+import {viewWorkspace} from './agentViews/shared'
 import {
   PROPERTY_CELL_BACKFILL_ID,
   takeLastPropertyCellBackfillRun,
 } from '@/data/internals/propertyCellBackfill'
 import {readIsChildBackedWorkspace} from '@/data/workspaceSchema'
 import type {
+  AgentMedia,
   AgentRuntimeBridgeOptions,
   AgentRuntimeContext,
   BlockPosition,
@@ -145,6 +194,14 @@ const getPosition = (value: unknown): BlockPosition | undefined => {
   return value
 }
 
+/** The verb's target block id as it acts on it (see `blockIdField`). */
+const commandBlockId = (
+  repo: Repo,
+  command: {blockId?: unknown; id?: unknown; exactIds?: unknown},
+  verb: string,
+): Promise<string> =>
+  blockIdField(repo, requireString(command.blockId ?? command.id, 'blockId'), verb, command.exactIds === true)
+
 const getMoveBlockPosition = (value: unknown): MoveBlockPosition => {
   if (!isRecord(value)) {
     throw new Error('position must be an object with kind first|last|before|after')
@@ -197,12 +254,13 @@ const assertSyncedTableWriteAllowed = (sql: string, allowSyncedWrite: boolean): 
       'repo.tx, so the write leaves tx_context.source = NULL (never uploads to the ' +
       'server or other clients) and skips the kernel derivations (block_types, ' +
       'reference normalization, property projection), desyncing derived state. Use ' +
-      'create-block / update-block / run-action (which go through repo.tx) for a normal ' +
+      'create-block / update-block (which go through repo.tx) for a normal ' +
       'write. For a deliberate surgical fix, pass --allow-synced-write on the CLI ' +
       '(or {allowSyncedWrite: true} on the command body) to override this check.',
   )
 }
 
+// Deliberate raw maintenance bypasses Repo processors, including contributor selection and attribution.
 const runSql = async (
   repo: Repo,
   sql: string,
@@ -223,27 +281,47 @@ const serializeVerificationError = (blockId: string, error: Error) => ({
   message: error.message,
 })
 
-// Dynamic extension contributions are tagged with `block:<id>...`
-// sources (see prefixContributionSource in dynamicExtensions.ts). We
-// match the prefix so we capture both the bare `block:<id>` form and
-// any nested `block:<id>/<inner-source>` from enables chains.
-const isExtensionContribution = (source: unknown, blockId: string): boolean => {
-  if (typeof source !== 'string') return false
-  const prefix = `block:${blockId}`
-  return source === prefix || source.startsWith(`${prefix}/`)
-}
-
-const verifyExtensionBlock = async (
+/** One extension's contributions, resolved on their own.
+ *
+ *  This EXECUTES the candidate's top-level module code and its extension
+ *  factory, which is the only way to see what it registers — so it runs behind
+ *  the two conditions install already licenses, and no others: the caller
+ *  asked (`--verify`), or this install makes the source live here, meaning the
+ *  block passes BOTH loader gates (approved on this device and enabled by
+ *  intent) and the install is about to re-pin it to this very source. A block
+ *  that fails either gate stores source that nothing executes (#67), and
+ *  evaluating it to inspect it would be the one thing those gates exist to
+ *  prevent. `installRuntimeExtension` owns that decision; everything here
+ *  assumes it has been made.
+ *
+ *  `liveOverrides` is the device's real enable-intent map, not an empty one:
+ *  the block itself is forced on (it is what we came to resolve), but a
+ *  boundary NESTED inside its tree — a `userToggle` the extension declares for
+ *  part of itself — must be evaluated exactly as the app will evaluate it.
+ *  Resolving those against an empty map prunes any that is off by default and
+ *  on by override, so the preset check would see none of the cores beneath it
+ *  and the app-wide rebuild would then register them unrefused.
+ *
+ *  `block` is the row the source WOULD produce: on an update the stored row
+ *  with its new content, on a first install a row that does not exist yet.
+ *  Only `id`, `content` and `workspaceId` are read here. */
+const resolveExtensionInIsolation = async (
   repo: Repo,
-  context: AgentRuntimeContext,
-  blockId: string,
-): Promise<ExtensionVerificationResult> => {
-  const block = await repo.load(blockId)
-  if (!block) {
-    throw new Error(`Extension block ${blockId} not found after install`)
-  }
-
+  block: BlockData,
+  liveOverrides: Overrides,
+): Promise<{
+  runtime: Awaited<ReturnType<typeof resolveAppRuntime>>
+  errors: ExtensionVerificationResult['errors']
+  /** Can this source be PINNED? False only when it did not transpile, in which
+   *  case `approveExtension` leaves the previous pin — and the code it already
+   *  runs — in place, so the install changes nothing about what is registered.
+   *  Anything that transpiled still pins and still takes effect at the next
+   *  reload, however it then failed. */
+  pinnable: boolean
+}> => {
   const errors: ExtensionVerificationResult['errors'] = []
+  let pinnable = true
+  const overrides = new Map([...liveOverrides, [block.id, true]])
   const singleBlockRepo = {
     query: {
       findExtensionBlocks: () => ({
@@ -263,7 +341,7 @@ const verifyExtensionBlock = async (
       repo: singleBlockRepo,
       workspaceId: block.workspaceId,
       safeMode: false,
-      overrides: new Map([[block.id, true]]),
+      overrides,
       // Verification compiles the brand-new LIVE source in isolation to
       // inspect its contributions before any device-local approval exists,
       // so it bypasses the approval gate (#67). This does NOT run the
@@ -273,20 +351,163 @@ const verifyExtensionBlock = async (
       // never shares the process-wide cache with the user-facing loader.
       cache: createCompileCache(),
       errorReporter: (reportedBlockId, error) => {
+        if (error instanceof ExtensionTranspileError) pinnable = false
         errors.push(serializeVerificationError(reportedBlockId, error))
       },
     }),
     {
-      overrides: new Map([[block.id, true]]),
+      overrides,
       context: {
         repo,
         workspaceId: repo.activeWorkspaceId,
-        safeMode: context.safeMode,
+        // NORMAL mode, even when the app is in safe mode. The dynamic loader
+        // above is already told `safeMode: false` so it compiles at all, and a
+        // function-valued extension reads `ctx.safeMode` itself: handing it the
+        // app's value lets it omit the very contribution this resolution exists
+        // to see, while leaving safe mode later registers it unrefused.
+        safeMode: false,
         generation: 'agent-runtime-install-verify',
       },
     },
   )
 
+  return {runtime: verificationRuntime, errors, pinnable}
+}
+
+/** The app's own contribution list for `facetId`, with this block's entries
+ *  REPLACED IN PLACE by the candidate's.
+ *
+ *  Both halves matter and neither is re-derived by the caller: the folds this
+ *  feeds sort by `precedence` and break ties by POSITION, so a candidate read
+ *  in isolation — or appended at the end — can name itself the winner over a
+ *  live contribution that would actually outrank it. Splicing at the first of
+ *  this block's entries is where a reload puts them back.
+ *
+ *  With no anchor — a first install, or a block contributing nothing to this
+ *  facet today — the candidate goes wherever this facet's resolution makes it
+ *  WIN a same-precedence tie: last for a last-wins fold, first for a
+ *  first-wins one. That is an APPROXIMATION of its place in
+ *  `findExtensionBlocks` order and a deliberate one, but the direction is not
+ *  arbitrary: winning means the scan reads the CANDIDATE's value as the
+ *  after-state, so the error it can make is a spurious refusal (with
+ *  `--allow-preset-change` to hand) and never a missed one. Placing it where
+ *  it loses would make the scan compare the incumbent against itself and let a
+ *  real re-typing through. Reconstructing the true position would mean
+ *  asserting that block order and resolver order agree, which nothing here can
+ *  pin — so `unanchored` must be set from how the CALLER resolves this facet,
+ *  not from what reads naturally. */
+const mergeCandidateInto = (
+  facetId: string,
+  context: AgentRuntimeContext,
+  resolution: Awaited<ReturnType<typeof resolveExtensionInIsolation>>,
+  blockId: string,
+  unanchored: 'wins-last' | 'wins-first',
+  onReplaced?: (contribution: FacetContribution<unknown>) => void,
+): FacetContribution<unknown>[] => {
+  const candidate = resolution.runtime.contributionsById(facetId)
+  const merged: FacetContribution<unknown>[] = []
+  let spliced = false
+  for (const contribution of context.runtime.contributionsById(facetId)) {
+    if (!isExtensionContribution(contribution.source, blockId)) {
+      merged.push(contribution)
+      continue
+    }
+    onReplaced?.(contribution)
+    if (!spliced) {
+      merged.push(...candidate)
+      spliced = true
+    }
+  }
+  if (!spliced) {
+    if (unanchored === 'wins-first') merged.unshift(...candidate)
+    else merged.push(...candidate)
+  }
+  return merged
+}
+
+/** The effective value-preset registry this install would produce, for the
+ *  preset ids it touches.
+ *
+ *  Every id is resolved from the MERGED contribution list (see
+ *  {@link mergeCandidateInto}) and folded by the facet, so the core recorded is
+ *  the one that would actually end up registered: an extension contributing two
+ *  cores under one id has a loser that never reaches `repo.valuePresetCores`
+ *  and must not raise a conflict that cannot happen.
+ *
+ *  The second half is the direction a scan of the candidate cannot see: ids
+ *  this block contributes TODAY that the new source drops. Nothing is declared
+ *  for them, and the id still changes codec — to the last contribution from any
+ *  other source, or to nothing at all. That is the same re-typing from
+ *  underneath, so it is put into the map explicitly. */
+const presetRegistryAfter = (
+  context: AgentRuntimeContext,
+  resolution: Awaited<ReturnType<typeof resolveExtensionInIsolation>>,
+  blockId: string,
+  workspaceId: string,
+): PresetRegistryAfter => {
+  // An unpinnable source changes nothing: the previous pin keeps running, so
+  // there is no after to diff. Every OTHER failure still pins and still takes
+  // effect, and the resolution ran the same code the reload will — so what it
+  // produced is what will be registered, absences included.
+  if (!resolution.pinnable) return new Map()
+
+  const claimedToday = new Set<string>()
+  const merged = mergeCandidateInto(
+    valuePresetCoresFacet.id, context, resolution, blockId, 'wins-last',
+    // An id this block claims TODAY that the fold no longer holds at all stops
+    // resolving. An absent key cannot say that — it reads the same as an id
+    // nobody ever claimed — so it is collected on the pass that already visits
+    // exactly those contributions, and recorded explicitly below.
+    replaced => claimedToday.add((replaced.value as AnyValuePresetCore).id))
+  const folded = combineFacetContributions(valuePresetCoresFacet, merged, {})
+
+  // The seeds the workspace would resolve after this install, assembled the
+  // way `facetBridge` assembles them and resolved by the registry's own
+  // owner-of-a-name rule. Re-deriving any part of this is what made three
+  // rounds of this check wrong: the harvest step is how a property seed
+  // declared INLINE in a type seed reaches the registry at all, and the
+  // first-wins collision rule is the opposite of the `Map.set` last-wins a
+  // local assembly gets for free.
+  const explicitSeeds = combineFacetContributions(definitionSeedsFacet,
+    mergeCandidateInto(definitionSeedsFacet.id, context, resolution, blockId, 'wins-first'), {})
+  const typeSeeds = combineFacetContributions(typeSeedsFacet,
+    mergeCandidateInto(typeSeedsFacet.id, context, resolution, blockId, 'wins-first'), {})
+  const harvested = harvestNestedPropertySeeds(
+    buildTypeDefinitionRegistry({
+      workspaceId,
+      projectedDefinitions: context.runtime.read(projectedTypeDefinitionsFacet),
+      seeds: typeSeeds,
+    }),
+    explicitSeeds,
+  )
+  // Keyed by the property NAME, which is what cells are stored under — see
+  // `SeedConfigPair`. A seed's `seedKey` is independent of its name and can be
+  // re-keyed without moving any data.
+  const seedConfigsByPreset = new Map<string, Map<string, unknown>>()
+  for (const seed of resolveSeedsByName([...explicitSeeds, ...harvested]).values()) {
+    const configs = seedConfigsByPreset.get(seed.presetId) ?? new Map<string, unknown>()
+    configs.set(seed.name, seed.encodedConfig)
+    seedConfigsByPreset.set(seed.presetId, configs)
+  }
+
+  // Seed-declared ids are deliberately NOT unioned in here. For one to matter
+  // it must already resolve to a core, and every such id is either in `folded`
+  // or added below; the ids a union would add are exactly the ones the fold
+  // cannot see, where "no core registers this id" would be a false refusal
+  // against a core that is still there (#1054).
+  const presetIds = new Set([...folded.keys(), ...claimedToday])
+  return new Map([...presetIds].map(presetId => [presetId, {
+    core: folded.get(presetId),
+    seedConfigs: seedConfigsByPreset.get(presetId) ?? new Map<string, unknown>(),
+  }]))
+}
+
+const describeVerification = (
+  resolution: Awaited<ReturnType<typeof resolveExtensionInIsolation>>,
+  block: BlockData,
+): ExtensionVerificationResult => {
+  const {runtime: verificationRuntime, errors} = resolution
+  const blockId = block.id
   const renderersContribs = verificationRuntime.contributionsById(blockRenderersFacet.id)
   const appMountsContribs = verificationRuntime.contributionsById(appMountsFacet.id)
   const appEffectsContribs = verificationRuntime.contributionsById(appEffectsFacet.id)
@@ -326,6 +547,118 @@ const verifyExtensionBlock = async (
   }
 }
 
+/** The device's synced enable-intent map — what the app resolves every
+ *  extension toggle through. `null` when prefs could not be read at all.
+ *
+ *  Null rather than an empty map because the two callers must answer it
+ *  differently: "which toggles are on" has a sane default for a status REPORT
+ *  (absent intent reads as disabled, which is what a user-installed extension
+ *  is), and none for a data-safety CHECK — an empty map there prunes every
+ *  boundary that is off by default and on by override, hiding exactly the
+ *  contributions the check exists to see. */
+const readExtensionOverrides = async (
+  repo: Repo,
+  workspaceId: string,
+): Promise<Overrides | null> => {
+  try {
+    // This device's own intent, not `preferencesRootId`: the loader and
+    // `setExtensionEnabled` both use the acting user's page.
+    // A copy: with nothing stored this is the schema's shared default.
+    return new Map(await readPluginPref(repo, userPageBlockId(workspaceId, repo.user.id), extensionsPrefsType, extensionsOverridesProp))
+  } catch {
+    return null
+  }
+}
+
+/** What an install does to the code running on THIS device.
+ *
+ *  - `live` — both loader gates pass here and the install re-pins, so the
+ *    candidate's preset cores replace the ones registered right now. The case
+ *    the preset check exists for.
+ *  - `dormant` — the install stores source nothing will run: a block this
+ *    device never approved, one disabled by intent, a first install, or safe
+ *    mode. No preset of its can re-type a value.
+ *  - `unreadable` — a gate's own store could not be read, so which of the two
+ *    this is cannot be known.
+ *
+ *  Three-valued because every gate is a store that can FAIL TO READ, and a
+ *  failed read is not a "no". Collapsing one into `dormant` skips the check
+ *  and keeps the re-pin, which is how a lost refusal becomes a re-typing at
+ *  the next boot — the two must move together, so they read one answer.
+ *
+ *  `repin` is that pairing made literal: the install pins this device's
+ *  approval to the new source ONLY on the `live` arm, the one arm where the
+ *  candidate was executed and its presets compared. Every `dormant` arm
+ *  declines, which is what makes "nothing this install does takes effect
+ *  here" true rather than a claim the re-pin quietly contradicts. It costs
+ *  the update flow nothing: `enable-extension` re-approves unconditionally,
+ *  so install-then-enable still ships an update, while the settings-UI enable
+ *  — which keeps an existing pin — now reports `update-available` instead of
+ *  silently adopting source nothing compared (narrowing #1046). */
+type InstallLiveness =
+  | {kind: 'live'; overrides: Overrides}
+  | {kind: 'dormant'; overrides: Overrides}
+  | {kind: 'unreadable'; why: string}
+
+const resolveInstallLiveness = async (
+  repo: Repo,
+  workspaceId: string,
+  existing: BlockData | null,
+  safeMode: boolean,
+  verify: boolean,
+): Promise<InstallLiveness> => {
+  // A block this device has never seen is not running here, and no value is
+  // stored under a core it has never registered — so neither gate can make it
+  // `live`, and an unreadable one must not refuse: a fresh graph with a
+  // malformed prefs row still installs. The map is still READ, because
+  // `--verify` resolves the candidate behind these toggles and an empty stand-in
+  // prunes every contribution behind one that is off by default and on by
+  // override.
+  if (existing === null) {
+    // Read only for `--verify`, whose isolated resolution needs the real
+    // toggles; a plain install has no use for the answer.
+    return {
+      kind: 'dormant',
+      overrides: verify ? await readExtensionOverrides(repo, workspaceId) ?? new Map() : new Map(),
+    }
+  }
+
+  // `lookupApproval`, not `readApproval`: the latter reports a transient store
+  // failure as "no approval", which here would skip the check on an extension
+  // that IS approved and running. Its own docblock sends callers whose
+  // fallback re-pins live source to this one.
+  const approval = await lookupApproval(existing.id)
+  if (approval.status === 'unreadable') {
+    return {kind: 'unreadable', why: 'this device\'s extension approval record could not be read'}
+  }
+  // Each gate is read only where its answer can change what happens. Without
+  // approval this install can neither run the source nor pin it, so the
+  // override map decides nothing and an unreadable one must not refuse —
+  // `--verify` is the exception, since the report it asks for resolves the
+  // candidate behind these very toggles.
+  if (approval.status !== 'approved' && !verify) {
+    return {kind: 'dormant', overrides: new Map()}
+  }
+
+  const overrides = await readExtensionOverrides(repo, workspaceId)
+  // An empty map is not a safe stand-in for an unread one: it prunes every
+  // boundary that is off by default and on by override, hiding exactly the
+  // contributions the check exists to see.
+  if (overrides === null) {
+    return {kind: 'unreadable', why: 'this device\'s extension overrides could not be read'}
+  }
+
+  // Safe mode registers NO dynamic-extension contribution at all, whatever the
+  // override state, so the live registry holds none of the cores this install
+  // would replace and every id would read as unregistered — an all-clear that
+  // means only that nothing is loaded.
+  if (safeMode) return {kind: 'dormant', overrides}
+
+  return approval.status === 'approved' && isEnabled(userExtensionToggle(existing), overrides)
+    ? {kind: 'live', overrides}
+    : {kind: 'dormant', overrides}
+}
+
 /** Will this extension actually run on this device, and if not, why not?
  *
  *  Two independent gates gate every extension: a SYNCED enabled intent, and
@@ -341,15 +674,13 @@ const readRunState = async (
 ): Promise<{approved: boolean; enabled: boolean; running: boolean}> => {
   const approval = await readApproval(block.id).catch(() => null)
   const approved = Boolean(approval) && (await hashExtensionSource(block.content ?? '')) === approval?.sourceHash
-  let enabled = false
-  try {
-    const prefsBlock = await getPluginPrefsBlock(repo, workspaceId, repo.user, extensionsPrefsType)
-    const overrides = prefsBlock.peekProperty(extensionsOverridesProp) ?? new Map<string, boolean>()
-    enabled = isEnabled(userExtensionToggle(block), overrides)
-  } catch {
-    // Prefs unavailable (fresh profile / read failure) — intent reads as
-    // absent, which for a user-installed extension means disabled.
-  }
+  const enabled = isEnabled(
+    userExtensionToggle(block),
+    // Prefs unavailable → intent reads as absent, which for a user-installed
+    // extension means disabled. A status report may default; see the note on
+    // `readExtensionOverrides` for why the preset check may not.
+    await readExtensionOverrides(repo, workspaceId) ?? new Map<string, boolean>(),
+  )
   return {approved, enabled, running: approved && enabled}
 }
 
@@ -569,75 +900,17 @@ const withGrainWarnings = async (
   return warnings.length > 0 ? {...block, agentWarnings: warnings} : block
 }
 
-/** Refuse a bridge mutation aimed at a workspace this client does not have open.
- *
- *  Field-row recognition resolves the definition through
- *  `Repo.propertySchemaResolverFor`, which serves the active workspace and the
- *  retained previous one and fails CLOSED for any other — so a mutation run
- *  against a background workspace runs with recognition off, and a delete
- *  there rewrites `::((fieldId))` field rows to prose instead of leaving the
- *  dangling ref intact (#790).
- *
- *  Not in the kernel: `repo.tx` is workspace-agnostic on purpose — sync
- *  arrival writes background rows through a path that needs no recognition,
- *  and tests seed unopened workspaces directly — so a throw there would refuse
- *  both. The bridge is where a block ID can name a row outside the workspace
- *  its client is paired to. `eval` and raw `sql execute` reach `repo` directly
- *  and stay unguardable. */
-const assertActiveWorkspace = (repo: Repo, verb: string, workspaceId: string): void => {
+/** Install scans must stay on the workspace whose definitions and runtime
+ *  were captured together; otherwise the preset comparison can pin a source
+ *  against a different workspace's registry. */
+const assertInstallScanWorkspace = (repo: Repo, workspaceId: string): void => {
   if (workspaceId === repo.activeWorkspaceId) return
   throw new Error(
-    `${verb}: target is in workspace ${workspaceId}, which is not the active one `
-    + `(${repo.activeWorkspaceId ?? 'none'}). Mutating verbs write through the active `
-    + "workspace's property and alias registries, which resolve nothing for another "
-    + 'workspace — open that workspace and re-run.',
+    `install-extension: scan workspace ${workspaceId} is not the active one `
+    + `(${repo.activeWorkspaceId ?? 'none'}). The preset scan needs that workspace's runtime. `
+    + 'Open the target workspace and retry the install.',
   )
 }
-
-/** `assertActiveWorkspace` for every existing block a verb is about to touch.
- *
- *  Contract for callers:
- *    - MISSING blocks PASS, so each verb still reports its own not-found error.
- *    - The read is raw, not `repo.load`, so it sees tombstones —
- *      `restore-block`'s target always is one.
- *    - Pass the whole id set; it is deduplicated into one query.
- *    - ISSUE THE WRITE on the synchronous path immediately after this
- *      resolves. The lookup is async and the active workspace can move during
- *      it, so the pin re-check at the end is the last word — an await between
- *      it and the write reopens the window it closes.
- *
- *  Two residuals are accepted, both needing the check inside the writing
- *  transaction: an id absent here that sync delivers before the mutator's
- *  transaction opens, and a switch during a `run-action` handler. See the
- *  kernel-side follow-up issue. */
-const assertActiveWorkspaceBlocks = async (
-  repo: Repo,
-  verb: string,
-  blockIds: readonly (string | undefined)[],
-): Promise<void> => {
-  const unique = [...new Set(blockIds.filter((id): id is string => id !== undefined && id !== ''))]
-  if (unique.length === 0) return
-  const pinned = repo.activeWorkspaceId
-  const rows = await repo.db.getAll<{workspace_id: string}>(
-    'SELECT workspace_id FROM blocks WHERE id IN (SELECT value FROM json_each(?))',
-    [JSON.stringify(unique)],
-  )
-  for (const row of rows) assertActiveWorkspace(repo, verb, row.workspace_id)
-  if (repo.activeWorkspaceId !== pinned) {
-    throw new Error(
-      `${verb}: the active workspace changed from ${pinned ?? 'none'} to `
-      + `${repo.activeWorkspaceId ?? 'none'} while checking this command's targets. `
-      + 'Refusing rather than writing against a registry they were not checked '
-      + 'for — re-run against the workspace you want.',
-    )
-  }
-}
-
-const assertActiveWorkspaceBlock = (
-  repo: Repo,
-  verb: string,
-  blockId: string,
-): Promise<void> => assertActiveWorkspaceBlocks(repo, verb, [blockId])
 
 const createRuntimeBlock = async (
   repo: Repo,
@@ -657,18 +930,30 @@ const createRuntimeBlock = async (
   // write, instead of surfacing a `tx.create:` rejection from three layers
   // down mid-transaction. Deleting it loses that; it does not open the hole.
   if (explicitId !== undefined) assertCanonicalBlockId(explicitId, 'createBlock')
+  // Before the parent: a [[page]] parent is created when missing, and would
+  // stay behind if the create then failed on a taken id. `tx.create` still
+  // refuses it, should one be taken meanwhile.
+  if (explicitId !== undefined && await repo.db.getOptional('SELECT 1 AS one FROM blocks WHERE id = ?', [explicitId])) {
+    throw new Error(`create-block: block ${explicitId} already exists — nothing was created.`)
+  }
+  await refuseDanglingBlockRefs(repo, 'create-block', [content])
   const references = input.data?.references as BlockReference[] | undefined
 
-  if (input.parentId) {
-    await assertActiveWorkspaceBlock(repo, 'create-block', input.parentId)
-    const id = await repo.mutate.createChild({
-      parentId: input.parentId,
-      content,
-      properties,
-      references,
-      position: mapPosition(input.position),
-      id: explicitId,
-    }) as string
+  if (input.parentId !== undefined) {
+    const parentRef = input.parentId
+    // A [[page]] / date parent is created when missing; one undo entry for both.
+    const id = await repo.undoGroup(async repo => {
+      const workspaceId = repo.activeWorkspaceId
+      const parent = await resolveAgentTarget(repo, parentRef, 'create-block')
+      return repo.tx(async tx => tx.run(createChild, createChild.argsSchema.parse({
+        parentId: parent.id,
+        content,
+        properties: workspaceId ? await resolveAgentDayProperties(repo, tx, workspaceId, properties) : properties,
+        references,
+        position: mapPosition(input.position),
+        id: explicitId,
+      })), agentTxOptions('create-block'))
+    })
     return withGrainWarnings(repo, await repo.load(id), properties)
   }
 
@@ -676,8 +961,6 @@ const createRuntimeBlock = async (
   if (!workspaceId) {
     throw new Error('createBlock with no parentId requires an active workspace')
   }
-  assertActiveWorkspace(repo, 'create-block', workspaceId)
-
   const id = explicitId ?? crypto.randomUUID()
   await repo.tx(async tx => {
     await tx.create({
@@ -686,10 +969,10 @@ const createRuntimeBlock = async (
       parentId: null,
       orderKey: (input.data?.orderKey as string | undefined) ?? 'a0',
       content,
-      properties,
+      properties: await resolveAgentDayProperties(repo, tx, workspaceId, properties),
       references,
     })
-  }, {scope: ChangeScope.BlockDefault, description: 'agent runtime create root block'})
+  }, agentTxOptions('create-block'))
   return withGrainWarnings(repo, await repo.load(id), properties)
 }
 
@@ -704,7 +987,7 @@ const SUBTREE_KEY_PROP = 'agent:subtreeKey'
  *  parsed with the app's own paste parser (`parseMarkdownToBlocks`) so the
  *  split matches "paste as markdown" exactly; `shape:'block'` keeps it one
  *  block. Every block is tagged `SUBTREE_KEY_PROP=key` plus `properties`
- *  (the daemon passes `agent:reply`).
+ *  (the daemon passes `agent:reply`, which flags dangling links inline).
  *
  *  Idempotent by `key`: the tagged blocks are made to carry the parsed
  *  tree's content/parentage by a positional (pre-order) reconcile — update
@@ -728,18 +1011,6 @@ const reconcileMarkdownSubtree = async (
   input: ReconcileMarkdownSubtreeInput,
 ): Promise<ReconcileMarkdownSubtreeResult> => {
   const {parentId, key, properties, shape, final} = input
-  // Before `parseMarkdownToBlocks`, not merely before the write: a doomed
-  // request should not pay the parser first. The in-tx assertion below stays —
-  // this one is the cheap refusal, that one is the atomic decision.
-  await assertActiveWorkspaceBlock(repo, 'reconcile-markdown-subtree', parentId)
-  // shape 'block' → the whole markdown is ONE root block (newlines kept);
-  // 'outline' (default) → split along the markdown outline.
-  const parsed: ParsedBlock[] = shape === 'block'
-    ? (input.markdown.length === 0
-        ? []
-        : [{id: 'block-root', orderKey: '', content: input.markdown}])
-    : parseMarkdownToBlocks(input.markdown)
-
   const ids: string[] = []
   const rootIds: string[] = []
 
@@ -747,7 +1018,11 @@ const reconcileMarkdownSubtree = async (
     const parent = await tx.get(parentId)
     if (!parent) throw new Error(`reconcile-markdown-subtree: parent ${parentId} not found`)
     const {workspaceId} = parent
-    assertActiveWorkspace(repo, 'reconcile-markdown-subtree', workspaceId)
+    tx.assertWritableWorkspace(workspaceId)
+
+    // Parse only after admission so a closed workspace is refused before the
+    // potentially expensive markdown work begins.
+    const parsed: ParsedBlock[] = parseAgentMarkdown(input.markdown, shape)
 
     // This subtree's existing blocks, in pre-order (the target we reconcile
     // onto). Walk children depth-first following ONLY tagged blocks, so user
@@ -761,6 +1036,14 @@ const reconcileMarkdownSubtree = async (
       }
     }
     await collect(parentId)
+
+    const trailing = final ? existing.slice(parsed.length) : []
+    if (properties?.['agent:reply'] === true) {
+      // Links to a pruned node's owned property rows can still go stale
+      // when subtree deletion removes them.
+      const prunedIds = new Set(trailing.map(row => row.id))
+      await markDanglingReplyLinks(tx, workspaceId, parsed, prunedIds)
+    }
 
     // Cursor per real parent for APPENDING new nodes. To keep the subtree
     // CONTIGUOUS, new nodes slot right after the parent's last child ALREADY
@@ -794,7 +1077,9 @@ const reconcileMarkdownSubtree = async (
     }
 
     const idMap = new Map<string, string>()          // parsed id → real id
-    const blockProps = {...(properties ?? {}), [SUBTREE_KEY_PROP]: key}
+    const blockProps = parsed.length > existing.length
+      ? {...await resolveAgentDayProperties(repo, tx, workspaceId, properties), [SUBTREE_KEY_PROP]: key}
+      : undefined
 
     for (let i = 0; i < parsed.length; i += 1) {
       const node = parsed[i]
@@ -842,54 +1127,53 @@ const reconcileMarkdownSubtree = async (
     // descendants; delete it leaf-first (reverse order) so no parent orphans
     // a child. Only on `final` — a mid-stream tick must not delete a tail it
     // simply hasn't re-streamed yet.
-    if (final && existing.length > parsed.length) {
-      for (let i = existing.length - 1; i >= parsed.length; i -= 1) {
-        const doomed = existing[i]
-        // Salvage the user's OWN content: a block the user nested under this
-        // reply node isn't tagged with our key, so `collect` never saw it and
-        // it isn't in the doomed set. `tx.delete` is a single-row soft-delete
-        // (no cascade), so leaving it would strand it under a tombstone and it
-        // would vanish from the outline. Reparent any such foreign child up to
-        // the doomed node's parent BEFORE deleting — deleting leaf-first means
-        // the doomed node's own tagged children are already gone, so only
-        // foreign children remain, and a child under a parent that is itself
-        // doomed bubbles up again until it lands under a surviving ancestor.
-        const target = doomed.parentId ?? parentId
-        // Visible view: a property field row is machinery OWNED by `doomed`
-        // (not foreign content), so it must not be rescued/reparented — it
-        // goes with `doomed` in the subtree-delete below.
-        const foreign = (await tx.childrenOf(doomed.id, workspaceId, {hidePropertyChildren: true}))
-          .filter(child => child.properties?.[SUBTREE_KEY_PROP] !== key)
-        if (foreign.length > 0) {
-          // Land the rescued children in the doomed node's OWN slot (between
-          // it and its next sibling), keeping their relative order, rather
-          // than at the parent's end. Slot-anchoring is what makes order
-          // correct regardless of the reverse (leaf-first) walk: each doomed
-          // sibling's children land at that sibling's position, so notes
-          // under an earlier reply node stay before notes under a later one,
-          // and neither jumps past unrelated content that followed the reply.
-          const siblings = await tx.childrenOf(target, workspaceId)
-          const doomedIdx = siblings.findIndex(sibling => sibling.id === doomed.id)
-          const nextKey = doomedIdx >= 0 ? siblings[doomedIdx + 1]?.orderKey ?? null : null
-          let lower: string | null = doomed.orderKey ?? null
-          for (const child of foreign) {
-            const upper = nextKey !== null && (lower === null || nextKey > lower) ? nextKey : null
-            const orderKey = keyBetween(lower, upper)
-            await tx.move(child.id, {parentId: target, orderKey})
-            lower = orderKey
-          }
+    for (const doomed of trailing.toReversed()) {
+      // Salvage the user's OWN content: a block the user nested under this
+      // reply node isn't tagged with our key, so `collect` never saw it and
+      // it isn't in the doomed set. `tx.delete` is a single-row soft-delete
+      // (no cascade), so leaving it would strand it under a tombstone and it
+      // would vanish from the outline. Reparent any such foreign child up to
+      // the doomed node's parent BEFORE deleting — deleting leaf-first means
+      // the doomed node's own tagged children are already gone, so only
+      // foreign children remain, and a child under a parent that is itself
+      // doomed bubbles up again until it lands under a surviving ancestor.
+      const target = doomed.parentId ?? parentId
+      // Visible view: a property field row is machinery OWNED by `doomed`
+      // (not foreign content), so it must not be rescued/reparented — it
+      // goes with `doomed` in the subtree-delete below.
+      const foreign = (await tx.childrenOf(doomed.id, workspaceId, {propertyChildren: 'none'}))
+        .filter(child => child.properties?.[SUBTREE_KEY_PROP] !== key)
+      if (foreign.length > 0) {
+        // Land the rescued children in the doomed node's OWN slot (between
+        // it and its next sibling), keeping their relative order, rather
+        // than at the parent's end. Slot-anchoring is what makes order
+        // correct regardless of the reverse (leaf-first) walk: each doomed
+        // sibling's children land at that sibling's position, so notes
+        // under an earlier reply node stay before notes under a later one,
+        // and neither jumps past unrelated content that followed the reply.
+        const siblings = await tx.childrenOf(target, workspaceId)
+        const doomedIdx = siblings.findIndex(sibling => sibling.id === doomed.id)
+        const nextKey = doomedIdx >= 0 ? siblings[doomedIdx + 1]?.orderKey ?? null : null
+        let lower: string | null = doomed.orderKey ?? null
+        for (const child of foreign) {
+          const upper = nextKey !== null && (lower === null || nextKey > lower) ? nextKey : null
+          const orderKey = keyBetween(lower, upper)
+          // The person's own block, moved by the reconcile, not by them:
+          // a bookkeeping write, so it gains no author and no edit time.
+          await tx.move(child.id, {parentId: target, orderKey}, {skipMetadata: true})
+          lower = orderKey
         }
-        // Subtree-delete (not single-row): after foreign content is rescued
-        // above, `doomed`'s only remaining descendants are its own property
-        // field/value machinery, which must be tombstoned with it rather
-        // than stranded live under the tombstone (§9). True pre-flip too:
-        // the backfill mints that machinery before the workspace reads it,
-        // and `hidePropertyChildren` recognizes it on the bit.
-        // eslint-disable-next-line no-restricted-syntax -- programmatic delete: agent bridge reconciling a markdown subtree, not a user gesture
-        await deleteSubtreeInTx(tx, doomed.id)
       }
+      // Subtree-delete (not single-row): after foreign content is rescued
+      // above, `doomed`'s only remaining descendants are its own property
+      // field/value machinery, which must be tombstoned with it rather
+      // than stranded live under the tombstone (§9). True pre-flip too:
+      // the backfill mints that machinery before the workspace reads it,
+      // and `propertyChildren` recognizes it on the bit.
+      // eslint-disable-next-line no-restricted-syntax -- programmatic delete: agent bridge reconciling a markdown subtree, not a user gesture
+      await deleteSubtreeInTx(tx, doomed.id)
     }
-  }, {scope: ChangeScope.BlockDefault, description: 'agent runtime reconcile markdown subtree'})
+  }, agentTxOptions('reconcile-markdown-subtree', {undoable: input.undoable}))
 
   return {ids, rootIds}
 }
@@ -898,6 +1182,8 @@ const updateRuntimeBlock = async (
   repo: Repo,
   input: UpdateBlockInput,
 ): Promise<BlockData | null> => {
+  await refuseDanglingBlockRefs(repo, 'update-block', [input.content], async () =>
+    (await repo.load(input.id))?.content ?? null)
   // Read INSIDE the tx so a merge-update is an ATOMIC read-modify-write.
   // repo.tx runs its whole body in one db.writeTransaction, which SQLite
   // serializes against every other writer — so no concurrent update to the
@@ -910,27 +1196,28 @@ const updateRuntimeBlock = async (
   await repo.tx(async tx => {
     const before = await tx.get(input.id)
     if (!before || before.deleted) return
-    assertActiveWorkspace(repo, 'update-block', before.workspaceId)
     found = true
-    const nextProperties = input.properties === undefined
+    if (input.expectedContent !== undefined && before.content !== input.expectedContent) {
+      throw new Error(
+        `update-block: block ${input.id}'s content is not the expectedContent passed — nothing was written. `
+        + `Its current content is: ${contentEcho(before.content)}. `
+        + 'Re-plan against it, or use edit-block to change one passage.',
+      )
+    }
+    const encoded = await resolveAgentDayProperties(repo, tx, before.workspaceId, input.properties)
+    // Resolving a day can repair this very owner when it references itself.
+    const nextProperties = encoded === undefined
       ? undefined
       : input.replaceProperties
-        ? structuredClone(input.properties) as Record<string, unknown>
-        : {...before.properties, ...structuredClone(input.properties)} as Record<string, unknown>
-    // Deliberately the RAW bag write, not the typed setProperty/setProperties:
-    // `input.properties` is arbitrary external JSON (raw-encoded values, often
-    // schema-less keys from agent extensions). The typed primitives would throw
-    // on an unresolvable schema or an undecodable value; the raw write + the
-    // same-tx MATERIALIZE processor instead reconciles the schema-backed,
-    // decodable subset into children (create/update, and delete-by-omission on
-    // a `replaceProperties` replace) and gracefully leaves the rest cell-only
-    // (MATERIALIZE skips keys it can't resolve/decode). Read-inside-tx above
-    // already closed the TOCTOU clobber this verb was once flagged for.
+        ? structuredClone(encoded)
+        : {...(await tx.get(input.id))!.properties, ...encoded}
+    // Agent properties arrive encoded. Pass the bag to tx.update so the
+    // workspace's storage mode governs validation and child materialization.
     await tx.update(input.id, {
       ...(input.content !== undefined ? {content: input.content} : {}),
       ...(nextProperties !== undefined ? {properties: nextProperties} : {}),
     })
-  }, {scope: ChangeScope.BlockDefault, description: 'agent runtime block update'})
+  }, agentTxOptions('update-block', {undoable: input.undoable}))
 
   if (!found) throw new Error(`updateBlock: block ${input.id} not found`)
   return withGrainWarnings(repo, await repo.load(input.id), input.properties)
@@ -940,8 +1227,7 @@ const moveRuntimeBlock = async (
   repo: Repo,
   input: MoveBlockInput,
 ): Promise<BlockData | null> => {
-  await assertActiveWorkspaceBlock(repo, 'move-block', input.id)
-  await repo.mutate.move(input)
+  await runAgentMutator(repo, 'move-block', move, input)
   return repo.load(input.id)
 }
 
@@ -949,9 +1235,9 @@ const deleteRuntimeBlock = async (
   repo: Repo,
   input: DeleteBlockInput,
 ): Promise<DeleteBlockResult> => {
-  await assertActiveWorkspaceBlock(repo, 'delete-block', input.id)
-  // eslint-disable-next-line no-restricted-syntax -- programmatic delete: agent bridge is not a UI gesture; UI-layer guards deliberately don't apply
-  await repo.mutate.delete(input)
+  // Programmatic delete: the agent bridge is not a UI gesture, so the UI-layer
+  // deletion guards deliberately don't apply.
+  await runAgentMutator(repo, 'delete-block', deleteBlock, input)
   return {id: input.id, deleted: true}
 }
 
@@ -959,8 +1245,7 @@ const restoreRuntimeBlock = async (
   repo: Repo,
   input: RestoreBlockInput,
 ): Promise<BlockData | null> => {
-  await assertActiveWorkspaceBlock(repo, 'restore-block', input.id)
-  await repo.mutate.restore(input)
+  await runAgentMutator(repo, 'restore-block', restoreBlock, input)
   return repo.load(input.id)
 }
 
@@ -997,7 +1282,7 @@ const installRuntimeExtension = async (
   input: InstallExtensionInput,
   context: AgentRuntimeContext,
 ): Promise<InstallExtensionResult> => {
-  const source = input.source.trimEnd()
+  const source = normalizeExtensionSource(input.source)
   if (!source) throw new Error('install-extension requires non-empty source')
 
   // description=null means "leave existing description untouched on update,
@@ -1035,16 +1320,119 @@ const installRuntimeExtension = async (
       }))?.block ?? null
     : null
 
+  // Mint a first install's id HERE rather than inside `tx.create`, so the
+  // candidate row below — and every contribution source, error and warning
+  // resolved from it — already carries the id the block will be stored under.
+  // A synthetic stand-in would put a nonexistent id in `--verify`'s output.
+  const targetId = existing?.id ?? (input.id?.trim() || uuidv4())
+  // The row this source WOULD produce. Only `id`, `content` and `workspaceId`
+  // are read from it; the rest is what a first install's row will hold once
+  // the tx below places it under its parent.
+  const candidate: BlockData = existing
+    ? {...existing, content: source}
+    : {
+        id: targetId,
+        workspaceId,
+        parentId: null,
+        orderKey: '',
+        content: source,
+        properties: {},
+        references: [],
+        createdAt: 0,
+        updatedAt: 0,
+        userUpdatedAt: 0,
+        createdBy: repo.user.id,
+        updatedBy: repo.user.id,
+        deleted: false,
+      }
+  // Was THIS device already running this block? If so the trust decision has
+  // been made and the update arrives through the same authorized local channel
+  // (the paired bridge), so the install re-pins to the new source below rather
+  // than leaving the extension silently dead until someone re-enables it. A
+  // block this device never approved stays unapproved: install is not where
+  // trust gets granted for the first time.
+  const liveness = await resolveInstallLiveness(
+    repo, workspaceId, existing, context.safeMode, Boolean(input.verify))
+  // Every gate this install reads answers TWO questions at once — does the new
+  // source run here, and may the install re-pin the device's approval to it —
+  // and an unread gate answers neither. Refusing is the only response that
+  // keeps them together; the alternative both skips the check and pins the
+  // source it skipped. Transient by nature, so the remedy is to retry.
+  if (liveness.kind === 'unreadable' && !input.allowPresetChange) {
+    throw new Error(
+      `install-extension: ${liveness.why}, so the value-preset check can tell neither whether `
+      + 'this install goes live nor which toggles the new source resolves behind, and would '
+      + 'judge it on a partial view. Refusing rather than installing on one; retry, or pass '
+      + '--allow-preset-change to install without the check.',
+    )
+  }
+  const goesLive = liveness.kind === 'live'
+
+  // Executing the candidate is what reveals the codecs it registers, and #67
+  // says install is not where trust is granted — so it happens only when this
+  // install is itself what makes the source run, or when `--verify` asks for
+  // the evaluation explicitly, which is what it has always meant.
+  let resolution: Awaited<ReturnType<typeof resolveExtensionInIsolation>> | undefined
+  let presetScan: PresetIdentityScan = {conflicts: [], syncGap: null}
+  if (goesLive || input.verify) {
+    // BEFORE the write, and before the re-pin + reload below: a refusal must
+    // leave nothing behind. Writing the source and then refusing would change
+    // the block's hash, which un-pins the approved version on this device and
+    // stops a working extension dead — a silent side effect of saying no.
+    resolution = await resolveExtensionInIsolation(
+      repo, candidate, liveness.kind === 'unreadable' ? new Map() : liveness.overrides)
+    if (liveness.kind !== 'unreadable') {
+      // The scan's inputs are split between the CAPTURED workspace (the
+      // definition rows) and the ACTIVE one (`repo.valuePresetCores` and
+      // `context.runtime`, both re-filtered on a workspace switch), and
+      // compiling the candidate is an await a switch can land inside.
+      // Comparing the two answers about neither: an extension-owned preset
+      // absent from the new workspace reads as "nothing registers this id",
+      // which skips the conflict. Re-checked in the writing tx too, where the
+      // same switch would re-pin this workspace's extension off a scan that
+      // never saw it.
+      assertInstallScanWorkspace(repo, workspaceId)
+      presetScan = await findPresetIdentityConflicts(
+        repo, workspaceId, presetRegistryAfter(context, resolution, targetId, workspaceId))
+    }
+  }
+  const presetConflicts = presetScan.conflicts
+  // Refuse only when the install is what makes the new codec live. A conflict
+  // found under `--verify` on a block that will not run is a fact about a
+  // future enable, not a re-typing this command performs — it is REPORTED
+  // (below) and the enable path is #1046.
+  if (presetConflicts.length > 0 && goesLive && !input.allowPresetChange) {
+    // A candidate that transpiled and then THREW contributes nothing, which
+    // the diff correctly reads as dropping every id it used to register. The
+    // crash is then the CAUSE and the dropped id only its consequence, so the
+    // refusal has to carry it — naming the consequence alone sends the reader
+    // looking for a preset change that is not there. A candidate that errored
+    // and still registered everything is the other case: the errors are worth
+    // printing, but claiming they explain the conflict would be a guess.
+    const dropped = presetConflicts.some(conflict =>
+      conflict.differences.some(line => line.includes('no core registers this id')))
+    const loadErrors = (resolution?.errors ?? [])
+      .map(error => `  ${error.name ? `${error.name}: ` : ''}${error.message}`)
+      .join('\n')
+    throw new Error(
+      presetIdentityRefusal(presetScan, label ? JSON.stringify(label) : targetId, workspaceId)
+      + (loadErrors === '' ? '' : `\nThe new source also failed to load${
+        dropped ? ', which is why it registers less than it used to' : ''}:\n${loadErrors}`),
+    )
+  }
+  const presetChanges: {presetChanges?: PresetIdentityConflict[]} =
+    presetConflicts.length > 0 ? {presetChanges: presetConflicts} : {}
+  // Reported unasked when the candidate failed to load: an install that stores
+  // source nothing can run is worth saying so about, and it is what makes
+  // skipping the preset diff above legible rather than silent.
+  const verification = resolution && (input.verify || resolution.errors.length > 0)
+    ? describeVerification(resolution, candidate)
+    : undefined
+
   if (existing) {
-    // Was THIS device already running this block? If so, the trust decision
-    // has been made and the update arrives through the same authorized local
-    // channel (the paired bridge) — so re-pin it to the new source rather
-    // than leaving the extension silently dead until someone re-enables it.
-    // A block this device never approved stays unapproved: install is not
-    // where trust gets granted for the first time.
-    const wasApproved = Boolean(await readApproval(existing.id).catch(() => null))
     const typeSnapshot = repo.snapshotTypeRegistries()
     await repo.tx(async tx => {
+      assertInstallScanWorkspace(repo, workspaceId)
       const current = await tx.get(existing.id)
       if (!current) throw new Error(`Extension block ${existing.id} disappeared before update`)
       const properties = extensionBlockProperties(current.properties, label, description)
@@ -1054,17 +1442,15 @@ const installRuntimeExtension = async (
       })
       await repo.addTypeInTx(tx, existing.id, EXTENSION_TYPE, {}, typeSnapshot)
     }, {scope: ChangeScope.BlockDefault, description: `agent runtime install extension ${label ?? existing.id}`})
-    // Run verify *before* refreshAppRuntime so the verify's isolated
-    // facet resolution doesn't contend with the app-wide runtime
-    // rebuild that the refresh kicks off. Without this ordering, an
-    // install --verify against a large workspace times out the bridge
-    // poll waiting for resolveAppRuntime to settle.
-    const verification = input.verify
-      ? await verifyExtensionBlock(repo, context, existing.id)
-      : undefined
-    if (wasApproved) {
-      // Best-effort: a source that no longer transpiles can't be pinned, and
-      // that failure belongs to verify/reload, not to the install itself.
+    // Both conditions say the same thing: never pin a source this install did
+    // not compare. `live` is the only arm that executed the candidate and
+    // diffed its presets (see `InstallLiveness`); `pinnable` covers a source
+    // that did not transpile — that conclusion is what let the scan skip the
+    // diff, and `approveExtension` transpiles a SECOND time, so a first
+    // failure that was transient would otherwise succeed here unrefused.
+    if (liveness.kind === 'live' && resolution?.pinnable !== false) {
+      // Best-effort otherwise: a source that no longer transpiles can't be
+      // pinned, and that failure belongs to verify/reload, not to the install.
       await approveExtension(existing.id, source).catch(() => undefined)
     }
     const reloaded = input.reload !== false
@@ -1079,6 +1465,7 @@ const installRuntimeExtension = async (
       reloaded,
       ...(runState ?? {}),
       ...(hint ? {hint} : {}),
+      ...presetChanges,
       ...(verification ? {verification} : {}),
     }
   }
@@ -1088,11 +1475,16 @@ const installRuntimeExtension = async (
     ? null
     : await repo.query.aliasLookup({workspaceId, alias: agentExtensionsParentAlias}).load() as BlockData | null
 
-  // Already validated raw at the top of the function; the trim is now only
-  // the `undefined`/`''` → "no id supplied, mint one" normalization.
-  let installedId = input.id?.trim() || ''
+  // Minted (or taken from the caller) above, where the candidate row the
+  // preset check resolves from needed it.
+  const installedId = targetId
   const typeSnapshot = repo.snapshotTypeRegistries()
   await repo.tx(async tx => {
+    // As on the update path: the alias lookup above is an await a workspace
+    // switch can land inside, which would leave `typeSnapshot` read from one
+    // workspace while every `tx.create` below writes the extension root,
+    // container and block into another. Refuse rather than write that tree.
+    assertInstallScanWorkspace(repo, workspaceId)
     let rootId = parentIdFromInput ?? defaultParent?.id ?? null
     if (!rootId) {
       const rootSiblings = await tx.childrenOf(null, workspaceId)
@@ -1140,8 +1532,8 @@ const installRuntimeExtension = async (
 
     const siblings = await tx.childrenOf(parentId, workspaceId)
     const properties = extensionBlockProperties(undefined, label, description)
-    installedId = await tx.create({
-      id: installedId || undefined,
+    await tx.create({
+      id: installedId,
       workspaceId,
       parentId,
       orderKey: keyAtEnd(siblings.at(-1)?.orderKey ?? null),
@@ -1151,9 +1543,6 @@ const installRuntimeExtension = async (
     await repo.addTypeInTx(tx, installedId, EXTENSION_TYPE, {}, typeSnapshot)
   }, {scope: ChangeScope.BlockDefault, description: `agent runtime install extension ${label ?? 'unnamed'}`})
 
-  const verification = input.verify
-    ? await verifyExtensionBlock(repo, context, installedId)
-    : undefined
   const reloaded = input.reload !== false
   if (reloaded) refreshAppRuntime()
   // A first install grants no trust and sets no intent, so it does NOT run
@@ -1171,6 +1560,7 @@ const installRuntimeExtension = async (
     ...(runState && runStateHint(runState, label ? `"${label}"` : installedId)
       ? {hint: runStateHint(runState, label ? `"${label}"` : installedId)}
       : {}),
+    ...presetChanges,
     ...(verification ? {verification} : {}),
   }
 }
@@ -1278,6 +1668,27 @@ const runtimeBlock = (
 const chosenBlockId = (...candidates: readonly unknown[]): string | undefined =>
   candidates.find((id): id is string => isString(id) && id !== '')
 
+const contributorsEnabled = (context: AgentRuntimeContext): boolean =>
+  context.runtime.read(sameTxProcessorsFacet).has(contributorAttributionProcessor.name)
+
+/** The attribution processor's refusal, asked BEFORE a command's expensive or
+ *  unattributed first step — the one its own transaction-time check comes too
+ *  late for. */
+const refuseUnchosenContributor = (
+  context: AgentRuntimeContext,
+  command: {contributorId?: string | null},
+): void => {
+  if (contributorsEnabled(context) && command.contributorId === undefined) {
+    throw new Error(CHOOSE_CONTRIBUTOR_MESSAGE)
+  }
+}
+
+const requireComments = (context: AgentRuntimeContext): void => {
+  if (!context.runtime.read(queriesFacet).has(THREAD_IDS_FOR_BLOCK_QUERY)) {
+    throw new Error('Enable the Comments plugin to read or write comment threads.')
+  }
+}
+
 const runRuntimeAction = async (
   command: KnownAgentCommand,
   context: AgentRuntimeContext,
@@ -1303,6 +1714,10 @@ const runRuntimeAction = async (
     )
   }
 
+  if (contributorsEnabled(context)) {
+    throw new Error('run-action is unavailable while Contributors is enabled: UI action handlers can retain an unbound repository. Use graph commands or eval with the supplied repo instead.')
+  }
+
   const selectedBlockIds = Array.isArray(dependencies.selectedBlockIds)
     ? dependencies.selectedBlockIds.filter(isString)
     : []
@@ -1317,17 +1732,6 @@ const runRuntimeAction = async (
   const scopeRootId = isString(dependencies.scopeRootId)
     ? dependencies.scopeRootId
     : realUiStateBlock?.peekProperty(topLevelBlockIdProp)
-
-  // `run-action` is the widest route to a kernel mutator: it turns
-  // caller-supplied ids into Block facades and hands them to a handler that
-  // may call `Block.delete()` (the `delete_block` action does). Guarding only
-  // the typed verbs would leave the same background-workspace corruption
-  // reachable through here — so every id that BECOMES a dependency is checked
-  // before dispatch, which is also the last point we can refuse: once
-  // `invokeAction` runs, the writes are inside a handler we don't control.
-  await assertActiveWorkspaceBlocks(context.repo, `run-action ${actionId}`, [
-    blockId, uiStateBlockId, anchorBlockId, scopeRootId, ...selectedBlockIds,
-  ])
 
   // Route imperative agent dispatch through the same `invokeAction` choke the
   // keyboard / pointer / runActionById paths use, so the action-dispatch
@@ -1461,9 +1865,14 @@ const resolveBlockWorkspaceId = async (
   blockId: string,
   override: unknown,
 ): Promise<string> => {
-  const asserted = assertedWorkspaceOverride(override)
-  if (asserted) return asserted
+  const asserted = await readableWorkspaceOverride(repo, override)
   const data = await repo.load(blockId)
+  if (asserted) {
+    if (data && data.workspaceId !== asserted) {
+      throw new Error(`Block ${blockId} is in workspace ${data.workspaceId}, not ${asserted}.`)
+    }
+    return asserted
+  }
   if (data?.workspaceId) return data.workspaceId
   if (repo.activeWorkspaceId) return repo.activeWorkspaceId
   throw new Error(`Cannot resolve a workspace for block ${blockId}; pass workspaceId`)
@@ -1495,7 +1904,7 @@ const runBacklinksCommand = async (
   repo: Repo,
   command: KnownAgentCommand,
 ): Promise<BacklinksCommandResult> => {
-  const id = requireString(command.blockId ?? command.id, 'blockId')
+  const id = await resolveRawBlockRef(repo, requireString(command.blockId ?? command.id, 'blockId'), command.workspaceId)
   const workspaceId = await resolveBlockWorkspaceId(repo, id, command.workspaceId)
   const filter = await resolveBacklinksFilter(repo, workspaceId, id, parseFilterSpec(command.filter))
 
@@ -1544,7 +1953,7 @@ const runGroupedBacklinksCommand = async (
   repo: Repo,
   command: KnownAgentCommand,
 ): Promise<GroupedBacklinksCommandResult> => {
-  const id = requireString(command.blockId ?? command.id, 'blockId')
+  const id = await resolveRawBlockRef(repo, requireString(command.blockId ?? command.id, 'blockId'), command.workspaceId)
   const workspaceId = await resolveBlockWorkspaceId(repo, id, command.workspaceId)
   const filter = await resolveBacklinksFilter(repo, workspaceId, id, parseFilterSpec(command.filter))
   const grouping = await resolveGroupedBacklinksConfig(
@@ -1617,11 +2026,61 @@ const assertedWorkspaceOverride = (override: unknown): string | undefined => {
   return asserted
 }
 
-const commandWorkspaceId = (repo: Repo, override: unknown): string => {
+/** Refuses a named workspace this tab has nothing to read from, instead of
+ *  answering "nothing found" for it (#606). Asks whether its blocks ARE here,
+ *  not whether new synced rows would apply: those differ when a key-store
+ *  read fails or another tab holds a session-only plaintext confirmation.
+ *  A never-opened empty workspace is refused too, and accepted: opening it
+ *  writes its daily note and system pages, so the refusal's advice clears it. */
+const assertReadableWorkspace = async (repo: Repo, workspaceId: string): Promise<void> => {
+  if (!await getLocalWorkspace(repo, workspaceId)) {
+    throw new Error(
+      `Workspace ${workspaceId} is not known on this device: the local workspaces table has `
+      + 'no row for it (`SELECT id, name FROM workspaces` lists the ones it has).',
+    )
+  }
+  const anyBlock = await repo.db.getOptional('SELECT 1 FROM blocks WHERE workspace_id = ? LIMIT 1', [workspaceId])
+  if (!anyBlock) {
+    throw new Error(
+      `Workspace ${workspaceId} has no blocks in this device's local database (one never opened `
+      + 'here has none, nor does an end-to-end encrypted one whose key was not entered here). '
+      + 'Open it in the app, entering its key if asked, then retry.',
+    )
+  }
+}
+
+/** A `workspaceId` override, once it names a workspace readable here; undefined
+ *  when none was given. */
+const readableWorkspaceOverride = async (repo: Repo, override: unknown): Promise<string | undefined> => {
   const asserted = assertedWorkspaceOverride(override)
+  if (asserted) await assertReadableWorkspace(repo, asserted)
+  return asserted
+}
+
+const commandWorkspaceId = async (repo: Repo, override: unknown): Promise<string> => {
+  const asserted = await readableWorkspaceOverride(repo, override)
   if (asserted) return asserted
   if (repo.activeWorkspaceId) return repo.activeWorkspaceId
   throw new Error('No active workspace; pass workspaceId')
+}
+
+/** A raw command's block id, accepting every form an agent view prints or
+ *  takes (an id, a page name, a date). An unmatched ref passes through
+ *  unchanged, so the command's own not-found answer is unchanged too. */
+const resolveRawBlockRef = async (repo: Repo, ref: string, override: unknown): Promise<string> => {
+  const resolution = await resolveBlockRef(repo, ref, {
+    workspaceId: assertedWorkspaceOverride(override) ?? repo.activeWorkspaceId,
+    onMissing: 'verbatim',
+  })
+  return resolution.id
+}
+
+/** A raw read's target, from a ref; a named workspace must be readable and
+ *  hold the block, as for the raw backlink reads. */
+const resolveRawReadTarget = async (repo: Repo, ref: string, override: unknown, exactIds?: boolean): Promise<string> => {
+  const id = exactIds === true ? ref : await resolveRawBlockRef(repo, ref, override)
+  if (override !== undefined) await resolveBlockWorkspaceId(repo, id, override)
+  return id
 }
 
 interface PageCommandResult {
@@ -1631,13 +2090,17 @@ interface PageCommandResult {
   candidates: Array<{id: string, alias: string, content: string, deepLink: string}>
 }
 
+/** Candidates are a lookup aid, not a listing: a caller picks a count
+ *  inside this bound. */
+const MAX_PAGE_CANDIDATES = 100
+
 const runPageCommand = async (
   repo: Repo,
   command: KnownAgentCommand,
 ): Promise<PageCommandResult> => {
   const name = requireString(command.name, 'name')
-  const workspaceId = commandWorkspaceId(repo, command.workspaceId)
-  const limit = typeof command.limit === 'number' ? command.limit : 20
+  const workspaceId = await commandWorkspaceId(repo, command.workspaceId)
+  const limit = Math.min(typeof command.limit === 'number' ? command.limit : 20, MAX_PAGE_CANDIDATES)
 
   const exact = await repo.query.aliasLookup({workspaceId, alias: name}).load() as BlockData | null
   const candidates = await repo.query.aliasMatches({workspaceId, filter: name, limit}).load()
@@ -1671,7 +2134,7 @@ const runDailyNoteCommand = async (
   command: KnownAgentCommand,
 ): Promise<DailyNoteCommandResult> => {
   const input = requireString(command.date, 'date')
-  const workspaceId = commandWorkspaceId(repo, command.workspaceId)
+  const workspaceId = await commandWorkspaceId(repo, command.workspaceId)
   const parsed = parseRelativeDate(input)
   if (!parsed) {
     throw new Error(
@@ -1708,7 +2171,7 @@ const runSearchCommand = async (
   command: KnownAgentCommand,
 ): Promise<SearchCommandResult> => {
   const query = requireString(command.query, 'query')
-  const workspaceId = commandWorkspaceId(repo, command.workspaceId)
+  const workspaceId = await commandWorkspaceId(repo, command.workspaceId)
   const limit = typeof command.limit === 'number' ? command.limit : 50
 
   // Shared merge point (searchSourcesFacet), not a direct
@@ -1781,12 +2244,26 @@ ${code}
   return fn(context, data)
 }
 
+/** The app's media lanes, behind the Attachments plugin's toggle. Its renderer
+ *  stands in for "the plugin is on". */
+const appMedia: AgentMedia = {
+  captureRefusal: runtime => runtime.read(blockRenderersFacet).media === undefined
+    ? 'Enable the Attachments plugin to add media.'
+    : null,
+  resolve: request => getAssetResolver().resolve(request),
+  capture: captureMediaFromFiles,
+}
+
 export const createAgentRuntimeContext = ({
   repo,
   runtime,
   safeMode,
+  hostHealth,
+  media = appMedia,
 }: AgentRuntimeBridgeOptions): AgentRuntimeContext => {
   const context: AgentRuntimeContext = {
+    media,
+    hostHealth,
     repo,
     db: repo.db,
     runtime,
@@ -1800,7 +2277,7 @@ export const createAgentRuntimeContext = ({
     // time as `((fieldId))` blocks pretending to be user content. Agents that
     // genuinely want raw storage have `sql`.
     getSubtree: async rootId =>
-      await repo.query.subtree({id: rootId, hidePropertyChildren: true}).load() as SubtreeRow[],
+      await repo.query.subtree({id: rootId, propertyChildren: 'none'}).load() as SubtreeRow[],
     createBlock: input => createRuntimeBlock(repo, input),
     reconcileMarkdownSubtree: input => reconcileMarkdownSubtree(repo, input),
     updateBlock: input => updateRuntimeBlock(repo, input),
@@ -1819,8 +2296,9 @@ export const createAgentRuntimeContext = ({
     refreshAppRuntime,
     React,
     ReactDOM,
-    window,
-    document,
+    // Read on access, so building a context needs no DOM until a command uses one.
+    get window() { return window },
+    get document() { return globalThis.document },
   }
 
   return context
@@ -1830,7 +2308,36 @@ export const executeCommand = async (
   command: KnownAgentCommand,
   context: AgentRuntimeContext,
 ) => {
+  const enabled = contributorsEnabled(context)
+  const readOnly = isReadOnlyAgentCommand(command)
+  if (enabled && !readOnly && command.type !== 'create-contributor') {
+    if (command.contributorId !== undefined && command.contributorId !== null) {
+      const id = requireString(command.contributorId, 'contributorId')
+      const workspaceId = viewWorkspace(context.repo, assertedWorkspaceOverride(command.workspaceId))
+      await assertContributor({get: id => context.repo.load(id)}, id, workspaceId, {allowHuman: false})
+    }
+    context = createAgentRuntimeContext({
+      repo: context.repo.withTxContext({contributorId: command.contributorId, contributorSource: 'agent'}),
+      runtime: context.runtime,
+      safeMode: context.safeMode,
+      hostHealth: context.hostHealth,
+      media: context.media,
+    })
+  }
+  return executeAttributedCommand(command, context)
+}
+
+const executeAttributedCommand = async (
+  command: KnownAgentCommand,
+  context: AgentRuntimeContext,
+) => {
   switch (command.type) {
+    case 'create-contributor':
+      if (!contributorsEnabled(context)) throw new Error('Enable the Contributors plugin to create contributor profiles.')
+      return createContributor(context.repo, viewWorkspace(context.repo, command.workspaceId), command)
+
+    case 'list-contributors':
+      return listContributors(context.repo, viewWorkspace(context.repo, command.workspaceId))
     case 'ping':
       return pingRuntime(context)
 
@@ -1838,7 +2345,7 @@ export const executeCommand = async (
       return describeRuntimeSummary(context)
 
     case 'health':
-      return runHealthCommand(context.repo)
+      return runHealthCommand(context.repo, context.hostHealth)
 
     case 'describe-runtime':
       return describeRuntime(context, {
@@ -1863,18 +2370,78 @@ export const executeCommand = async (
         throw new Error('mode must be one of: all, get, optional, execute')
       }
 
-      return context.sql(sql, getParams(command.params), mode, command.allowSyncedWrite === true)
+      const allowSyncedWrite = command.allowSyncedWrite === true
+      if (command.maxRows !== undefined && mode === 'all') {
+        const maxRows = Math.min(command.maxRows, MAX_SQL_ROWS)
+        const limited = limitedSelectSql(sql, maxRows) ?? sql
+        const rows = await context.sql(limited, getParams(command.params), mode, allowSyncedWrite)
+        return boundSqlRows(Array.isArray(rows) ? rows : [], maxRows)
+      }
+      return context.sql(sql, getParams(command.params), mode, allowSyncedWrite)
     }
 
     case 'get-block':
-      return context.getBlock(requireString(command.blockId ?? command.id, 'blockId'))
+      return context.getBlock(await resolveRawReadTarget(
+        context.repo,
+        requireString(command.blockId ?? command.id, 'blockId'),
+        command.workspaceId,
+        command.exactIds,
+      ))
 
     case 'get-subtree':
-      return context.getSubtree(requireString(command.rootId, 'rootId'))
+      return context.getSubtree(await resolveRawReadTarget(
+        context.repo,
+        requireString(command.rootId, 'rootId'),
+        command.workspaceId,
+        command.exactIds,
+      ))
+
+    case 'view-block':
+    case 'view-outline':
+    case 'view-backlinks':
+    case 'view-grouped-backlinks':
+    case 'view-search':
+      return runViewCommand(context.repo, command, assertedWorkspaceOverride(command.workspaceId))
+
+    case 'read-media':
+      return readMedia(
+        context.repo,
+        viewWorkspace(context.repo, assertedWorkspaceOverride(command.workspaceId)),
+        requireString(command.ref, 'ref'),
+        context.media,
+      )
+
+    case 'add-media': {
+      const workspaceId = viewWorkspace(context.repo, assertedWorkspaceOverride(command.workspaceId))
+      const refusal = context.media.captureRefusal(context.runtime)
+      if (refusal !== null) throw new Error(refusal)
+      // Refused here, not left to the attribution check inside the capture's tx: by
+      // then the bytes are stored, and nothing reclaims them.
+      refuseUnchosenContributor(context, command)
+      return addMedia(context.repo, workspaceId, context.media.capture, {
+        base64: requireString(command.base64, 'base64'),
+        filename: command.filename,
+        mime: command.mime,
+      })
+    }
+
+    case 'comments':
+      requireComments(context)
+      return buildCommentsView(context.repo, viewWorkspace(context.repo, assertedWorkspaceOverride(command.workspaceId)), command)
+
+    case 'add-comment':
+      requireComments(context)
+      return runAddComment(context.repo, {
+        targetId: await blockIdField(context.repo, requireString(command.target, 'target'), 'add-comment', command.exactIds === true),
+        quote: command.quote,
+        occurrence: command.occurrence,
+        content: command.content,
+        replacement: command.replacement,
+      })
 
     case 'create-block':
       return context.createBlock({
-        parentId: command.parentId === undefined
+        parentId: command.parentId === undefined || command.parentId === null
           ? undefined
           : requireString(command.parentId, 'parentId'),
         position: getPosition(command.position),
@@ -1897,6 +2464,7 @@ export const executeCommand = async (
         shape: command.shape === 'block' ? 'block' : command.shape === 'outline' ? 'outline' : undefined,
         final: command.final === true,
         properties,
+        undoable: command.undoable,
       })
     }
 
@@ -1921,34 +2489,81 @@ export const executeCommand = async (
       }
 
       return context.updateBlock({
-        id: requireString(command.blockId ?? command.id, 'blockId'),
+        id: await commandBlockId(context.repo, command, 'update-block'),
         content: command.content === undefined
           ? undefined
           : requireString(command.content, 'content'),
         properties,
         replaceProperties: Boolean(command.replaceProperties),
+        expectedContent: command.expectedContent === undefined
+          ? undefined
+          : requireString(command.expectedContent, 'expectedContent'),
+        undoable: command.undoable,
       })
     }
 
     case 'move-block': {
       const parentId = command.parentId === null
         ? null
-        : requireString(command.parentId, 'parentId')
+        : await blockIdField(context.repo, requireString(command.parentId, 'parentId'), 'move-block', command.exactIds)
       return context.moveBlock({
-        id: requireString(command.blockId ?? command.id, 'blockId'),
+        id: await commandBlockId(context.repo, command, 'move-block'),
         parentId,
-        position: getMoveBlockPosition(command.position),
+        position: await blockPositionField(
+          context.repo, getMoveBlockPosition(command.position), 'move-block', command.exactIds,
+        ),
       })
     }
 
     case 'delete-block':
       return context.deleteBlock({
-        id: requireString(command.blockId ?? command.id, 'blockId'),
+        id: await commandBlockId(context.repo, command, 'delete-block'),
       })
 
     case 'restore-block':
       return context.restoreBlock({
-        id: requireString(command.blockId ?? command.id, 'blockId'),
+        id: await commandBlockId(context.repo, command, 'restore-block'),
+      })
+
+    case 'append-markdown': {
+      const view = await appendMarkdown(context.repo, {
+        target: requireString(command.target, 'target'),
+        markdown: requireString(command.markdown, 'markdown'),
+        position: command.position === undefined ? undefined : getMoveBlockPosition(command.position),
+        shape: command.shape === 'block' ? 'block' : command.shape === 'outline' ? 'outline' : undefined,
+        exactIds: command.exactIds,
+      })
+      return command.format === 'json' ? view : renderAppendView(view)
+    }
+
+    case 'edit-block':
+      return editBlock(context.repo, {
+        id: requireString(command.id, 'id'),
+        old: requireString(command.old, 'old'),
+        new: requireString(command.new, 'new'),
+        exactIds: command.exactIds,
+      })
+
+    case 'create-page':
+      return createPage(context.repo, {
+        name: command.name === undefined ? undefined : requireString(command.name, 'name'),
+        date: command.date === undefined ? undefined : requireString(command.date, 'date'),
+      })
+
+    case 'recent-changes':
+      return recentChanges(context.repo, {
+        since: command.since,
+        limit: command.limit,
+        includeUser: command.includeUser === true,
+      })
+
+    case 'resolve-block-id':
+      return {id: await resolveBlockId(context.repo, requireString(command.ref, 'ref'), 'resolve-block-id')}
+
+    case 'block-history':
+      return blockHistory(context.repo, {
+        id: await resolveBlockId(context.repo, requireString(command.id, 'id'), 'block-history'),
+        limit: command.limit,
       })
 
     case 'install-extension':
@@ -1972,6 +2587,9 @@ export const executeCommand = async (
         verify: command.verify === undefined
           ? undefined
           : Boolean(command.verify),
+        allowPresetChange: command.allowPresetChange === undefined
+          ? undefined
+          : Boolean(command.allowPresetChange),
       })
 
     case 'set-extension-enabled':
@@ -2007,6 +2625,9 @@ export const executeCommand = async (
       })
 
     case 'run-backfill':
+      // Refused here, not left to the pass's first batch: by then the claim is
+      // taken, over the workspace's record of an earlier completed run.
+      refuseUnchosenContributor(context, command)
       return context.runBackfill({
         backfillId: requireString(command.backfillId, 'backfillId'),
         workspaceId: command.workspaceId === undefined
@@ -2024,6 +2645,12 @@ export const executeCommand = async (
           : requireString(command.scope, 'scope'),
       })
 
+    case 'rejected-uploads':
+      return listRejectedUploads(context.repo.db)
+
+    case 'retry-rejected-upload':
+      return retryRejectedUpload(context.repo.db, command.txId)
+
     case 'run-action':
     case 'action':
       return runRuntimeAction(command, context)
@@ -2038,7 +2665,7 @@ export const executeCommand = async (
       return runGroupedBacklinksCommand(context.repo, command)
 
     case 'data-model':
-      return DATA_MODEL_GUIDE
+      return dataModelGuide(typeof command.topic === 'string' ? command.topic : undefined)
 
     case 'page':
       return runPageCommand(context.repo, command)

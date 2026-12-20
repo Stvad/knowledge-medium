@@ -19,7 +19,6 @@ import { actionContextsFacet, blockRenderersFacet } from '@/extensions/core'
 import { defaultActionContextConfigs } from '@/shortcuts/defaultContexts'
 import { BlockProperties } from './BlockProperties'
 import { degradedFallbackSchema } from './propertyEditors/defaults'
-import { requestPropertyCreate } from '@/utils/propertyNavigation'
 import { buildAppHash } from '@/utils/routing'
 import { kernelPropertyUiExtension } from './propertyEditors/typesPropertyUi'
 import { kernelValuePresetsExtension } from './propertyEditors/kernelValuePresets'
@@ -204,7 +203,7 @@ describe('BlockProperties component', () => {
   const renderForeignWorkspacePanel = async () => {
     await repo.tx(async tx => {
       await tx.create({id: 'block-elsewhere', workspaceId: 'ws-2', parentId: null, orderKey: 'a0'})
-    }, {scope: ChangeScope.BlockDefault, description: 'create foreign-workspace block'})
+    }, {scope: ChangeScope.BlockDefault, description: 'create foreign-workspace block', allowUnloadedWorkspace: true})
     expect(repo.activeWorkspaceId).toBe('ws-1')
 
     render(
@@ -540,8 +539,7 @@ describe('BlockProperties component', () => {
   it('materialises a user schema and opens the side panel when the glyph is clicked on an unregistered property', async () => {
     const block = repo.block('block-1')
     // Simulate a degraded-fallback ad-hoc property (sync race / plugin
-    // not loaded). The panel surfaces it via the inferred primitive
-    // editor; clicking the glyph optimistically materialises a user
+    // not loaded). The panel shows its raw value; clicking the glyph materialises a user
     // schema and asks the panel layer to open the new schema's block.
     await block.set(degradedFallbackSchema('mood', 'string'), 'ok')
     expect(repo.userSchemas.getSchemaBlockId('mood')).toBeUndefined()
@@ -553,6 +551,11 @@ describe('BlockProperties component', () => {
         </ActiveContextsProvider>
       </AppRuntimeContextProvider>,
     )
+
+    const orphan = propertyRow('mood')
+    expect(within(orphan).getByText('"ok"')).toBeTruthy()
+    expect(within(orphan).queryByRole('textbox')).toBeNull()
+    expect(within(orphan).getByTitle('Delete mood')).toBeTruthy()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', {name: /configure mood/i}))
@@ -639,7 +642,7 @@ describe('BlockProperties component', () => {
     )
 
     await act(async () => {
-      requestPropertyCreate({blockId: block.id})
+      fireEvent.click(screen.getByTitle('Add field'))
     })
     const fieldInput = screen.getByPlaceholderText('Field')
     await act(async () => {
@@ -673,7 +676,7 @@ describe('BlockProperties component', () => {
     })
   })
 
-  it('opens property creation from a Tana-style request and tabs into the value row', async () => {
+  it('opens property creation from the Field button and tabs into the value row', async () => {
     const block = repo.block('block-1')
 
     render(
@@ -685,7 +688,7 @@ describe('BlockProperties component', () => {
     )
 
     await act(async () => {
-      requestPropertyCreate({blockId: block.id})
+      fireEvent.click(screen.getByTitle('Add field'))
     })
 
     const fieldInput = screen.getByPlaceholderText('Field')

@@ -1,3 +1,5 @@
+import { reportPropertyEditRefusal } from '@/components/propertyPanel/actions'
+import {adoptOrCreatePropertySchema} from '@/data/propertySchemaCreation'
 /** Renderer for `'block-type'` blocks (user-defined-types Phase 1).
  *  Wraps the default block layout and replaces the content area with a
  *  type editor — label input, description textarea, and a properties
@@ -19,13 +21,14 @@ import {
 } from '@/data/properties.js'
 import { propertyEditorOverridesFacet } from '@/data/facets.js'
 import { isValidSeededDefinition } from '@/data/definitionSeeds'
+import { decodeRowProperty } from '@/data/rowProperty'
 import {
   assertNotGrammarShapedLabel,
   assertRoundTrippableReferenceLabel,
   UnwritableLabelError,
 } from '@/data/referenceBlock'
 import { resolveEditorOverride } from '@/data/propertyDefinitionRegistry'
-import {readValuePresets} from '@/data/valuePresetRegistry'
+import {readValuePresets, resolveValuePresetPresentation} from '@/data/valuePresetRegistry'
 import type { Block } from '@/data/block.js'
 import { Input } from '@/components/ui/input.js'
 import { Button } from '@/components/ui/button.js'
@@ -137,21 +140,15 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   const userSchemas = block.repo.userSchemas
 
   const label = useMemo<string>(() => {
-    if (!data) return ''
-    const raw = data.properties[blockTypeLabelProp.name]
-    return raw === undefined ? blockTypeLabelProp.defaultValue : blockTypeLabelProp.codec.decode(raw)
+    return data ? decodeRowProperty(data, blockTypeLabelProp) : ''
   }, [data])
 
   const description = useMemo<string>(() => {
-    if (!data) return ''
-    const raw = data.properties[blockTypeDescriptionProp.name]
-    return raw === undefined ? blockTypeDescriptionProp.defaultValue : blockTypeDescriptionProp.codec.decode(raw)
+    return data ? decodeRowProperty(data, blockTypeDescriptionProp) : ''
   }, [data])
 
   const propertyRefs = useMemo<readonly string[]>(() => {
-    if (!data) return []
-    const raw = data.properties[blockTypePropertiesProp.name]
-    return raw === undefined ? blockTypePropertiesProp.defaultValue : blockTypePropertiesProp.codec.decode(raw)
+    return data ? decodeRowProperty(data, blockTypePropertiesProp) : []
   }, [data])
 
   // Resolve each block-id ref to its published schema. Unresolved refs
@@ -159,10 +156,10 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   // (rather than silently dropping). Phase 1 only supports user-defined
   // schemas (block-id refs); kernel-schema support is an open design
   // question handled by the upcoming codec extension.
-  const resolvedEntries = useMemo(() => propertyRefs.map(refId => ({
-    refId,
-    schema: userSchemas.getSchemaForBlockId(refId),
-  })), [propertyRefs, userSchemas])
+  const resolvedEntries = useMemo(() => propertyRefs.map(refId => {
+    const schema = userSchemas.getSchemaForBlockId(refId)
+    return {refId, schema, preset: schema && resolveValuePresetPresentation(presets, schema)}
+  }), [propertyRefs, userSchemas, presets])
 
   const excludedNames = useMemo(
     () => resolvedEntries.flatMap(e => e.schema ? [e.schema.name] : []),
@@ -216,7 +213,7 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   const writeRefs = useCallback(async (next: readonly string[]) => {
     await block.repo.tx(async tx => {
       await tx.setProperty(block.id, blockTypePropertiesProp, next)
-    }, {scope: ChangeScope.BlockDefault, description: 'edit block-type properties'})
+    }, {scope: ChangeScope.BlockDefault, description: 'edit block-type properties'}).catch(reportPropertyEditRefusal)
   }, [block])
 
   // Translate a schema name into the property-schema block id it was
@@ -239,16 +236,8 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   }, [propertyRefs, userSchemas, writeRefs])
 
   const handlePick = useCallback(async (args: AddPropertyArgs) => {
-    if (args.adopted) {
-      await appendSchema(args.adopted)
-      return
-    }
-    // Inline create: same path AddPropertyForm uses.
-    const created = await block.repo.userSchemas.addSchema({
-      name: args.name,
-      presetId: args.presetId,
-    })
-    await appendSchema(created)
+    const {schema} = await adoptOrCreatePropertySchema(block.repo, args)
+    await appendSchema(schema)
   }, [appendSchema, block])
 
   // Glyph-click: register the schema if it doesn't exist, then return it
@@ -265,12 +254,12 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
     )
     if (existing) return existing
     try {
-      return await userSchemas.addSchema({name: trimmed, presetId: args.presetId})
+      return (await adoptOrCreatePropertySchema(block.repo, {name: trimmed, presetId: args.presetId})).schema
     } catch (err) {
       console.error(`[BlockTypeBlockRenderer] failed to register schema "${trimmed}":`, err)
       return undefined
     }
-  }, [userSchemas])
+  }, [block.repo, userSchemas])
 
   const removeRef = useCallback(async (refId: string) => {
     await writeRefs(propertyRefs.filter(r => r !== refId))
@@ -326,12 +315,12 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
                 <>
                   <PropertyShapeGlyph
                     shape={entry.schema.codec.type}
-                    Glyph={resolveEditorOverride(entry.schema.name, block.repo.propertyDefinitions, uis, entry.schema)?.Glyph ?? presets.get(entry.schema.codec.type)?.Glyph}
+                    Glyph={resolveEditorOverride(entry.schema.name, block.repo.propertyDefinitions, uis, entry.schema)?.Glyph ?? entry.preset?.Glyph}
                     className="text-muted-foreground"
                   />
                   <span className="flex-1 truncate">{entry.schema.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {presets.get(entry.schema.codec.type)?.label ?? propertyShapeLabel(entry.schema.codec.type)}
+                    {entry.preset?.label ?? propertyShapeLabel(entry.schema.codec.type)}
                   </span>
                 </>
               ) : (

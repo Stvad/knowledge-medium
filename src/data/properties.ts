@@ -13,10 +13,12 @@ import {
   type AnyPropertySeedDeclaration,
   type PropertySeedDeclaration,
 } from './propertySeeds'
-import { safeDecodeRowProperty } from './rowProperty'
+import { flushPendingEditorContent } from './pendingEditorContent'
+import { decodeRowProperty, safeDecodeRowProperty } from './rowProperty'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
+import { propertyDisplayDefaultProp, propertyDisplayProp } from './propertyDisplayMode'
 
-// ──── UI-state schemas (changeScope: UiState) ────
+// ──── UI-state schemas (changeScope: UiState or UiEphemeral) ────
 
 export const showPropertiesProp = seedProperty({
   seedKey: 'system:kernel-data/property/show-properties',
@@ -32,7 +34,7 @@ export const isEditingProp = seedProperty({
   revision: 1,
   name: 'isEditing',
   preset: 'boolean',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -57,7 +59,7 @@ export const focusedBlockLocationProp = seedProperty<FocusedBlockLocation | unde
   revision: 1,
   name: 'focusedBlockLocation',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -74,7 +76,7 @@ export const scrollTopProp = seedProperty({
   revision: 1,
   name: 'scrollTop',
   preset: 'optional-number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
 })
 
 /** Per-panel view mode, persisted on the panel row. The layout URL
@@ -138,6 +140,28 @@ export const panelMaximizedProp = seedProperty({
 export const isPanelRowMaximized = (row: Pick<BlockData, 'properties'>): boolean =>
   safeDecodeRowProperty(row, panelMaximizedProp)
 
+/** A layout column's share of the layout's width, as a grid `fr` weight, on
+ *  a PANEL row, never a stack's: a stack's column takes it from its panels
+ *  (`columnWeightHolder`), so the width outlives stack rows being made and
+ *  rebuilt around them. Absent ≡ 1, an equal share. Not in the layout URL:
+ *  the URL says what is open, and this is how it is arranged on this
+ *  device. */
+export const layoutColumnWeightProp = seedProperty({
+  seedKey: 'system:kernel-data/property/layout-column-weight',
+  revision: 1,
+  name: 'layoutColumnWeight',
+  preset: 'optional-number',
+  changeScope: ChangeScope.UiState,
+})
+
+/** The stored weight, or undefined for none. Lenient, like
+ *  `isPanelRowMaximized`: a malformed weight costs the column its width, not
+ *  the layout its render. */
+export const layoutColumnWeight = (row: Pick<BlockData, 'properties'>): number | undefined => {
+  const weight = safeDecodeRowProperty(row, layoutColumnWeightProp)
+  return weight !== undefined && Number.isFinite(weight) && weight > 0 ? weight : undefined
+}
+
 /** '' ≡ absent, canonically: the URL grammar drops an empty `view=` value,
  *  so every reader/writer of a panel view mode folds '' to undefined through
  *  this ONE helper — a stray empty-string write must never make two
@@ -166,7 +190,7 @@ export const editorSelection = seedProperty<EditorSelectionState | undefined>({
   revision: 1,
   name: 'editorSelection',
   preset: 'optional-json',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -175,7 +199,7 @@ export const editorFocusRequestProp = seedProperty({
   revision: 1,
   name: 'editorFocusRequest',
   preset: 'number',
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -190,7 +214,7 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   name: 'blockSelectionState',
   preset: 'json',
   defaultValue: {selectedBlockIds: [], anchorBlockId: null},
-  changeScope: ChangeScope.UiState,
+  changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
 
@@ -216,6 +240,7 @@ export const typesProp = seedProperty({
   name: 'types',
   preset: 'string-list',
   changeScope: ChangeScope.BlockDefault,
+  hideInOutline: true,
 })
 
 export const rendererProp = seedProperty({
@@ -320,7 +345,9 @@ export const propertyChangeScopeProp = seedProperty({
   preset: 'strict-enum',
   config: {options: [
     {value: ChangeScope.BlockDefault, label: 'Block default'},
+    // A UI-state scope also keeps the property's rows out of search (clientSchema.ts).
     {value: ChangeScope.UiState, label: 'UI state'},
+    {value: ChangeScope.UiEphemeral, label: 'UI state, no history'},
     {value: ChangeScope.UserPrefs, label: 'User preferences'},
     {value: ChangeScope.Automation, label: 'Automation'},
     {value: ChangeScope.References, label: 'References'},
@@ -348,6 +375,19 @@ export const propertyHiddenProp = seedProperty({
   seedKey: 'system:kernel-data/property/property-schema-hidden',
   revision: 1,
   name: 'property-schema:hidden',
+  preset: 'boolean',
+  changeScope: ChangeScope.BlockDefault,
+})
+
+/** Keep this property's rows out of the outline's default property display —
+ *  because something else on the block already shows the value (a type chip,
+ *  a page title, a todo checkbox), or because the rows are just clutter there.
+ *  Unlike `hidden`, nothing else reads it: show-all, the panel, the pickers and
+ *  agent views still show the property. Absent means false. */
+export const propertyHideInOutlineProp = seedProperty({
+  seedKey: 'system:kernel-data/property/property-schema-hide-in-outline',
+  revision: 1,
+  name: 'property-schema:hide-in-outline',
   preset: 'boolean',
   changeScope: ChangeScope.BlockDefault,
 })
@@ -518,14 +558,13 @@ export const aliasesProp = seedProperty({
   name: 'alias',
   preset: 'string-list',
   changeScope: ChangeScope.BlockDefault,
+  hideInOutline: true,
 }) as PropertySeedDeclaration<string[]>
 
 // ──── Helpers ────
 
-export const getBlockTypes = (data: Pick<BlockData, 'properties'>): readonly string[] => {
-  const raw = data.properties[typesProp.name]
-  return raw === undefined ? typesProp.defaultValue : typesProp.codec.decode(raw)
-}
+export const getBlockTypes = (data: Pick<BlockData, 'properties'>): readonly string[] =>
+  decodeRowProperty(data, typesProp)
 
 export const hasBlockType = (
   data: Pick<BlockData, 'properties'>,
@@ -536,30 +575,26 @@ export const hasBlockType = (
  *  (treated as none). Shared by every reader that only needs "which
  *  aliases does this row claim" — the alias-sync processor, the
  *  block-type typeify processor, the type-editor seed. */
-export const getAliases = (data: Pick<BlockData, 'properties'>): readonly string[] => {
-  const raw = data.properties[aliasesProp.name]
-  if (raw === undefined) return []
-  try {
-    return aliasesProp.codec.decode(raw)
-  } catch {
-    return []
-  }
-}
+export const getAliases = (data: Pick<BlockData, 'properties'>): readonly string[] =>
+  safeDecodeRowProperty(data, aliasesProp)
 
 /** Type-membership delta helpers for same-tx processors that watch the
  *  `properties` field. `row.before` is null on insert; `row.after` is
  *  null on hard-delete — both are null-safe here, returning the
  *  appropriate one-sided diff. Order in the returned array matches
- *  `typesProp.codec.decode` order on whichever side is non-null. */
+ *  `typesProp.codec.decode` order on whichever side is non-null.
+ *  A malformed `types` cell reads as no types: processors watching
+ *  `properties` call these on every property write, and a throw would refuse
+ *  an unrelated edit to that block. */
 export const addedTypes = (row: ChangedRow): readonly string[] => {
-  const before = row.before ? new Set(getBlockTypes(row.before)) : new Set<string>()
-  const after = row.after ? getBlockTypes(row.after) : []
+  const before = new Set(row.before ? safeDecodeRowProperty(row.before, typesProp) : [])
+  const after = row.after ? safeDecodeRowProperty(row.after, typesProp) : []
   return after.filter(t => !before.has(t))
 }
 
 export const removedTypes = (row: ChangedRow): readonly string[] => {
-  const before = row.before ? getBlockTypes(row.before) : []
-  const after = row.after ? new Set(getBlockTypes(row.after)) : new Set<string>()
+  const before = row.before ? safeDecodeRowProperty(row.before, typesProp) : []
+  const after = new Set(row.after ? safeDecodeRowProperty(row.after, typesProp) : [])
   return before.filter(t => !after.has(t))
 }
 
@@ -599,6 +634,7 @@ export const setBlockTypesInProperties = (
  *  short-circuit, but this gate keeps any new caller honest. */
 export const setIsEditing = (uiStateBlock: Block, editing: boolean): void => {
   if (editing && uiStateBlock.repo.isReadOnly) return
+  flushPendingEditorContent()
   void uiStateBlock.set(isEditingProp, editing)
 }
 
@@ -620,15 +656,30 @@ export const focusedBlockLocationFromProperties = (
 export const peekFocusedBlockLocation = (uiStateBlock: Block): FocusedBlockLocation | undefined =>
   focusedBlockLocationFromProperties(uiStateBlock.peek()?.properties)
 
+const isLocationOfBlock = (
+  location: FocusedBlockLocation | undefined,
+  blockId: string,
+  renderScopeId?: string,
+): boolean => {
+  if (!location || location.blockId !== blockId) return false
+  return renderScopeId ? location.renderScopeId === renderScopeId : true
+}
+
 export const isFocusedBlock = (
   uiStateBlock: Block,
   blockId: string,
   renderScopeId?: string,
-): boolean => {
-  const location = peekFocusedBlockLocation(uiStateBlock)
-  if (!location || location.blockId !== blockId) return false
-  return renderScopeId ? location.renderScopeId === renderScopeId : true
-}
+): boolean => isLocationOfBlock(peekFocusedBlockLocation(uiStateBlock), blockId, renderScopeId)
+
+/** Whether `blockId` (in `renderScopeId`, when given) is the block being
+ *  text-edited — focused, with edit mode on. */
+export const isEditingBlock = (
+  uiStateBlock: Block,
+  blockId: string,
+  renderScopeId?: string,
+): boolean =>
+  isFocusedBlock(uiStateBlock, blockId, renderScopeId) &&
+  Boolean(uiStateBlock.peekProperty(isEditingProp))
 
 export const sameFocusedBlockLocation = (
   a: FocusedBlockLocation | undefined,
@@ -638,12 +689,7 @@ export const sameFocusedBlockLocation = (
 
 const isEditingFromProperties = (
   properties: Record<string, unknown> | undefined,
-): boolean => {
-  const encoded = properties?.[isEditingProp.name]
-  return encoded === undefined
-    ? isEditingProp.defaultValue
-    : isEditingProp.codec.decode(encoded)
-}
+): boolean => decodeRowProperty({properties: properties ?? {}}, isEditingProp)
 
 /** Default render scope for a location on `uiStateBlock`'s surface when the
  *  caller didn't thread the rendered scope through. Panel rows are the only
@@ -661,6 +707,47 @@ export const uiStateRenderScopeId = (uiStateBlock: Block, blockId: string): stri
     : outlineRenderScopeId(blockId)
 }
 
+interface FocusRequest {
+  location: FocusedBlockLocation
+  targetEdit: boolean
+  selection?: Omit<EditorSelectionState, 'blockId'>
+}
+
+type FocusRequests = [FocusRequest, ...FocusRequest[]]
+
+interface FocusState {
+  location: FocusedBlockLocation | undefined
+  editing: boolean
+  selection: EditorSelectionState | undefined
+}
+
+type FocusedState = FocusState & {location: FocusedBlockLocation}
+
+const applyFocusRequest = (state: FocusState, request: FocusRequest): FocusedState => ({
+  location: request.location,
+  // A normal-mode refocus of the location already editing keeps edit mode.
+  editing: request.targetEdit || (sameFocusedBlockLocation(state.location, request.location) && state.editing),
+  selection: request.selection ? {...request.selection, blockId: request.location.blockId} : state.selection,
+})
+
+/** The state writing the requests one tx each, in order, would leave behind. */
+const foldFocusRequests = (start: FocusState, [first, ...rest]: FocusRequests): FocusedState =>
+  rest.reduce(applyFocusRequest, applyFocusRequest(start, first))
+
+
+interface QueuedFocusWrite {
+  requests: FocusRequests
+  committed: Promise<void>
+  /** `repo.writesRequested` just after this write's tx was requested. */
+  requestedAt: number
+}
+
+/** Per repo, per ui-state block: the focus write queued but not yet begun.
+ *  Requests made while it waits join it, so a burst of key presses behind a
+ *  slow commit costs one more write rather than one per press. Keyed by repo
+ *  because two repos can hold the same ui-state block id. */
+const queuedFocusWrites = new WeakMap<Block['repo'], Map<string, QueuedFocusWrite>>()
+
 /** Atomically move focus to `blockId` and set the edit flag in one tx.
  *
  *  Focus is a rendered location, not just a logical block id: the
@@ -668,35 +755,102 @@ export const uiStateRenderScopeId = (uiStateBlock: Block, blockId: string): stri
  *  embeds at once. The render scope disambiguates those copies while
  *  keeping selection state separately keyed by block id.
  *
+ *  `selection` is where the target's editor puts the caret, in the commit
+ *  that mounts it, so it is written in this same tx. Written after the focus
+ *  move, it misses that mount. Written before, in a tx of its own, a pending
+ *  selection write from the editor being left can land between the two and
+ *  replace it, because focus has not moved yet (see
+ *  `storeEditorSelectionIfFocused`).
+ *
+ *  A request made while an earlier one for the same ui-state block is still
+ *  waiting to begin, with no other tx requested since, joins that tx: it
+ *  writes what the joined requests would have written one tx each
+ *  (`foldFocusRequests`), and every joined caller's promise settles with that
+ *  commit, so an awaiting caller observes the newest focus rather than its own.
+ *
  *  Returns the tx-commit promise so callers that need to observe
  *  focus-derived state next can `await` instead of racing propagation. */
 export const focusBlock = async (
   uiStateBlock: Block,
   blockId: string,
-  options: {edit?: boolean; renderScopeId?: string} = {},
+  options: {
+    edit?: boolean
+    renderScopeId?: string
+    selection?: Omit<EditorSelectionState, 'blockId'>
+  } = {},
 ): Promise<void> => {
-  const {edit = false, renderScopeId} = options
+  const {edit = false, renderScopeId, selection} = options
+  const repo = uiStateBlock.repo
   // Match the legacy `setIsEditing` read-only gate: a viewer can't
   // transition into edit mode, but it can still mark focus (highlight,
   // nav anchor).
-  const targetEdit = edit && !uiStateBlock.repo.isReadOnly ? true : false
+  const targetEdit = edit && !repo.isReadOnly
   const currentLocation = peekFocusedBlockLocation(uiStateBlock)
   const fallbackRenderScopeId = currentLocation?.blockId === blockId
     ? currentLocation.renderScopeId
     : uiStateRenderScopeId(uiStateBlock, blockId)
-  const location: FocusedBlockLocation = {
-    blockId,
-    renderScopeId: renderScopeId ?? fallbackRenderScopeId,
+  const request: FocusRequest = {
+    location: {blockId, renderScopeId: renderScopeId ?? fallbackRenderScopeId},
+    targetEdit,
+    selection,
   }
-  await uiStateBlock.repo.tx(async tx => {
-    const current = targetEdit ? null : await tx.get(uiStateBlock.id)
-    const preserveCurrentEditMode = !targetEdit &&
-      sameFocusedBlockLocation(focusedBlockLocationFromProperties(current?.properties), location) &&
-      isEditingFromProperties(current?.properties)
+  flushPendingEditorContent()
 
-    await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, location)
-    await tx.setProperty(uiStateBlock.id, isEditingProp, preserveCurrentEditMode || targetEdit)
-  }, {scope: ChangeScope.UiState, description: 'focus block'})
+  let queued = queuedFocusWrites.get(repo)
+  if (!queued) queuedFocusWrites.set(repo, queued = new Map())
+  const waiting = queued.get(uiStateBlock.id)
+  // Only while no other tx was requested since: a write requested in between
+  // (an edit-mode exit, `setIsEditing`) must still land between the two.
+  if (waiting && waiting.requestedAt === repo.writesRequested) {
+    waiting.requests.push(request)
+    return waiting.committed
+  }
+
+  const write: QueuedFocusWrite = {requests: [request], committed: Promise.resolve(), requestedAt: 0}
+  // Released when the tx BEGINS, before it reads `requests`: a request made
+  // after that would miss the fold, so it needs a write of its own.
+  const release = () => { if (queued.get(uiStateBlock.id) === write) queued.delete(uiStateBlock.id) }
+  queued.set(uiStateBlock.id, write)
+  write.committed = repo.tx(async tx => {
+    release()
+    // An edit request sets both fields outright, so a batch opening with one
+    // never reads what it replaces.
+    const current = write.requests[0].targetEdit ? undefined : (await tx.get(uiStateBlock.id))?.properties
+    const next = foldFocusRequests({
+      location: focusedBlockLocationFromProperties(current),
+      editing: isEditingFromProperties(current),
+      selection: undefined,
+    }, write.requests)
+    if (next.selection) await tx.setProperty(uiStateBlock.id, editorSelection, next.selection)
+    await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, next.location)
+    await tx.setProperty(uiStateBlock.id, isEditingProp, next.editing)
+  }, {scope: ChangeScope.UiEphemeral, description: 'focus block'})
+    // A tx refused before it began must not leave every later request joining it.
+    .finally(release)
+  write.requestedAt = repo.writesRequested
+  return write.committed
+}
+
+/** Store an editor's own selection — but only if its block (in
+ *  `renderScopeId`, when given) still has focus when the tx commits.
+ *
+ *  An editor stores its selection on a debounce, so the write can fire while
+ *  a navigation away from it is under way. Once focus moves, the stored
+ *  selection is the navigation's placement for the target, and this write
+ *  would replace it. The focus check reads INSIDE the tx for the reason
+ *  `exitEditModeForBlock` gives: the cache does not show a focus move until
+ *  its tx commits, so a check against it passes for a write queued behind
+ *  that tx. */
+export const storeEditorSelectionIfFocused = async (
+  uiStateBlock: Block,
+  selection: EditorSelectionState,
+  renderScopeId?: string,
+): Promise<void> => {
+  await uiStateBlock.repo.tx(async tx => {
+    const location = focusedBlockLocationFromProperties((await tx.get(uiStateBlock.id))?.properties)
+    if (!isLocationOfBlock(location, selection.blockId, renderScopeId)) return
+    await tx.setProperty(uiStateBlock.id, editorSelection, selection)
+  }, {scope: ChangeScope.UiEphemeral, description: 'store editor selection'})
 }
 
 /** Exit edit mode on behalf of `blockId` — but only if that block still
@@ -722,6 +876,7 @@ export const exitEditModeForBlock = async (
   blockId: string,
   renderScopeId?: string,
 ): Promise<void> => {
+  flushPendingEditorContent()
   await uiStateBlock.repo.tx(async tx => {
     const location = focusedBlockLocationFromProperties((await tx.get(uiStateBlock.id))?.properties)
     // Another block owns the focused location now (or a different render-scope
@@ -729,7 +884,7 @@ export const exitEditModeForBlock = async (
     if (location && location.blockId !== blockId) return
     if (location && renderScopeId !== undefined && location.renderScopeId !== renderScopeId) return
     await tx.setProperty(uiStateBlock.id, isEditingProp, false)
-  }, {scope: ChangeScope.UiState, description: 'exit edit mode'})
+  }, {scope: ChangeScope.UiEphemeral, description: 'exit edit mode'})
 }
 
 export const requestEditorFocus = (uiStateBlock: Block): void => {
@@ -753,6 +908,7 @@ export type { PropertySchema }
 export const KERNEL_PROPERTY_SEEDS: readonly AnyPropertySeedDeclaration[] = [
   // UI-state schemas
   showPropertiesProp,
+  propertyDisplayProp,
   isEditingProp,
   topLevelBlockIdProp,
   focusedBlockLocationProp,
@@ -760,9 +916,12 @@ export const KERNEL_PROPERTY_SEEDS: readonly AnyPropertySeedDeclaration[] = [
   scrollTopProp,
   panelViewModeProp,
   panelMaximizedProp,
+  layoutColumnWeightProp,
   editorSelection,
   editorFocusRequestProp,
   selectionStateProp,
+  // UserPrefs schemas
+  propertyDisplayDefaultProp,
   // BlockDefault schemas
   isCollapsedProp,
   typesProp,
@@ -784,6 +943,7 @@ export const KERNEL_PROPERTY_SEEDS: readonly AnyPropertySeedDeclaration[] = [
   propertyChangeScopeProp,
   propertyDefaultProp,
   propertyHiddenProp,
+  propertyHideInOutlineProp,
   seedKeyProp,
   seedRevisionProp,
   // block-type fields

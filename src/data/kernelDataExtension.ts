@@ -33,6 +33,8 @@ import {
   mutatorsFacet,
   postCommitProcessorsFacet,
   queriesFacet,
+  queryableFieldsFacet,
+  KERNEL_QUERYABLE_FIELDS,
   sameTxProcessorsFacet,
   searchSourcesFacet,
   systemPagesFacet,
@@ -40,15 +42,17 @@ import {
   valuePresetCoresFacet,
   workspaceBackfillsFacet,
 } from './facets'
-import { getOrCreatePropertiesPage } from '@/data/propertiesPage'
-import { getOrCreateTypesPage } from '@/data/typesPage'
-import { getOrCreateRecentsPage } from '@/data/recentsPage'
+import { propertiesPageSpec } from '@/data/propertiesPage'
+import { typesPageSpec } from '@/data/typesPage'
+import { recentsPageSpec } from '@/data/recentsPage'
+import { migrationsPageSpec } from '@/data/migrationsPage'
 import { propertyCellBackfill } from './internals/propertyCellBackfill'
 import { KERNEL_MUTATORS } from './mutators'
 import { KERNEL_PROCESSORS } from './internals/kernelProcessors'
 import { KERNEL_SAME_TX_PROCESSORS } from './internals/normalizeReferencesProcessor'
 import { KERNEL_QUERIES } from './internals/kernelQueries'
 import { kernelInvalidationRule } from './internals/kernelInvalidation'
+import { paneInteractionInvalidationRule } from './internals/paneInteractionInvalidation'
 import { KERNEL_PROPERTY_SEEDS } from '@/data/properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from '@/data/blockTypes'
 import { kernelValuePresetCores } from '@/data/kernelValuePresetCores'
@@ -68,6 +72,7 @@ export const kernelDataExtension: AppExtension = systemToggle({
   KERNEL_PROCESSORS.map(p => postCommitProcessorsFacet.of(p, {source: 'kernel'})),
   KERNEL_SAME_TX_PROCESSORS.map(p => sameTxProcessorsFacet.of(p, {source: 'kernel'})),
   KERNEL_QUERIES.map(q => queriesFacet.of(q, {source: 'kernel'})),
+  KERNEL_QUERYABLE_FIELDS.map(field => queryableFieldsFacet.of(field, {source: 'kernel'})),
   searchSourcesFacet.of(coreContentSearchSource, {source: 'kernel'}),
   KERNEL_PROPERTY_SEEDS.map(seed => definitionSeedsFacet.of(seed, {source: 'kernel'})),
   // C4a: kernel types are code seeds now — contributed to `typeSeedsFacet` (not
@@ -76,15 +81,18 @@ export const kernelDataExtension: AppExtension = systemToggle({
   KERNEL_TYPE_CONTRIBUTIONS.map(t => typeSeedsFacet.of(t, {source: 'kernel'})),
   kernelValuePresetCores.map(core => valuePresetCoresFacet.of(core, {source: 'kernel'})),
   invalidationRulesFacet.of(kernelInvalidationRule, {source: 'kernel'}),
+  invalidationRulesFacet.of(paneInteractionInvalidationRule, {source: 'kernel'}),
   // Operator-triggered: registering it makes it RUNNABLE, never scheduled.
   workspaceBackfillsFacet.of(propertyCellBackfill, {source: 'kernel'}),
   // Kernel singleton pages, materialised eagerly at workspace bootstrap via
   // `Repo.ensureSystemPages` (before the landing/seed) so wiki-links to their
   // reserved aliases resolve to the canonical page instead of auto-creating a
   // rival (alias.collision). Each get-or-create is idempotent + deterministic-id.
-  systemPagesFacet.of({id: 'kernel:properties', ensure: getOrCreatePropertiesPage}, {source: 'kernel'}),
-  systemPagesFacet.of({id: 'kernel:types', ensure: getOrCreateTypesPage}, {source: 'kernel'}),
-  systemPagesFacet.of({id: 'kernel:recents', ensure: getOrCreateRecentsPage}, {source: 'kernel'}),
+  systemPagesFacet.of({spec: propertiesPageSpec, eager: true}, {source: 'kernel'}),
+  systemPagesFacet.of({spec: typesPageSpec, eager: true}, {source: 'kernel'}),
+  systemPagesFacet.of({spec: recentsPageSpec, eager: true}, {source: 'kernel'}),
+  // Migration claims create their container only when first needed.
+  systemPagesFacet.of({spec: migrationsPageSpec, eager: false}, {source: 'kernel'}),
   // Definition-block projectors (issue #90): user-defined property
   // schemas and block types mirror into their facets' user-data buckets
   // through the shared `ProjectorRuntime`. Registered schemas-before-

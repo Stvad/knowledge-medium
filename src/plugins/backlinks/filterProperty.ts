@@ -1,6 +1,8 @@
 import {
   ChangeScope,
   definePresetCore,
+  normalizeTypeIds,
+  predicateHasConstraints,
   seedProperty,
   type BlockPredicate,
   type Codec,
@@ -25,6 +27,7 @@ const parsePredicate = (value: unknown): BlockPredicate | null => {
   const out: {
     scope?: 'self' | 'ancestor'
     id?: string
+    types?: readonly string[]
     where?: Readonly<Record<string, unknown>>
     referencedBy?: {id: string; sourceField?: string}
   } = {}
@@ -33,6 +36,10 @@ const parsePredicate = (value: unknown): BlockPredicate | null => {
   }
   if (typeof value.id === 'string') {
     out.id = value.id
+  }
+  if (Array.isArray(value.types) && value.types.every(type => typeof type === 'string')) {
+    const types = normalizeTypeIds(value.types)
+    if (types.length > 0) out.types = types
   }
   if (isObjectRecord(value.where) && Object.keys(value.where).length > 0) {
     out.where = value.where
@@ -44,7 +51,7 @@ const parsePredicate = (value: unknown): BlockPredicate | null => {
     }
     out.referencedBy = ref
   }
-  return out.where || out.referencedBy || out.id ? out : null
+  return predicateHasConstraints(out) ? out : null
 }
 
 const parsePredicateList = (value: unknown): BlockPredicate[] => {
@@ -65,15 +72,19 @@ const parseBacklinksFilter = (value: unknown): BacklinksFilter => {
   }
 }
 
+const canonicalBacklinksFilter = (value: unknown): StoredBacklinksFilter =>
+  normalizeBacklinksFilter(parseBacklinksFilter(value))
+
 /** Filter codec name was bumped from 'backlinks:filter' to
  *  'backlinks:predicates' when the storage shape moved from
  *  `{includeIds, removeIds}` to `{include, exclude}` of BlockPredicate.
  *  Old values stored under the previous name (and its property name)
- *  are intentionally discarded. */
+ *  are intentionally discarded. Both directions canonicalize, so what is
+ *  written is exactly what a read gives back. */
 export const backlinksFilterCodec: Codec<StoredBacklinksFilter> = {
   type: 'backlinks:predicates',
-  encode: value => normalizeBacklinksFilter(value),
-  decode: value => normalizeBacklinksFilter(parseBacklinksFilter(value)),
+  encode: canonicalBacklinksFilter,
+  decode: canonicalBacklinksFilter,
 }
 
 export const backlinksFilterPresetCore = definePresetCore<StoredBacklinksFilter>({

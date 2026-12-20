@@ -18,6 +18,8 @@ describe('classifyRunFailure', () => {
     ['an overloaded upstream', 'Error: Overloaded', 'rate-limit'],
     ['a 429', 'request failed with status code 429', 'rate-limit'],
     ['an expired login', 'OAuth token has expired. Please run /login', 'auth'],
+    // Verbatim from a claude CLI whose subscription login aged out.
+    ['a login past its time limit', 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs', 'auth'],
     ['a missing key', 'authentication_error: invalid api key', 'auth'],
     ['DNS failure', 'FetchError: getaddrinfo ENOTFOUND api.anthropic.com', 'network'],
     ['a dropped connection', 'Error: socket hang up', 'network'],

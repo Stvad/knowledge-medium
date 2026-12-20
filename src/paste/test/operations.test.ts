@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope } from '@/data/api'
+import { childrenViewFacet, surfaceOwnerFacet } from '@/data/childrenView'
+import { kernelDataExtension } from '@/data/kernelDataExtension'
+import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { isCollapsedProp } from '@/data/properties'
@@ -13,6 +16,7 @@ import {
   pasteEditModeMultilineText,
   pasteFromClipboard,
   pasteMultilineText,
+  pasteResolvedDecision,
   planEditModeMultilinePaste,
   planSingleBlockPaste,
   resolvePasteWithMediaCapture,
@@ -63,6 +67,106 @@ const childContents = async (parentId: string): Promise<string[]> => {
 }
 
 describe('pasteMultilineText', () => {
+  it('uses the target occurrence to distinguish a drawn child from a hidden one', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'Target', 'root', 'a0')
+    await createBlock('child', 'Child', 'target', 'a0')
+    await createBlock('next', 'Next', 'root', 'a1')
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      childrenViewFacet.of(({parent, surface}) => parent.id === 'target' && surface.renderScopeId !== 'outline'
+        ? {id: 'test.filtered', read: () => ({load: async () => []})}
+        : null),
+    ]))
+
+    const target = env.repo.block('target')
+    await pasteMultilineText('Child paste', target, env.repo, {scopeRootId: 'root', renderScopeId: 'outline'})
+    await pasteMultilineText('Sibling paste', target, env.repo, {scopeRootId: 'root', renderScopeId: 'filtered'})
+    await pasteMultilineText('Programmatic paste', target, env.repo, {scopeRootId: 'root'})
+
+    expect(await childContents('target')).toEqual(['Programmatic paste', 'Child paste', 'Child'])
+    expect(await childContents('root')).toEqual(['Target', 'Sibling paste', 'Next'])
+  })
+
+  it('keeps the paste unapplied if the target moves while its drawn list loads', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('old-parent', 'Old parent', 'root', 'a0')
+    await createBlock('new-parent', 'New parent', 'root', 'a1')
+    await createBlock('target', '', 'old-parent', 'a0')
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      childrenViewFacet.of(({parent}) => parent.id === 'target'
+        ? {id: 'test.stale', read: () => ({load: async () => {
+          await env.repo.mutate.move({id: 'target', parentId: 'new-parent', position: {kind: 'first'}})
+          return []
+        }})}
+        : null),
+    ]))
+
+    const pasted = await pasteMultilineText('First\nSecond', env.repo.block('target'), env.repo,
+      {scopeRootId: 'root', renderScopeId: 'outline'})
+
+    expect(pasted).toHaveLength(0)
+    expect(await childContents('old-parent')).toEqual([])
+    expect(await childContents('new-parent')).toEqual([''])
+    expect(await childContents('target')).toEqual([])
+  })
+
+  it('refuses a paste when the target’s parent moves out of the projected result', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('projection', 'Projection', 'root', 'a0')
+    await createBlock('source', 'Source', 'root', 'a1')
+    await createBlock('result', 'Result', 'source', 'a0')
+    await createBlock('note-parent', 'Note parent', 'result', 'a0')
+    await createBlock('target', '', 'note-parent', 'a0')
+    const outline = outlineSurfaceOf({scopeRootId: 'root', renderScopeId: 'outline'})!
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      surfaceOwnerFacet.of(({renderScopeId}) => renderScopeId === 'projection-scope'
+        ? {blockId: 'projection', surface: outline}
+        : null),
+      childrenViewFacet.of(({parent}) => {
+        if (parent.id === 'projection') return {id: 'test.projection', read: () => ({load: async () => [
+          {kind: 'nested-surface', renderScopeId: 'projection-scope', members: ['result']},
+        ]})}
+        if (parent.id !== 'target') return null
+        return {id: 'test.stale', read: () => ({load: async () => {
+          await env.repo.mutate.move({id: 'note-parent', parentId: 'source', position: {kind: 'last'}})
+          return []
+        }})}
+      }),
+    ]))
+
+    const pasted = await pasteMultilineText('First\nSecond', env.repo.block('target'), env.repo,
+      {scopeRootId: 'result', renderScopeId: 'projection-scope'})
+
+    expect(pasted).toHaveLength(0)
+    expect(await childContents('source')).toEqual(['Result', 'Note parent'])
+    expect(await childContents('note-parent')).toEqual([''])
+  })
+
+  it('keeps a deleted target untouched when deletion lands during the drawn read', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', '', 'root', 'a0')
+    env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+      kernelDataExtension,
+      childrenViewFacet.of(({parent}) => parent.id === 'target'
+        ? {id: 'test.deleted', read: () => ({load: async () => {
+          await env.repo.mutate.delete({id: 'target'})
+          return []
+        }})}
+        : null),
+    ]))
+
+    const pasted = await pasteMultilineText('Pasted', env.repo.block('target'), env.repo,
+      {scopeRootId: 'root', renderScopeId: 'outline'})
+
+    expect(pasted).toHaveLength(0)
+    expect(await childContents('root')).toEqual([])
+    expect(await env.h.db.getOptional('SELECT content, deleted FROM blocks WHERE id = ?', ['target']))
+      .toMatchObject({content: '', deleted: 1})
+  })
+
   it('uses an empty target block as the first pasted root', async () => {
     await createBlock('root', 'Root', null, 'a0')
     await createBlock('empty', '', 'root', 'a0')
@@ -237,43 +341,6 @@ describe('pasteMultilineText', () => {
     expect(await childContents('parent')).toEqual(['Old child'])
   })
 
-  it('pastes the whole text as one block when asSingleBlock is set', async () => {
-    await createBlock('root', 'Root', null, 'a0')
-    await createBlock('target', 'Target', 'root', 'a0')
-    await createBlock('sibling', 'Sibling', 'root', 'a1')
-
-    const pasted = await pasteMultilineText(
-      '- Alpha\n- Beta',
-      env.repo.block('target'),
-      env.repo,
-      {scopeRootId: 'root', asSingleBlock: true},
-    )
-
-    // No markdown split, no bullet stripping — the whole clipboard becomes
-    // one block (the block-shell "single-block" override path).
-    expect(pasted).toHaveLength(1)
-    expect(pasted[0]?.peek()?.content).toBe('- Alpha\n- Beta')
-    expect(await childContents('root')).toEqual(['Target', '- Alpha\n- Beta', 'Sibling'])
-  })
-
-  it('absorbs an asSingleBlock paste into a blank target, keeping newlines', async () => {
-    await createBlock('root', 'Root', null, 'a0')
-    await createBlock('empty', '', 'root', 'a0')
-    await createBlock('next', 'Next', 'root', 'a1')
-
-    const pasted = await pasteMultilineText(
-      '- Alpha\n- Beta',
-      env.repo.block('empty'),
-      env.repo,
-      {scopeRootId: 'root', asSingleBlock: true},
-    )
-
-    expect(pasted).toHaveLength(1)
-    expect(pasted[0]?.id).toBe('empty')
-    expect(env.repo.block('empty').peek()?.content).toBe('- Alpha\n- Beta')
-    expect(await childContents('root')).toEqual(['- Alpha\n- Beta', 'Next'])
-  })
-
   describe("position: 'before'", () => {
     const abcWithBlankB = async (): Promise<void> => {
       await createBlock('root', 'Root', null, 'a0')
@@ -378,23 +445,89 @@ describe('pasteMultilineText', () => {
     })
   })
 
-  it('no-ops an asSingleBlock paste of blank text (matches the parse path)', async () => {
+})
+
+describe('pasteResolvedDecision', () => {
+  // `text` is what a parse would have used; the tree must win over it.
+  const treeDecision = {
+    decision: {
+      kind: 'split' as const,
+      blocks: [
+        {content: '## Heading', children: [{content: 'line one\nline two'}, {content: '- not a bullet'}]},
+        {content: 'Second root'},
+      ],
+    },
+    text: 'IGNORED',
+  }
+
+  it('creates the decision tree as-is: no markdown parse, multi-line content kept', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'Target', 'root', 'a0')
+    await createBlock('next', 'Next', 'root', 'a1')
+
+    const pasted = await pasteResolvedDecision(treeDecision, env.repo.block('target'), env.repo, {scopeRootId: 'root'})
+
+    expect(pasted.map(block => block.peek()?.content)).toEqual(['## Heading', 'Second root'])
+    expect(await childContents('root')).toEqual(['Target', '## Heading', 'Second root', 'Next'])
+    expect(await childContents(pasted[0].id)).toEqual(['line one\nline two', '- not a bullet'])
+  })
+
+  const singleBlock = (text: string) => ({decision: {kind: 'single-block' as const}, text})
+
+  it('pastes a single-block decision\'s text whole as one block', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'Target', 'root', 'a0')
+    await createBlock('sibling', 'Sibling', 'root', 'a1')
+
+    const pasted = await pasteResolvedDecision(singleBlock('- Alpha\n- Beta'), env.repo.block('target'), env.repo, {scopeRootId: 'root'})
+
+    // No markdown split, no bullet stripping.
+    expect(pasted).toHaveLength(1)
+    expect(pasted[0]?.peek()?.content).toBe('- Alpha\n- Beta')
+    expect(await childContents('root')).toEqual(['Target', '- Alpha\n- Beta', 'Sibling'])
+  })
+
+  it('absorbs a single-block paste into a blank target, keeping newlines', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('empty', '', 'root', 'a0')
+    await createBlock('next', 'Next', 'root', 'a1')
+
+    const pasted = await pasteResolvedDecision(singleBlock('- Alpha\n- Beta'), env.repo.block('empty'), env.repo, {scopeRootId: 'root'})
+
+    expect(pasted).toHaveLength(1)
+    expect(pasted[0]?.id).toBe('empty')
+    expect(env.repo.block('empty').peek()?.content).toBe('- Alpha\n- Beta')
+    expect(await childContents('root')).toEqual(['- Alpha\n- Beta', 'Next'])
+  })
+
+  it('no-ops a single-block paste of blank text, as a parse would', async () => {
     await createBlock('root', 'Root', null, 'a0')
     await createBlock('target', 'Target', 'root', 'a0')
 
-    const pasted = await pasteMultilineText(
-      '   \n  ',
-      env.repo.block('target'),
-      env.repo,
-      {scopeRootId: 'root', asSingleBlock: true},
-    )
+    const pasted = await pasteResolvedDecision(singleBlock('   \n  '), env.repo.block('target'), env.repo, {scopeRootId: 'root'})
 
     expect(pasted).toEqual([])
     expect(await childContents('root')).toEqual(['Target'])
   })
+
 })
 
 describe('pasteEditModeMultilineText', () => {
+  it('keeps a newer stored edit when the editor paste was planned against old text', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'Original', 'root', 'a0')
+    const target = env.repo.block('target')
+    const plan = planEditModeMultilinePaste('First\nSecond', 'Original', {from: 8})!
+    await target.setContent('New edit')
+
+    const result = await pasteEditModeMultilineText(plan, target, env.repo,
+      {scopeRootId: 'root', renderScopeId: 'outline'})
+
+    expect(result).toBeNull()
+    expect(await childContents('root')).toEqual(['New edit'])
+    expect(await childContents('target')).toEqual([])
+  })
+
   it('merges the first line at the caret and moves the suffix to the last pasted block', async () => {
     await createBlock('root', 'Root', null, 'a0')
     await createBlock('target', 'hello world', 'root', 'a0')
@@ -441,6 +574,24 @@ describe('pasteEditModeMultilineText', () => {
     expect(env.repo.block('target').peek()?.content).toBe(`note: ${fence}`)
     // A single-root fence adds no extra blocks.
     expect(await childContents('root')).toEqual([`note: ${fence}`])
+  })
+
+  it('merges a pre-built tree root whole at the caret — no first-line or bullet rule', async () => {
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'see  now', 'root', 'a0')
+
+    const plan = planEditModeMultilinePaste(
+      [{content: '- kept\nverbatim', children: [{content: 'child'}]}, {content: 'last'}],
+      'see  now',
+      {from: 'see '.length, to: 'see '.length},
+    )
+    expect(plan?.targetContent).toBe('see - kept\nverbatim')
+    expect(plan?.suffix).toBe(' now')
+
+    await pasteEditModeMultilineText(plan!, env.repo.block('target'), env.repo, {scopeRootId: 'root'})
+
+    expect(await childContents('root')).toEqual(['see - kept\nverbatim', 'last now'])
+    expect(await childContents('target')).toEqual(['child'])
   })
 
   it('inserts edit-mode paste siblings between tied neighbours without losing content (#198)', async () => {
@@ -675,6 +826,20 @@ describe('pasteFromClipboard (shortcut/programmatic paste)', () => {
     expect(pasted[0]?.peek()?.content).toBe('one-rewritten')
   })
 
+  it('pastes a block tree a verb override built', async () => {
+    stubClipboard('ignored')
+    await createBlock('root', 'Root', null, 'a0')
+    await createBlock('target', 'Target', 'root', 'a0')
+    env.repo.setRuntimeContributions(pasteDecisionVerb.implFacet, 'test-paste', [
+      () => ({kind: 'split', blocks: [{content: 'Parent', children: [{content: 'Child'}]}]}),
+    ])
+
+    const pasted = await pasteFromClipboard(env.repo.block('target'), env.repo, {scopeRootId: 'root'})
+
+    expect(await childContents('root')).toEqual(['Target', 'Parent'])
+    expect(await childContents(pasted[0].id)).toEqual(['Child'])
+  })
+
   it('defaults to the historical outline paste with no contributions', async () => {
     stubClipboard('- Alpha\n- Beta')
     await createBlock('root', 'Root', null, 'a0')
@@ -725,6 +890,39 @@ describe('resolvePasteWithMediaCapture', () => {
     // Re-decided with files stripped → no longer media; clipboard text then one reference/line.
     expect(r?.decision.kind).toBe('split')
     expect(r?.text).toBe('note\n((a))\n((b))')
+  })
+
+  it('re-decides without the html, which describes the text before the references were spliced in', async () => {
+    const htmlSeen: (string | undefined)[] = []
+    const runtime = resolveFacetRuntimeSync([
+      mediaWhenFiles,
+      pasteDecisionVerb.before(r => { htmlSeen.push(r.html) }),
+      captureMediaVerb.impl(() => ({ references: ['((a))'] })),
+    ])
+    const r = await resolvePasteWithMediaCapture(
+      runtime,
+      { ...req({ text: 'note', files }), html: '<img src="https://e.com/a.png">' },
+      { repo, workspaceId: 'ws' },
+    )
+    expect(htmlSeen).toEqual(['<img src="https://e.com/a.png">', undefined])
+    expect(r?.text).toBe('note\n((a))')
+  })
+
+  it('keeps the html for the re-decision when nothing was captured', async () => {
+    const htmlSeen: (string | undefined)[] = []
+    const runtime = resolveFacetRuntimeSync([
+      mediaWhenFiles,
+      pasteDecisionVerb.before(r => { htmlSeen.push(r.html) }),
+      captureMediaVerb.impl(() => ({ references: [] })),
+    ])
+    const r = await resolvePasteWithMediaCapture(
+      runtime,
+      { ...req({ text: '', files }), html: '<h1>Doc</h1>' },
+      { repo, workspaceId: 'ws' },
+    )
+    // Not null: the html alone is still something to paste.
+    expect(r).not.toBeNull()
+    expect(htmlSeen).toEqual(['<h1>Doc</h1>', '<h1>Doc</h1>'])
   })
 
   it('returns null when capture yields no references and there is no text', async () => {

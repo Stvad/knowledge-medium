@@ -21,6 +21,8 @@
  * a destruction hook.
  */
 
+import { withLock } from '@/utils/webLock.js'
+
 /** Root directory name under the OPFS root for all asset bytes. */
 export const ASSETS_ROOT = 'assets'
 
@@ -42,9 +44,9 @@ const encodeSegment = (s: string): string => {
 }
 
 /** Inverse of {@link encodeSegment}: reverse the three sentinels, else
- *  `decodeURIComponent`. Maps an OPFS filename back to the content-key it encodes,
+ *  `decodeURIComponent`. Maps an object's file name back to the content-key it encodes,
  *  for enumerating a workspace's stored objects ({@link ByteStore.listWorkspaceKeys}). */
-const decodeSegment = (s: string): string => {
+export const decodeSegment = (s: string): string => {
   if (s === '%2Eempty') return ''
   if (s === '%2Edot') return '.'
   if (s === '%2Edotdot') return '..'
@@ -76,11 +78,21 @@ export interface ByteStore {
  *  `.`/`..`/empty id (reachable: a local account id is the typed username) is remapped
  *  to a collision-free sentinel the File System API accepts, rather than throwing. */
 export const assetPathSegments = (userId: string, workspaceId: string, contentKey: string): string[] => [
+  ...workspacePathSegments(userId, workspaceId),
+  encodeSegment(contentKey),
+]
+
+/** The directory segments holding one (user, workspace)'s objects. */
+export const workspacePathSegments = (userId: string, workspaceId: string): string[] => [
   ASSETS_ROOT,
   encodeSegment(userId),
   encodeSegment(workspaceId),
-  encodeSegment(contentKey),
 ]
+
+/** One writer per object across tabs: a failed write then removes only a file
+ *  it created, never one a concurrent put of the same key has filled. */
+const writeLockName = (userId: string, workspaceId: string, contentKey: string): string =>
+  `km-asset-bytes:${userId}:${workspaceId}:${contentKey}`
 
 const isNotFound = (err: unknown): boolean =>
   err instanceof DOMException && err.name === 'NotFoundError'
@@ -103,7 +115,7 @@ export class InMemoryByteStore implements ByteStore {
    *  the two can't drift. The remainder after it is the {@link encodeSegment}-escaped
    *  content-key. */
   private wsPrefix(userId: string, workspaceId: string): string {
-    return `${ASSETS_ROOT}/${encodeSegment(userId)}/${encodeSegment(workspaceId)}/`
+    return `${workspacePathSegments(userId, workspaceId).join('/')}/`
   }
 
   async get(userId: string, workspaceId: string, contentKey: string): Promise<Uint8Array<ArrayBuffer> | null> {
@@ -191,7 +203,7 @@ export class OpfsByteStore implements ByteStore {
     if (cached) return cached
     // Don't cache a FAILED resolve (e.g. a create:false miss on a not-yet-created dir),
     // so a later put() with create:true still gets to make it.
-    const pending = this.walk([ASSETS_ROOT, encodeSegment(userId), encodeSegment(workspaceId)], create).catch(
+    const pending = this.walk(workspacePathSegments(userId, workspaceId), create).catch(
       (err) => {
         this.wsDirCache.delete(cacheKey)
         throw err
@@ -213,15 +225,17 @@ export class OpfsByteStore implements ByteStore {
     }
   }
 
-  async put(userId: string, workspaceId: string, contentKey: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
-    try {
-      await this.writeFile(userId, workspaceId, contentKey, bytes)
-    } catch {
-      // A cached ws-dir handle may be stale (the dir was removed by a purge or evicted
-      // out-of-band): drop it and retry once from a fresh resolve, which re-creates the chain.
-      this.wsDirCache.delete(this.wsCacheKey(userId, workspaceId))
-      await this.writeFile(userId, workspaceId, contentKey, bytes)
-    }
+  put(userId: string, workspaceId: string, contentKey: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+    return withLock(writeLockName(userId, workspaceId, contentKey), async () => {
+      try {
+        await this.writeFile(userId, workspaceId, contentKey, bytes)
+      } catch {
+        // A cached ws-dir handle may be stale (the dir was removed by a purge or evicted
+        // out-of-band): drop it and retry once from a fresh resolve, which re-creates the chain.
+        this.wsDirCache.delete(this.wsCacheKey(userId, workspaceId))
+        await this.writeFile(userId, workspaceId, contentKey, bytes)
+      }
+    })
   }
 
   private async writeFile(
@@ -231,12 +245,24 @@ export class OpfsByteStore implements ByteStore {
     bytes: Uint8Array<ArrayBuffer>,
   ): Promise<void> {
     const dir = await this.workspaceDir(userId, workspaceId, true)
-    const fileHandle = await dir.getFileHandle(encodeSegment(contentKey), { create: true })
-    const writable = await fileHandle.createWritable()
+    const name = encodeSegment(contentKey)
+    let created = false
+    const fileHandle = await dir.getFileHandle(name).catch((err: unknown) => {
+      if (!isNotFound(err)) throw err
+      created = true
+      return dir.getFileHandle(name, { create: true })
+    })
+    let writable: FileSystemWritableFileStream | undefined
     try {
+      writable = await fileHandle.createWritable()
       await writable.write(bytes)
-    } finally {
       await writable.close()
+    } catch (err) {
+      // The write's own error (a full disk's QuotaExceededError), not the errored
+      // stream's close(); and no empty file left for a read to serve as the bytes.
+      await writable?.abort().catch(() => {})
+      if (created) await dir.removeEntry(name).catch(() => {})
+      throw err
     }
   }
 

@@ -228,21 +228,15 @@ const seedIds = [ROOT, SEED_B1, SEED_B2, SEED_B3] as const
 
 const buildProbes = (targets: readonly number[]): Probe[] => [
   {name: 'subtree', args: {id: pick(targets[0], seedIds)}},
+  {name: 'subtree', args: {id: pick(targets[0], seedIds), ignorePaneInteraction: true}},
+  {name: 'subtree', args: {id: pick(targets[1], seedIds), propertyChildren: 'none', ignorePaneInteraction: true}},
   {name: 'children', args: {id: pick(targets[1], seedIds)}},
   {name: 'childIds', args: {id: pick(targets[2], seedIds)}},
   {name: 'ancestors', args: {id: pick(targets[3], seedIds)}},
   {name: 'manyAncestors', args: {ids: [pick(targets[4], seedIds), pick(targets[5], seedIds)]}},
   {name: 'byType', args: {workspaceId: WS, type: TYPE_POOL[0]}},
   {name: 'byType', args: {workspaceId: WS, type: TYPE_POOL[1]}},
-  // types.length > 1 routes `resolveTypedBlocks` through the compiled
-  // typed-block query instead of byType's SELECT_BLOCKS_BY_TYPE_SQL
-  // fast path (the `types.length === 1 && where === undefined && ...`
-  // guard, kernelQueries.ts L908-920) — a distinct code path with its
-  // own dep declarations (`collectTypedBlockAxisDeps`).
   {name: 'typedBlocks', args: {workspaceId: WS, types: [...TYPE_POOL]}},
-  // typedBlockIds has no fast-path shortcut (always compiles), so a
-  // single type here still exercises a different resolver body than
-  // both `byType` and `typedBlocks` above.
   {name: 'typedBlockIds', args: {workspaceId: WS, types: [TYPE_POOL[0]]}},
   {name: 'typedBlockCount', args: {workspaceId: WS, types: [TYPE_POOL[1]]}},
   // No wall-clock dependency — SELECT_RECENT_BLOCKS_SQL orders purely by
@@ -328,7 +322,6 @@ const settleAndVerify = async (handles: readonly Handle<unknown>[], probes: read
 let sharedDb: TestDb
 beforeAll(async () => { sharedDb = await createTestDb() })
 afterAll(async () => {
-  await guard.barrier()
   await sharedDb.cleanup()
 })
 
@@ -409,7 +402,6 @@ describe('query handle soundness', () => {
   // dependency axis is already touched by one of them (documented
   // inline below).
   it('every probed query value provably changes across a deterministic sequence', async () => {
-    await guard.barrier()
     await resetTestDb(sharedDb.db)
     const {repo} = createTestRepo({db: sharedDb.db, user: {id: 'user-1'}})
     repo.setActiveWorkspaceId(WS)

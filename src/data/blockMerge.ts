@@ -6,16 +6,18 @@ import {
   type BlockMergeAliasRewrite,
   type Tx,
 } from '@/data/api'
+import { storedPropertyValue } from './rowProperty'
 import { keysBetween } from './orderKey'
 import {
-  childContentsToEncodedPropertyValue,
   fieldRowValues,
   getPropertyFieldTargetId,
-  unionValuesAcrossFieldRows,
+  propertyCellValueRejection,
 } from './propertyChildren'
 import {
   collapseDuplicateFieldRow,
   materializePropertyChildrenForExistingRow,
+  projectFieldRowValues,
+  projectFieldValue,
 } from './internals/propertyChildrenProcessor'
 import { mergeProperties } from './mergeProperties'
 import { blockTypeLabelProp } from './properties'
@@ -116,7 +118,7 @@ export const foldBlocksInTx = async (
   // `scanIntoChildren` treats as "already visible", and a re-homed child
   // missing from it gets read as a candidate field row on the strength of a
   // bare `referenceTargetId`, which any whole-block reference carries.
-  const intoVisible = await tx.childrenOf(into.id, undefined, {hidePropertyChildren: true})
+  const intoVisible = await tx.childrenOf(into.id, undefined, {propertyChildren: 'none'})
   const intoChildIds = new Set(intoVisible.map(child => child.id))
   let lastVisibleOrderKey: string | null = intoVisible.at(-1)?.orderKey ?? null
 
@@ -148,10 +150,17 @@ export const foldBlocksInTx = async (
       if (schema === null) continue
       const perFieldRow = await fieldRowValues(tx, children, fieldId, isFieldDefinition)
       if (perFieldRow === null) continue
-      const projected = childContentsToEncodedPropertyValue(
-        schema,
-        unionValuesAcrossFieldRows(schema, perFieldRow).map(value => value.content),
-      )
+      // The merge writes `into`'s bag, so a list member `into`'s own cell held
+      // that a pending row may stand for stays: dropping it is a removal the
+      // merge never asked for, which the write refuses. A pending member only
+      // `from` held still drops until it stamps: MATERIALIZE cannot yet match a
+      // moved pending row to it, so holding it mints a duplicate row (#1940).
+      const intoStored = storedPropertyValue(into.properties, schema.name)
+      // Defence in depth: a list codec refuses an absent cell; a scalar's pending
+      // row holds the merged value below, not `into`'s absent one.
+      const projected = intoStored !== undefined && propertyCellValueRejection(schema, intoStored) === null
+        ? projectFieldValue(schema, perFieldRow, intoStored)
+        : projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
       // `undefined` = nothing under the rows parses. Leave the merged bag's own
       // answer alone rather than unsetting: §9's unset is PROJECT's call to
       // make on a settled write, not a merge's.
@@ -208,11 +217,11 @@ export const foldBlocksInTx = async (
     }
 
     // Re-parent only `from`'s regular (visible, non property-field) children
-    // under `into` — the VISIBLE view (opt into `hidePropertyChildren`).
+    // under `into` — the VISIBLE view (opt into `propertyChildren`).
     // Property-field children are derived from the property bag and must NOT
     // be carried over: the merged bag written to `into` below re-materializes
     // the correct field/value children for `into` (docs/properties-as-blocks-migration.html §9).
-    const fromChildren = await tx.childrenOf(from.id, undefined, {hidePropertyChildren: true})
+    const fromChildren = await tx.childrenOf(from.id, undefined, {propertyChildren: 'none'})
     if (fromChildren.length > 0) {
       const keys = keysBetween(lastVisibleOrderKey, null, fromChildren.length)
       for (let i = 0; i < fromChildren.length; i++) {

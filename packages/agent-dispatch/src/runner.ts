@@ -8,13 +8,13 @@
  * Opt into usage-based billing per config (`billing: 'api'`), which
  * skips the scrub (see config.ts + AgentRunOptions.billing).
  *
- * Permissions: no permission-mode bypass. Print mode fails closed —
- * anything outside --allowedTools is denied. Graph access comes from
- * the km MCP tools; per-watcher config can add more (e.g. Bash for a
- * repo-scoped watcher), which is a deliberate opt-in.
+ * Each live run checks Claude's startup inventory and the tools named
+ * in streamed and finalized tool requests.
  */
 import { runJsonlProcess, type SpawnImpl } from './execProcess.js'
-import type { CodexApprovalPolicy, CodexApprovalsReviewer, CodexSandbox } from './config.js'
+import type { ClaudeEffort, CodexApprovalPolicy, CodexApprovalsReviewer, CodexSandbox } from './config.js'
+
+export const THINKING_ACTIVITY = 'Thinking'
 
 /** Progress observed while a run is in flight — fed to `onEvent` as the
  *  stream-json transcript arrives. `text` is CUMULATIVE: each event
@@ -23,8 +23,13 @@ import type { CodexApprovalPolicy, CodexApprovalsReviewer, CodexSandbox } from '
  *  they last saw. */
 export type RunEvent =
   | {kind: 'session', sessionId: string}
-  | {kind: 'activity', label: string}
+  | {kind: 'activity', label: string, stepId: string}
+  | {kind: 'activity-end', stepId: string}
   | {kind: 'text', text: string}
+  /** The model produced output no other event reports — reasoning, or a
+   *  server-side tool call. Spent tokens all the same, so a run that ends on
+   *  a transport error after one is not replayed as if nothing happened. */
+  | {kind: 'model-output'}
 
 /** What the engine sets for a run whichever executor it dispatches to.
  *  Declared once so the two executors' option types cannot drift. */
@@ -54,7 +59,9 @@ export interface CommonRunOptions {
 export interface AgentRunOptions extends CommonRunOptions {
   claudeBin: string
   allowedTools: string[]
-  mcpConfigPath?: string
+  allowedPlugins?: readonly string[]
+  effort?: ClaudeEffort
+  mcpConfig?: {path: string, serverNames: readonly string[]}
   /** Which CLI the engine should dispatch this run to (daemon.ts's
    *  runTask wiring); the engine itself stays executor-agnostic — this
    *  field just rides along with the rest of the run options. */
@@ -81,13 +88,67 @@ export interface AgentRunResult {
   failureText: string
   /** Parsed --output-format json envelope (null if unparseable). */
   raw: Record<string, unknown> | null
+  /** Token counts summed over every request of the run; null when the
+   *  executor reported none (a crash or timeout before its final line). */
+  usage: RunUsage | null
 }
+
+export interface RunUsage {
+  /** Input billed at the full rate: neither read from nor written to the cache. */
+  inputTokens: number
+  cacheReadTokens: number
+  /** null for an executor that doesn't report cache writes (codex). */
+  cacheWriteTokens: number | null
+  outputTokens: number
+}
+
+/** A token count off an executor's usage object; 0 for a missing field. */
+export const tokenCount = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object'
+
+/** The run's usage from a claude `result` line. `modelUsage` totals the whole
+ *  process, every model and subagent; `usage` covers only the turn that line
+ *  ends, and a run that waits on a background subagent has one per turn. */
+export const claudeUsageFrom = (raw: Record<string, unknown> | null): RunUsage | null => {
+  if (isRecord(raw?.modelUsage)) {
+    const perModel = Object.values(raw.modelUsage).filter(isRecord)
+    const sum = (key: string) => perModel.reduce((total, counts) => total + tokenCount(counts[key]), 0)
+    return {
+      inputTokens: sum('inputTokens'),
+      cacheReadTokens: sum('cacheReadInputTokens'),
+      cacheWriteTokens: sum('cacheCreationInputTokens'),
+      outputTokens: sum('outputTokens'),
+    }
+  }
+  if (!isRecord(raw?.usage)) return null
+  const counts = raw.usage
+  return {
+    inputTokens: tokenCount(counts.input_tokens),
+    cacheReadTokens: tokenCount(counts.cache_read_input_tokens),
+    cacheWriteTokens: tokenCount(counts.cache_creation_input_tokens),
+    outputTokens: tokenCount(counts.output_tokens),
+  }
+}
+
+const compactCount = (count: number): string =>
+  count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}M`
+    : count >= 1_000 ? `${(count / 1_000).toFixed(1)}k`
+      : String(count)
+
+export const formatRunUsage = (usage: RunUsage): string => [
+  `tokens: in ${compactCount(usage.inputTokens)}`,
+  `cache read ${compactCount(usage.cacheReadTokens)}`,
+  ...(usage.cacheWriteTokens === null ? [] : [`cache write ${compactCount(usage.cacheWriteTokens)}`]),
+  `out ${compactCount(usage.outputTokens)}`,
+].join(' · ')
 
 /** Env vars that would redirect billing away from the subscription
  *  (API key / bearer token beat OAuth in claude's credential order;
  *  the cloud-provider switches and a proxy base URL reroute entirely).
- *  NOT airtight: a user-level settings.json apiKeyHelper can still
- *  flip billing outside env reach — the README says to check that. */
+ *  User settings are excluded. Trusted project/local or managed settings
+ *  can still configure credentials outside the inherited environment. */
 export const BILLING_ENV_DENYLIST = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
@@ -112,26 +173,99 @@ export const envForBilling = (
   scrub: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv = scrubEnv,
 ): NodeJS.ProcessEnv => (billing === 'api' ? {...env} : scrub(env))
 
+const reportedToolNames = new Map([['Agent', 'Task'], ['KillShell', 'TaskStop']])
+
+/** Init and tool-use events can use different names for the same requested tool. */
+const claudeToolSet = (options: AgentRunOptions) => {
+  const requested = [...new Set(options.allowedTools.map(rule => rule.trim().split('(', 1)[0])
+    .filter(name => !name.startsWith('mcp__')))]
+  const reported = requested.map(name => reportedToolNames.get(name) ?? name)
+  return {
+    requested,
+    acceptedBuiltIns: new Set([...requested, ...reported]),
+    serverNames: options.mcpConfig?.serverNames ?? [],
+    allowedPlugins: new Set(options.allowedPlugins),
+  }
+}
+
 /** The prompt is deliberately NOT an argv element — it goes via stdin
  *  (claude -p reads stdin when no prompt argument is given). Argv is
  *  visible to every local process in `ps` and capped by ARG_MAX; note
  *  content belongs in neither failure mode. */
-export const buildClaudeArgs = (options: AgentRunOptions): string[] => {
+export const buildClaudeArgs = (options: AgentRunOptions, tools = claudeToolSet(options)): string[] => {
   // stream-json in print mode requires --verbose; --include-partial-
   // messages turns on the incremental stream_event lines (below) so
   // activity/text can be reported before the run finishes.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+  const args = [
+    '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--setting-sources', 'project,local', '--strict-mcp-config',
+  ]
   if (options.resumeSessionId) args.push('--resume', options.resumeSessionId)
   if (options.model) args.push('--model', options.model)
-  if (options.mcpConfigPath) {
-    // strict: spawned runs get OUR mcp config only, not the user's
-    // globally-registered servers.
-    args.push('--mcp-config', options.mcpConfigPath, '--strict-mcp-config')
-  }
+  if (options.effort) args.push('--effort', options.effort)
+  if (options.mcpConfig) args.push('--mcp-config', options.mcpConfig.path)
+  // Settings scope and --tools reduce what Claude loads. Its init inventory
+  // is checked independently because plugins can register additional tools.
+  // Skill also needs slash commands enabled.
+  if (!tools.requested.includes('Skill')) args.push('--disable-slash-commands')
+  args.push('--tools', tools.requested.join(','))
   if (options.allowedTools.length > 0) {
     args.push('--allowedTools', options.allowedTools.join(','))
   }
   return args
+}
+
+const startupHookEvents: ReadonlySet<unknown> = new Set(['hook_started', 'hook_progress', 'hook_response'])
+
+type ClaudeToolSet = Pick<ReturnType<typeof claudeToolSet>, 'acceptedBuiltIns' | 'serverNames' | 'allowedPlugins'>
+
+const unexpectedTool = (name: unknown, intended: ClaudeToolSet): string | null => {
+  if (typeof name !== 'string') return 'malformed tool name'
+  if (intended.acceptedBuiltIns.has(name) || intended.serverNames.some(server => name.startsWith(`mcp__${server}__`))) return null
+  return `tool ${name}`
+}
+
+export const unexpectedClaudeInventory = (init: Record<string, unknown>, intended: ClaudeToolSet): string[] => {
+  const extras: string[] = []
+  if (!Array.isArray(init.tools)) extras.push('missing or malformed tools list')
+  else for (const tool of init.tools) {
+    const extra = unexpectedTool(tool, intended)
+    if (extra) extras.push(extra)
+  }
+  if (!Array.isArray(init.mcp_servers)) extras.push('missing or malformed mcp_servers list')
+  else for (const server of init.mcp_servers) {
+    if (!isRecord(server)) extras.push('malformed MCP server')
+    else if (!intended.serverNames.some(name => name === server.name) || server.source !== 'dynamic') {
+      extras.push(`MCP server ${JSON.stringify(server.name)} (expected a configured server with dynamic source)`)
+    }
+  }
+  if (!Array.isArray(init.plugins)) extras.push('missing or malformed plugins list')
+  else for (const plugin of init.plugins) {
+    const source = isRecord(plugin) ? plugin.source : undefined
+    if (typeof source !== 'string') extras.push('missing or malformed plugin source')
+    else if (!source.endsWith('@builtin') && !intended.allowedPlugins.has(source)) extras.push(`plugin ${source} (not in runner.allowedPlugins)`)
+  }
+  return extras
+}
+
+// Inspect every block before forwarding any activity from the same message.
+const unexpectedToolUse = (line: Record<string, unknown>, intended: ClaudeToolSet): string | null => {
+  let blocks: unknown[]
+  if (line.type === 'assistant') {
+    const message = line.message as {content?: unknown} | undefined
+    blocks = Array.isArray(message?.content) ? message.content : []
+  } else {
+    const event = line.event as {type?: unknown, content_block?: unknown} | undefined
+    if (line.type !== 'stream_event' || event?.type !== 'content_block_start') return null
+    blocks = [event.content_block]
+  }
+  for (const block of blocks) {
+    if (isRecord(block) && block.type === 'tool_use') {
+      const extra = unexpectedTool(block.name, intended)
+      if (extra) return `Unexpected Claude tool use: ${extra}`
+    }
+  }
+  return null
 }
 
 /** Humanize a tool name for the `activity` event — this is what a user
@@ -162,7 +296,9 @@ export interface ParsedClaudeResult {
  *  Never throws: unparseable/unknown lines and events are silently
  *  skipped, and `onEvent` dispatch is wrapped so a broken consumer can't
  *  kill the run. */
-export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
+export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, intended?: ClaudeToolSet) => {
+  let initPassed = false
+  let refusal: string | null = null
   let buffer = ''
   let result: ParsedClaudeResult | null = null
   let textAccumulator = ''
@@ -186,9 +322,9 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
   }
 
   const activityForToolUse = (toolUse: Record<string, unknown>) => {
-    const name = typeof toolUse.name === 'string' ? toolUse.name : null
-    if (!name) return
-    emit({kind: 'activity', label: humanizeToolName(name)})
+    const {id, name} = toolUse
+    if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) return
+    emit({kind: 'activity', label: humanizeToolName(name), stepId: id})
   }
 
   const handleLine = (line: Record<string, unknown>) => {
@@ -203,9 +339,17 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
       return
     }
 
-    if (type === 'assistant') {
+    if (type === 'user' || type === 'assistant') {
       const message = line.message as {content?: unknown} | undefined
       const content = Array.isArray(message?.content) ? message?.content : []
+      if (type === 'user') {
+        for (const item of content) {
+          if (isRecord(item) && item.type === 'tool_result' && typeof item.tool_use_id === 'string' && item.tool_use_id.length > 0) {
+            emit({kind: 'activity-end', stepId: item.tool_use_id})
+          }
+        }
+        return
+      }
       // Concatenate ALL text blocks in this finalized message (a single
       // message can carry more than one — e.g. a web-search turn is
       // [text, server_tool_use, web_search_result, text]), matching how
@@ -243,15 +387,8 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
         return
       }
       if (eventType === 'content_block_start') {
-        const contentBlock = streamEvent.content_block as Record<string, unknown> | undefined
-        if (contentBlock?.type === 'tool_use') activityForToolUse(contentBlock)
-        // Extended thinking spends tokens and emits no text, so a run that
-        // only thought before losing its connection looked like nothing had
-        // happened and was replayed. Reported HERE rather than taught to a
-        // consumer: the parser is the only thing that sees the transcript.
-        // codex labels its own reasoning the same way.
-        else if (contentBlock?.type === 'server_tool_use') activityForToolUse(contentBlock)
-        else if (contentBlock?.type === 'thinking') emit({kind: 'activity', label: 'Thinking'})
+        const type = (streamEvent.content_block as Record<string, unknown> | undefined)?.type
+        if (type === 'thinking' || type === 'redacted_thinking' || type === 'server_tool_use') emit({kind: 'model-output'})
         return
       }
       if (eventType === 'content_block_delta') {
@@ -286,9 +423,27 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
     } catch {
       return
     }
-    if (!parsed || typeof parsed !== 'object') return
+    if (!isRecord(parsed)) return
+    if (intended) {
+      // SessionStart hooks can report progress before Claude publishes its inventory.
+      if (parsed.type === 'system' && startupHookEvents.has(parsed.subtype)) return
+      if (parsed.type === 'system' && parsed.subtype === 'init') {
+        const extras = unexpectedClaudeInventory(parsed, intended)
+        if (extras.length) {
+          refusal = `Unexpected Claude init inventory: ${extras.join(', ')}`
+          return
+        }
+        initPassed = true
+      } else if (!initPassed) {
+        refusal = 'Claude emitted a stream event before a validated init'
+        return
+      } else {
+        refusal = unexpectedToolUse(parsed, intended)
+        if (refusal) return
+      }
+    }
     try {
-      handleLine(parsed as Record<string, unknown>)
+      handleLine(parsed)
     } catch {
       // A malformed-but-valid-JSON line shouldn't take down the parser.
     }
@@ -297,15 +452,16 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
   const feed = (chunk: string) => {
     buffer += chunk
     let newlineIndex: number
-    while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+    while (!refusal && (newlineIndex = buffer.indexOf('\n')) !== -1) {
       const line = buffer.slice(0, newlineIndex)
       buffer = buffer.slice(newlineIndex + 1)
       feedLine(line)
     }
+    return refusal === null
   }
 
   const finish = (): ParsedClaudeResult | null => {
-    if (buffer.length > 0) {
+    if (buffer.length > 0 && !refusal) {
       feedLine(buffer)
       buffer = ''
     }
@@ -315,7 +471,7 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void) => {
   /** The session id even when no `result` line arrived (timeout/crash). */
   const sessionId = (): string | null => result?.sessionId ?? initSessionId
 
-  return {feed, finish, sessionId}
+  return {feed, finish, sessionId, refusal: () => refusal}
 }
 
 export type { SpawnImpl }
@@ -324,15 +480,20 @@ export const runClaude = async (
   options: AgentRunOptions,
   spawnImpl?: SpawnImpl,
 ): Promise<AgentRunResult> => {
-  const args = buildClaudeArgs(options)
-  const parser = createStreamJsonParser(options.onEvent)
+  const tools = claudeToolSet(options)
+  const args = buildClaudeArgs(options, tools)
+  const parser = createStreamJsonParser(options.onEvent, tools)
+  const env = envForBilling(options.env ?? process.env, options.billing)
+  // Convenience for daemons launched inside a desktop session. The init
+  // check also covers plugin sources that this process does not know about.
+  delete env.CLAUDE_CODE_PLUGIN_DIRS
 
   const {exitCode, timedOut, stderr} = await runJsonlProcess({
     bin: options.claudeBin,
     args,
     prompt: options.prompt,
     cwd: options.cwd,
-    env: envForBilling(options.env ?? process.env, options.billing),
+    env,
     timeoutMs: options.timeoutMs,
     onStdoutText: text => parser.feed(text),
     signal: options.signal,
@@ -340,6 +501,13 @@ export const runClaude = async (
   })
 
   const parsed = parser.finish()
+  const refusal = parser.refusal()
+  if (refusal) {
+    return {
+      ok: false, resultText: '', failureText: '', sessionId: null, exitCode, timedOut, raw: null, usage: null,
+      stderr: `Check plugins and settings in runner.cwd (including the default home directory), managed settings, and tool names in this Claude CLI version. ${refusal}`,
+    }
+  }
   const ok = !timedOut && exitCode === 0 && parsed !== null && !parsed.isError
 
   return {
@@ -358,5 +526,6 @@ export const runClaude = async (
     stderr,
     failureText: ok ? '' : (parsed?.resultText ?? ''),
     raw: parsed?.raw ?? null,
+    usage: claudeUsageFrom(parsed?.raw ?? null),
   }
 }

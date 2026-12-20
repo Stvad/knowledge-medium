@@ -8,6 +8,7 @@ import type {
   WorkspaceRole,
 } from '@/types'
 import type { Repo } from './repo'
+import type { ParkHandle } from '@/data/internals/idleMarkerJobs'
 import {
   parsePropertiesMigration,
   readIsChildBackedWorkspace,
@@ -286,7 +287,7 @@ export const flipRejectionProvesNoWrite = (err: unknown): boolean =>
  *
  * A direct UPDATE, like `renameWorkspace`: RLS admits writers and the
  * properties_migration trigger is what narrows this to the OWNER, to the
- * 'cell' -> 'children' step, and away from e2ee workspaces.
+ * 'cell' -> 'children' step.
  *
  * `.select().single()` is not decoration. An UPDATE that RLS filters to zero
  * rows SUCCEEDS, so without reading the row back a refusal we are not a writer
@@ -455,7 +456,7 @@ const SELECT_LOCAL_WORKSPACES_SQL = `
   ORDER BY create_time ASC, id ASC
 `
 
-const SELECT_LOCAL_WORKSPACE_BY_ID_SQL = `
+export const SELECT_LOCAL_WORKSPACE_BY_ID_SQL = `
   SELECT id, name, owner_user_id, create_time, update_time, encryption_mode,
          wk_canary, properties_migration
   FROM workspaces
@@ -526,6 +527,11 @@ export const getLocalMemberRole = async (
 
 export interface AwaitLocalMemberRoleOptions {
   readonly signal?: AbortSignal
+  /** Declares the caller parked for the duration of the SUBSCRIPTION wait — the
+   *  unbounded half, entered only once the row is known to be absent. A caller
+   *  running inside a `PendingIdleJobs` job passes its `ParkHandle` so a drain
+   *  does not mistake this wait for work it can wait out (issue #1015). */
+  readonly onPark?: ParkHandle
 }
 
 const memberRoleAbortError = (): DOMException =>
@@ -551,9 +557,28 @@ export const awaitLocalMemberRole = async (
   return new Promise<WorkspaceRole>((resolve, reject) => {
     let settled = false
     let unsubscribe: (() => void) | null = null
-    let disposeRequested = false
+    // Rechecks in flight. The park says "waiting on the outside world", so it is
+    // held exactly when no bounded local read is running: `check` lifts it on the
+    // way in and the LAST one out re-enters it. Counting rather than re-entering
+    // per check, because overlapping notifications would otherwise re-park while
+    // a read was still running — which is the same lie the park exists to avoid.
+    let runningChecks = 0
+    // Opened before the subscription and closed on every settle path, since
+    // `dispose` is what both `succeed` and `fail` run — and run SYNCHRONOUSLY,
+    // before resolve/reject, so a drain racing an abort sees the job progressing
+    // again rather than still parked. A mutable slot, because the region is
+    // re-entered rather than opened once.
+    let releasePark = options.onPark?.()
+    const unpark = (): void => {
+      releasePark?.()
+      releasePark = undefined
+    }
+    const repark = (): void => {
+      if (!settled && !releasePark) releasePark = options.onPark?.()
+    }
 
     const dispose = (): unknown | null => {
+      unpark()
       signal?.removeEventListener('abort', onAbort)
       if (unsubscribe) {
         const current = unsubscribe
@@ -563,10 +588,6 @@ export const awaitLocalMemberRole = async (
         } catch (error) {
           return error
         }
-      } else {
-        // onError/abort may fire synchronously while onChange is still
-        // constructing its disposer. Honor cleanup as soon as it returns.
-        disposeRequested = true
       }
       return null
     }
@@ -585,6 +606,8 @@ export const awaitLocalMemberRole = async (
     }
     const check = async () => {
       if (settled) return
+      runningChecks += 1
+      unpark()
       try {
         const role = await getLocalMemberRole(repo, workspaceId, userId)
         if (signal?.aborted) {
@@ -594,6 +617,10 @@ export const awaitLocalMemberRole = async (
         }
       } catch (error) {
         fail(error)
+      } finally {
+        runningChecks -= 1
+        // A settled wait has already disposed, and `repark` declines then.
+        if (runningChecks === 0) repark()
       }
     }
     function onAbort() {
@@ -602,15 +629,9 @@ export const awaitLocalMemberRole = async (
 
     try {
       unsubscribe = repo.db.onChange(
-        {onChange: check, onError: fail},
+        {onChange: check},
         {tables: ['workspace_members']},
       )
-      if (disposeRequested) {
-        const current = unsubscribe
-        unsubscribe = null
-        current()
-        return
-      }
       signal?.addEventListener('abort', onAbort, {once: true})
       if (signal?.aborted) {
         onAbort()
@@ -659,6 +680,30 @@ const primeLocalWorkspace = async (repo: Repo, workspace: Workspace): Promise<vo
       workspace.wkCanary,
       workspace.propertiesMigration,
     ],
+  )
+}
+
+/**
+ * Mark this device's `workspaces` row e2ee with the server's canary, as the
+ * flip just made the server row. The resolver reads the synced row, and until a
+ * checkpoint delivers the flip it would still say plaintext and let this
+ * device upload its own writes in plaintext — which the server now refuses, and
+ * the device then quarantines. Marked, those writes are held instead.
+ *
+ * Local only: the `workspaces` table has no upload trigger, and the synced row
+ * that later replaces it carries the same values. A checkpoint from before the
+ * flip, still being applied, can put plaintext back; that is accepted, since
+ * every run past the flip marks the row again and writes refused meanwhile are
+ * quarantined, not lost.
+ */
+export const markLocalWorkspaceConverted = async (
+  db: {execute(sql: string, params?: unknown[]): Promise<unknown>},
+  workspaceId: string,
+  wkCanary: string,
+): Promise<void> => {
+  await db.execute(
+    `UPDATE workspaces SET encryption_mode = 'e2ee', wk_canary = ? WHERE id = ?`,
+    [wkCanary, workspaceId],
   )
 }
 
@@ -742,7 +787,7 @@ export const ensureLocalPersonalWorkspace = async (
     // Local-only personal workspace is always plaintext.
     encryptionMode: 'none',
     wkCanary: null,
-    propertiesMigration: 'cell',
+    propertiesMigration: 'children',
   }
   const member: WorkspaceMembership = {
     id: memberId,

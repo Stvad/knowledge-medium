@@ -1,6 +1,7 @@
 import { BlockComponent } from '@/components/BlockComponent.js'
 import { BlockRendererProps } from '@/types.js'
 import { NestedBlockContextProvider, useBlockContext } from '@/context/block.js'
+import { PropertyDisplayScope } from '@/components/propertyDisplay/PropertyDisplayScope'
 import { Button } from '@/components/ui/button.js'
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import {
@@ -13,9 +14,18 @@ import {
 } from '@/data/properties.js'
 import { useIsActivePanel, useSelectionState } from '@/data/globalState'
 import { useRepo } from '@/context/repo'
+import { getActionKeyHint, shortcutTitle } from '@/shortcuts/actionKeyHints.js'
+import {
+  CLOSE_CURRENT_PANEL_ACTION_ID,
+  EDIT_MODE_CM_ACTION_PREFIX,
+  TOGGLE_MAXIMIZE_PANEL_ACTION_ID,
+} from '@/shortcuts/defaultShortcuts.js'
+import { formatChord } from '@/shortcuts/formatChord.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
-import { ActionContextTypes } from '@/shortcuts/types'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
+import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
+import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { useHandle, usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { panelMountsFacet } from '@/extensions/core.js'
@@ -47,6 +57,7 @@ const PANEL_HISTORY_BUTTON_CLASS =
 function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
   const [selectionState] = useSelectionState()
   const repo = useRepo()
+  const propertyDisplay = useContext(PropertyDisplayScopeContext)
 
   const multiSelectDeps = useMemo(() => {
     if (!selectionState.selectedBlockIds.length) return null
@@ -58,8 +69,9 @@ function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
       // root is the panel's zoom root. Forwarded to per-block structural
       // actions (indent/outdent/delete) via applyToAllBlocksInSelection.
       scopeRootId,
+      propertyDisplay,
     }
-  }, [selectionState, repo, scopeRootId])
+  }, [selectionState, repo, scopeRootId, propertyDisplay])
 
   useActionContext(
     ActionContextTypes.MULTI_SELECT_MODE,
@@ -68,6 +80,23 @@ function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
   )
 
   return null
+}
+
+/** PANEL_RIGHT_CLEARANCE (`@/utils/panelClearance`), on what holds a centred
+ *  `max-w-3xl` frame, capped at PANEL_TEXT_MIN_WIDTH_PX. */
+const FRAME_RIGHT_CLEARANCE_CLASS = 'pr-[min(var(--panel-right-clearance,0px),max(0px,calc(100%-480px)))]'
+
+const panelActionHint = (actions: readonly ActionConfig[], id: string): string | undefined => {
+  const normal = getActionKeyHint(actions, ActionContextTypes.NORMAL_MODE, id)
+  const edit = getActionKeyHint(actions, ActionContextTypes.EDIT_MODE_CM, `${EDIT_MODE_CM_ACTION_PREFIX}.${id}`)
+  if (!normal && !edit) return undefined
+  const hint = normal === edit
+    ? `${normal} in edit mode or Vim normal mode`
+    : [normal && `${normal} in Vim normal mode`, edit && `${edit} in edit mode`].filter(Boolean).join(', ')
+  if ([normal, edit].includes(formatChord('$mod+w'))) {
+    return `${hint}. Your browser may close the tab`
+  }
+  return hint
 }
 
 export function PanelRenderer({block}: BlockRendererProps) {
@@ -84,7 +113,6 @@ export function PanelRenderer({block}: BlockRendererProps) {
   const canClosePanel = Boolean(blockContext.canClosePanel)
   const canMaximizePanel = Boolean(blockContext.canMaximizePanel)
   const stackedPanel = Boolean(blockContext.stackedPanel)
-  const wideScrollSurface = Boolean(blockContext.wideScrollSurface) && !stackedPanel
   const layoutSessionBlockId = typeof blockContext.layoutSessionBlockId === 'string'
     ? blockContext.layoutSessionBlockId
     : undefined
@@ -93,6 +121,8 @@ export function PanelRenderer({block}: BlockRendererProps) {
   const repo = useRepo()
 
   const isActivePanel = useIsActivePanel(block)
+  const actions = useEffectiveActions()
+  const shortcutActions = isActivePanel ? actions : []
 
   const {canBack, canForward} = usePanelHistory(block.id)
   const runtime = useAppRuntime()
@@ -247,6 +277,9 @@ export function PanelRenderer({block}: BlockRendererProps) {
      return null
   }
 
+  const maximizeLabel = panelMaximized ? 'Restore panel' : 'Maximize panel'
+  const maximizeHint = panelActionHint(shortcutActions, TOGGLE_MAXIMIZE_PANEL_ACTION_ID)
+  const closeHint = panelActionHint(shortcutActions, CLOSE_CURRENT_PANEL_ACTION_ID)
   const actionButtons = (
     <>
       <Button
@@ -293,8 +326,8 @@ export function PanelRenderer({block}: BlockRendererProps) {
           onClick={() => {
             void togglePanelMaximized(repo, block.id, {canRenderSplit: !isMobileViewport()})
           }}
-          aria-label={panelMaximized ? 'Restore panel' : 'Maximize panel'}
-          title={panelMaximized ? 'Restore panel' : 'Maximize panel'}
+          aria-label={maximizeLabel}
+          title={shortcutTitle(maximizeLabel, maximizeHint)}
         >
           {panelMaximized ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
         </Button>
@@ -307,6 +340,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           onPointerDown={handleClosePointerDown}
           onClick={handleClose}
           aria-label="Close panel"
+          title={shortcutTitle('Close panel', closeHint)}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -340,64 +374,52 @@ export function PanelRenderer({block}: BlockRendererProps) {
       className={`panel min-w-0 max-w-full flex flex-col relative ${
         stackedPanel ? 'overflow-visible' : 'h-full flex-grow overflow-hidden'
       } ${isActivePanel ? 'panel-active' : ''}`}>
-      {isActivePanel && <PanelMultiSelectActionContext scopeRootId={topLevelBlockId}/>}
-      {/* Keeps this panel's focused row mounted even when it's still a lazy
-          placeholder — see the component. Renders null. */}
-      <FocusedRowLazyMount block={block} scopeRootId={topLevelBlockId}/>
-      {/* Same always-mounted treatment as the content frame below, for the
-          same reason — a conditional wrapper here remounts the buttons on the
-          crossing, dropping keyboard focus if it happens to be on one. */}
-      <div
-        className={wideScrollSurface
-          ? 'pointer-events-none absolute inset-x-0 top-1 z-10'
-          : 'pointer-events-none absolute top-1 right-0.5 z-10 flex gap-0.5'}
-      >
-        <div
-          className={wideScrollSurface
-            ? 'pointer-events-none mx-auto flex w-full max-w-3xl justify-end gap-0.5'
-            : 'contents'}
-        >
+      {/* Around the whole panel, not only the outline: the multi-select
+          context and the panel mounts dispatch gestures over that outline. */}
+      <PropertyDisplayScope>
+        {isActivePanel && <PanelMultiSelectActionContext scopeRootId={topLevelBlockId}/>}
+        {/* Keeps this panel's focused row mounted even when it's still a lazy
+            placeholder — see the component. Renders null. */}
+        <FocusedRowLazyMount block={block} scopeRootId={topLevelBlockId}/>
+        {/* `.panel-actions` ends the buttons where the content ends (`index.css`). */}
+        <div className="panel-actions pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-end gap-0.5">
           {actionButtons}
         </div>
-      </div>
-      <div
-        ref={scrollRef}
-        // Stable handle for the pane's scrollport. Runtime callers find it by
-        // walking ancestors for a scrolling overflow (nearestScrollableAncestor),
-        // which is robust to wrappers; this is for tests, so they don't pin the
-        // chain depth and break when one is added.
-        data-panel-scrollport=""
-        className={stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-0'}
-        onPointerDownCapture={activatePanel}
-        onFocusCapture={trackPanelFocus ? activatePanel : undefined}
-        onScroll={scheduleScrollTopWrite}
-      >
-        {/* The content frame is ALWAYS mounted and swaps its class, rather
-            than wrapping conditionally. `wideScrollSurface` flips whenever the
-            layout crosses between one pane and several, and a conditional
-            wrapper changes the element type at this position — so React
-            unmounted and rebuilt the entire panel body on every first split
-            and every collapse back. That threw away scroll position, editor
-            state, and anything mid-playback, and on a big view (an agenda with
-            thousands of rows) it is visible as a full reload. `contents`
-            generates no box, so the non-wide layout is unchanged — but note it
-            is still a real node for selector matching, so a `>` or
-            `:nth-child()` rule anchored above the body must account for it. */}
-        <div className={wideScrollSurface ? 'mx-auto w-full max-w-3xl' : 'contents'}>
-          {panelBody}
+        <div
+          ref={scrollRef}
+          // Stable handle for the pane's scrollport. Callers inside it find it by
+          // walking ancestors for a scrolling overflow (nearestScrollableAncestor),
+          // which is robust to wrappers; this handle is for tests, and for panel
+          // mounts, which sit beside the scrollport rather than inside it.
+          data-panel-scrollport=""
+          // Bottom clearance: below md the bottom nav's; from md up, whatever
+          // fixed bar floats over the pane declares in PANEL_BOTTOM_CLEARANCE
+          // (`@/utils/panelClearance`), named literally here for Tailwind.
+          className={`${FRAME_RIGHT_CLEARANCE_CLASS} ${stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}`}
+          onPointerDownCapture={activatePanel}
+          onFocusCapture={trackPanelFocus ? activatePanel : undefined}
+          onScroll={scheduleScrollTopWrite}
+        >
+          <div className="grid min-h-full">
+            <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
+              {panelBody}
+            </div>
+            {/* Side content shares the outline's scroll origin and contributes its height. */}
+            <div data-panel-side-content="" className="pointer-events-none relative grid col-start-1 row-start-1 min-w-0"/>
+          </div>
         </div>
-      </div>
-      {/* Per-panel mount points — chrome contributed via
-          `panelMountsFacet` (e.g. swipe-quick-actions menu). Mounted
-          inside `.panel` so position:fixed/absolute children sit in the
-          panel's positioning context, and isolated under render
-          boundaries so a loading or misbehaving plugin can't tear down
-          the panel. */}
-      {panelMounts.map(({id, component: Component}) => (
-        <ExtensionRenderBoundary key={id}>
-          <Component block={block}/>
-        </ExtensionRenderBoundary>
-      ))}
+        {/* Per-panel mount points — chrome contributed via
+            `panelMountsFacet` (e.g. swipe-quick-actions menu). Mounted
+            inside `.panel` so position:fixed/absolute children sit in the
+            panel's positioning context, and isolated under render
+            boundaries so a loading or misbehaving plugin can't tear down
+            the panel. */}
+        {panelMounts.map(({id, component: Component}) => (
+          <ExtensionRenderBoundary key={id}>
+            <Component block={block}/>
+          </ExtensionRenderBoundary>
+        ))}
+      </PropertyDisplayScope>
     </div>
   )
 }

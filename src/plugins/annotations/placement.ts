@@ -1,0 +1,78 @@
+export interface MarginCard {
+  /** Its row's index in outline order. */
+  row: number
+  /** Where the card wants its top. */
+  anchor: number
+  /** Kept after its row's other cards whatever its anchor: it stands for
+   *  threads in the rows below. */
+  trailing: boolean
+  /** Position among its block's cards, breaking ties. */
+  order: number
+}
+
+/** The order `placeCards` takes cards in: by row, then by where each sits in
+ *  it, not by the stored quote position, which moving text leaves behind. */
+export const byPlacement = (a: MarginCard, b: MarginCard): number =>
+  a.row - b.row || Number(a.trailing) - Number(b.trailing) || a.anchor - b.anchor || a.order - b.order
+
+export interface CardBox {
+  /** Where the card wants its top: its target row's top. */
+  anchor: number
+  height: number
+}
+
+/** In document coordinates, each card starts at its anchor or below the preceding card. */
+export const placeCards = (cards: readonly CardBox[], gap: number): number[] => {
+  const tops: number[] = []
+  for (const [i, card] of cards.entries()) {
+    tops.push(i === 0 ? card.anchor : Math.max(card.anchor, tops[i - 1] + cards[i - 1].height + gap))
+  }
+  return tops
+}
+
+export interface ColumnFit {
+  width: number
+  /** How much of the pane's right side the text gives up: it centres in what
+   *  is left. */
+  clearance: number
+  /** The column's left edge, from the pane's. */
+  left: number
+}
+
+export interface ColumnFitInput {
+  pane: number
+  /** The share of the pane the user set the column to, so it keeps its
+   *  proportion when the pane narrows; absent, the column takes the side room
+   *  the full text leaves, or a third of the pane, whichever is wider. */
+  share?: number
+  text: {min: number; max: number}
+  /** `max` bounds the automatic width only: a set width is bounded by the
+   *  text's minimum. */
+  column: {min: number; max: number}
+  /** The gap between text and column, and right of the column. */
+  edge: number
+}
+
+/** Where the column goes in a pane `pane` wide, or null when not even the
+ *  column's minimum fits beside the text's. The text keeps its full width and
+ *  moves left only as far as the column needs; past that it narrows, down to
+ *  its minimum, and only then does the column give up width. */
+export const fitColumn = ({pane, share, text, column, edge}: ColumnFitInput): ColumnFit | null => {
+  const width = Math.floor(pane)
+  const automatic = Math.min(column.max, Math.max(width - text.max - 2 * edge, Math.floor(width / 3)))
+  // Rounded: a share stored to a few places lands a hair either side of the
+  // width it was taken from.
+  let columnWidth = Math.max(column.min, share === undefined ? automatic : Math.round(share * width))
+  const fullTextClearance = Math.max(0, text.max + 2 * columnWidth + 4 * edge - width)
+  if (fullTextClearance <= width - text.max) {
+    return {
+      width: columnWidth,
+      clearance: fullTextClearance,
+      left: Math.floor((width - fullTextClearance + text.max) / 2) + edge,
+    }
+  }
+  columnWidth = Math.min(columnWidth, width - 2 * edge - text.min)
+  if (columnWidth < column.min) return null
+  const clearance = columnWidth + 2 * edge
+  return {width: columnWidth, clearance, left: width - clearance + edge}
+}

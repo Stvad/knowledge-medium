@@ -5,13 +5,14 @@
  * is the React-aware façade over them.
  *
  * Transient app-shell and plugin UI state (focus, selection, edit-mode,
- * top-level block, etc.) uses `ChangeScope.UiState`; user preferences
+ * top-level block, etc.) uses a UI-state scope (`UI_STATE_SCOPES`); user preferences
  * use `ChangeScope.UserPrefs` and live on their own child rows so
  * unrelated properties never share a row-level UPDATE payload. Both
  * scopes upload through the normal queue — the scope identity is what
  * drives undo bucketing and schema validation, not the upload routing.
  */
 
+import { decodeRowProperty } from '@/data/rowProperty'
 import { use, useCallback } from 'react'
 import { useBlockContext } from '@/context/block.js'
 import { useUser } from '@/components/Login.js'
@@ -19,6 +20,7 @@ import { useRepo } from '@/context/repo.js'
 import { useActiveWorkspaceId } from '@/hooks/useWorkspaces.js'
 import {
   ChangeScope,
+  UI_STATE_SCOPES,
   isSystemAuthor,
   type PropertySchema,
   type TypeContribution,
@@ -131,14 +133,14 @@ export function useUIStateProperty<T>(
   schema: PropertySchema<T>,
 ): [T, (value: T) => void] {
   const block = useUIStateBlock()
-  return usePropertyValue(block, requireSchemaScope(schema, ChangeScope.UiState, 'useUIStateProperty'))
+  return usePropertyValue(block, requireSchemaScope(schema, UI_STATE_SCOPES, 'useUIStateProperty'))
 }
 
 export function useRootUIStateProperty<T>(
   schema: PropertySchema<T>,
 ): [T, (value: T) => void] {
   const block = useRootUIStateBlock()
-  return usePropertyValue(block, requireSchemaScope(schema, ChangeScope.UiState, 'useRootUIStateProperty'))
+  return usePropertyValue(block, requireSchemaScope(schema, UI_STATE_SCOPES, 'useRootUIStateProperty'))
 }
 
 /** Resolve the per-plugin user-prefs sub-block for a given type
@@ -161,7 +163,7 @@ export const usePluginPrefsProperty = <T>(
 ): [T, (value: T) => void] =>
   usePropertyValue(
     usePluginPrefsBlock(type),
-    requireSchemaScope(schema, ChangeScope.UserPrefs, 'usePluginPrefsProperty'),
+    requireSchemaScope(schema, [ChangeScope.UserPrefs], 'usePluginPrefsProperty'),
   )
 
 /** Resolve the per-plugin ui-state sub-block for a given type
@@ -187,7 +189,7 @@ export function usePluginUIStateChildBlock(type: TypeContribution, key: string):
 }
 
 /** Read/write a ui-state property on the plugin's own ui-state
- *  sub-block. The schema must declare `changeScope: ChangeScope.UiState`
+ *  sub-block. The schema must declare a UI-state scope (`UI_STATE_SCOPES`)
  *  so writes route into the ui-state subtree (and stay undo-segregated
  *  from document edits). They still upload and sync through the normal
  *  queue. */
@@ -197,7 +199,7 @@ export const usePluginUIStateProperty = <T>(
 ): [T, (value: T) => void] =>
   usePropertyValue(
     usePluginUIStateBlock(type),
-    requireSchemaScope(schema, ChangeScope.UiState, 'usePluginUIStateProperty'),
+    requireSchemaScope(schema, UI_STATE_SCOPES, 'usePluginUIStateProperty'),
   )
 
 /** Sugar for the global editing flag — `[isEditing, setIsEditing]`. */
@@ -238,12 +240,8 @@ export const useInFocus = (blockId: string, explicitRenderScopeId?: string): boo
 
 export const useIsSelected = (blockId: string): boolean =>
   useHandle(useUIStateBlock(), {
-    selector: doc => {
-      const stored = doc?.properties[selectionStateProp.name]
-      if (stored === undefined) return false
-      const sel = selectionStateProp.codec.decode(stored)
-      return sel.selectedBlockIds.includes(blockId)
-    },
+    selector: doc =>
+      !!doc && decodeRowProperty(doc, selectionStateProp).selectedBlockIds.includes(blockId),
   })
 
 export const useInEditMode = (blockId: string, explicitRenderScopeId?: string): boolean => {

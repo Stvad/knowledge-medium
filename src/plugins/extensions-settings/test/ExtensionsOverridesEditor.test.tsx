@@ -53,6 +53,8 @@ vi.mock('@/extensions/compileExtensionModule.js', async (importActual) => ({
 // of rendering a real sonner toast.
 const showErrorSpy = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/toast.js', () => ({showError: showErrorSpy}))
+// The user reviews the source and approves it.
+vi.mock('@/extensions/confirmExtensionApproval.js', () => ({confirmExtensionApproval: async () => true}))
 
 const handleA = systemToggle({id: 'system:a', name: 'Alpha'})
 const userBlock = makeBlockData({id: 'block-user', workspaceId: 'ws', content: 'SRC'})
@@ -145,6 +147,16 @@ describe('ExtensionsOverridesEditor', () => {
     await vi.waitFor(() => expect(blockSet).toHaveBeenCalledTimes(1))
     expect(appliedOverrides(new Map()).get('block-user')).toBe(true)
     expect(revokeSpy).not.toHaveBeenCalled()
+  })
+
+  it('requires another click when a disabled definition changes after rendering its row', async () => {
+    useToggleTreeMock.mockReturnValue({tree: [{handle: userHandle, children: []}], loading: false})
+    mockRepo.load.mockResolvedValue({...userBlock, content: 'changed after render'})
+    renderEditor()
+    await userEvent.click(screen.getByRole('checkbox', {name: /block-user|extension/i}))
+    await vi.waitFor(() => expect(showErrorSpy).toHaveBeenCalledWith(expect.stringContaining('changed')))
+    expect(approveSpy).not.toHaveBeenCalled()
+    expect(blockSet).not.toHaveBeenCalled()
   })
 
   it('surfaces an error and does NOT set intent when the approval fails', async () => {

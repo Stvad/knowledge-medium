@@ -24,6 +24,8 @@ import { PanelRenderer } from './PanelRenderer'
 import { BlockComponent } from '@/components/BlockComponent.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
 import { ActionContextTypes } from '@/shortcuts/types'
+import { defaultActionsExtension } from '@/shortcuts/defaultShortcuts'
+import { keybindingOverridesFacet, type KeybindingOverride } from '@/shortcuts/keybindingOverrides'
 import { panelHistory } from '@/utils/panelHistory'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 
@@ -190,13 +192,13 @@ describe('PanelRenderer', () => {
     repoRef.current = undefined
   })
 
-  const panelTree = (wideScrollSurface: boolean) => (
+  const panelTree = (stackedPanel = false) => (
       <AppRuntimeContextProvider value={env.runtime}>
         <BlockContextProvider
           initialValue={{
             layoutBoundary: true,
             panelId: env.panel.id,
-            wideScrollSurface,
+            stackedPanel,
           }}
         >
           <PanelRenderer block={env.panel}/>
@@ -204,7 +206,7 @@ describe('PanelRenderer', () => {
       </AppRuntimeContextProvider>
   )
 
-  const renderPanel = (wideScrollSurface: boolean) => render(panelTree(wideScrollSurface))
+  const renderPanel = (stackedPanel = false) => render(panelTree(stackedPanel))
 
   const renderPanelInLayoutSession = async (
     activePanelId: string,
@@ -230,21 +232,23 @@ describe('PanelRenderer', () => {
     )
   }
 
-  it('constrains content inside a wide scroll surface', async () => {
-    renderPanel(true)
+  it('centers panel content inside a max-width frame', async () => {
+    renderPanel()
 
     const contentFrame = (await screen.findByTestId('panel-top-level-block')).parentElement
     expect(contentFrame?.className).toContain('mx-auto')
+    expect(contentFrame?.className).toContain('w-full')
     expect(contentFrame?.className).toContain('max-w-3xl')
   })
 
-  it('lets wide-surface chrome empty space pass clicks through to content', async () => {
-    renderPanel(true)
+  it('ends panel chrome where the content ends and lets its empty space pass clicks through', async () => {
+    renderPanel()
 
     const backButton = await screen.findByLabelText('Back')
     expect(backButton.className).toContain('pointer-events-auto')
+    // `.panel-actions` (index.css) places the bar's right edge.
+    expect(backButton.parentElement?.className).toContain('panel-actions')
     expect(backButton.parentElement?.className).toContain('pointer-events-none')
-    expect(backButton.parentElement?.parentElement?.className).toContain('pointer-events-none')
   })
 
   it('activates the panel from history chrome pointer events', async () => {
@@ -302,6 +306,60 @@ describe('PanelRenderer', () => {
     expect(screen.queryByLabelText('Restore panel')).toBeNull()
   })
 
+  it('shows the current panel bindings by mode and drops cleared shortcuts', async () => {
+    env.runtime = resolveFacetRuntimeSync(defaultActionsExtension({repo: env.repo}))
+    const setOverrides = (overrides: readonly Omit<KeybindingOverride, 'source'>[]) => {
+      act(() => env.runtime.setRuntimeContributions(
+        keybindingOverridesFacet, 'test', overrides.map(override => ({...override, source: 'test'})),
+      ))
+    }
+    const normal = {actionId: 'toggle_maximize_panel', context: ActionContextTypes.NORMAL_MODE}
+    const edit = {actionId: 'edit.cm.toggle_maximize_panel', context: ActionContextTypes.EDIT_MODE_CM}
+    setOverrides([
+      {...normal, binding: {keys: 'F8'}},
+      {...edit, binding: {keys: 'F8'}},
+      {actionId: 'close_current_panel', binding: {keys: 'F10'}},
+      {actionId: 'edit.cm.close_current_panel', binding: {keys: 'F10'}},
+    ])
+
+    await renderPanelInLayoutSession(env.panel.id, {canMaximizePanel: true, canClosePanel: true})
+    const maximize = await screen.findByRole('button', {name: 'Maximize panel'})
+    expect(maximize).toHaveAttribute('title', 'Maximize panel (F8 in edit mode or Vim normal mode)')
+    const close = screen.getByRole('button', {name: 'Close panel'})
+    expect(close).toHaveAttribute('title', 'Close panel (F10 in edit mode or Vim normal mode)')
+
+    setOverrides([
+      {...normal, binding: {keys: 'F8'}},
+      {...edit, binding: {keys: 'F9'}},
+      {actionId: 'close_current_panel', binding: {keys: '$mod+w'}},
+      {actionId: 'edit.cm.close_current_panel', binding: {keys: '$mod+w'}},
+    ])
+    expect(maximize).toHaveAttribute('title', 'Maximize panel (F8 in Vim normal mode, F9 in edit mode)')
+    expect(close.getAttribute('title')).toContain('Your browser may close the tab')
+
+    await act(() => env.panel.set(panelMaximizedProp, true))
+    const restore = await screen.findByRole('button', {name: 'Restore panel'})
+    expect(restore).toHaveAttribute('title', 'Restore panel (F8 in Vim normal mode, F9 in edit mode)')
+
+    setOverrides([
+      {...normal, binding: {unbound: true}},
+      {...edit, binding: {keys: 'F9'}},
+    ])
+    expect(restore).toHaveAttribute('title', 'Restore panel (F9 in edit mode)')
+
+    await act(() => env.repo.block('layout-session').set(activePanelIdProp, 'panel-b'))
+    expect(restore).toHaveAttribute('title', 'Restore panel')
+    expect(screen.getByRole('button', {name: 'Close panel'})).toHaveAttribute('title', 'Close panel')
+
+    await act(() => env.repo.block('layout-session').set(activePanelIdProp, env.panel.id))
+    expect(restore).toHaveAttribute('title', 'Restore panel (F9 in edit mode)')
+    setOverrides([
+      {...normal, binding: {unbound: true}},
+      {...edit, binding: {unbound: true}},
+    ])
+    expect(restore).toHaveAttribute('title', 'Restore panel')
+  })
+
   it('does not activate the panel from close pointer events', async () => {
     await renderPanelInLayoutSession('panel-b', {canClosePanel: true})
     const txSpy = vi.spyOn(env.repo, 'tx')
@@ -320,37 +378,45 @@ describe('PanelRenderer', () => {
     expect(sessionBlock.peekProperty(activePanelIdProp)).toBe('panel-b')
   })
 
-  it('keeps the panel body mounted when the wide-scroll frame toggles', async () => {
-    // Why this matters: see the content-frame comment in PanelRenderer.tsx.
-    const view = renderPanel(true)
+  it('keeps the content frame and chrome mounted when scroll ownership changes', async () => {
+    const view = renderPanel()
     const body = await screen.findByTestId('panel-top-level-block')
-    expect(body.parentElement?.className).toContain('max-w-3xl')
+    const contentFrame = body.parentElement
+    const chromeFrame = (await screen.findByLabelText('Back')).parentElement
+    expect(contentFrame?.className).toContain('max-w-3xl')
 
-    view.rerender(panelTree(false))
+    view.rerender(panelTree(true))
 
     expect(await screen.findByTestId('panel-top-level-block')).toBe(body)
     expect(body.isConnected).toBe(true)
+    expect(body.parentElement).toBe(contentFrame)
+    expect((await screen.findByLabelText('Back')).parentElement).toBe(chromeFrame)
+    expect(contentFrame?.className).toContain('max-w-3xl')
+    expect(document.querySelector('[data-panel-scrollport]')?.className).toContain('overflow-visible')
 
-    // …and back again, which is the collapse-to-one-pane direction.
-    view.rerender(panelTree(true))
+    view.rerender(panelTree(false))
     expect(await screen.findByTestId('panel-top-level-block')).toBe(body)
+    expect(body.parentElement).toBe(contentFrame)
+    expect(document.querySelector('[data-panel-scrollport]')?.className).toContain('overflow-y-auto')
   })
 
-  it('leaves the content frame layout-neutral outside a wide scroll surface', async () => {
-    // The frame is always mounted now, so it has to generate no box when it
-    // isn't the wide surface — otherwise the multi-pane layout gains a real
-    // block box it never had. An empty className passes every other test here.
-    renderPanel(false)
+  it('keeps stacked content centered while the outer stack owns scrolling', async () => {
+    renderPanel(true)
 
     const body = await screen.findByTestId('panel-top-level-block')
-    expect(body.parentElement?.className).toBe('contents')
+    expect(body.parentElement?.className).toContain('mx-auto')
+    expect(body.parentElement?.className).toContain('max-w-3xl')
+    const scrollport = document.querySelector('[data-panel-scrollport]')
+    expect(scrollport?.className).toContain('overflow-visible')
+    expect(scrollport?.className).not.toContain('overflow-y-auto')
   })
 
-  it('does not add a content-width frame for normal panel columns', async () => {
-    renderPanel(false)
+  it('keeps a centered content frame in an ordinary panel column', async () => {
+    renderPanel()
 
     const topLevelBlock = await screen.findByTestId('panel-top-level-block')
-    expect(topLevelBlock.parentElement?.className).not.toContain('max-w-3xl')
+    expect(topLevelBlock.parentElement?.className).toContain('mx-auto')
+    expect(topLevelBlock.parentElement?.className).toContain('max-w-3xl')
   })
 
   it('keeps selection-state updates out of the panel body render path', async () => {
