@@ -355,7 +355,8 @@ export const createEngine = (deps: EngineDeps) => {
     }
     if (source.properties?.[PROPS.cancel] && (status === 'running' || status === 'queued')) {
       // A deferred task has nothing running, so its Stop parks it for either
-      // delivery.
+      // delivery. Accepted: a deferred mention whose link was removed is out of
+      // the scan, so its Stop waits until the link comes back.
       if (task.watcher.delivery === 'spawn' || deferredUntil(source) > 0) return {pending: false, reason: 'cancelled'} as const
       if (status === 'running') return {pending: false, reason: 'clear-cancel'} as const
     }
@@ -485,6 +486,8 @@ export const createEngine = (deps: EngineDeps) => {
     if (!pending) return refundLaunch(launchStamp)
     const {block, decision, ancestorBlocks} = pending
     const priorSession = block.properties?.[PROPS.session]
+    // Approximate, accepted: a deferral whose CLI never ran also counts (parks early; Retry
+    // undoes it), and a restart mid-run forgets it (one extra refused prompt in the session).
     const wasDeferred = deferredUntil(block) > 0
     const acceptedRetry = retryRequestedAt(block) > 0 ? {retryAt: 0, cancel: null} : {}
 
@@ -603,7 +606,8 @@ export const createEngine = (deps: EngineDeps) => {
       log(`[${watcher.name}] claiming ${sourceId} ${logPreview(block.content)} (${decision.reason}, attempt ${attempt})`)
       await graph.setTaskProps(sourceId, {
         status: 'running', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, attempts: attempt, activity: null, error: null,
-        retryAfter: null, nowMs: claimStamp,
+        // Any Retry is spent by this run, including one that landed after the read above.
+        retryAfter: null, retryAt: 0, nowMs: claimStamp,
         ...acceptedRetry,
       })
 

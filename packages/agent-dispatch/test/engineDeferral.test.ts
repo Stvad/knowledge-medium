@@ -713,6 +713,34 @@ describe('the deferral itself', () => {
     expect(block.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.retryAt]: 0})
   })
 
+  it('does not carry a Retry now that lands during the claim into a re-run', async () => {
+    const {graph, blocks} = fakeGraph(mentionsOf('b-1'))
+    const clock = {now: NOW}
+    const runTask = vi.fn<(options: unknown) => Promise<AgentRunResult>>(async () => loginExpired())
+    const engine = engineWith({graph, runTask, now: () => clock.now})
+    await tick(engine)
+    clock.now += RETRY_BACKOFF_MS[0] + 1
+
+    // The pre-claim read sees the due deferral; the user's Retry lands right after it.
+    const realGetBlock = graph.getBlock
+    let retried = false
+    graph.getBlock = async id => {
+      const view = await realGetBlock(id)
+      if (!view || retried || view.properties?.[PROPS.status] !== 'queued') return view
+      retried = true
+      const snapshot = {...view, properties: {...view.properties}}
+      view.properties = {...view.properties, [PROPS.retryAt]: clock.now}
+      return snapshot
+    }
+    runTask.mockImplementation(async () => okRun({ok: false, exitCode: 1, stderr: 'the tool blew up'}))
+    await tick(engine)
+    await tick(engine)
+
+    expect(retried).toBe(true)
+    expect(runTask).toHaveBeenCalledTimes(2)
+    expect(blocks.get('b-1')!.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.retryAt]: 0})
+  })
+
   it('keeps a lane paused through a failure that proves nothing about it', async () => {
     const {graph} = fakeGraph(mentionsOf('b-1', 'b-2', 'b-3'))
     const runTask = vi.fn<(options: unknown) => Promise<AgentRunResult>>(async () => loginExpired())
