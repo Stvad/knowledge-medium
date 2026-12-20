@@ -41,6 +41,7 @@ const rowTaskAction = (block: BlockView, watcher: QueryWatcher, createdSinceMs: 
     return status && props[PROPS.watcher] === watcher.name ? 'release' : 'skip'
   }
   if (!belongsToWatcher(block, watcher) || isTerminalTask(block)) return 'skip'
+  // A deferral hands its attempt back, so it is recognised by its due time.
   const claimed = status === 'running' || (status === 'queued' && (taskAttempts(block) > 0 || deferredUntil(block) > 0))
   return claimed || (block.createdAt ?? -Infinity) >= createdSinceMs ? 'run' : 'skip'
 }

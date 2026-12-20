@@ -71,6 +71,21 @@ describe('a row task whose executor cannot log in', () => {
     }
     expect(state.launches).toHaveLength(ids.length)
   })
+
+  it('keeps a deferred row its own even when it predates the row-task baseline', async () => {
+    // Reachable once the state file is re-baselined while a row waits out
+    // an outage; an unclaimed row that old would never run.
+    const {graph, blocks} = fakeGraph({blocks: {old: {content: 'note', createdAt: NOW - 60_000, properties: {
+      [PROPS.status]: 'queued', [PROPS.watcher]: 'postprocess', [PROPS.attempts]: 0, [PROPS.retryAfter]: NOW - 1,
+    }}}})
+    const state = memoryState()
+    await state.setRowTasks(JSON.stringify(['ws-test', 'postprocess']), {baselineMs: NOW, baselineIds: [], pending: [{id: 'old'}]})
+    const engine = engineWith({graph, state, config: rowConfig()})
+
+    await tick(engine)
+
+    expect(blocks.get('old')!.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 1})
+  })
 })
 
 describe('a mention whose executor cannot run', () => {
