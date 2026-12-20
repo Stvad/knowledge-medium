@@ -1,1 +1,1 @@
-export{tU as BULLET_HOVER_CARD_ATTRIBUTE,nU as BulletHoverCard,rU as useBulletHover}from"../../../chunks/app-q_2mHv5C.js";
+export{tU as BULLET_HOVER_CARD_ATTRIBUTE,nU as BulletHoverCard,rU as useBulletHover}from"../../../chunks/app-B8eS81VV.js";

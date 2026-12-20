@@ -1,1 +1,1 @@
-export{SR as useOverrides}from"../../chunks/app-q_2mHv5C.js";
+export{SR as useOverrides}from"../../chunks/app-B8eS81VV.js";

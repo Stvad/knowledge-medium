@@ -1,1 +1,1 @@
-export{HD as SpatialNavigationShellDecorator}from"../../../chunks/app-q_2mHv5C.js";
+export{HD as SpatialNavigationShellDecorator}from"../../../chunks/app-B8eS81VV.js";

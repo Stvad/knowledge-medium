@@ -1,1 +1,1 @@
-export{qB as exampleExtensions,JB as insertExampleExtensionsUnder}from"../../chunks/app-q_2mHv5C.js";
+export{qB as exampleExtensions,JB as insertExampleExtensionsUnder}from"../../chunks/app-B8eS81VV.js";

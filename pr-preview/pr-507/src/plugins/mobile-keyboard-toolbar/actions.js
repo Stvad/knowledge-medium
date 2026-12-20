@@ -1,1 +1,1 @@
-export{WO as INSERT_BLOCK_REF_TRIGGER_ACTION_ID,GO as INSERT_PAGE_REF_TRIGGER_ACTION_ID,KO as mobileKeyboardToolbarActions}from"../../../chunks/app-q_2mHv5C.js";
+export{WO as INSERT_BLOCK_REF_TRIGGER_ACTION_ID,GO as INSERT_PAGE_REF_TRIGGER_ACTION_ID,KO as mobileKeyboardToolbarActions}from"../../../chunks/app-B8eS81VV.js";

@@ -1,1 +1,1 @@
-export{Qpt as getOrCreateTypesPage,$pt as typesPageBlockId,emt as typesPageSpec}from"../../chunks/app-q_2mHv5C.js";
+export{Qpt as getOrCreateTypesPage,$pt as typesPageBlockId,emt as typesPageSpec}from"../../chunks/app-B8eS81VV.js";

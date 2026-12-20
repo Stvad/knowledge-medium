@@ -1,1 +1,1 @@
-export{cd as getChipAppearance,ld as getSyncIndicatorView}from"../../../chunks/app-q_2mHv5C.js";
+export{cd as getChipAppearance,ld as getSyncIndicatorView}from"../../../chunks/app-B8eS81VV.js";

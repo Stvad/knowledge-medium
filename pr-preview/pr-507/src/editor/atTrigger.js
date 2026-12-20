@@ -1,1 +1,1 @@
-export{S0 as matchBareAt,C0 as matchMentionTrigger,w0 as matchPlaceTrigger}from"../../chunks/app-q_2mHv5C.js";
+export{S0 as matchBareAt,C0 as matchMentionTrigger,w0 as matchPlaceTrigger}from"../../chunks/app-B8eS81VV.js";

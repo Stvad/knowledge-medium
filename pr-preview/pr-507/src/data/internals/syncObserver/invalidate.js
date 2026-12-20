@@ -1,1 +1,1 @@
-export{let as applySyncInvalidation}from"../../../../chunks/app-q_2mHv5C.js";
+export{let as applySyncInvalidation}from"../../../../chunks/app-B8eS81VV.js";

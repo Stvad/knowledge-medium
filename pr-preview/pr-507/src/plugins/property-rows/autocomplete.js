@@ -1,1 +1,1 @@
-export{kc as OUTLINE_PROPERTY_PRESET_ID,Ac as propertyAutocomplete,jc as propertyCompletionSource}from"../../../chunks/app-q_2mHv5C.js";
+export{kc as OUTLINE_PROPERTY_PRESET_ID,Ac as propertyAutocomplete,jc as propertyCompletionSource}from"../../../chunks/app-B8eS81VV.js";

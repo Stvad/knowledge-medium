@@ -1,1 +1,1 @@
-export{Nx as BlockMetaCard}from"../../../chunks/app-q_2mHv5C.js";
+export{Nx as BlockMetaCard}from"../../../chunks/app-B8eS81VV.js";

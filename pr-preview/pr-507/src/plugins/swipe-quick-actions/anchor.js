@@ -1,1 +1,1 @@
-export{cI as blockSelector,lI as findSwipeActionAnchorElement,uI as findSwipeActionBlockElement,dI as getSwipeActionAnchorRect}from"../../../chunks/app-q_2mHv5C.js";
+export{cI as blockSelector,lI as findSwipeActionAnchorElement,uI as findSwipeActionBlockElement,dI as getSwipeActionAnchorRect}from"../../../chunks/app-B8eS81VV.js";
