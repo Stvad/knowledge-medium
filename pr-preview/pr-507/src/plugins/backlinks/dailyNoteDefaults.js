@@ -1,1 +1,1 @@
-export{g6 as INITIAL_DAILY_NOTE_BACKLINKS_DEFAULTS,_6 as backlinksPrefsType,v6 as dailyNoteBacklinksDefaultsProp,y6 as defaultBacklinksFilterForBlock,b6 as effectiveBacklinksFilterForBlock,x6 as isDailyNoteBlockData}from"../../../chunks/app-BXmJtf62.js";
+export{_6 as INITIAL_DAILY_NOTE_BACKLINKS_DEFAULTS,v6 as backlinksPrefsType,y6 as dailyNoteBacklinksDefaultsProp,b6 as defaultBacklinksFilterForBlock,x6 as effectiveBacklinksFilterForBlock,S6 as isDailyNoteBlockData}from"../../../chunks/app-q_2mHv5C.js";

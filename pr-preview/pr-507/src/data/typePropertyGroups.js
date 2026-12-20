@@ -1,1 +1,1 @@
-export{DK as typePropertyGroups}from"../../chunks/app-BXmJtf62.js";
+export{OK as typePropertyGroups}from"../../chunks/app-q_2mHv5C.js";
