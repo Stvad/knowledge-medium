@@ -519,6 +519,20 @@ describe('a mention run that reached the model before failing', () => {
     expect(blocks.get('b-1')!.properties?.[PROPS.status]).toBe('error')
   })
 
+  // Defence in depth: today's runners throw only before the CLI starts.
+  it('parks a runner that throws after the model answered', async () => {
+    const {graph, blocks} = fakeGraph(mentionsOf('b-1'))
+    const runTask = vi.fn(async (options: {onEvent?: (event: RunEvent) => void}) => {
+      options.onEvent?.({kind: 'model-output'})
+      throw new Error('socket hang up')
+    })
+    const engine = engineWith({graph, runTask})
+
+    await tick(engine)
+
+    expect(blocks.get('b-1')!.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.attempts]: 1})
+  })
+
   it('parks a genuine task failure without arming a cooldown', async () => {
     const {graph, blocks} = fakeGraph(mentionsOf('b-1', 'b-2'))
     const runTask = vi.fn(async () => okRun({ok: false, exitCode: 1, stderr: 'the tool blew up'}))
@@ -565,6 +579,20 @@ describe('a query watcher whose run could not start', () => {
     time.advance(PAST_ANY_BACKOFF)
     await tick(engine)
     expect(runTask).toHaveBeenCalledTimes(2)
+  })
+
+  // Defence in depth: today's runners throw only before the CLI starts.
+  it('leaves the cursor advanced when the runner throws after the model answered', async () => {
+    const state = inboxState(['a'])
+    const runTask = vi.fn(async (options: {onEvent?: (event: RunEvent) => void}) => {
+      options.onEvent?.({kind: 'model-output'})
+      throw new Error('socket hang up')
+    })
+    const engine = engineWith({graph: inboxGraph(['a', 'b']), state, runTask, config: inboxConfig()})
+
+    await tick(engine)
+
+    expect(state.cursors.get('inbox')).toEqual(['a', 'b'])
   })
 
   it('leaves the cursor advanced when the runner rejects for an unrecognised reason', async () => {

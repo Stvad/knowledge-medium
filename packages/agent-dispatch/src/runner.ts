@@ -521,14 +521,15 @@ export const runClaude = async (
 
   return {
     ok,
-    // A failed run's `result` line is the CLI's own error, not an answer;
-    // its HTTP status, when it has one, is the cause stated as a code.
+    // An error `result` line is the CLI's own error, not an answer (a success
+    // line on a failed run is the model's); its HTTP status, when it has one,
+    // is the cause stated as a code.
     resultText: ok ? (parsed?.resultText ?? '') : '',
     sessionId: parser.sessionId(),
     exitCode,
     timedOut,
     stderr,
-    failureText: ok ? '' : withApiStatus(parsed?.resultText ?? '', parsed?.raw),
+    failureText: parsed?.isError ? withApiStatus(parsed.resultText, parsed.raw) : '',
     raw: parsed?.raw ?? null,
     usage: claudeUsageFrom(parsed?.raw ?? null),
   }

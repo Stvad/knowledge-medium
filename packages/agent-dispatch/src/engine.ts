@@ -49,7 +49,8 @@ const postsReply = (task: BlockTask) => task.kind === 'mention' || task.watcher.
 
 /** Whether a run produced anything a retry would repeat: tokens, or a graph
  *  write a tool call made. A session id is not proof; the runner emits it
- *  before any model call. */
+ *  before any model call. Accepted gap: claude's non-streaming fallback has
+ *  no acceptance event, so a drop after it was accepted is replayed once. */
 const createRunWatch = () => {
   let responded = false
   return {

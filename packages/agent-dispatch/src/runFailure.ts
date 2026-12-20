@@ -43,9 +43,9 @@ const statusCode = (codes: string) =>
 const RETRYABLE_SIGNALS: ReadonlyArray<{kind: Exclude<RunFailureKind, 'task'>, pattern: RegExp}> = [
   {
     kind: 'credits',
-    pattern: /usage limit reached|hit your (?:usage |session )?limit|monthly spend limit|out of (?:usage |extra usage|extra )?credits|out of (?:extra )?usage|requires usage credits|credit balance (?:is )?too low|insufficient[_ ]quota|quota exceeded|billing[_ ]?hard[_ ]?limit|reached its spend limit/i,
+    pattern: /usage limit reached|hit your (?:usage |session |weekly |\d+-hour )?limit|monthly spend limit|out of (?:usage |extra usage|extra )?credits|out of (?:extra )?usage|requires usage credits|credit balance (?:is )?too low|insufficient[_ ]quota|quota exceeded|billing[_ ]?hard[_ ]?limit|reached its spend limit/i,
   },
-  {kind: 'rate-limit', pattern: /rate[_ -]?limit|too many requests|overloaded|at capacity|temporarily limiting requests/i},
+  {kind: 'rate-limit', pattern: /rate[_ -]?limit|too many requests|overloaded|at capacity|temporarily limiting requests|experiencing high demand|(?:flex|policy-restricted) capacity (?:is )?unavailable/i},
   {kind: 'rate-limit', pattern: statusCode('429|529')},
   {
     kind: 'auth',
@@ -54,7 +54,7 @@ const RETRYABLE_SIGNALS: ReadonlyArray<{kind: Exclude<RunFailureKind, 'task'>, p
   {kind: 'auth', pattern: statusCode('401|403')},
   {
     kind: 'network',
-    pattern: /\b(?:ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b|socket hang up|fetch failed|getaddrinfo|network (?:error|is unreachable|unreachable)|waiting for network|connection failed|tcp connect error|stream disconnected before completion|connection (?:error|refused|reset|timed out)|bad gateway|service unavailable|gateway time-?out|upstream connect error|target client is not currently connected|timed out waiting for runtime command/i,
+    pattern: /\b(?:ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)\b|socket hang up|fetch failed|getaddrinfo|network (?:error|is unreachable|unreachable)|waiting for network|connection failed|tcp connect error|stream disconnected before completion(?!: Incomplete response)|request timed out|connection (?:error|refused|reset|timed out)|bad gateway|service unavailable|gateway time-?out|upstream connect error|target client is not currently connected|timed out waiting for runtime command/i,
   },
   {kind: 'network', pattern: statusCode('500|502|503|504')},
   {kind: 'executor', pattern: /spawn\S* \S+ ENOENT|command not found|is not recognized as an internal or external command/i},

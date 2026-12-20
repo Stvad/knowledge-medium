@@ -457,7 +457,7 @@ A run that never reached the model (spent credits or plan, expired `claude`/`cod
 - Its attempt and its `runsPerHour` slot are handed back, so an outage never exhausts `MAX_ATTEMPTS` or the hourly budget.
 - The failing **lane** (one executor, or `channel`) pauses for 30 s, then 60 s, 2 min and 5 min while the failures continue; a run that reaches the model resets it. A plain query watcher also rolls its cursor back.
 
-A run that reached the model (text, a tool call, reasoning) and then lost its connection fails as usual, so it is never replayed; its lane still pauses. Deferral is unbounded: the chip's **Retry now** runs the task at once, past both clocks, and **Stop retrying** parks it `error: cancelled`.
+A run that reached the model (text, a tool call, reasoning, or a response the API had started streaming) and then lost its connection fails as usual, so it is never replayed; its lane still pauses. Deferral is unbounded: the chip's **Retry now** runs the task at once, past both clocks, and **Stop retrying** parks it `error: cancelled`.
 
 **One daemon per trigger page.** A pidfile prevents two daemons of one instance on one machine (launchd + a manual run would double-claim and double-bill). Across machines, and across instances, there is no claim atomicity over LWW sync, so no two daemons may watch the same `target`: install each LaunchAgent on exactly one device, and give each daemon on a machine its own targets.
 

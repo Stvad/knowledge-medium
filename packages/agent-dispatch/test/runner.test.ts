@@ -627,6 +627,13 @@ describe('runClaude', () => {
     expect(result.resultText).toBe('')
   })
 
+  it("never reads a success line's answer as the failure on a run that then exits non-zero", async () => {
+    const result = await runClaude(baseOptions, fakeClaude(
+      streamResult({type: 'result', result: 'You hit the rate limit in step 2', session_id: 's1', is_error: false}) + '; process.exit(1)',
+    ))
+    expect(result).toMatchObject({ok: false, failureText: ''})
+  })
+
   it('states the API status of a failed run in failureText', async () => {
     const result = await runClaude(baseOptions, fakeClaude(
       streamResult({type: 'result', result: 'Request rejected', session_id: null, is_error: true, api_error_status: 429}),

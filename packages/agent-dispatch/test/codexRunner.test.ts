@@ -265,8 +265,20 @@ describe('createCodexJsonlParser', () => {
   it('reports no model output for an error item alone', () => {
     const events: RunEvent[] = []
     const parser = createCodexJsonlParser(event => events.push(event))
-    parser.feed(line({type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'stream disconnected before completion'}}))
+    parser.feed(line({type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'Model metadata for `x` not found'}}))
     expect(events).toEqual([])
+  })
+
+  // Verbatim from codex 0.177 on a response cut off after it started streaming.
+  it.each([
+    ['an error line', {type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion: idle timeout waiting for SSE)'}],
+    ['turn.failed', {type: 'turn.failed', error: {message: 'stream disconnected before completion: Incomplete response returned, reason: content_filter'}}],
+    ['an error item', {type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'stream disconnected before completion: idle timeout waiting for SSE'}}],
+  ])('reports model output for a stream that broke off after it was accepted (%s)', (_name, event) => {
+    const events: RunEvent[] = []
+    const parser = createCodexJsonlParser(event => events.push(event))
+    parser.feed(line(event))
+    expect(events).toEqual([{kind: 'model-output'}])
   })
 
   it('resume re-emits thread.started with the SAME thread id (session continuity)', () => {
