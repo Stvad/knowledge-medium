@@ -1,10 +1,9 @@
 /**
  * Stop Agent — the explicit stop trigger. The daemon owns the
  * `agent:cancel` contract: it aborts a `running` task's child process (a
- * `queued` one it simply stops waiting to run), parks the block
- * `agent:status: error` + `agent:error: 'cancelled'`, and clears
- * `agent:cancel` itself. So the UI's only job is to write `agent:cancel` on
- * a block that is still running or queued.
+ * deferred one it stops retrying), parks the block `agent:status: error` +
+ * `agent:error: 'cancelled'`, and clears `agent:cancel` itself. So the UI's
+ * only job is to write `agent:cancel` on a block in one of those states.
  */
 import type { Block } from '@/data/block'
 import { ChangeScope } from '@/data/api'
@@ -12,7 +11,7 @@ import {
   ActionContextTypes,
   type ActionConfig,
 } from '@/shortcuts/types.js'
-import { AGENT_PROPS } from './chipState.ts'
+import { AGENT_PROPS, deferredRetryAfter } from './chipState.ts'
 import { agentCancelProp } from './schema.ts'
 
 export const CANCEL_AGENT_ACTION_ID = 'agent-dispatch.cancel'
@@ -23,11 +22,8 @@ export const cancelAgent = async (block: Block): Promise<void> => {
   await block.repo.tx(async tx => {
     const fresh = await tx.get(block.id)
     if (!fresh) return
-    // Only a live task honors agent:cancel: a running one, or a queued one
-    // the daemon would otherwise go on to run. Writing it onto a block that
-    // already finished (or was never claimed) is a signal nothing reads.
-    const status = fresh.properties[AGENT_PROPS.status]
-    if (status !== 'running' && status !== 'queued') return
+    // The daemon honors agent:cancel only on these; anywhere else nothing reads it.
+    if (fresh.properties[AGENT_PROPS.status] !== 'running' && deferredRetryAfter(fresh.properties) === null) return
     // A single typed set that merges the one key — never a whole-bag replace,
     // so a status/activity update the daemon syncs in mid-gesture is preserved.
     await tx.setProperty(block.id, agentCancelProp, Date.now())

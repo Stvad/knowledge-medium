@@ -55,6 +55,15 @@ describe('cancelAgent', () => {
     expect(typeof row!.properties[AGENT_PROPS.cancel]).toBe('number')
   })
 
+  it('is a no-op on a queued block that is not deferred, which the daemon may still deliver', async () => {
+    const block = await createBlock('queued-task', {[AGENT_PROPS.status]: 'queued', [AGENT_PROPS.attempts]: 1})
+
+    await cancelAgent(block)
+
+    const row = await block.load()
+    expect(row!.properties[AGENT_PROPS.cancel]).toBeUndefined()
+  })
+
   it('is a no-op on a done block', async () => {
     const block = await createBlock('done-task', {[AGENT_PROPS.status]: 'done'})
 

@@ -31,6 +31,12 @@ describe('classifyRunFailure', () => {
     ['a codex login that cannot refresh', 'Your access token could not be refreshed. Please log out and sign in again.', 'auth'],
     ['a dropped codex stream', 'stream disconnected before completion: error sending request', 'network'],
     ['a model at capacity', 'Selected model is at capacity. Please try a different model.', 'rate-limit'],
+    ['spent API credits, current wording', 'Credit balance too low · Add funds: https://example.invalid', 'credits'],
+    ['spent extra usage', "You're out of extra usage", 'credits'],
+    ['a model that needs credits', 'Fable 5 requires usage credits', 'credits'],
+    ['a channel spend limit', "You've hit your channel's monthly spend limit.", 'credits'],
+    ['server-side throttling', 'Server is temporarily limiting requests (not your usage limit)', 'rate-limit'],
+    ['a 429 the CLI states as a status', 'Request rejected (status 429)', 'rate-limit'],
   ])('treats %s as retryable (%s → %s)', (_name, stderr, kind) => {
     expect(classifyRunFailure(signals({stderr}))).toMatchObject({kind, retryable: true})
   })
@@ -54,11 +60,12 @@ describe('classifyRunFailure', () => {
     expect(classifyRunFailure(signals({exitCode: 2}))).toMatchObject({kind: 'task', retryable: false})
   })
 
-  it('keeps a timeout terminal — the run WAS attempted, it just overran', () => {
-    // Even when the (partial) output mentions a rate limit: retrying only
-    // burns the same timeoutMs again, so this must not become a defer loop.
-    expect(classifyRunFailure(signals({stderr: 'rate limit hit mid-run', timedOut: true})))
-      .toMatchObject({kind: 'task', retryable: false})
+  it('classifies a timeout by its cause like any failure', () => {
+    // codex waits out a dropped network until it times out; the engine
+    // replays only a run that produced no model output.
+    expect(classifyRunFailure(signals({timedOut: true, failureText: 'Reconnecting... waiting for network (Connection failed: error sending request)'})))
+      .toMatchObject({kind: 'network', retryable: true})
+    expect(classifyRunFailure(signals({timedOut: true}))).toMatchObject({kind: 'task', retryable: false})
   })
 
   it('never reads the assistant\'s own words — only CLI-produced text', () => {

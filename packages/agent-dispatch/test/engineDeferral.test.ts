@@ -728,4 +728,56 @@ describe('the deferral itself', () => {
 
     expect(blocks.get('alpha')!.properties).toMatchObject({[PROPS.watcher]: '', [PROPS.retryAfter]: 0})
   })
+
+  it('defers a run that resumed a thread session once, then parks it', async () => {
+    // The CLI records each attempt's prompt in the resumed session.
+    const {graph, blocks} = fakeGraph(mentionsOf('follow-up'))
+    blocks.get('follow-up')!.properties = {[PROPS.session]: 'thread-1'}
+    const time = clock()
+    const runTask = vi.fn(async () => loginExpired())
+    const engine = engineWith({graph, runTask, now: time.now})
+
+    await tick(engine)
+    expect(blocks.get('follow-up')!.properties).toMatchObject({[PROPS.status]: 'queued', [PROPS.session]: 'thread-1'})
+    time.advance(PAST_ANY_BACKOFF)
+    await tick(engine)
+
+    expect(runTask).toHaveBeenCalledTimes(2)
+    expect(blocks.get('follow-up')!.properties).toMatchObject({[PROPS.status]: 'error'})
+  })
+
+  it('lets a Stop that follows a Retry now win', async () => {
+    const {graph, blocks} = fakeGraph(mentionsOf('b-1'))
+    const runTask = vi.fn(async () => loginExpired())
+    const engine = engineWith({graph, runTask})
+    await tick(engine)
+
+    const block = blocks.get('b-1')!
+    block.properties = {...block.properties, [PROPS.retryAt]: NOW, [PROPS.cancel]: NOW}
+    await tick(engine)
+    await tick(engine)
+
+    expect(runTask).toHaveBeenCalledOnce()
+    expect(block.properties).toMatchObject({[PROPS.status]: 'error', [PROPS.error]: 'cancelled', [PROPS.retryAt]: 0})
+  })
+
+  it('keeps a lane paused through a failure that proves nothing about it', async () => {
+    const {graph} = fakeGraph(mentionsOf('b-1', 'b-2', 'b-3'))
+    const runTask = vi.fn<(options: unknown) => Promise<AgentRunResult>>(async () => loginExpired())
+    const engine = engineWith({graph, runTask, config: mentionConfig({maxConcurrent: 1})})
+    await tick(engine)
+
+    // A timeout with no model output while the lane is paused (a Retry let it through).
+    runTask.mockImplementation(async () => okRun({ok: false, timedOut: true, resultText: '', exitCode: null}))
+    graph.blockViews = (orig => async (...args: Parameters<typeof orig>) => {
+      const views = await orig(...args)
+      const view = views.get('b-2')
+      if (view) view.properties = {...view.properties, [PROPS.retryAt]: NOW}
+      return views
+    })(graph.blockViews)
+    await tick(engine)
+    await tick(engine)
+
+    expect(runTask).toHaveBeenCalledTimes(2)
+  })
 })

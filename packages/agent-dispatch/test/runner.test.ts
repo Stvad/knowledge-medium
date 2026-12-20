@@ -216,7 +216,7 @@ describe('createStreamJsonParser', () => {
 
   it('full happy path: init -> tool_use activity -> text deltas cumulative -> result', () => {
     const events: RunEvent[] = []
-    const parser = createStreamJsonParser(event => events.push(event))
+    const parser = createStreamJsonParser(event => { if (event.kind !== 'model-output') events.push(event) })
 
     parser.feed(line({type: 'system', subtype: 'init', session_id: 'sess-1'}))
     parser.feed(line({
@@ -279,6 +279,13 @@ describe('createStreamJsonParser', () => {
     expect(parser.finish()).toMatchObject({isError: true, resultText: 'Invalid API key · Fix external API key'})
   })
 
+  it('reports model output once the API accepts the request', () => {
+    const events: RunEvent[] = []
+    const parser = createStreamJsonParser(event => events.push(event))
+    parser.feed(line({type: 'stream_event', event: {type: 'message_start', message: {}}}))
+    expect(events).toEqual([{kind: 'model-output'}])
+  })
+
   it('skips garbage and unknown lines without throwing', () => {
     const events: RunEvent[] = []
     const parser = createStreamJsonParser(event => events.push(event))
@@ -323,7 +330,7 @@ describe('createStreamJsonParser', () => {
 
   it('an assistant complete-text message resets/dedupes the partial-delta accumulator', () => {
     const events: RunEvent[] = []
-    const parser = createStreamJsonParser(event => events.push(event))
+    const parser = createStreamJsonParser(event => { if (event.kind !== 'model-output') events.push(event) })
 
     parser.feed(line({type: 'stream_event', event: {type: 'message_start'}}))
     parser.feed(line({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: 'Partial'}}}))
@@ -615,12 +622,16 @@ describe('runClaude', () => {
       streamResult({type: 'result', result: 'refused', session_id: null, is_error: true}),
     ))
     expect(result.ok).toBe(false)
-    // A failed envelope's text is claude's ERROR, so it lands in failureText
-    // only. Leaving it in resultText too makes it indistinguishable from a
-    // billed reply, and the engine reads a non-empty resultText as proof the
-    // run reached the model — which would park every credits failure.
+    // A failed envelope's text is claude's error, never an answer.
     expect(result.failureText).toBe('refused')
     expect(result.resultText).toBe('')
+  })
+
+  it('states the API status of a failed run in failureText', async () => {
+    const result = await runClaude(baseOptions, fakeClaude(
+      streamResult({type: 'result', result: 'Request rejected', session_id: null, is_error: true, api_error_status: 429}),
+    ))
+    expect(result.failureText).toBe('Request rejected (status 429)')
   })
 
   it('kills runs that exceed the timeout', async () => {
@@ -712,7 +723,7 @@ describe('runClaude', () => {
       streamResult({type: 'result', result: 'final answer', session_id: 'sess-e2e', is_error: false}),
     ].join('; ')
 
-    const result = await runClaude({...baseOptions, mcpConfig: {path: 'dispatch.json', serverNames: ['km']}, onEvent: event => events.push(event)}, fakeProcess(script))
+    const result = await runClaude({...baseOptions, mcpConfig: {path: 'dispatch.json', serverNames: ['km']}, onEvent: event => { if (event.kind !== 'model-output') events.push(event) }}, fakeProcess(script))
 
     expect(result).toMatchObject({ok: true, resultText: 'final answer', sessionId: 'sess-e2e'})
     expect(events).toEqual([

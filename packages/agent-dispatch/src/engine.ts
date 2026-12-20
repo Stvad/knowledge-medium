@@ -374,7 +374,8 @@ export const createEngine = (deps: EngineDeps) => {
     if (!fresh || pendingDecision(task, fresh).reason !== expected) return
     const reason = expected === 'cancelled' ? 'cancelled'
       : `gave up after ${MAX_ATTEMPTS} attempts (runs kept crashing or the channel session never closed the task)`
-    await graph.setTaskProps(sourceId, {status: 'error', watcherKind: watcher.kind, error: reason, cancel: null, activity: null, retryAfter: null, nowMs: now()})
+    // A pending Retry is superseded too: a Stop on a deferral is the later gesture.
+    await graph.setTaskProps(sourceId, {status: 'error', watcherKind: watcher.kind, error: reason, cancel: null, activity: null, retryAfter: null, retryAt: 0, nowMs: now()})
     if (postsReply(task)) await replies.reconcileReplyTree(sourceId, `⚠️ agent-dispatch: ${reason}.`, {
       replyKey: `park:${sourceId}:${randomUUID()}`, shape: 'block', final: true,
     }).catch(() => {})
@@ -484,6 +485,7 @@ export const createEngine = (deps: EngineDeps) => {
     if (!pending) return refundLaunch(launchStamp)
     const {block, decision, ancestorBlocks} = pending
     const priorSession = block.properties?.[PROPS.session]
+    const wasDeferred = deferredUntil(block) > 0
     const acceptedRetry = retryRequestedAt(block) > 0 ? {retryAt: 0, cancel: null} : {}
 
     // Resolve the thread session BEFORE claiming so two follow-ups in
@@ -806,7 +808,9 @@ export const createEngine = (deps: EngineDeps) => {
         }))
         resumeLane(lane)
         log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
-      } else if (failure?.retryable && !watch.modelResponded) {
+      // A resumed session records each attempt's prompt even when the API
+      // refuses it, so a resumed run defers once and parks if it fails again.
+      } else if (failure?.retryable && !watch.modelResponded && !(session && wasDeferred)) {
         await deferForRetry(failure, truncate(result.failureText.trim() || result.stderr.trim() || `exit ${result.exitCode}`, 200))
       } else {
         // A user Stop aborts the run — signal.aborted distinguishes it from
@@ -842,8 +846,9 @@ export const createEngine = (deps: EngineDeps) => {
         // A run that reached the model and then lost its transport is not
         // replayed, but its lane still pauses.
         if (!cancelled) {
+          // Only a run that reached the model proves the lane healthy.
           if (failure?.retryable) pauseLane(lane, failure, watcher.name)
-          else resumeLane(lane)
+          else if (watch.modelResponded) resumeLane(lane)
         }
         log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
@@ -1135,7 +1140,7 @@ export const createEngine = (deps: EngineDeps) => {
       const failure = classifyRunFailure(result)
       if (failure.retryable && !watch.modelResponded) return deferRows(failure)
       if (failure.retryable) pauseLane(lane, failure, watcher.name)
-      else resumeLane(lane)
+      else if (watch.modelResponded) resumeLane(lane)
       log(`[${watcher.name}] FAILED${session ? ` (session ${session})` : ''}${usageNote(result)}: exit ${result.exitCode} ${truncate(result.stderr.trim() || result.failureText.trim())}`)
     })
   }

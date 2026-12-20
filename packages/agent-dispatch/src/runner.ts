@@ -386,6 +386,8 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
 
       if (eventType === 'message_start') {
         textAccumulator = ''
+        // The API accepted the request: from here a retry bills it again.
+        emit({kind: 'model-output'})
         return
       }
       if (eventType === 'content_block_start') {
@@ -478,6 +480,11 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
 
 export type { SpawnImpl }
 
+const withApiStatus = (text: string, raw: Record<string, unknown> | null | undefined): string => {
+  const status = raw?.api_error_status
+  return typeof status === 'number' ? `${text} (status ${status})`.trim() : text
+}
+
 export const runClaude = async (
   options: AgentRunOptions,
   spawnImpl?: SpawnImpl,
@@ -514,13 +521,14 @@ export const runClaude = async (
 
   return {
     ok,
-    // A failed run's `result` line is the CLI's own error, not an answer.
+    // A failed run's `result` line is the CLI's own error, not an answer;
+    // its HTTP status, when it has one, is the cause stated as a code.
     resultText: ok ? (parsed?.resultText ?? '') : '',
     sessionId: parser.sessionId(),
     exitCode,
     timedOut,
     stderr,
-    failureText: ok ? '' : (parsed?.resultText ?? ''),
+    failureText: ok ? '' : withApiStatus(parsed?.resultText ?? '', parsed?.raw),
     raw: parsed?.raw ?? null,
     usage: claudeUsageFrom(parsed?.raw ?? null),
   }

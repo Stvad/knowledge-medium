@@ -73,7 +73,7 @@ const chipBody = (chip: ChipState, activity: ActivityState | null, retryPending:
         return (
           <>
             <span className="text-amber-600">⏳</span>
-            <ChipLabel>{retryPending || wait <= 0 ? 'Retrying' : 'Retry'}</ChipLabel>
+            <ChipLabel>{retryPending ? 'Retrying' : wait <= 0 ? 'Waiting' : 'Retry'}</ChipLabel>
             {!retryPending && wait > 0 && <span className="shrink-0 tabular-nums">{elapsedLabel(wait)}</span>}
           </>
         )
