@@ -110,7 +110,8 @@ export const pluginInvalidationSize = (
 // dependency key. Plugin queries declare `{kind:'plugin', channel, key}`
 // deps against these (e.g. backlinks depends on
 // TYPED_BLOCKS_STRUCTURE_CHANNEL + typedBlocksStructureKey). The kernel's
-// own emit rules live in `internals/kernelInvalidation.ts`.
+// own emit rules live in `internals/kernelInvalidation.ts` and
+// `internals/paneInteractionInvalidation.ts`.
 
 export const TYPED_BLOCKS_LIVE_CHANNEL = 'typedBlocks.live'
 export const TYPED_BLOCKS_TIMESTAMP_CHANNEL = 'typedBlocks.timestamp'
@@ -125,6 +126,9 @@ export const TYPED_BLOCKS_REFS_OF_CHANNEL = 'typedBlocks.refsOf'
 export const TYPED_BLOCKS_LABEL_CHANNEL = 'typedBlocks.label'
 export const KERNEL_ALIASES_CHANNEL = 'kernel.aliases'
 export const KERNEL_CONTENT_CHANNEL = 'kernel.content'
+/** Keyed by block id: the row changed in anything but its pane-interaction
+ *  properties (`isPaneInteractionOnlyChange`). */
+export const KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL = 'kernel.rowBeyondPaneInteraction'
 /** Fired by the Repo, not by a rule, when the active property registry
  *  changes which field ids it recognizes as definitions — the state a
  *  visible-children query binds through `RecognitionParams`. It is the

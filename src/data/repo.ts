@@ -2245,6 +2245,15 @@ export class Repo {
   }
 
   private requestedWrites = 0
+  /** A holder, not a number: transaction facades are `Object.create(repo)`,
+   *  and an increment through one must reach the count every facade reads. */
+  private readonly writeRequestCount = {value: 0}
+
+  /** How many transactions this repo has been asked for, ever. Two readings
+   *  that match mean no transaction was requested in between. */
+  get writesRequested(): number {
+    return this.writeRequestCount.value
+  }
 
   /** A write on this repo's database has been requested and has not settled:
    *  a repo transaction from the moment it is asked for (it waits for
@@ -2277,6 +2286,7 @@ export class Repo {
     internal: RunAndDispatchInternals = {},
   ) {
     this.requestedWrites++
+    this.writeRequestCount.value++
     try {
       return await this._runAndDispatchInner(fn, opts, internal)
     } finally {

@@ -37,9 +37,12 @@ const hiddenKernelPropertyNames = new Set([
 const userPrefsPropertyNames = new Set(['system:propertyDisplayDefault'])
 
 const uiStatePropertyNames = new Set([
-  'system:showProperties', 'system:propertyDisplay', 'isEditing', 'topLevelBlockId',
-  'focusedBlockLocation', 'activePanelId', 'scrollTop', 'panelViewMode',
-  'panelMaximized', 'layoutColumnWeight', 'editorSelection', 'editorFocusRequest', 'blockSelectionState',
+  'system:showProperties', 'system:propertyDisplay', 'topLevelBlockId',
+  'activePanelId', 'panelViewMode', 'panelMaximized', 'layoutColumnWeight',
+])
+
+const uiEphemeralPropertyNames = new Set([
+  'isEditing', 'focusedBlockLocation', 'scrollTop', 'editorSelection', 'editorFocusRequest', 'blockSelectionState',
 ])
 
 describe('kernel property seed conversion', () => {
@@ -53,9 +56,12 @@ describe('kernel property seed conversion', () => {
 
     expect(new Set(seeds.filter(seed => seed.changeScope === ChangeScope.UiState).map(seed => seed.name)))
       .toEqual(uiStatePropertyNames)
+    expect(new Set(seeds.filter(seed => seed.changeScope === ChangeScope.UiEphemeral).map(seed => seed.name)))
+      .toEqual(uiEphemeralPropertyNames)
     expect(new Set(seeds.filter(seed => seed.changeScope === ChangeScope.UserPrefs).map(seed => seed.name)))
       .toEqual(userPrefsPropertyNames)
-    expect(seeds.filter(seed => !uiStatePropertyNames.has(seed.name) && !userPrefsPropertyNames.has(seed.name))
+    expect(seeds.filter(seed => !uiStatePropertyNames.has(seed.name) && !uiEphemeralPropertyNames.has(seed.name)
+      && !userPrefsPropertyNames.has(seed.name))
       .every(seed => seed.changeScope === ChangeScope.BlockDefault)).toBe(true)
   })
 

@@ -52,6 +52,10 @@ beforeAll(async () => { testDb = await createTestDb() })
 afterAll(async () => { await testDb.cleanup() })
 beforeEach(async () => { await resetTestDb(testDb.db) })
 
+/** A definition write reaches `repo.propertySchemas` after its commit, not in it. */
+const waitForCodec = (repo: Repo, name: string, type: string) =>
+  vi.waitFor(() => expect(repo.propertySchemas.get(name)?.codec.type).toBe(type), {timeout: 3000})
+
 const setup = async (mode: 'cell' | 'children', defaultValue?: string, extensions: readonly AppExtension[] = []) => {
   await testDb.db.execute(
     `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time,
@@ -76,7 +80,7 @@ const setup = async (mode: 'cell' | 'children', defaultValue?: string, extension
       ...(defaultValue === undefined ? {} : {[propertyDefaultProp.name]: defaultValue}),
     },
   }), SCOPE)
-  await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('date'), {timeout: 3000})
+  await waitForCodec(repo, NAME, 'date')
   return repo
 }
 
@@ -152,7 +156,7 @@ const childBackedDay = async (owners: string[]) => {
   const repo = await setup('children')
   await createOwners(repo, Object.fromEntries(owners.map(owner => [owner, undefined])))
   await retype(repo)
-  await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('ref'))
+  await waitForCodec(repo, NAME, 'ref')
   return {repo, schema: repo.propertySchemas.get(NAME)!}
 }
 
@@ -522,7 +526,7 @@ describe.each(['cell', 'children'] as const)('date to day in %s storage', mode =
     const converted = await liveGraph()
     expect(await repo.undo(ChangeScope.BlockDefault)).toBe(true)
     await repo.awaitProcessors()
-    await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('date'), {timeout: 3000})
+    await waitForCodec(repo, NAME, 'date')
 
     expect(await liveGraph()).toEqual(original)
     expect(await repo.load(newNote)).toBeNull()
@@ -539,7 +543,7 @@ describe.each(['cell', 'children'] as const)('date to day in %s storage', mode =
     const repo = await setup(mode)
     await createOwners(repo, {converted: midnight(EXISTING_DAY), normal: undefined})
     await retype(repo)
-    await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('ref'), {timeout: 3000})
+    await waitForCodec(repo, NAME, 'ref')
     const convertedNote = dailyNoteBlockId(WS, EXISTING_DAY)
     expect((await storedProperties('converted'))[NAME]).toBe(convertedNote)
     const schema = repo.propertySchemas.get(NAME)!
@@ -635,7 +639,7 @@ it.each(['free', 'orphan', 'swapped'] as const)(
         id: otherDefinition, workspaceId: WS, parentId: null, orderKey: 'label', content: otherName,
         properties: {[typesProp.name]: [PROPERTY_SCHEMA_TYPE], [propertyNameProp.name]: otherName, [presetIdProp.name]: 'string'},
       }), SCOPE)
-      await vi.waitFor(() => expect(repo.propertySchemas.get(otherName)?.codec.type).toBe('string'))
+      await waitForCodec(repo, otherName, 'string')
       await repo.tx(tx => tx.setProperty('owner', repo.propertySchemas.get(otherName)!, 'label value'), SCOPE)
     } else if (destination === 'orphan') {
       await testDb.db.writeTransaction(tx => tx.execute(
@@ -860,7 +864,7 @@ it('retyping authored named text into a day reuses its long wikilink', async () 
   const note = await getOrCreateDailyNote(repo, WS, NEW_DAY)
   await createOwners(repo, {owner: undefined})
   await repo.tx(tx => tx.setProperty(DEFINITION, presetIdProp, 'string'), SCOPE)
-  await vi.waitFor(() => expect(repo.propertySchemas.get(NAME)?.codec.type).toBe('string'))
+  await waitForCodec(repo, NAME, 'string')
   await repo.tx(tx => tx.setProperty('owner', repo.propertySchemas.get(NAME)!, 'temporary'), SCOPE)
   const child = (await readValueChild('owner'))!
   await repo.tx(tx => tx.update(child.id, {content: `[[${NEW_DAY_TITLE}]]`}), SCOPE)
