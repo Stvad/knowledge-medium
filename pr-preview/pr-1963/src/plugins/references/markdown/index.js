@@ -1,1 +1,1 @@
-export{YS as referencesMarkdownExtension}from"../../../../chunks/app-t7qQTz82.js";
+export{YS as referencesMarkdownExtension}from"../../../../chunks/app-BWxuVKwm.js";

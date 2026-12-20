@@ -1,1 +1,1 @@
-export{f3 as COMMENTS_PAGE_ALIAS,p3 as commentsPageBlockId,m3 as commentsPageSpec,h3 as getOrCreateCommentsPage}from"../../../chunks/app-t7qQTz82.js";
+export{f3 as COMMENTS_PAGE_ALIAS,p3 as commentsPageBlockId,m3 as commentsPageSpec,h3 as getOrCreateCommentsPage}from"../../../chunks/app-BWxuVKwm.js";

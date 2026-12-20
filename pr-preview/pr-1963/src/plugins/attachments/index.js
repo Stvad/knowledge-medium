@@ -1,1 +1,1 @@
-export{_w as attachmentsPlugin}from"../../../chunks/app-t7qQTz82.js";
+export{_w as attachmentsPlugin}from"../../../chunks/app-BWxuVKwm.js";
