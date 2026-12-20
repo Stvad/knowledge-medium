@@ -184,13 +184,19 @@ const startProbe = (db: TestDb['db']) => {
   const samples: number[] = []
   let stopped = false
   let inFlight: Promise<void> = Promise.resolve()
-  const tick = (dueAt: number) => setTimeout(() => {
-    inFlight = db.get('SELECT 1').then(() => { samples.push(performance.now() - dueAt) })
-      .then(() => { if (!stopped) tick(performance.now() + 25) })
-  }, 25)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tick = (dueAt: number) => {
+    timer = setTimeout(() => {
+      inFlight = db.get('SELECT 1').then(() => { samples.push(performance.now() - dueAt) })
+        .then(() => { if (!stopped) tick(performance.now() + 25) })
+    }, 25)
+  }
   tick(performance.now() + 25)
   return async (): Promise<ProbeStats> => {
+    // A tick still waiting on its timer would read after this pass, or after
+    // the database closes.
     stopped = true
+    clearTimeout(timer)
     await inFlight
     const sorted = [...samples].sort((a, b) => a - b)
     return {
