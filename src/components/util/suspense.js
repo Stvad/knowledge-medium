@@ -1,1 +1,1 @@
-export{AZ as SuspenseFallback}from"../../../chunks/app-CWJZPi-E.js";
+export{NZ as SuspenseFallback}from"../../../chunks/app-CanauB10.js";

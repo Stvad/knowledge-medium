@@ -1,1 +1,1 @@
-export{qG as markdownExtensionsFacet,JG as resolveMarkdownRenderConfig}from"../../chunks/app-CWJZPi-E.js";
+export{XG as markdownExtensionsFacet,ZG as resolveMarkdownRenderConfig}from"../../chunks/app-CanauB10.js";

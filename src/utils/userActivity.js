@@ -1,1 +1,1 @@
-export{_u as createUserActivity,vu as userActivity}from"../../chunks/app-CWJZPi-E.js";
+export{_u as createUserActivity,vu as userActivity}from"../../chunks/app-CanauB10.js";

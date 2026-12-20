@@ -1,1 +1,1 @@
-export{RI as useBlockRefAncestors}from"../../../chunks/app-CWJZPi-E.js";
+export{VI as useBlockRefAncestors}from"../../../chunks/app-CanauB10.js";

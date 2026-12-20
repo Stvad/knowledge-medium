@@ -1,1 +1,1 @@
-export{At as openWorkspaceData}from"../../chunks/app-CWJZPi-E.js";
+export{At as openWorkspaceData}from"../../chunks/app-CanauB10.js";

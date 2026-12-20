@@ -1,1 +1,1 @@
-export{gh as commentLinkNavigationContribution,_h as goToComment,vh as outlineLinkedBlocks}from"../../../chunks/app-CWJZPi-E.js";
+export{gh as commentLinkNavigationContribution,_h as goToComment,vh as outlineLinkedBlocks}from"../../../chunks/app-CanauB10.js";

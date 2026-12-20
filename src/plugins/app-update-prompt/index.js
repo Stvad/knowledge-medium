@@ -1,1 +1,1 @@
-export{GL as appUpdatePromptExtension}from"../../../chunks/app-CWJZPi-E.js";
+export{JL as appUpdatePromptExtension}from"../../../chunks/app-CanauB10.js";

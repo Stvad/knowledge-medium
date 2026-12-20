@@ -1,1 +1,1 @@
-export{KB as insertDrawnBlock}from"../../chunks/app-CWJZPi-E.js";
+export{YB as insertDrawnBlock}from"../../chunks/app-CanauB10.js";

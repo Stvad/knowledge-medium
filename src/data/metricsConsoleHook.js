@@ -1,1 +1,1 @@
-export{FB as ensureMetricsConsoleHook}from"../../chunks/app-CWJZPi-E.js";
+export{RB as ensureMetricsConsoleHook}from"../../chunks/app-CanauB10.js";

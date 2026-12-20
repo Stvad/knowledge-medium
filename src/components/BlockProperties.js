@@ -1,1 +1,1 @@
-export{eK as BlockProperties}from"../../chunks/app-CWJZPi-E.js";
+export{rK as BlockProperties}from"../../chunks/app-CanauB10.js";

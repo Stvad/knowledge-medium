@@ -1,1 +1,1 @@
-export{Tnt as Block,Ent as requireLoadedBlock}from"../../chunks/app-CWJZPi-E.js";
+export{knt as Block,Ant as requireLoadedBlock}from"../../chunks/app-CanauB10.js";

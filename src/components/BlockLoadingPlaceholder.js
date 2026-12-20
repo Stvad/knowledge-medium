@@ -1,1 +1,1 @@
-export{Hz as BlockLoadingPlaceholder}from"../../chunks/app-CWJZPi-E.js";
+export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-CanauB10.js";

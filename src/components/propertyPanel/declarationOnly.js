@@ -1,1 +1,1 @@
-export{UX as declarationOnlyDefinitionForName,WX as declarationOnlyStatusText}from"../../../chunks/app-CWJZPi-E.js";
+export{KX as declarationOnlyDefinitionForName,qX as declarationOnlyStatusText}from"../../../chunks/app-CanauB10.js";

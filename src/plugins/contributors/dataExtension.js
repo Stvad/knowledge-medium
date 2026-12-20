@@ -1,1 +1,1 @@
-export{M3 as contributorsDataExtension}from"../../../chunks/app-CWJZPi-E.js";
+export{F3 as contributorsDataExtension}from"../../../chunks/app-CanauB10.js";

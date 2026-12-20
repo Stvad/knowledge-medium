@@ -1,1 +1,1 @@
-export{RR as extensionDisplayName,zR as extensionName,BR as shownExtensionSource,VR as userExtensionShellToggle,HR as userExtensionToggle}from"../../chunks/app-CWJZPi-E.js";
+export{VR as extensionDisplayName,HR as extensionName,UR as shownExtensionSource,WR as userExtensionShellToggle,GR as userExtensionToggle}from"../../chunks/app-CanauB10.js";

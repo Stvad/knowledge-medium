@@ -1,1 +1,1 @@
-export{Znt as loadTypeIdsByBlock}from"../../chunks/app-CWJZPi-E.js";
+export{trt as loadTypeIdsByBlock}from"../../chunks/app-CanauB10.js";

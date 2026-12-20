@@ -1,1 +1,1 @@
-export{ZS as blockrefMarkdownExtension}from"../../../../../chunks/app-CWJZPi-E.js";
+export{eC as blockrefMarkdownExtension}from"../../../../../chunks/app-CanauB10.js";

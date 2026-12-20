@@ -1,1 +1,1 @@
-export{vF as SHORTCUT_HELP_ACTION_ID,_F as ShortcutHelpHeaderItem,MP as ShortcutHelpOverlay,OP as shortcutHelpAction,kP as shortcutHelpHeaderItem,AP as shortcutHelpMount,jP as shortcutHelpPlugin}from"../../../chunks/app-CWJZPi-E.js";
+export{xF as SHORTCUT_HELP_ACTION_ID,bF as ShortcutHelpHeaderItem,FP as ShortcutHelpOverlay,jP as shortcutHelpAction,MP as shortcutHelpHeaderItem,NP as shortcutHelpMount,PP as shortcutHelpPlugin}from"../../../chunks/app-CanauB10.js";

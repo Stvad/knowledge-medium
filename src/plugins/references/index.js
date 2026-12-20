@@ -1,1 +1,1 @@
-export{GS as referencesPlugin}from"../../../chunks/app-CWJZPi-E.js";
+export{JS as referencesPlugin}from"../../../chunks/app-CanauB10.js";

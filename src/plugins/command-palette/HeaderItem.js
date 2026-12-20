@@ -1,1 +1,1 @@
-export{HF as CommandPaletteHeaderItem}from"../../../chunks/app-CWJZPi-E.js";
+export{GF as CommandPaletteHeaderItem}from"../../../chunks/app-CanauB10.js";

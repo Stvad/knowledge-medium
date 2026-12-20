@@ -1,1 +1,1 @@
-export{tF as EXTENSIONS_PAGE_TITLE,nF as TUTORIAL_DEFAULT_TITLE,rF as TUTORIAL_VIM_TITLE,iF as extensionsPageOutline,aF as tutorialOutline}from"../../../chunks/app-CWJZPi-E.js";
+export{iF as EXTENSIONS_PAGE_TITLE,aF as TUTORIAL_DEFAULT_TITLE,oF as TUTORIAL_VIM_TITLE,sF as extensionsPageOutline,cF as tutorialOutline}from"../../../chunks/app-CanauB10.js";

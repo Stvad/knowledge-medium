@@ -1,1 +1,1 @@
-export{PX as usePropertySchemas}from"../../chunks/app-CWJZPi-E.js";
+export{LX as usePropertySchemas}from"../../chunks/app-CanauB10.js";

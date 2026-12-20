@@ -1,1 +1,1 @@
-export{wq as __resetSurfaceZoomsForTesting,Tq as peekSurfaceZoom,Eq as registerZoomableSurface,Dq as setSurfaceZoom,Oq as useSurfaceZoom,kq as zoomPath,Aq as zoomSurfaceIn,jq as zoomSurfaceOut}from"../../chunks/app-CWJZPi-E.js";
+export{Dq as __resetSurfaceZoomsForTesting,Oq as peekSurfaceZoom,kq as registerZoomableSurface,Aq as setSurfaceZoom,jq as useSurfaceZoom,Mq as zoomPath,Nq as zoomSurfaceIn,Pq as zoomSurfaceOut}from"../../chunks/app-CanauB10.js";

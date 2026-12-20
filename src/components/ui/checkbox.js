@@ -1,1 +1,1 @@
-export{SK as Checkbox}from"../../../chunks/app-CWJZPi-E.js";
+export{TK as Checkbox}from"../../../chunks/app-CanauB10.js";

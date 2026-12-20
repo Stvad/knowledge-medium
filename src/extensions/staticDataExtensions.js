@@ -1,1 +1,1 @@
-export{OQ as staticDataExtensions}from"../../chunks/app-CWJZPi-E.js";
+export{jQ as staticDataExtensions}from"../../chunks/app-CanauB10.js";
