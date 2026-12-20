@@ -1,0 +1,1 @@
+export{Art as KERNEL_PROCESSORS}from"../../../chunks/app-eeiNjURs.js";

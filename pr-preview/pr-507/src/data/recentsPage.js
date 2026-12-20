@@ -1,0 +1,1 @@
+export{Nrt as getOrCreateRecentsPage,Prt as recentsPageBlockId,Frt as recentsPageSpec}from"../../chunks/app-eeiNjURs.js";

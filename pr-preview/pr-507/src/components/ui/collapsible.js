@@ -1,0 +1,1 @@
+"use client";export{ZG as Collapsible,QG as CollapsibleContent,$G as CollapsibleTrigger}from"../../../chunks/app-eeiNjURs.js";

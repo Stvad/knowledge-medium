@@ -1,0 +1,1 @@
+export{kQ as staticDataExtensions}from"../../chunks/app-eeiNjURs.js";

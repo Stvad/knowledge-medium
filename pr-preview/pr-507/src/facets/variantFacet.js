@@ -1,0 +1,1 @@
+export{PG as defineVariant,FG as defineVariantFacet}from"../../chunks/app-eeiNjURs.js";

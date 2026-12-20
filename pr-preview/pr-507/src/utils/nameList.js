@@ -1,0 +1,1 @@
+export{cit as NAMES_IN_A_SENTENCE,lit as describeNames,uit as firstFew}from"../../chunks/app-eeiNjURs.js";

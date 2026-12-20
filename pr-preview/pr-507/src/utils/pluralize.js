@@ -1,0 +1,1 @@
+export{oit as agree,sit as pluralize}from"../../chunks/app-eeiNjURs.js";

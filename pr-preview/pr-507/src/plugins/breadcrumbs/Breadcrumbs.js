@@ -1,0 +1,1 @@
+export{fk as Breadcrumbs}from"../../../chunks/app-eeiNjURs.js";

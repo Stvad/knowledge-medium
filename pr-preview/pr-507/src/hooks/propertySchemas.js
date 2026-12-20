@@ -1,0 +1,1 @@
+export{FX as usePropertySchemas}from"../../chunks/app-eeiNjURs.js";

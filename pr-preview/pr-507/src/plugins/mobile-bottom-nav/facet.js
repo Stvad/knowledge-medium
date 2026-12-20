@@ -1,0 +1,1 @@
+export{rk as mobileBottomNavItemsFacet}from"../../../chunks/app-eeiNjURs.js";

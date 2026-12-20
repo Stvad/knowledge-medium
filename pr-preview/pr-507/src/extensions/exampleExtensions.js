@@ -1,0 +1,1 @@
+export{GB as exampleExtensions,KB as insertExampleExtensionsUnder}from"../../chunks/app-eeiNjURs.js";

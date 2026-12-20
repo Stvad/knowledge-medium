@@ -1,0 +1,1 @@
+export{D2 as annotationsDataExtension}from"../../../chunks/app-eeiNjURs.js";

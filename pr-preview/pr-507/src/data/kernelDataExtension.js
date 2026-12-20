@@ -1,0 +1,1 @@
+export{Ant as kernelDataExtension}from"../../chunks/app-eeiNjURs.js";

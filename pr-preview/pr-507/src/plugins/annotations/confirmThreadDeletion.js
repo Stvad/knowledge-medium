@@ -1,0 +1,1 @@
+export{hg as confirmThreadDeletion}from"../../../chunks/app-eeiNjURs.js";

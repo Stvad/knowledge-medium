@@ -1,0 +1,1 @@
+export{WQ as tablesDataExtension}from"../../../chunks/app-eeiNjURs.js";

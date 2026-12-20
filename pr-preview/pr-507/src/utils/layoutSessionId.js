@@ -1,0 +1,1 @@
+export{Cft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,wft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,Tft as __resetLayoutSessionIdForTesting,Eft as getLayoutSessionId,Dft as isInstalledAppDisplayMode,Oft as readOrCreateLayoutSessionId}from"../../chunks/app-eeiNjURs.js";

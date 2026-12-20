@@ -1,0 +1,1 @@
+export{Ax as blockInfoPlugin}from"../../../chunks/app-eeiNjURs.js";

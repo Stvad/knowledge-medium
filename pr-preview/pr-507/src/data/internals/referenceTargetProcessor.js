@@ -1,0 +1,1 @@
+export{iot as DERIVE_REFERENCE_TARGET_PROCESSOR,aot as DERIVE_REFERENCE_TARGET_PROCESSOR_NAME,oot as deriveReferenceColumns,sot as sameTxReferenceTargetLookups}from"../../../chunks/app-eeiNjURs.js";

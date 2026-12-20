@@ -1,0 +1,1 @@
+export{IB as ensureMetricsConsoleHook}from"../../chunks/app-eeiNjURs.js";

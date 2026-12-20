@@ -1,0 +1,1 @@
+export{Dv as extensionsOverridesProp,Ov as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-eeiNjURs.js";

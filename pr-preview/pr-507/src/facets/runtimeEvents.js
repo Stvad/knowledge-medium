@@ -1,0 +1,1 @@
+export{QX as appRuntimeUpdateEvent,$X as refreshAppRuntime}from"../../chunks/app-eeiNjURs.js";

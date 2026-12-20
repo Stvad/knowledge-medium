@@ -1,0 +1,1 @@
+export{tK as BlockProperties}from"../../chunks/app-eeiNjURs.js";

@@ -1,0 +1,1 @@
+export{MR as dynamicExtensionsExtension,NR as isExtensionContribution}from"../../chunks/app-eeiNjURs.js";

@@ -1,0 +1,1 @@
+export{zR as extensionDisplayName,BR as extensionName,VR as shownExtensionSource,HR as userExtensionShellToggle,UR as userExtensionToggle}from"../../chunks/app-eeiNjURs.js";

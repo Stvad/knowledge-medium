@@ -1,0 +1,1 @@
+export{Uz as BlockLoadingPlaceholder}from"../../chunks/app-eeiNjURs.js";
