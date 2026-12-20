@@ -1,1 +1,1 @@
-export{Tx as BridgePairingDialog}from"../../../chunks/app-B8eS81VV.js";
+export{Tx as BridgePairingDialog}from"../../../chunks/app-BVw3udyQ.js";

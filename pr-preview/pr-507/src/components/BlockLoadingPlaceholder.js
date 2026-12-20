@@ -1,1 +1,1 @@
-export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-B8eS81VV.js";
+export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-BVw3udyQ.js";

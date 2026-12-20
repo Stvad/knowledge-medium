@@ -1,1 +1,1 @@
-export{Ik as getOrCreateShortcutsBlock,Lk as journalShortcutBlockId,Rk as shortcutsBlockId}from"../../../chunks/app-B8eS81VV.js";
+export{Ik as getOrCreateShortcutsBlock,Lk as journalShortcutBlockId,Rk as shortcutsBlockId}from"../../../chunks/app-BVw3udyQ.js";

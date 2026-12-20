@@ -1,1 +1,1 @@
-export{yg as holdsSelection,bg as locateReadSelection,xg as mapReadSelection,Sg as recordedTexts,Cg as useHoldsReadSelection}from"../../../chunks/app-B8eS81VV.js";
+export{yg as holdsSelection,bg as locateReadSelection,xg as mapReadSelection,Sg as recordedTexts,Cg as useHoldsReadSelection}from"../../../chunks/app-BVw3udyQ.js";

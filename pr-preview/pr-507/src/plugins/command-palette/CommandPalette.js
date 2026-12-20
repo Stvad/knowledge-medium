@@ -1,1 +1,1 @@
-export{kF as CommandPalette}from"../../../chunks/app-B8eS81VV.js";
+export{kF as CommandPalette}from"../../../chunks/app-BVw3udyQ.js";
