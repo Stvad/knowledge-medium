@@ -1,1 +1,0 @@
-export{mw as attachmentsPlugin}from"../../../chunks/app-BQbngrCd.js";

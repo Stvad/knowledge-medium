@@ -1,1 +1,0 @@
-export{GL as appUpdatePromptExtension}from"../../../chunks/app-BQbngrCd.js";

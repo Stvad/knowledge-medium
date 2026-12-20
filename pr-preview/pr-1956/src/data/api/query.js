@@ -1,1 +1,0 @@
-export{Bvt as defineQuery}from"../../../chunks/app-BQbngrCd.js";

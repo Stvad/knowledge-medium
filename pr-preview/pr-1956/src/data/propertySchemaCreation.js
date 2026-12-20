@@ -1,1 +1,0 @@
-export{JX as adoptOrCreatePropertySchema}from"../../chunks/app-BQbngrCd.js";

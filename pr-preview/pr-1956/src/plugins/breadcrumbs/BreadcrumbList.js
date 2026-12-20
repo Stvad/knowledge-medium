@@ -1,1 +1,0 @@
-export{fk as BreadcrumbList}from"../../../chunks/app-BQbngrCd.js";

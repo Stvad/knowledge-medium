@@ -1,1 +1,0 @@
-"use client";export{XG as Collapsible,ZG as CollapsibleContent,QG as CollapsibleTrigger}from"../../../chunks/app-BQbngrCd.js";

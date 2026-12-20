@@ -1,1 +1,0 @@
-export{CW as ExtensionRenderBoundary}from"../../chunks/app-BQbngrCd.js";

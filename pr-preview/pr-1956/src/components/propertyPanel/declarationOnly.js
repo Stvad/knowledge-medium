@@ -1,1 +1,0 @@
-export{UX as declarationOnlyDefinitionForName,WX as declarationOnlyStatusText}from"../../../chunks/app-BQbngrCd.js";

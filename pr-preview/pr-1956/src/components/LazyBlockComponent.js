@@ -1,1 +1,0 @@
-export{Pz as LazyBlockComponent}from"../../chunks/app-BQbngrCd.js";

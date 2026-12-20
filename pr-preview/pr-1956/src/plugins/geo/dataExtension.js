@@ -1,1 +1,0 @@
-export{H1 as geoDataExtension}from"../../../chunks/app-BQbngrCd.js";

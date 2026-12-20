@@ -1,1 +1,0 @@
-export{RR as extensionDisplayName,zR as extensionName,BR as shownExtensionSource,VR as userExtensionShellToggle,HR as userExtensionToggle}from"../../chunks/app-BQbngrCd.js";

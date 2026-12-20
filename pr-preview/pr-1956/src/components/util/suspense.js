@@ -1,1 +1,0 @@
-export{AZ as SuspenseFallback}from"../../../chunks/app-BQbngrCd.js";

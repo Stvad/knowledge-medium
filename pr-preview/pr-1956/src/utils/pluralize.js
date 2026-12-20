@@ -1,1 +1,0 @@
-export{iit as agree,ait as pluralize}from"../../chunks/app-BQbngrCd.js";

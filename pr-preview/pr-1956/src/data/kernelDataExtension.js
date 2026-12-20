@@ -1,1 +1,0 @@
-export{Ont as kernelDataExtension}from"../../chunks/app-BQbngrCd.js";

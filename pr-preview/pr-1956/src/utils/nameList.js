@@ -1,1 +1,0 @@
-export{oit as NAMES_IN_A_SENTENCE,sit as describeNames,cit as firstFew}from"../../chunks/app-BQbngrCd.js";

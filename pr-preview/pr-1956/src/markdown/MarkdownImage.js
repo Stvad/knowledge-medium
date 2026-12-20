@@ -1,1 +1,0 @@
-export{Xz as MarkdownImage}from"../../chunks/app-BQbngrCd.js";

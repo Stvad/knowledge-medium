@@ -1,1 +1,0 @@
-export{nmt as DerivedIdNamespaceUnavailableError,rmt as derivedIdNamespaceInTx,imt as resolveDerivedIdNamespace}from"../../chunks/app-BQbngrCd.js";

@@ -1,1 +1,0 @@
-export{ZV as GESTURE_ACTIVE,QV as GESTURE_CANCEL,$V as GESTURE_IDLE,eH as NO_BLOCK_GESTURES_ATTRIBUTE,tH as TOUCH_HOLD_MS,nH as TOUCH_SLOP_PX,rH as allowsBlockGestures,iH as continuousGestureRecognizersFacet,aH as createBlockGestureController,oH as enabledTouchAction,sH as suppressNextClick,cH as unionTouchAction,lH as useContinuousGestures}from"../../chunks/app-BQbngrCd.js";

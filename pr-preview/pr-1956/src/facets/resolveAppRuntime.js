@@ -1,1 +1,0 @@
-export{DR as resolveAppRuntime,OR as resolveAppRuntimeSync}from"../../chunks/app-BQbngrCd.js";

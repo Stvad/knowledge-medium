@@ -1,1 +1,0 @@
-export{IX as PropertyShapeButton,LX as PropertyShapeGlyph}from"../../../chunks/app-BQbngrCd.js";

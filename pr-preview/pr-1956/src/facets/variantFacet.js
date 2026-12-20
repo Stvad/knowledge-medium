@@ -1,1 +1,0 @@
-export{NG as defineVariant,PG as defineVariantFacet}from"../../chunks/app-BQbngrCd.js";

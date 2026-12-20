@@ -1,1 +1,0 @@
-export{OQ as staticDataExtensions}from"../../chunks/app-BQbngrCd.js";

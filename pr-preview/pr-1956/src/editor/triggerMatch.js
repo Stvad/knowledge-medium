@@ -1,1 +1,0 @@
-export{S0 as matchCharTrigger}from"../../chunks/app-BQbngrCd.js";

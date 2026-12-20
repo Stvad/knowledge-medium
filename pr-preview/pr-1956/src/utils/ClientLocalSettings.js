@@ -1,1 +1,0 @@
-export{wR as ClientLocalSettings,TR as clientLocalSettings}from"../../chunks/app-BQbngrCd.js";

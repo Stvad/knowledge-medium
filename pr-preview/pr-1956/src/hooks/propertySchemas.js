@@ -1,1 +1,0 @@
-export{PX as usePropertySchemas}from"../../chunks/app-BQbngrCd.js";

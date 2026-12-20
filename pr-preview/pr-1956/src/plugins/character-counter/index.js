@@ -1,1 +1,0 @@
-export{n6 as CHAR_COUNTER_TYPE,s6 as RAW_CHARACTER_COUNT_PROFILE_ID,c6 as WORDS_COUNT_PROFILE_ID,a6 as WORD_COUNTER_TYPE,ir as charCountDisplay,l6 as charExcludeProp,u6 as charLimitProp,d6 as charProfileProp,f6 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-BQbngrCd.js";

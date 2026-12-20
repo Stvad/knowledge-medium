@@ -1,1 +1,0 @@
-export{eK as BlockProperties}from"../../chunks/app-BQbngrCd.js";

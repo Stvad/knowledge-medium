@@ -1,1 +1,0 @@
-export{NH as useIsMobile,PH as usePointerCoarse}from"../../chunks/app-BQbngrCd.js";

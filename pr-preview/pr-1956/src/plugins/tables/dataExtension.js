@@ -1,1 +1,0 @@
-export{UQ as tablesDataExtension}from"../../../chunks/app-BQbngrCd.js";

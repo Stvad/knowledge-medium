@@ -1,1 +1,0 @@
-export{F4 as adoptTypedBlock,I4 as createTypedChild,uht as derivedBlockId,L4 as getOrCreateTypedChild}from"../../chunks/app-BQbngrCd.js";

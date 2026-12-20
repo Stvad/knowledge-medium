@@ -1,1 +1,0 @@
-export{WB as exampleExtensions,GB as insertExampleExtensionsUnder}from"../../chunks/app-BQbngrCd.js";

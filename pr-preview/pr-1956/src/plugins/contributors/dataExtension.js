@@ -1,1 +1,0 @@
-export{M3 as contributorsDataExtension}from"../../../chunks/app-BQbngrCd.js";

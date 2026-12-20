@@ -1,1 +1,0 @@
-export{E2 as annotationsDataExtension}from"../../../chunks/app-BQbngrCd.js";

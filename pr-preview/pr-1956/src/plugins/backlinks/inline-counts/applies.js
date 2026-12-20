@@ -1,1 +1,0 @@
-export{Qx as inlineBacklinksApplies}from"../../../../chunks/app-BQbngrCd.js";

@@ -1,1 +1,0 @@
-export{U5 as SYNCED_TABLES,W5 as syncedWriteTarget,G5 as writeTargets}from"../../chunks/app-BQbngrCd.js";

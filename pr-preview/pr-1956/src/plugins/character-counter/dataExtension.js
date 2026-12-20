@@ -1,1 +1,0 @@
-export{$3 as characterCounterDataExtension}from"../../../chunks/app-BQbngrCd.js";

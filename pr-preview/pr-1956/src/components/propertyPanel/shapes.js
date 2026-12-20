@@ -1,1 +1,0 @@
-export{RX as propertyShapeLabel}from"../../../chunks/app-BQbngrCd.js";

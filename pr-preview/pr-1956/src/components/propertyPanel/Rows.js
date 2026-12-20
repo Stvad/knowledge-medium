@@ -1,1 +1,0 @@
-export{tK as MetadataRow,nK as PropertySectionLabel}from"../../../chunks/app-BQbngrCd.js";

@@ -1,1 +1,0 @@
-export{MX as floatingAnchorFromRect,NX as useAnchoredFloating}from"../../../chunks/app-BQbngrCd.js";

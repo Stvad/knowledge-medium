@@ -1,1 +1,0 @@
-export{TK as typePropertyGroups}from"../../chunks/app-BQbngrCd.js";
