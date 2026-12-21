@@ -1,1 +1,1 @@
-export{Gx as inlineBacklinkCountsExtension}from"../../../../chunks/app-HuIsFcuw.js";
+export{Yx as inlineBacklinkCountsExtension}from"../../../../chunks/app-BjShS97Q.js";

@@ -1,1 +1,1 @@
-export{WS as referencesPlugin}from"../../../chunks/app-HuIsFcuw.js";
+export{JS as referencesPlugin}from"../../../chunks/app-BjShS97Q.js";

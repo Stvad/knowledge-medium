@@ -1,1 +1,1 @@
-export{rn as staticAppExtensions}from"../../chunks/app-HuIsFcuw.js";
+export{rn as staticAppExtensions}from"../../chunks/app-BjShS97Q.js";

@@ -1,1 +1,1 @@
-export{GC as moveBlocksTo}from"../../../chunks/app-HuIsFcuw.js";
+export{YC as moveBlocksTo}from"../../../chunks/app-BjShS97Q.js";

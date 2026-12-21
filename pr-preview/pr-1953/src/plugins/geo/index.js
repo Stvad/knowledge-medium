@@ -1,1 +1,1 @@
-export{MS as geoPlugin}from"../../../chunks/app-HuIsFcuw.js";
+export{IS as geoPlugin}from"../../../chunks/app-BjShS97Q.js";
