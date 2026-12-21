@@ -1,7 +1,7 @@
 // Runtime gate for dev/test-only invariant assertions (L2 of the data-integrity
 // defense — docs/data-integrity-defense.html). These verify derived-data
-// contracts at the point of derivation (reprojection add-only; the
-// references-processor reconcile contract) so a regression fails CI instead of
+// contracts at the point of derivation (the references-processor reconcile
+// contract) so a regression fails CI instead of
 // silently corrupting data in the wild.
 //
 // Why a runtime flag instead of a build-time gate (import.meta.env.DEV /

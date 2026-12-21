@@ -447,7 +447,17 @@ To start it:
 6. Reply text lands as a child block (marked `agent:reply` so it can never re-trigger), status flips to `done`, and the session id is stored as `agent:session`.
 7. **Threads:** a later `[[claude]]` mention anywhere under that block — including directly under Claude's reply — finds the nearest ancestor `agent:session` and `--resume`s it (never two concurrent resumes of one session: a follow-up whose thread is still running is marked `agent:status=queued`, with an `agent:activity` saying why, and runs once that run ends). For parallel runs, mention outside the running thread — that starts a fresh session.
 
-Failures reply visibly (`⚠️ …`) and set `agent:status=error` + `agent:error` — including infrastructure failures (bridge blip, spawn error), not just failed runs. A `running` block older than 65 min (the longest allowed run plus grace) is treated as a crashed run and re-queued, at most 3 attempts total. To re-run a failed mention, choose **Retry** on its status chip.
+A failed run replies visibly (`⚠️ …`) and sets `agent:status=error` + `agent:error`, unless the daemon recognises it as an infrastructure failure (see "Out of credits" below). A `running` block older than 65 min (the longest allowed run plus grace) is treated as a crashed run and re-queued, at most 3 attempts total. To re-run a failed mention, choose **Retry** on its status chip.
+
+## "Out of credits" is not a failed task
+
+A run that never reached the model (spent credits or plan, expired `claude`/`codex` login, rate limit, network down, the executor binary not on the daemon's `PATH`, the bridge or channel listener unreachable) is **deferred**, for mentions and row-task query watchers alike. `runFailure.ts` decides this from text the CLI itself produced, never the assistant's answer; an unrecognised cause stays a failure.
+
+- The task goes back to `agent:status=queued` with `agent:retry-after` and the reason in `agent:error`; its chip shows the countdown. A `streamReply` placeholder is removed.
+- Its attempt and its `runsPerHour` slot are handed back, so an outage never exhausts `MAX_ATTEMPTS` or the hourly budget.
+- The failing **lane** (one executor, or `channel`) pauses for 30 s, then 60 s, 2 min and 5 min while the failures continue; a run that reaches the model resets it. A plain query watcher also rolls its cursor back.
+
+A run that reached the model (text, a tool call, reasoning, or a response the API had started streaming) and then lost its connection fails as usual, so it is never replayed; its lane still pauses. Deferral is unbounded: the chip's **Retry now** runs the task at once, past both clocks, and **Stop retrying** parks it `error: cancelled`.
 
 **One daemon per trigger page.** A pidfile prevents two daemons of one instance on one machine (launchd + a manual run would double-claim and double-bill). Across machines, and across instances, there is no claim atomicity over LWW sync, so no two daemons may watch the same `target`: install each LaunchAgent on exactly one device, and give each daemon on a machine its own targets.
 
@@ -584,7 +594,7 @@ Claude Code's channels primitive (research preview, v2.1.80+) can push watcher e
 
 3. Mark watchers `"delivery": "channel"` in the daemon config.
 
-The daemon then claims the task (`agent:status=running`) and POSTs the rendered event to `127.0.0.1:8790`; it arrives as a `<channel source="km">` event and the ambient session **finishes the lifecycle itself** — reply block + `agent:status=done` via the km tools (the event says exactly how). If the ambient session drops it, the stale-`running` sweep re-delivers after 65 min (3 attempts max, then parked as `error`). If the listener is down, mention tasks are marked `error`; query rows keep their cursor and re-fire when it's back.
+The daemon then claims the task (`agent:status=running`) and POSTs the rendered event to `127.0.0.1:8790`; it arrives as a `<channel source="km">` event and the ambient session **finishes the lifecycle itself** — reply block + `agent:status=done` via the km tools (the event says exactly how). If the ambient session drops it, the stale-`running` sweep re-delivers after 65 min (3 attempts max, then parked as `error`). If the listener is not up, mention tasks are deferred (see "Out of credits" above); query rows keep their cursor and re-fire when it's back.
 
 **Listener auth:** loopback is not an auth boundary (any local process — or a browser page POSTing at `127.0.0.1` — could otherwise inject prompts into a write-capable session). Requests must carry `x-km-channel-secret` from `~/.config/knowledge-medium/agent-dispatch-channel.secret` (0600, auto-generated; the daemon sends it automatically) and be `application/json` with no `Origin` header.
 

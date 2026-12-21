@@ -27,6 +27,8 @@ export interface PendingDecision {
     | 'stale-running'
     | 'attempts-exhausted'
     | 'pre-baseline'
+    /** Deferred, but still inside its `agent:retry-after` window. */
+    | 'retry-waiting'
 }
 
 const prop = (block: BlockView | undefined, key: string): unknown =>
@@ -64,6 +66,13 @@ export const MAX_ATTEMPTS = 3
  *  edit means the user went on writing, so the ask stops overriding the hold. */
 export const ASK_COVERS_EDIT_MS = 1_000
 
+/** When a task a retryable infrastructure failure deferred may run again
+ *  (epoch ms); 0 when it is not deferred. */
+export const deferredUntil = (source: BlockView): number => {
+  const stamp = prop(source, PROPS.retryAfter)
+  return prop(source, PROPS.status) === 'queued' && typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0 ? stamp : 0
+}
+
 export const retryRequestedAt = (source: BlockView): number => {
   const stamp = prop(source, PROPS.retryAt)
   return typeof stamp === 'number' && Number.isFinite(stamp) ? stamp : 0
@@ -98,6 +107,8 @@ export interface PendingArgs {
  *   NESTED under a reply are user-authored follow-ups and DO fire — loop
  *   safety comes from replies themselves being marked plus the MCP write
  *   tools refusing watcher-target links/ids, not from a blanket subtree ban;
+ * - hold a deferred `queued` task until its `agent:retry-after`, unless a
+ *   Retry asked for it now;
  * - skip anything already claimed, except a stale `running` (crashed or
  *   dropped run) which re-queues until MAX_ATTEMPTS, then parks;
  * - skip unclaimed blocks that predate the watcher baseline — pointing a
@@ -114,6 +125,10 @@ export const decidePending = ({source, nowMs, settleMs = 0, editingActiveAtMs = 
   }
   if (hasFreshRunningClaim(source, nowMs)) return {pending: false, reason: 'already-processed'}
   if (status === 'running' && taskAttempts(source) >= MAX_ATTEMPTS) return {pending: false, reason: 'attempts-exhausted'}
+  // A deferral waits out its clock unless a person asked for it now.
+  if (deferredUntil(source) > nowMs && retryRequestedAt(source) <= 0) {
+    return {pending: false, reason: 'retry-waiting'}
+  }
   // `queued` is seen-but-unclaimed: it goes through every gate below.
 
   // Baseline gate only for UNCLAIMED blocks (a claim implies the block

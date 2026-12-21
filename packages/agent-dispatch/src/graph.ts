@@ -33,7 +33,9 @@ interface TaskPropsWrite {
   status: TaskStatus, watcher?: string, executor?: Executor, session?: string | null, error?: string | null,
   watcherKind?: Watcher['kind'],
   resumeOptions?: AgentResumeOptions | null,
-  attempts?: number, activity?: string | null, cancel?: string | null, retryAt?: number, nowMs: number,
+  attempts?: number, activity?: string | null, cancel?: string | null, retryAt?: number,
+  /** Epoch-ms a deferred task is due again; null clears it. */
+  retryAfter?: number | null, nowMs: number,
 }
 
 /** Blocks of memory a run's prompt shows (about 50 short lines). */
@@ -90,6 +92,9 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     // cancel never re-cancels a later rerun.
     if (args.cancel !== undefined) properties[PROPS.cancel] = args.cancel ?? ''
     if (args.retryAt !== undefined) properties[PROPS.retryAt] = args.retryAt
+    // 0 (not '') is the cleared form: the app seeds agent:retry-after with
+    // the `number` codec, and a string would not round-trip through it.
+    if (args.retryAfter !== undefined) properties[PROPS.retryAfter] = args.retryAfter ?? 0
     await writeTaskProps(id, properties)
   }
 

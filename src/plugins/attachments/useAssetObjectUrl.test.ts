@@ -48,6 +48,47 @@ describe('useAssetObjectUrl', () => {
     expect(blob.size).toBe(bytes.length) // the verified bytes, wrapped
   })
 
+  // The URL is reachable as a top-level document (open image in new tab), and a blob:
+  // URL runs in the app's origin, so its type must never be one a browser executes.
+  // `media:mime` is synced and set by whoever uploaded the attachment.
+  describe('never mints a URL a browser would run as a document', () => {
+    const blobTypeFor = async (mime: string) => {
+      const resolver = okResolver()
+      const input = { ...args, mime }
+      renderHook(() => useAssetObjectUrl(input, resolver))
+      await flush()
+      return createObjectURL.mock.calls[0][0].type
+    }
+
+    it('serves an SVG from a data: URL (opaque origin), not a blob: URL', async () => {
+      const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')
+      const resolver = okResolver(svg)
+      const input = { ...args, mime: 'Image/SVG+XML; charset=utf-8' }
+      const { result } = renderHook(() => useAssetObjectUrl(input, resolver))
+      await flush()
+      const state = result.current[0]
+      expect(state.status).toBe('ready')
+      const url = state.status === 'ready' ? state.url : ''
+      expect(url.startsWith('data:image/svg+xml;base64,')).toBe(true)
+      expect(atob(url.slice(url.indexOf(',') + 1))).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>')
+      expect(createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it.each(['text/html', 'application/xhtml+xml', 'text/xml', 'image/x-unknown'])(
+      'types a %s blob as opaque bytes', async (mime) => {
+        expect(await blobTypeFor(mime)).toBe('application/octet-stream')
+      })
+
+    it('types a malformed audio subtype as opaque bytes', async () => {
+      expect(await blobTypeFor(`audio/x${String.fromCharCode(0x7f)}`)).toBe('application/octet-stream')
+    })
+
+    it.each(['image/jpeg', 'image/webp', 'audio/mpeg', 'application/pdf'])(
+      'keeps the declared type for %s, which renders inert', async (mime) => {
+        expect(await blobTypeFor(mime)).toBe(mime)
+      })
+  })
+
   it('does NOT resolve when disabled (the lazy download path) — no fetch, no URL', async () => {
     const resolver = okResolver()
     const { result } = renderHook(() => useAssetObjectUrl(args, resolver, { enabled: false }))

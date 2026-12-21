@@ -8,19 +8,11 @@ import {storedPropertyValue} from '@/data/rowProperty'
 import {deleteSubtreeAnnouncedInTx} from '@/data/subtreeDelete'
 import {hasLoneSurrogate} from '@/utils/string'
 import {jsonValuesEqual} from './jsonCanonical'
+import {PropertyEditRefusedError} from './propertyEditRefusal'
 import {
   collapseDuplicateValueChild, createValueChild, freshSlots, hasPendingCellProjection, matchMemberValueChildren,
   projectFieldRowValues, reconcileFieldValueChildren, requestCellProjection, upsertFieldRow,
 } from './propertyChildrenProcessor'
-
-export type PropertyEditRefusalReason = 'read-only' | 'resolve-in-outline' | 'would-change-stored-value' | 'invalid-text'
-
-export class PropertyEditRefusedError extends Error {
-  constructor(readonly reason: PropertyEditRefusalReason, message: string) {
-    super(message)
-    this.name = 'PropertyEditRefusedError'
-  }
-}
 
 /** Whether these edits accept the property's resolved definition. The writes also check the owner,
  *  its workspace and the transaction scope. */

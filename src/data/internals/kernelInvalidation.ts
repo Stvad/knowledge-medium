@@ -112,7 +112,7 @@ const decodeTypes = (
   return raw.filter((t): t is string => typeof t === 'string')
 }
 
-const encodedEqual = (a: unknown, b: unknown): boolean => {
+export const encodedEqual = (a: unknown, b: unknown): boolean => {
   if (a === b) return true
   if (a === undefined || b === undefined) return false
   return JSON.stringify(a) === JSON.stringify(b)

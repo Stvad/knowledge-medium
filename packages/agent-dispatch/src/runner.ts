@@ -26,6 +26,9 @@ export type RunEvent =
   | {kind: 'activity', label: string, stepId: string}
   | {kind: 'activity-end', stepId: string}
   | {kind: 'text', text: string}
+  /** Model output no other event reports (reasoning, a server-side tool):
+   *  a run that produced it is not replayed as if nothing happened. */
+  | {kind: 'model-output'}
 
 /** What the engine sets for a run whichever executor it dispatches to.
  *  Declared once so the two executors' option types cannot drift. */
@@ -77,6 +80,10 @@ export interface AgentRunResult {
   exitCode: number | null
   timedOut: boolean
   stderr: string
+  /** The executor's own error message for a failed run; empty on success.
+   *  Kept apart from `resultText` so classifying a failure never reads the
+   *  assistant's answer. */
+  failureText: string
   /** Parsed --output-format json envelope (null if unparseable). */
   raw: Record<string, unknown> | null
   /** Token counts summed over every request of the run; null when the
@@ -330,6 +337,10 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
       return
     }
 
+    // The CLI reports an API failure (auth, credits, network) as an assistant
+    // line it wrote itself: not model output, and its text is the error the
+    // result line carries anyway.
+    if (type === 'assistant' && line.is_api_error_message === true) return
     if (type === 'user' || type === 'assistant') {
       const message = line.message as {content?: unknown} | undefined
       const content = Array.isArray(message?.content) ? message?.content : []
@@ -375,6 +386,13 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
 
       if (eventType === 'message_start') {
         textAccumulator = ''
+        // The API accepted the request: from here a retry bills it again.
+        emit({kind: 'model-output'})
+        return
+      }
+      if (eventType === 'content_block_start') {
+        const type = (streamEvent.content_block as Record<string, unknown> | undefined)?.type
+        if (type === 'thinking' || type === 'redacted_thinking' || type === 'server_tool_use') emit({kind: 'model-output'})
         return
       }
       if (eventType === 'content_block_delta') {
@@ -462,6 +480,11 @@ export const createStreamJsonParser = (onEvent?: (event: RunEvent) => void, inte
 
 export type { SpawnImpl }
 
+const withApiStatus = (text: string, raw: Record<string, unknown> | null | undefined): string => {
+  const status = raw?.api_error_status
+  return typeof status === 'number' ? `${text} (status ${status})`.trim() : text
+}
+
 export const runClaude = async (
   options: AgentRunOptions,
   spawnImpl?: SpawnImpl,
@@ -490,7 +513,7 @@ export const runClaude = async (
   const refusal = parser.refusal()
   if (refusal) {
     return {
-      ok: false, resultText: '', sessionId: null, exitCode, timedOut, raw: null, usage: null,
+      ok: false, resultText: '', failureText: '', sessionId: null, exitCode, timedOut, raw: null, usage: null,
       stderr: `Check plugins and settings in runner.cwd (including the default home directory), managed settings, and tool names in this Claude CLI version. ${refusal}`,
     }
   }
@@ -498,11 +521,15 @@ export const runClaude = async (
 
   return {
     ok,
-    resultText: parsed?.resultText ?? '',
+    // An error `result` line is the CLI's own error, not an answer (a success
+    // line on a failed run is the model's); its HTTP status, when it has one,
+    // is the cause stated as a code.
+    resultText: ok ? (parsed?.resultText ?? '') : '',
     sessionId: parser.sessionId(),
     exitCode,
     timedOut,
     stderr,
+    failureText: parsed?.isError ? withApiStatus(parsed.resultText, parsed.raw) : '',
     raw: parsed?.raw ?? null,
     usage: claudeUsageFrom(parsed?.raw ?? null),
   }

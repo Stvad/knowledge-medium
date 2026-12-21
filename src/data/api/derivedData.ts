@@ -33,9 +33,9 @@ export interface ReconcileDerivedArgs<E> {
    *  present-but-un-recomputable (deriver absent / not loaded) — never for a
    *  source that genuinely changed or was removed: that removal is the
    *  legitimate, value-driven drop the contract still allows. Defaults to
-   *  always-retain (pure add-only — e.g. reprojection, which fires on a
-   *  schema change while the block's *values* are static, so recompute can
-   *  only add). */
+   *  always-retain (pure add-only — e.g. a property definition migration,
+   *  which re-types a field while the block's *values* are static, so
+   *  recompute can only add). */
   retain?: (priorElement: E) => boolean
 }
 
