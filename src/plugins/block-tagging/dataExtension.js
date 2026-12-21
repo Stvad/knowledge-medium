@@ -1,1 +1,1 @@
-export{ip as blockTaggingDataExtension}from"../../../chunks/app-CanauB10.js";
+export{ip as blockTaggingDataExtension}from"../../../chunks/app-Baxv1gBY.js";

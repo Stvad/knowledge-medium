@@ -1,1 +1,1 @@
-export{Ca as syncMetricsPlugin}from"../../../chunks/app-CanauB10.js";
+export{Ca as syncMetricsPlugin}from"../../../chunks/app-Baxv1gBY.js";

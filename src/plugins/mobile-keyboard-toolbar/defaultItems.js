@@ -1,1 +1,1 @@
-export{VO as defaultToolbarItems}from"../../../chunks/app-CanauB10.js";
+export{VO as defaultToolbarItems}from"../../../chunks/app-Baxv1gBY.js";

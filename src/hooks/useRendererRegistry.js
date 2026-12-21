@@ -1,1 +1,1 @@
-export{Jz as defaultRegistry,Kz as refreshRendererRegistry,qz as useRenderer}from"../../chunks/app-CanauB10.js";
+export{Jz as defaultRegistry,Kz as refreshRendererRegistry,qz as useRenderer}from"../../chunks/app-Baxv1gBY.js";

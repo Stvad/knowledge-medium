@@ -1,1 +1,1 @@
-export{Fx as UpdateIndicator}from"../../../chunks/app-CanauB10.js";
+export{Fx as UpdateIndicator}from"../../../chunks/app-Baxv1gBY.js";

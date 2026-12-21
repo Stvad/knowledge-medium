@@ -1,1 +1,1 @@
-export{k_ as ProfilePicture}from"../../../chunks/app-CanauB10.js";
+export{k_ as ProfilePicture}from"../../../chunks/app-Baxv1gBY.js";

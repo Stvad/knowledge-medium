@@ -1,1 +1,1 @@
-export{XY as BackgroundSubtreeContext,ZY as BackgroundSubtreeProvider,QY as useIsBackgroundSubtree}from"../../chunks/app-CanauB10.js";
+export{XY as BackgroundSubtreeContext,ZY as BackgroundSubtreeProvider,QY as useIsBackgroundSubtree}from"../../chunks/app-Baxv1gBY.js";

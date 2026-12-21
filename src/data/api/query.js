@@ -1,1 +1,1 @@
-export{Wvt as defineQuery}from"../../../chunks/app-CanauB10.js";
+export{Kvt as defineQuery}from"../../../chunks/app-Baxv1gBY.js";

@@ -1,1 +1,1 @@
-export{Jz as defaultRegistry,Yz as defaultRendererContributions,Xz as defaultRenderersExtension}from"../../chunks/app-CanauB10.js";
+export{Jz as defaultRegistry,Yz as defaultRendererContributions,Xz as defaultRenderersExtension}from"../../chunks/app-Baxv1gBY.js";

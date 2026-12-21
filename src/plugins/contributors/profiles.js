@@ -1,1 +1,1 @@
-export{B3 as assertContributor,V3 as createContributor,H3 as ensureHumanContributor,U3 as listContributors}from"../../../chunks/app-CanauB10.js";
+export{V3 as assertContributor,H3 as createContributor,U3 as ensureHumanContributor,W3 as listContributors}from"../../../chunks/app-Baxv1gBY.js";

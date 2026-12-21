@@ -1,1 +1,1 @@
-export{kF as CommandPalette}from"../../../chunks/app-CanauB10.js";
+export{kF as CommandPalette}from"../../../chunks/app-Baxv1gBY.js";

@@ -1,1 +1,1 @@
-export{dS as dailyNoteBacklinksDefaultsUi}from"../../../chunks/app-CanauB10.js";
+export{dS as dailyNoteBacklinksDefaultsUi}from"../../../chunks/app-Baxv1gBY.js";

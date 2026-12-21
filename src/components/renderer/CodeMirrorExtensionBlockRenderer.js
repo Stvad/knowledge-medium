@@ -1,1 +1,1 @@
-export{NV as CodeMirrorExtensionBlockRenderer,PV as ExtensionEditor}from"../../../chunks/app-CanauB10.js";
+export{NV as CodeMirrorExtensionBlockRenderer,PV as ExtensionEditor}from"../../../chunks/app-Baxv1gBY.js";

@@ -1,1 +1,1 @@
-export{kK as AddPropertyForm}from"../../../chunks/app-CanauB10.js";
+export{kK as AddPropertyForm}from"../../../chunks/app-Baxv1gBY.js";

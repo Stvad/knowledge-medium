@@ -1,1 +1,1 @@
-export{MR as EffectReconciler,NR as LiveRuntimeHandle}from"../../chunks/app-CanauB10.js";
+export{MR as EffectReconciler,NR as LiveRuntimeHandle}from"../../chunks/app-Baxv1gBY.js";

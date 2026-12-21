@@ -1,1 +1,1 @@
-export{GW as downloadBlob}from"../../chunks/app-CanauB10.js";
+export{GW as downloadBlob}from"../../chunks/app-Baxv1gBY.js";

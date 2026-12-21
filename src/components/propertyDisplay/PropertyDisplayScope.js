@@ -1,1 +1,1 @@
-export{CV as PropertyDisplayScope}from"../../../chunks/app-CanauB10.js";
+export{CV as PropertyDisplayScope}from"../../../chunks/app-Baxv1gBY.js";

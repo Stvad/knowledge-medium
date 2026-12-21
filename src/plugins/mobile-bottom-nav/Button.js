@@ -1,1 +1,1 @@
-export{ik as MobileBottomNavButton}from"../../../chunks/app-CanauB10.js";
+export{ik as MobileBottomNavButton}from"../../../chunks/app-Baxv1gBY.js";

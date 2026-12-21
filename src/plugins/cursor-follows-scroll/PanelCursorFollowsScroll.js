@@ -1,1 +1,1 @@
-export{kD as PanelCursorFollowsScroll}from"../../../chunks/app-CanauB10.js";
+export{kD as PanelCursorFollowsScroll}from"../../../chunks/app-Baxv1gBY.js";

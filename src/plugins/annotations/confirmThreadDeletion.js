@@ -1,1 +1,1 @@
-export{hg as confirmThreadDeletion}from"../../../chunks/app-CanauB10.js";
+export{hg as confirmThreadDeletion}from"../../../chunks/app-Baxv1gBY.js";

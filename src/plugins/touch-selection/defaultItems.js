@@ -1,1 +1,1 @@
-export{SC as defaultToolbarItems}from"../../../chunks/app-CanauB10.js";
+export{SC as defaultToolbarItems}from"../../../chunks/app-Baxv1gBY.js";

@@ -1,1 +1,1 @@
-export{G1 as geoDataExtension}from"../../../chunks/app-CanauB10.js";
+export{K1 as geoDataExtension}from"../../../chunks/app-Baxv1gBY.js";

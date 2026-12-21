@@ -1,1 +1,1 @@
-export{Qv as lintExtensionSource}from"../../../chunks/app-CanauB10.js";
+export{Qv as lintExtensionSource}from"../../../chunks/app-Baxv1gBY.js";
