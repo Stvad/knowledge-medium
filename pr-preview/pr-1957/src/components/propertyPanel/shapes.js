@@ -1,1 +1,0 @@
-export{MX as propertyShapeLabel}from"../../../chunks/app-DNcaPtv1.js";

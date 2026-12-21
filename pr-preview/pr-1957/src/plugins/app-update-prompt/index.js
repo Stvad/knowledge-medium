@@ -1,1 +1,0 @@
-export{PL as appUpdatePromptExtension}from"../../../chunks/app-DNcaPtv1.js";

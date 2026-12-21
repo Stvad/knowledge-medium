@@ -1,1 +1,0 @@
-export{tk as mobileBottomNavItemsFacet}from"../../../chunks/app-DNcaPtv1.js";

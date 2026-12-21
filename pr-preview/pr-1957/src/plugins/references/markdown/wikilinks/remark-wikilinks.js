@@ -1,1 +1,0 @@
-export{YS as remarkWikilinks}from"../../../../../chunks/app-DNcaPtv1.js";

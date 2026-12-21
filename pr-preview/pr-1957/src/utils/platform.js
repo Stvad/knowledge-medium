@@ -1,1 +1,0 @@
-export{dY as isIOS,fY as isMacPlatform}from"../../chunks/app-DNcaPtv1.js";

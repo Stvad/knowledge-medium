@@ -1,1 +1,0 @@
-export{Hc as MigrationGate}from"../../../chunks/app-DNcaPtv1.js";

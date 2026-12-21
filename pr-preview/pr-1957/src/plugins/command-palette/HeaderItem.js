@@ -1,1 +1,0 @@
-export{BF as CommandPaletteHeaderItem}from"../../../chunks/app-DNcaPtv1.js";

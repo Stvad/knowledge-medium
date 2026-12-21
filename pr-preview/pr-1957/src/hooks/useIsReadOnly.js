@@ -1,1 +1,0 @@
-export{PC as useIsReadOnly}from"../../chunks/app-DNcaPtv1.js";

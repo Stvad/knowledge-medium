@@ -1,1 +1,0 @@
-export{L3 as characterCounterDataExtension}from"../../../chunks/app-DNcaPtv1.js";

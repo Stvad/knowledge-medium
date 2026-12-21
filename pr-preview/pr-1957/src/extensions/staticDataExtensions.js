@@ -1,1 +1,0 @@
-export{pQ as staticDataExtensions}from"../../chunks/app-DNcaPtv1.js";

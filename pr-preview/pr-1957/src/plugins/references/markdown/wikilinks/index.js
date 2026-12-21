@@ -1,1 +1,0 @@
-export{qS as wikilinkMarkdownExtension}from"../../../../../chunks/app-DNcaPtv1.js";

@@ -1,1 +1,0 @@
-export{ok as usePromotableBreadcrumb}from"../../../chunks/app-DNcaPtv1.js";

@@ -1,1 +1,0 @@
-export{cK as typePropertyGroups}from"../../chunks/app-DNcaPtv1.js";

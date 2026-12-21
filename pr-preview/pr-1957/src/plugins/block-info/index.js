@@ -1,1 +1,0 @@
-export{Ox as blockInfoPlugin}from"../../../chunks/app-DNcaPtv1.js";

@@ -1,1 +1,0 @@
-export{gc as propertyReadContentContribution}from"../../../chunks/app-DNcaPtv1.js";

@@ -1,1 +1,0 @@
-export{Ax as updateIndicatorPlugin}from"../../../chunks/app-DNcaPtv1.js";

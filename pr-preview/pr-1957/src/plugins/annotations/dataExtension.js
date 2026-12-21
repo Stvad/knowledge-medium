@@ -1,1 +1,0 @@
-export{d2 as annotationsDataExtension}from"../../../chunks/app-DNcaPtv1.js";

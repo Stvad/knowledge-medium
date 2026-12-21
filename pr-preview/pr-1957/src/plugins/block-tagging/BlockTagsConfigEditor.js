@@ -1,1 +1,0 @@
-export{np as BlockTagsConfigEditor}from"../../../chunks/app-DNcaPtv1.js";

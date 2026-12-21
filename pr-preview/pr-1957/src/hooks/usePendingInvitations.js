@@ -1,1 +1,0 @@
-export{qA as usePendingInvitations}from"../../chunks/app-DNcaPtv1.js";
