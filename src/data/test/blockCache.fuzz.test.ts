@@ -120,6 +120,7 @@ type Op =
   | {kind: 'delete'; id: Id}
   | {kind: 'markMissing'; id: Id}
   | {kind: 'clearMissing'; id: Id}
+  | {kind: 'syncArrival'; id: Id; content: string; updatedAt: number; removed: boolean}
 
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({kind: fc.constant('set' as const), id: idArb, content: contentArb, updatedAt: stampArb}),
@@ -133,6 +134,13 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({kind: fc.constant('delete' as const), id: idArb}),
   fc.record({kind: fc.constant('markMissing' as const), id: idArb}),
   fc.record({kind: fc.constant('clearMissing' as const), id: idArb}),
+  fc.record({
+    kind: fc.constant('syncArrival' as const),
+    id: idArb,
+    content: contentArb,
+    updatedAt: stampArb,
+    removed: fc.boolean(),
+  }),
 )
 
 const opsArb = fc.array(opArb, {minLength: 1, maxLength: 25})
@@ -153,6 +161,7 @@ interface MetricsModel {
   setSnapshotDedupMisses: number
   applyIfNewerSyncCalls: number
   applyIfNewerSyncRejected: number
+  syncArrivalsUncached: number
   applyIfNewerHydrateCalls: number
   applyIfNewerHydrateRejected: number
   notifies: number
@@ -164,6 +173,7 @@ const zeroMetrics = (): MetricsModel => ({
   setSnapshotDedupMisses: 0,
   applyIfNewerSyncCalls: 0,
   applyIfNewerSyncRejected: 0,
+  syncArrivalsUncached: 0,
   applyIfNewerHydrateCalls: 0,
   applyIfNewerHydrateRejected: 0,
   notifies: 0,
@@ -231,6 +241,19 @@ const modelClearMissing = (model: Model, metrics: MetricsModel, id: Id): boolean
   return true
 }
 
+/** Mirrors `applySyncArrival` for a cache with no subscribers (property 1
+ *  never subscribes): only a held or confirmed-missing row is written. */
+const modelSyncArrival = (
+  model: Model, metrics: MetricsModel, id: Id, content: string, updatedAt: number, removed: boolean,
+): boolean => {
+  if (removed) return modelMarkMissing(model, metrics, id)
+  if (model.snapshots.has(id) || model.missing.has(id)) {
+    return modelApplyIfNewer(model, metrics, id, content, updatedAt, 'sync')
+  }
+  metrics.syncArrivalsUncached++
+  return true
+}
+
 describe('BlockCache', () => {
   it('matches a plain-object model of the documented cache rules (blockCache.ts:126-269)', () => {
     fc.assert(
@@ -266,6 +289,13 @@ describe('BlockCache', () => {
             case 'clearMissing': {
               actual = cache.clearMissing(op.id)
               expected = modelClearMissing(model, metrics, op.id)
+              break
+            }
+            case 'syncArrival': {
+              actual = cache.applySyncArrival(
+                op.id, op.removed ? null : mkSnapshot(op.id, op.content, op.updatedAt))
+              expected = modelSyncArrival(
+                model, metrics, op.id, op.content, op.updatedAt, op.removed)
               break
             }
           }
