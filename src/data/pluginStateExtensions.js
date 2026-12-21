@@ -1,1 +1,1 @@
-export{$6 as pluginPrefsExtension,e8 as pluginUIStateExtension}from"../../chunks/app-Baxv1gBY.js";
+export{$6 as pluginPrefsExtension,e8 as pluginUIStateExtension}from"../../chunks/app-DkKC_bJW.js";

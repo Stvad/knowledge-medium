@@ -1,1 +1,1 @@
-export{cD as vimNormalModeInteractionExtension,lD as vimNormalModePlugin}from"../../../chunks/app-Baxv1gBY.js";
+export{cD as vimNormalModeInteractionExtension,lD as vimNormalModePlugin}from"../../../chunks/app-DkKC_bJW.js";

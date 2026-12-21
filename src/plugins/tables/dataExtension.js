@@ -1,1 +1,1 @@
-export{KQ as tablesDataExtension}from"../../../chunks/app-Baxv1gBY.js";
+export{KQ as tablesDataExtension}from"../../../chunks/app-DkKC_bJW.js";

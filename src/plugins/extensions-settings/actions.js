@@ -1,1 +1,1 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-Baxv1gBY.js";
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-DkKC_bJW.js";
