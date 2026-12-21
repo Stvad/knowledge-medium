@@ -1,1 +1,0 @@
-export{Nb as wikilinkMarkdownExtension}from"../../../../../chunks/app-aSZrL_aA.js";

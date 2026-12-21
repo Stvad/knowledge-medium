@@ -1,1 +1,0 @@
-export{kF as checkForAppUpdate,AF as registerServiceWorker}from"../chunks/app-aSZrL_aA.js";

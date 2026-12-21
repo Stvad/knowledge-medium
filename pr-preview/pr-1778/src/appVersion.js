@@ -1,1 +1,0 @@
-export{hl as appVersion}from"../chunks/app-aSZrL_aA.js";

@@ -1,1 +1,0 @@
-export{Rf as quotedInFooterContribution}from"../../../chunks/app-aSZrL_aA.js";

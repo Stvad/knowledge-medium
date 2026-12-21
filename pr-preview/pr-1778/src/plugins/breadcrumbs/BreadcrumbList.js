@@ -1,1 +1,0 @@
-export{RE as BreadcrumbList}from"../../../chunks/app-aSZrL_aA.js";

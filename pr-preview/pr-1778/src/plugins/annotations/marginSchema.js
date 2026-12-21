@@ -1,1 +1,0 @@
-export{MQ as annotationMarginOpenProp,NQ as annotationMarginShareProp}from"../../../chunks/app-aSZrL_aA.js";

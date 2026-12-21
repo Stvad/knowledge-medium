@@ -1,1 +1,0 @@
-export{ik as MobileBottomNavButton}from"../../../chunks/app-BWxuVKwm.js";

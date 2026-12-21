@@ -1,1 +1,0 @@
-export{Xo as migratePropertiesToBlocksAction,Ko as propertiesMigrationPlugin}from"../../../chunks/app-aSZrL_aA.js";

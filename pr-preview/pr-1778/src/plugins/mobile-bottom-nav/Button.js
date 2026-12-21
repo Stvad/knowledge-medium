@@ -1,1 +1,0 @@
-export{DE as MobileBottomNavButton}from"../../../chunks/app-aSZrL_aA.js";

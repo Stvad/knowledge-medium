@@ -1,1 +1,0 @@
-export{bx as useIsReadOnly}from"../../chunks/app-aSZrL_aA.js";

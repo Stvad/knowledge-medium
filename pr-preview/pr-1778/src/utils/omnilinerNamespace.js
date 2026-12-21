@@ -1,1 +1,0 @@
-export{f2 as omnilinerNamespace}from"../../chunks/app-aSZrL_aA.js";

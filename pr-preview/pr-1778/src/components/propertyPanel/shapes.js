@@ -1,1 +1,0 @@
-export{FK as propertyShapeLabel}from"../../../chunks/app-aSZrL_aA.js";

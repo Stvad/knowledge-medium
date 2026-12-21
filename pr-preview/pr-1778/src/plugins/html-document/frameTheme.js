@@ -1,1 +1,0 @@
-export{On as useFrameThemeCss}from"../../../chunks/app-aSZrL_aA.js";
