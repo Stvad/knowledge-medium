@@ -593,10 +593,10 @@ const InsideItself = () => <p data-table-inside-itself="true" className="py-1 te
   Rows not repeated here: this table is inside one of its own rows.
 </p>
 
-/** A row can hold its own table: the query selects a block around the table,
- *  a table the row draws selects one, or the row embeds one. Such a table
- *  draws no second grid. An endless render has to repeat a table or an embed's
- *  target, and `BlockEmbed` refuses the latter, so nothing else needs a guard. */
+/** A row can hold its own table (the query selects a block around it, directly
+ *  or through another table or an embed); there it draws a note, not a second
+ *  grid. Not `BlockRefAncestorsProvider`: an embed OF the table lists the
+ *  table's id there, so the table would refuse to draw in its own embed. */
 const TableHostLayout: BlockLayout = ({block, Header, Shell, Controls, Content, Properties, BelowContent, Footer}) => {
   const workspaceId = useWorkspaceId(block)
   const parentRenderScopeId = useBlockContext().renderScopeId ?? ''
