@@ -1,1 +1,0 @@
-export{_w as attachmentsPlugin}from"../../../chunks/app-C56-O2FM.js";

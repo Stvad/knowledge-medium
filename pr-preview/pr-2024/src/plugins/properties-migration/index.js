@@ -1,1 +1,0 @@
-export{Gc as migratePropertiesToBlocksAction,Vc as propertiesMigrationPlugin}from"../../../chunks/app-C56-O2FM.js";

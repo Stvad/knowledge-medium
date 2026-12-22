@@ -1,1 +1,0 @@
-export{v1 as htmlDocumentTypeSeed}from"../../../chunks/app-C56-O2FM.js";

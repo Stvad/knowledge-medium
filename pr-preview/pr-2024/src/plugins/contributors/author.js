@@ -1,1 +1,0 @@
-export{gy as authorIdOf}from"../../../chunks/app-C56-O2FM.js";

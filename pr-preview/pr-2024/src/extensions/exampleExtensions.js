@@ -1,1 +1,0 @@
-export{qB as exampleExtensions,JB as insertExampleExtensionsUnder}from"../../chunks/app-C56-O2FM.js";

@@ -1,1 +1,0 @@
-export{r6 as characterCounterDataExtension}from"../../../chunks/app-C56-O2FM.js";

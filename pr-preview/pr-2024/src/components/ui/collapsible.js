@@ -1,1 +1,0 @@
-"use client";export{$G as Collapsible,eK as CollapsibleContent,tK as CollapsibleTrigger}from"../../../chunks/app-C56-O2FM.js";

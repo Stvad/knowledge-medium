@@ -1,1 +1,0 @@
-export{rK as BlockProperties}from"../../chunks/app-C56-O2FM.js";

@@ -1,1 +1,0 @@
-export{KQ as tablesDataExtension}from"../../../chunks/app-C56-O2FM.js";

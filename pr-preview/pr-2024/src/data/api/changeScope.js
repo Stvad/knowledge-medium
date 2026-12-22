@@ -1,1 +1,0 @@
-export{zyt as CHANGE_SCOPE_POLICIES,Byt as ChangeScope,Vyt as UI_STATE_SCOPES,Hyt as isChangeScope,Uyt as isUiStateScope,Wyt as policyForScope,Gyt as scopeAllowedInReadOnly,Kyt as scopeIsUndoable,qyt as scopePoliciesEquivalent,Jyt as scopeUploadsToServer,Yyt as sourceForScope}from"../../../chunks/app-C56-O2FM.js";

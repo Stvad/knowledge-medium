@@ -1,1 +1,0 @@
-export{ak as mobileBottomNavItemsFacet}from"../../../chunks/app-C56-O2FM.js";

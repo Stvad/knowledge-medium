@@ -1,1 +1,0 @@
-export{sr as birthdayPlugin}from"../../../chunks/app-C56-O2FM.js";

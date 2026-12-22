@@ -1,1 +1,0 @@
-export{VR as extensionDisplayName,HR as extensionName,UR as shownExtensionSource,WR as userExtensionShellToggle,GR as userExtensionToggle}from"../../chunks/app-C56-O2FM.js";

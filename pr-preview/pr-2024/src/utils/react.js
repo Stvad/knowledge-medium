@@ -1,1 +1,0 @@
-export{IH as useIsMobile,LH as usePointerCoarse}from"../../chunks/app-C56-O2FM.js";

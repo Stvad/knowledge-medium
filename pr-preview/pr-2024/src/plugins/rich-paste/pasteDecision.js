@@ -1,1 +1,0 @@
-export{mw as richPasteDecisionContribution}from"../../../chunks/app-C56-O2FM.js";

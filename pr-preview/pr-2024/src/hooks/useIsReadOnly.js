@@ -1,1 +1,0 @@
-export{RC as useIsReadOnly}from"../../chunks/app-C56-O2FM.js";

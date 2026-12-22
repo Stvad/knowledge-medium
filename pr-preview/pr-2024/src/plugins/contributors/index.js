@@ -1,1 +1,0 @@
-export{y_ as contributorsPlugin}from"../../../chunks/app-C56-O2FM.js";

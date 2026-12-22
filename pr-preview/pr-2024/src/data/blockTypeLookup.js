@@ -1,1 +1,0 @@
-export{irt as loadTypeIdsByBlock}from"../../chunks/app-C56-O2FM.js";

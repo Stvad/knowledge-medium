@@ -1,1 +1,0 @@
-export{gR as gestureBindingDescriptor,_R as matchesGestureEvent}from"../../chunks/app-C56-O2FM.js";

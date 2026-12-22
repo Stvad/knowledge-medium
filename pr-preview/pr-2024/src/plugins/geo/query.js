@@ -1,1 +1,0 @@
-export{q1 as PLACES_UNDER_BLOCK_QUERY,J1 as placesUnderBlockQuery}from"../../../chunks/app-C56-O2FM.js";

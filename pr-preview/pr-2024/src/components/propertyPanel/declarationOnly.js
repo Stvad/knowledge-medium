@@ -1,1 +1,0 @@
-export{KX as declarationOnlyDefinitionForName,qX as declarationOnlyStatusText}from"../../../chunks/app-C56-O2FM.js";

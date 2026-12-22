@@ -1,1 +1,0 @@
-export{dk as PromotableBreadcrumbList}from"../../../chunks/app-C56-O2FM.js";

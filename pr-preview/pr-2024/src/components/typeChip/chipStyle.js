@@ -1,1 +1,0 @@
-export{XI as chipStyle}from"../../../chunks/app-C56-O2FM.js";

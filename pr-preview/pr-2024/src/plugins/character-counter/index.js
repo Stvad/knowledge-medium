@@ -1,1 +1,0 @@
-export{o6 as CHAR_COUNTER_TYPE,d6 as RAW_CHARACTER_COUNT_PROFILE_ID,f6 as WORDS_COUNT_PROFILE_ID,l6 as WORD_COUNTER_TYPE,ir as charCountDisplay,p6 as charExcludeProp,m6 as charLimitProp,h6 as charProfileProp,g6 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-C56-O2FM.js";

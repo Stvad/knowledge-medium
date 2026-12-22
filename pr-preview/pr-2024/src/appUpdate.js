@@ -1,1 +1,0 @@
-export{aR as appUpdate,oR as useAppUpdateAvailable}from"../chunks/app-C56-O2FM.js";

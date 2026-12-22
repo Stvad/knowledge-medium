@@ -1,1 +1,0 @@
-export{cP as CompactReferenceLink}from"../../../chunks/app-C56-O2FM.js";

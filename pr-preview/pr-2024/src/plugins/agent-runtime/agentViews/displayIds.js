@@ -1,1 +1,0 @@
-export{jb as boundDisplayId,Mb as idMark}from"../../../../chunks/app-C56-O2FM.js";

@@ -1,1 +1,0 @@
-export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-C56-O2FM.js";
