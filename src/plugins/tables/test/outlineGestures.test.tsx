@@ -50,8 +50,9 @@ import { disarmCut, getArmedCut } from '@/paste/armedCut'
 import { pasteArmedCut } from '@/paste/operations'
 import { HTML_DOCUMENT_TYPE } from '@/data/blockTypes'
 import { propertyDisplayProp } from '@/data/propertyDisplayMode'
+import { getOrCreatePropertiesPage } from '@/data/propertiesPage'
 import { turnIntoTable } from '../convert'
-import { addColumn } from '../columns'
+import { addColumn, addColumnForChoice } from '../columns'
 import { viewQuery } from '../model'
 import { openQueryValue } from '../query/queryValue'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
@@ -360,7 +361,7 @@ it('shows a pending day reference in a table value cell while its target is miss
   })
   expect(await cell.findByRole('status', {name: 'Waiting for reference target'})).toBeInTheDocument()
   expect(cell.getByText(/July 3rd, 2026/)).toBeInTheDocument()
-  expect(cell.queryByLabelText('Invalid property value')).toBeNull()
+  expect(cell.queryByLabelText(/^Invalid property value/)).toBeNull()
 })
 
 // The mounted grid and all three sort transitions take about a second locally.
@@ -1487,6 +1488,102 @@ it('Vim gg from query row notes focuses the owner row drawn in the grid', async 
     await invokeAction(runtime, {action: last, deps: noteDeps, trigger: new KeyboardEvent('keydown')})
   })
   await waitFor(() => expect(focused()).toEqual({blockId: 'row-0', renderScopeId: SCOPE}))
+})
+
+// Mounting the grid, creating a property and editing two cells takes about a second locally.
+it('a number typed under a column made from a new name is its value, and the column sorts', async () => {
+  await getOrCreatePropertiesPage(repo, WS)
+  mount()
+  const addButton = await waitFor(() => {
+    const button = document.querySelector<HTMLElement>('[data-table-add-column]')
+    expect(button).not.toBeNull()
+    return button!
+  })
+  fireEvent.click(addButton)
+  const input = await within(document.body).findByPlaceholderText('Column property')
+  fireEvent.change(input, {target: {value: 'importance'}})
+  await act(async () => { fireEvent.keyDown(input, {key: 'Enter'}) })
+  const header = await waitFor(() => {
+    const label = [...document.querySelectorAll<HTMLElement>('[data-table-column-drag]')]
+      .find(element => element.textContent === 'importance')
+    expect(label).toBeDefined()
+    return label!
+  })
+  const columnIndex = [...document.querySelectorAll('[data-table-column-drag]')].indexOf(header)
+
+  const typeInCell = async (rowId: string, text: string) => {
+    const cell = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>(`[data-table-row="${rowId}"] [data-table-col="${columnIndex}"]`)
+      expect(element).not.toBeNull()
+      return element!
+    })
+    fireEvent.click(cell, {detail: 2})
+    const view = await waitFor(() => {
+      const node = cell.querySelector<HTMLElement>('.cm-editor')
+      expect(node).not.toBeNull()
+      return EditorView.findFromDOM(node!)!
+    })
+    act(() => { view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: text}}) })
+    await act(async () => { await focusBlock(ui(), rowId, {renderScopeId: SCOPE}) })
+    await waitFor(() => {
+      expect(cell.querySelector('.cm-editor')).toBeNull()
+      expect(cell).toHaveTextContent(text)
+    })
+    return cell
+  }
+  const first = await typeInCell('row-0', '5')
+  const second = await typeInCell('row-1', '3')
+  await waitFor(() => {
+    expect(repo.block('row-0').peek()?.properties.importance).toBe('5')
+    expect(repo.block('row-1').peek()?.properties.importance).toBe('3')
+  })
+  for (const cell of [first, second]) expect(within(cell).queryByLabelText(/^Invalid property value/)).toBeNull()
+
+  const pointer = {pointerId: 1, button: 0, clientX: 10}
+  fireEvent.pointerDown(header, pointer)
+  fireEvent.pointerUp(header, pointer)
+  await waitFor(() => expect([...document.querySelectorAll<HTMLElement>('[data-table-row]')]
+    .map(row => row.dataset.tableRow)).toEqual(['row-1', 'row-0']))
+}, 20_000)
+
+it('text under a Reference column says it is not a link', async () => {
+  await getOrCreatePropertiesPage(repo, WS)
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  await addColumnForChoice(repo, viewId!, {name: 'owner', presetId: 'ref'})
+  const fieldId = repo.userSchemas.getSchemaBlockId('owner')!
+  await repo.tx(async tx => {
+    await tx.create({id: 'owner-field', workspaceId: WS, parentId: 'row-0', orderKey: 'z0', content: `::((${fieldId}))`})
+    await tx.create({id: 'owner-value', workspaceId: WS, parentId: 'owner-field', orderKey: 'a0', content: '5'})
+  }, {scope: ChangeScope.BlockDefault})
+  const showInfo = vi.spyOn(toast, 'showInfo').mockReturnValue('')
+  mount()
+  const marker = await within(document.body).findByRole('button', {name: /^Invalid property value/})
+  expect(marker.title).toBe('“owner” has the type Reference: this text is not a link to a block. '
+    + 'Link one with [[its name]].')
+  fireEvent.click(marker)
+  expect(showInfo).toHaveBeenCalledWith(marker.title, {id: marker.title})
+  expect((await repo.load('owner-value'))?.content).toBe('5')
+})
+
+it('a click on a warning icon moves the cursor to its row, so the next key edits that value', async () => {
+  await getOrCreatePropertiesPage(repo, WS)
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  await addColumnForChoice(repo, viewId!, {name: 'owner', presetId: 'ref'})
+  const fieldId = repo.userSchemas.getSchemaBlockId('owner')!
+  await repo.tx(async tx => {
+    for (const row of ['row-0', 'row-1']) {
+      await tx.create({id: `${row}-field`, workspaceId: WS, parentId: row, orderKey: 'z0', content: `::((${fieldId}))`})
+      await tx.create({id: `${row}-value`, workspaceId: WS, parentId: `${row}-field`, orderKey: 'a0', content: '5'})
+    }
+  }, {scope: ChangeScope.BlockDefault})
+  mount()
+  await waitFor(() => expect(document.querySelectorAll('[data-invalid-property-value]')).toHaveLength(2))
+  await act(async () => { await focusBlock(ui(), 'row-0', {renderScopeId: SCOPE}) })
+  await waitFor(() => expect(focused()).toEqual({blockId: 'row-0', renderScopeId: SCOPE}))
+  await act(async () => {
+    fireEvent.click(document.querySelector('[data-table-row="row-1"] [data-invalid-property-value]')!)
+  })
+  await waitFor(() => expect(focused()).toEqual({blockId: 'row-1', renderScopeId: SCOPE}))
 })
 
 describe('a table inside its own rows', () => {

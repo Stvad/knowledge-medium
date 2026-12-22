@@ -178,6 +178,11 @@ const Cell = ({row, index, sticky, isContent, children}: {
   const {controller} = useContext(TableContext)!
   const click = (event: MouseEvent<HTMLDivElement>) => {
     if (!isOwnEvent(event)) return
+    // A warning icon acts on click but is not a cell control: without this, keys keep going to the old row.
+    if (event.target instanceof Element && event.target.closest('[data-invalid-property-value]')) {
+      controller.focusCell(row.id, index, false)
+      return
+    }
     // Controls, links and editors keep their click; so does the row's own
     // text, which edits in place.
     if (isContent || isInteractive(event.target) || inOwnList(event.target, event.currentTarget)) {
