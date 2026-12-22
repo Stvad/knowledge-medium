@@ -11,7 +11,7 @@ import type { SubtreeRow } from '@/data/api'
 import { getBlockTypes, hasBlockType, isCollapsedProp } from '@/data/properties'
 import { OPEN_TODAY_ACTION_ID } from '@/plugins/daily-notes/actions.ts'
 import { COMMAND_PALETTE_ACTION_ID } from '@/plugins/command-palette/context.ts'
-import { TABLE_TYPE, queryProp, viewSortColumnProp } from '@/plugins/tables/schema'
+import { COLUMN_TYPE, TABLE_TYPE, VIEW_TYPE, queryProp, viewSortColumnProp } from '@/plugins/tables/schema'
 import { TODO_TYPE } from '@/plugins/todo/schema'
 import { ActionContextTypes, type ActionContextType } from '@/shortcuts/types.js'
 
@@ -45,7 +45,10 @@ export interface TutorialStep {
 const editing = (label: string, action: string): StepKey => ({label, context: ActionContextTypes.EDIT_MODE_CM, action})
 const anywhere = (label: string, action: string): StepKey => ({label, context: ActionContextTypes.GLOBAL, action})
 
-const books = (rows: readonly SubtreeRow[]) => rows.filter(row => row.depth === 1 && row.content.trim() !== '')
+/** What the learner wrote below the practice block. A table keeps its view and
+ *  columns there too, as typed blocks of its own. */
+const written = (rows: readonly SubtreeRow[]) => rows.filter(row =>
+  row.depth >= 1 && row.content.trim() !== '' && !hasBlockType(row, VIEW_TYPE) && !hasBlockType(row, COLUMN_TYPE))
 const tagged = (row: SubtreeRow) => getBlockTypes(row).some(type => type !== TODO_TYPE)
 const rated = (row: SubtreeRow) => {
   const value = row.properties[RATING]
@@ -59,26 +62,26 @@ export const STEPS = {
     text: 'In the list below, click just after “Emma”. Start a new line and type a book you like, then another one below it.',
     keys: [editing('New line', 'split_block_cm')],
     touch: 'The Enter key starts a new line.',
-    check: onList(rows => books(rows).length >= 4),
+    check: onList(rows => written(rows).filter(row => row.depth === 1).length >= 4),
   },
   nest: {
     text: 'Say why you like one: start a new line under it, indent that line, and write a few words. It now belongs to the book and goes wherever the book goes.',
     keys: [editing('Indent', 'edit.cm.indent_block'), editing('Outdent', 'edit.cm.outdent_block')],
     touch: 'Indent is the second button in the row above the keyboard.',
-    check: onList(rows => rows.some(row => row.depth >= 2 && row.content.trim() !== '')),
+    check: onList(rows => written(rows).some(row => row.depth >= 2)),
   },
   fold: {
     text: 'Fold that book away with the small arrow on its line. Click the arrow again whenever you want the note back.',
     keys: [editing('Fold', 'collapse_block_cm'), editing('Unfold', 'expand_block_cm')],
     touch: 'The arrow is at the right end of the line.',
-    check: onList(rows => rows.some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
+    check: onList(rows => written(rows).some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
   },
   link: {
     text: 'Add an author: at the end of a book\'s line type `by [[` and the author\'s name. The closing brackets appear by themselves. Then stop editing, and the name turns into a link.',
     keys: [editing('Stop editing', 'exit_edit_mode_cm')],
     touch: 'To stop editing, use the last button in the row above the keyboard.',
     // Long enough not to tick on the first letter of a name.
-    check: onList(rows => rows.some(row => row.depth >= 1 && /\[\[[^[\]]{3,}\]\]/.test(row.content))),
+    check: onList(rows => written(rows).some(row => /\[\[[^[\]]{3,}\]\]/.test(row.content))),
   },
   backlinks: {
     text: 'Click the author\'s name to open their page. You never wrote anything there, yet **Linked References** already shows your book. Come back here and tick this box yourself.',
@@ -90,11 +93,11 @@ export const STEPS = {
   },
   type: {
     text: 'At the end of a book\'s line type `#book`, and pick **Create type "book"** from the menu that appears. You just made up your own kind of thing.',
-    check: onList(rows => rows.some(row => row.depth >= 1 && tagged(row))),
+    check: onList(rows => written(rows).some(tagged)),
   },
   typeAgain: {
     text: 'Tag a second book. This time `#book` is already in the menu; pick it. (Without picking, it stays plain text.)',
-    check: onList(rows => rows.filter(row => row.depth >= 1 && tagged(row)).length >= 2),
+    check: onList(rows => written(rows).filter(tagged).length >= 2),
   },
   rate: {
     text: `Rate one of them: start a new line under the book, indent it, type \`::${RATING}\` and pick **Create “${RATING}”**. Now type a number from 1 to 5. Once you edit another line, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
@@ -104,7 +107,7 @@ export const STEPS = {
   },
   todo: {
     text: 'Some types *do* something. Type `#todo` at the end of a book in the list below, pick **Todo**, and the book gets a checkbox.',
-    check: onList(rows => rows.some(row => row.depth >= 1 && hasBlockType(row, TODO_TYPE))),
+    check: onList(rows => written(rows).some(row => hasBlockType(row, TODO_TYPE))),
   },
   table: {
     text: 'Open the menu on the bullet of “My reading list” (right-click it, or hold it on a touchscreen) and choose **Turn into table**. There are your ratings.',

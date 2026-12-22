@@ -31,7 +31,11 @@ const StepWatcher = ({step, practiceId, met}: {step: Block; practiceId: string; 
   const select = useCallback((rows: Parameters<typeof met>[0] | undefined) => rows !== undefined && met(rows), [met])
   const holds = useHandle(step.repo.query.subtree({id: practiceId, propertyChildren: 'none'}), {selector: select})
   useEffect(() => {
-    if (holds && !readOnly && step.peekProperty(statusProp) !== 'done') void step.set(statusProp, 'done')
+    if (!holds || readOnly || step.peekProperty(statusProp) === 'done') return
+    // Any undoable write empties the redo stack, so a tick made while the
+    // learner is redoing would throw away the rest of their text.
+    if (step.repo.undoManager.peekRedo(statusProp.changeScope)) return
+    void step.set(statusProp, 'done')
   }, [holds, readOnly, step])
   return null
 }

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { useEffect } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { RepoContext } from '@/context/repo'
 import { ChangeScope } from '@/data/api'
@@ -9,6 +10,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext.js'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
+import { useHandle } from '@/hooks/block.js'
 import { statusProp, TODO_TYPE } from '@/plugins/todo/schema'
 import { LessonCount, openNextLesson, TutorialStepExtras } from '../LessonProgress'
 import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from '../schema'
@@ -60,11 +62,22 @@ const primeSteps = async (...listIds: string[]) => {
   for (const id of listIds) await repo.query.subtree({id, propertyChildren: 'none'}).load()
 }
 const runtime = resolveFacetRuntimeSync([])
+/** What the list held when React last committed. Drawn after the step, so once
+ *  this has some text the step's own effect has run on it. */
+let seen: string[] = []
+const ListProbe = () => {
+  const contents = useHandle(repo.query.subtree({id: ids.list, propertyChildren: 'none'}), {
+    selector: rows => rows?.map(row => row.content) ?? [],
+  })
+  useEffect(() => { seen = contents }, [contents])
+  return null
+}
 const renderLesson = () => render(
   <RepoContext.Provider value={repo}>
     <AppRuntimeContextProvider value={runtime}>
       <TutorialStepExtras block={repo.block(ids.step)}/>
       <LessonCount block={repo.block(ids.lesson)}/>
+      <ListProbe/>
     </AppRuntimeContextProvider>
   </RepoContext.Provider>,
 )
@@ -107,6 +120,25 @@ describe('a tutorial step', () => {
     await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
     expect(await status()).toBe('open')
     await repo.mutate.setContent({id: ids.book, content: 'Emma by [[Austen]]'})
+    await count('✓ done')
+  })
+
+  it('leaves the learner\'s redo history alone', async () => {
+    renderLesson()
+    await count('0 / 1')
+    await repo.mutate.setContent({id: ids.book, content: 'Emma by [[Austen]]'})
+    await count('✓ done')
+    await repo.mutate.createChild({parentId: ids.list, content: 'Dune'})
+    // The new book, the tick, the author.
+    for (let i = 0; i < 3; i++) expect(await repo.undo()).toBe(true)
+    await count('0 / 1')
+    seen = []
+    for (let i = 0; i < 3; i++) {
+      expect(await repo.redo()).toBe(true)
+      await waitFor(() => expect(seen.join()).toContain('[[Austen]]'))
+    }
+    const rows = await repo.query.subtree({id: ids.list, propertyChildren: 'none'}).load()
+    expect(rows.map(row => row.content)).toContain('Dune')
     await count('✓ done')
   })
 
