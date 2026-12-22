@@ -36,6 +36,11 @@ const StepWatcher = ({step, watched, met}: {step: Block; watched: Block; met: No
   return null
 }
 
+/** The compact glyphs `formatChord` prints, spelled as the keyboard prints them
+ *  for someone who has not met them yet. */
+const KEY_NAMES: Record<string, string> = {'⏎': 'Enter', '⇥': 'Tab', '⇧': 'Shift ', '⌃': 'Control '}
+const spelled = (hint: string): string => [...hint].map(glyph => KEY_NAMES[glyph] ?? glyph).join('')
+
 const StepHint = ({step}: {step: TutorialStep}) => {
   const actions = useEffectiveActions()
   const coarse = usePointerCoarse()
@@ -50,7 +55,7 @@ const StepHint = ({step}: {step: TutorialStep}) => {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {keys.map(({label, hint}) => (
-        <span key={label} className="inline-flex items-center gap-1.5">{label} <Kbd>{hint}</Kbd></span>
+        <span key={label} className="inline-flex items-center gap-1.5">{label} <Kbd>{spelled(hint)}</Kbd></span>
       ))}
     </div>
   )
@@ -129,7 +134,7 @@ const NextLesson = ({lesson, parentId}: {lesson: Block; parentId: string}) => {
   }
   return (
     <div ref={ref} className="my-2 flex items-center gap-3 pl-6">
-      <Button type="button" size="sm" onClick={() => void open()}>Next: {next.content}</Button>
+      <Button type="button" size="sm" onClick={() => void open()}>Continue: {next.content}</Button>
     </div>
   )
 }

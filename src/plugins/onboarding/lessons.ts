@@ -81,7 +81,7 @@ export const STEPS = {
     check: onList(rows => rows.some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
   },
   link: {
-    text: 'Add an author to a book: at the end of its line type `by [[` and the author\'s name, then choose the name from the menu.',
+    text: 'Add an author to a book: at the end of its line type `by [[`, then the author\'s name, then two closing brackets.',
     check: onList(rows => rows.some(row => row.depth >= 1 && /\[\[[^[\]]+\]\]/.test(row.content))),
   },
   backlinks: {
@@ -157,37 +157,37 @@ interface LessonDefinition extends TutorialLesson { steps: readonly StepId[] }
 
 export const LESSONS: readonly LessonDefinition[] = [
   {
-    title: '1. Everything is a block',
+    title: 'Lesson 1: Everything is a block',
     idea: 'Every line is a **block**: something you can edit, nest, fold, move, and point at. This tutorial is made of them too.',
     steps: ['edit', 'add', 'nest', 'fold'],
     practice: 'readingList',
   },
   {
-    title: '2. Links gather your notes for you',
+    title: 'Lesson 2: Links gather your notes for you',
     idea: 'You don\'t have to decide where a note belongs. Mention a person, a project or an idea in double brackets, and its page collects every mention.',
     steps: ['link', 'backlinks', 'embed'],
     practice: 'readingList',
   },
   {
-    title: '3. Say what things are',
+    title: 'Lesson 3: Say what things are',
     idea: 'A **type** like `#book` says what a block *is*. A **property** like `rating` says something about it. Plain notes become data, at the moment you want it and not before.',
     steps: ['type', 'typeAgain', 'rate', 'todo'],
     practice: 'readingList',
   },
   {
-    title: '4. See the same notes as a table',
+    title: 'Lesson 4: See the same notes as a table',
     idea: 'A table is another way to look at blocks you already have. Nothing is copied or converted, and **Show table as outline** turns it back.',
     steps: ['table', 'rateInTable', 'sort'],
     practice: 'readingList',
   },
   {
-    title: '5. Write anywhere, find it here',
+    title: 'Lesson 5: Write anywhere, find it here',
     idea: 'A table can also ask a question. Its rows then come from wherever you wrote them, so you can jot things down without filing them.',
     steps: ['query', 'capture'],
     practice: 'everyBook',
   },
   {
-    title: '6. Make the app yours',
+    title: 'Lesson 6: Make the app yours',
     idea: 'Almost everything here, from daily notes to the tables you just used, is an extension you can switch off, replace or add to. You can write one inside your notes, or ask an AI agent to.',
     steps: ['theme', 'program'],
   },
