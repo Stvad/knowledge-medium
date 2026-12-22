@@ -1522,8 +1522,8 @@ describe('type definition materialization', () => {
     // Distinct switch-away window from the probe test above: the pre-tx check
     // passes, then `ensureParent` awaits — an abort landing THERE must still skip
     // the seed write. Abort while the parent page is loaded (inside ensureParent);
-    // the recheck at the top of the write tx must commit nothing, even though the
-    // page itself gets created (ensureParent ignores the signal).
+    // the pass must end before its first batch, even though the page itself gets
+    // created (ensureParent ignores the signal).
     const freshWs = 'ws-abort-in-ensure'
     repo.setActiveWorkspaceId(freshWs)
     const controller = new AbortController()
@@ -1549,14 +1549,13 @@ describe('type definition materialization', () => {
       [typeDefinitionBlockId(freshWs, typeSeed.seedKey)])).toBeNull()
   })
 
-  it('skips the seed write when the role demotes to viewer before the write loop', async () => {
+  it('skips the seed write when the role demotes to viewer before the first batch', async () => {
     // `ChangeScope.Automation` is permitted in read-only mode, so a demotion that
-    // lands after the top-of-fn read-only check + access gate but before the write
-    // loop must be caught at the final checkpoint — else a viewer gets backing rows
-    // and RLS-rejected writes. WS's Types page already exists (beforeEach), so
-    // `ensureParent` is a no-op read; demote during that read (still returning the
-    // real page so ensureParent doesn't try a read-only-blocked create), then the
-    // write loop must skip.
+    // lands after the top-of-fn read-only check + access gate must still end the
+    // pass — else a viewer gets backing rows and RLS-rejected writes. WS's Types
+    // page already exists (beforeEach), so `ensureParent` is a no-op read; demote
+    // during that read, still returning the real page so ensureParent doesn't try a
+    // read-only-blocked create.
     const realLoad = repo.load.bind(repo)
     vi.spyOn(repo, 'load').mockImplementation((async (
       id: string,

@@ -442,8 +442,8 @@ const SEEDS_PER_TX = 4
 /** Isolated create/restore-only seed materialization pass — the ONE copy of the
  * discipline both kinds run over the shared deterministic-id namespace. Callers
  * supply the exact declarations visible to their runtime and a concrete
- * workspace; production trigger/access-gate wiring intentionally lands in a
- * later sub-slice.
+ * workspace; `Repo.scheduleWorkspaceSeedMaterialization` owns the trigger and the
+ * access gate.
  *
  * Never repairs payloads: live stale rows only log, a tombstone restore
  * preserves its existing bag. The batched probe validates every occupied
@@ -529,36 +529,25 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
     // earlier batch, and ends the pass.
     if (signal?.aborted || repo.isReadOnly) break
     await repo.tx(async tx => {
-      const currentById = new Map<string, Awaited<ReturnType<typeof tx.get>>>()
-      // Revalidate the batch under the write lock before its first mutation: the
-      // probe is only a fast no-work check, and another actor can write one of
-      // these deterministic ids after it.
       for (const seed of batch) {
         const id = config.idFor(workspaceId, seed.seedKey)
+        // Revalidate under the write lock: the probe is only a fast no-work check,
+        // and another actor can write this deterministic id after it. A throw rolls
+        // the batch back.
         const current = await tx.get(id)
         if (current) {
           assertSeedWorkspace(config.label, id, workspaceId, current.workspaceId)
           assertSeedProvenance(config.label, id, workspaceId, seed.seedKey, current.properties)
         }
-        currentById.set(id, current)
-      }
-      // Asked again after the awaits above, at the last point before the batch's
-      // writes. It must stay outside the write loop: returning from inside that
-      // would commit the writes already made.
-      //
-      // `repo.isReadOnly`: the seed write is `ChangeScope.Automation`, which
-      // `scopeAllowedInReadOnly` PERMITS — so a flip to viewer mid-pass would
-      // otherwise create/restore backing rows for a viewer and enqueue RLS-rejected
-      // writes. Re-read it at the last moment.
-      if (signal?.aborted || repo.isReadOnly) return
-      for (const seed of batch) {
-        const id = config.idFor(workspaceId, seed.seedKey)
+        // Asked again after the awaits above. `isReadOnly` because the seed write is
+        // `ChangeScope.Automation`, which `scopeAllowedInReadOnly` PERMITS: a viewer
+        // would otherwise get backing rows and enqueue RLS-rejected writes.
+        if (signal?.aborted || repo.isReadOnly) return
         // Declaration recheck (scheduled path): the seed array was snapshotted before
         // the awaits above; if a facet change since removed this seed or made it
         // contested, skip it. create/restore-only can't undo a write, so a stale
         // create would strand a retired row the registry republishes as a phantom.
         if (config.stillMaterializable && !config.stillMaterializable(seed)) continue
-        const current = currentById.get(id) ?? null
         if (current && !current.deleted) continue
         if (current?.deleted) {
           await tx.restore(id, undefined, {skipMetadata: true})
