@@ -12,7 +12,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataExtension.ts'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.ts'
 import { backlinksDataExtension } from '../dataExtension.ts'
-import { edgePredicate } from '../edgeExclusions.ts'
+import { backlinkEdgeExclusionsFacet, edgePredicate } from '../edgeExclusions.ts'
 import { BacklinkSourceBatcher } from '../sourceBatch.ts'
 
 const WS = 'ws-backlink-properties'
@@ -38,7 +38,17 @@ const day = seedProperty({
   seedKey: 'test:backlinks/property/day', revision: 1, name: 'backlinks-test:day',
   preset: 'optional-ref', config: {targetTypes: ['daily-note']}, changeScope: ChangeScope.BlockDefault,
 })
-const seeds = [related, members, description, day]
+/** A property whose edges another surface owns, declared through the facet. */
+const watches = seedProperty({
+  seedKey: 'test:backlinks/property/watches', revision: 1, name: 'backlinks-test:watches',
+  preset: 'refList', changeScope: ChangeScope.BlockDefault,
+})
+const watchedDay = seedProperty({
+  seedKey: 'test:backlinks/property/watched-day', revision: 1, name: 'backlinks-test:watched-day',
+  preset: 'optional-ref', config: {targetTypes: ['daily-note']}, changeScope: ChangeScope.BlockDefault,
+})
+const excluded = [watches, watchedDay]
+const seeds = [related, members, description, day, ...excluded]
 
 const scope = {scope: ChangeScope.BlockDefault}
 const args = {workspaceId: WS, id: TARGET}
@@ -58,6 +68,7 @@ beforeEach(async () => {
     extensions: [
       referencesDataExtension, backlinksDataExtension, groupedBacklinksDataExtension,
       seeds.map(seed => definitionSeedsFacet.of(seed, {source: 'test'})),
+      excluded.map(({name}) => backlinkEdgeExclusionsFacet.of({kind: 'field', field: name}, {source: 'test'})),
     ],
   }).repo
   repo.setActiveWorkspaceId(WS)
@@ -270,6 +281,80 @@ describe('property value backlinks', () => {
       }
     },
   )
+})
+
+describe('values of a property excluded from backlinks', () => {
+  /** The list and the badge, which must agree. */
+  const expectMentions = async (expected: string[]) => {
+    expect((await mentions()).toSorted()).toEqual(expected.toSorted())
+    expect(await repo.query['backlinks.countForBlock'](args).load()).toBe(expected.length)
+  }
+
+  it('leaves out the owner and its values, keeping both edges in the index', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, watches, [TARGET, OTHER_TARGET]), scope)
+    await repo.awaitProcessors()
+    const [value] = await childIds(await fieldFor(watches.seedKey))
+    expect(await targetEdges()).toEqual([
+      {source_id: value, source_field: ''},
+      {source_id: OWNER, source_field: watches.name},
+    ])
+
+    await expectMentions([])
+    expect(await mentions(OTHER_TARGET)).toEqual([])
+    expect((await repo.query['groupedBacklinks.forBlock'](args).load()).total).toBe(0)
+    expect((await rawMentions()).toSorted()).toEqual([value!, OWNER].sort())
+  })
+
+  it('leaves out a day value spelled as a wikilink', async () => {
+    await repo.tx(async tx => {
+      await tx.setProperty(TARGET, aliasesProp, ['Sample target'])
+      await tx.setProperty(OWNER, watchedDay, TARGET)
+    }, scope)
+    const field = await fieldFor(watchedDay.seedKey)
+    await repo.tx(tx => tx.create({
+      id: 'named-day', workspaceId: WS, parentId: field, orderKey: 'z1', content: '[[Sample target]]',
+    }), scope)
+    await repo.awaitProcessors()
+    expect((await repo.load('named-day'))?.referenceTargetId).toBe(TARGET)
+    await expectMentions([])
+  })
+
+  it('keeps notes below a value, and the same block’s other references', async () => {
+    await repo.tx(async tx => {
+      await tx.setProperty(OWNER, watches, [TARGET])
+      await tx.setProperty(OWNER, related, TARGET)
+    }, scope)
+    const field = await fieldFor(watches.seedKey)
+    const [value] = await childIds(field)
+    await repo.tx(tx => tx.createMany([
+      {id: 'nested', workspaceId: WS, parentId: value!, orderKey: 'a0', content: targetRef},
+      {id: 'prose', workspaceId: WS, parentId: field, orderKey: 'z1', content: `See ${targetRef}`},
+    ]), scope)
+    await repo.awaitProcessors()
+    await expectMentions(['nested', OWNER, 'prose'])
+  })
+
+  it('shows a former value to mounted backlinks once it is moved out of the property', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, watches, [TARGET]), scope)
+    await repo.awaitProcessors()
+    const [value] = await childIds(await fieldFor(watches.seedKey))
+    const list = repo.query['backlinks.forBlock'](args)
+    const count = repo.query['backlinks.countForBlock'](args)
+    const unsubscribes = [list.subscribe(() => {}), count.subscribe(() => {})]
+    try {
+      await vi.waitFor(() => {
+        expect(list.peek()).toEqual([])
+        expect(count.peek()).toBe(0)
+      })
+      await repo.tx(tx => tx.move(value!, {parentId: null, orderKey: 'a4'}), scope)
+      await vi.waitFor(() => {
+        expect(list.peek()).toEqual([value])
+        expect(count.peek()).toBe(1)
+      })
+    } finally {
+      unsubscribes.forEach(unsubscribe => unsubscribe())
+    }
+  })
 })
 
 // 0.06-0.45s per test measured at load average 16; the 101-owner test is the slowest.
