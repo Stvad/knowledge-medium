@@ -1,1 +1,1 @@
-export{sA as CreateWorkspaceDialog}from"../../../chunks/app-D0coAMqQ.js";
+export{sA as CreateWorkspaceDialog}from"../../../chunks/app-D6BFFWap.js";

@@ -1,1 +1,1 @@
-export{sD as onboardingLanding}from"../../../chunks/app-D0coAMqQ.js";
+export{sD as onboardingLanding}from"../../../chunks/app-D6BFFWap.js";
