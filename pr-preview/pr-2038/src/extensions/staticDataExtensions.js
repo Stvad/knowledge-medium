@@ -1,1 +1,0 @@
-export{jQ as staticDataExtensions}from"../../chunks/app-BMSJPqaC.js";

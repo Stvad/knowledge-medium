@@ -1,1 +1,0 @@
-export{Fnt as kernelDataExtension}from"../../chunks/app-BMSJPqaC.js";

@@ -1,1 +1,0 @@
-export{PR as dynamicExtensionsExtension,FR as isExtensionContribution}from"../../chunks/app-BMSJPqaC.js";

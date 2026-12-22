@@ -1,1 +1,0 @@
-export{KF as commandPaletteToggle}from"../../../chunks/app-BMSJPqaC.js";

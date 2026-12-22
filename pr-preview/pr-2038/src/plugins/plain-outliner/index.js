@@ -1,1 +1,0 @@
-export{gk as plainOutlinerPlugin}from"../../../chunks/app-BMSJPqaC.js";

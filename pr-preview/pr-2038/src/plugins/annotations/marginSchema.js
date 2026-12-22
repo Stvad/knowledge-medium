@@ -1,1 +1,0 @@
-export{u3 as annotationMarginOpenProp,d3 as annotationMarginShareProp}from"../../../chunks/app-BMSJPqaC.js";

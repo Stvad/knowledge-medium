@@ -1,1 +1,0 @@
-export{Bmt as deriveWorkspaceIdNamespace}from"../../../chunks/app-BMSJPqaC.js";
