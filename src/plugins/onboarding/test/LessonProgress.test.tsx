@@ -48,6 +48,10 @@ beforeEach(async () => {
 })
 afterEach(() => { cleanup(); repo.setActiveWorkspaceId(null) })
 
+/** The query a step finds its practice block with. */
+const practiceQuery = () => repo.query.typedBlocks({
+  workspaceId: WS, types: [PRACTICE_TYPE], where: {[practiceProp.name]: 'readingList'}, order: 'created-desc',
+})
 const runtime = resolveFacetRuntimeSync([])
 const renderLesson = () => render(
   <RepoContext.Provider value={repo}>
@@ -73,7 +77,7 @@ describe('a tutorial step', () => {
   it('does not tick before the check holds', async () => {
     // Loaded up front, so the watcher is mounted by the time render returns. A
     // tick it issued would commit before the write awaited next.
-    await repo.query.typedBlocks({workspaceId: WS, types: [PRACTICE_TYPE], where: {[practiceProp.name]: 'readingList'}}).load()
+    await practiceQuery().load()
     await repo.query.subtree({id: ids.list, propertyChildren: 'none'}).load()
     renderLesson()
     await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
@@ -83,6 +87,23 @@ describe('a tutorial step', () => {
   it('ticks when it comes back on screen already done', async () => {
     await repo.mutate.setContent({id: ids.book, content: 'Emma by [[Austen]]'})
     renderLesson()
+    await count('✓ done')
+  })
+
+  it('watches this run\'s list, not one kept from an earlier run', async () => {
+    const kept = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab1'
+    await repo.tx(async tx => {
+      await tx.create({id: kept, workspaceId: WS, parentId: null, orderKey: 'a2', content: 'Kept list'})
+      await tx.create({id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab2', workspaceId: WS, parentId: kept, orderKey: 'a0', content: 'Dune by [[Herbert]]'})
+      await repo.addTypeInTx(tx, kept, PRACTICE_TYPE, {[practiceProp.name]: 'readingList'})
+    }, {scope: ChangeScope.BlockDefault})
+    await sharedDb.db.execute('UPDATE blocks SET created_at = 1 WHERE id = ?', [kept])
+    await practiceQuery().load()
+    for (const id of [kept, ids.list]) await repo.query.subtree({id, propertyChildren: 'none'}).load()
+    renderLesson()
+    await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
+    expect(await status()).toBe('open')
+    await repo.mutate.setContent({id: ids.book, content: 'Emma by [[Austen]]'})
     await count('✓ done')
   })
 

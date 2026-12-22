@@ -43,7 +43,11 @@ const spelled = (hint: string): string => [...hint].map(glyph => KEY_NAMES[glyph
 
 const PracticeWatcher = ({step, practice, met}: {step: Block; practice: Practice; met: StepCheck['met']}) => {
   const workspaceId = useWorkspaceId(step)
-  const [row] = useBlockQuery({workspaceId, types: [PRACTICE_TYPE], where: {[practiceProp.name]: practice}})
+  // Newest first: a list kept from an earlier run of the tutorial still has its
+  // role. Not looked up by page, since the learner may move it.
+  const [row] = useBlockQuery({
+    workspaceId, types: [PRACTICE_TYPE], where: {[practiceProp.name]: practice}, order: 'created-desc',
+  })
   return row ? <StepWatcher step={step} practiceId={row.id} met={met}/> : null
 }
 
