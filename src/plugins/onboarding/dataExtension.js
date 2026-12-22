@@ -1,0 +1,1 @@
+export{V$ as onboardingDataExtension}from"../../../chunks/app-CHA22N3O.js";

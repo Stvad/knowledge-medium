@@ -1,1 +1,1 @@
-export{OK as Checkbox}from"../../../chunks/app-C2fFjisF.js";
+export{GK as Checkbox}from"../../../chunks/app-CHA22N3O.js";

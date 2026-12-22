@@ -1,1 +1,1 @@
-export{G0 as codeMirrorExtensionsFacet}from"../../chunks/app-C2fFjisF.js";
+export{_2 as codeMirrorExtensionsFacet}from"../../chunks/app-CHA22N3O.js";

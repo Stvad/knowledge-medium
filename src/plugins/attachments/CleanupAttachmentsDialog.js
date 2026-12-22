@@ -1,1 +1,1 @@
-export{bw as CleanupAttachmentsDialog}from"../../../chunks/app-C2fFjisF.js";
+export{BS as CleanupAttachmentsDialog}from"../../../chunks/app-CHA22N3O.js";
