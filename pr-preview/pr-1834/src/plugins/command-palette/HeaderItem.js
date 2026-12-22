@@ -1,1 +1,0 @@
-export{yP as CommandPaletteHeaderItem}from"../../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{tc as propertiesMigrationPlugin}from"../../../chunks/app-CvP2wfaf.js";

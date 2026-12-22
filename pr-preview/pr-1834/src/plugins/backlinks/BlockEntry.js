@@ -1,1 +1,0 @@
-export{fx as LazyBlockEntry}from"../../../chunks/app-CvP2wfaf.js";

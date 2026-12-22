@@ -1,1 +1,0 @@
-export{uk as usePromotableBreadcrumb}from"../../../chunks/app-D6BFFWap.js";

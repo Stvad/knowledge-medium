@@ -1,1 +1,0 @@
-export{JD as PromotableBreadcrumbList}from"../../../chunks/app-CvP2wfaf.js";

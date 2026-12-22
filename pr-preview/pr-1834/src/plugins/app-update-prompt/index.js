@@ -1,1 +1,0 @@
-export{PI as appUpdatePromptExtension}from"../../../chunks/app-CvP2wfaf.js";

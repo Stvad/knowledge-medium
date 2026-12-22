@@ -1,1 +1,0 @@
-export{GO as createEncryptedWorkspace}from"../../../../chunks/app-CvP2wfaf.js";

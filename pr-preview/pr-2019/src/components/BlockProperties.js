@@ -1,1 +1,0 @@
-export{rK as BlockProperties}from"../../chunks/app-D6BFFWap.js";

@@ -1,1 +1,0 @@
-export{kn as HtmlFrame}from"../../../chunks/app-CvP2wfaf.js";

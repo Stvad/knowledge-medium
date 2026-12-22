@@ -1,1 +1,0 @@
-export{ZF as resolveStructuralEditPolicy,QF as structuralEditPolicyForBlock}from"../../chunks/app-CvP2wfaf.js";

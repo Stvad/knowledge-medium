@@ -1,1 +1,0 @@
-export{n1 as preferredSpanReplacement}from"../../../chunks/app-D6BFFWap.js";

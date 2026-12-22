@@ -1,1 +1,0 @@
-export{VD as MobileBottomNavButton}from"../../../chunks/app-CvP2wfaf.js";

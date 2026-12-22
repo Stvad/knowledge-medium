@@ -1,1 +1,0 @@
-export{KR as PropertyDisplayScope}from"../../../chunks/app-CvP2wfaf.js";

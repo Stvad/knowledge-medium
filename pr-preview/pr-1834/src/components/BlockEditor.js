@@ -1,1 +1,0 @@
-export{XB as BlockEditor}from"../../chunks/app-CvP2wfaf.js";

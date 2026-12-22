@@ -1,1 +1,0 @@
-export{Gx as referencesMarkdownExtension}from"../../../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{uC as richPasteDecisionContribution}from"../../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{sl as dataIntegrityPlugin}from"../../../chunks/app-CvP2wfaf.js";

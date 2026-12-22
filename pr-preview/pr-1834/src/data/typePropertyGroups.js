@@ -1,1 +1,0 @@
-export{VU as typePropertyGroups}from"../../chunks/app-CvP2wfaf.js";

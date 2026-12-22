@@ -1,1 +1,0 @@
-export{yM as dailyDateWikilinkDecorator}from"../../../chunks/app-CvP2wfaf.js";

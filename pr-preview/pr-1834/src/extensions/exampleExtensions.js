@@ -1,1 +1,0 @@
-export{YF as exampleExtensions,XF as insertExampleExtensionsUnder}from"../../chunks/app-CvP2wfaf.js";

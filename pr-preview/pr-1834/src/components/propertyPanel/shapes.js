@@ -1,1 +1,0 @@
-export{Zq as propertyShapeLabel}from"../../../chunks/app-CvP2wfaf.js";

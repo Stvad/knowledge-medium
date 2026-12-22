@@ -1,1 +1,0 @@
-export{pw as richPastePlugin}from"../../../chunks/app-D6BFFWap.js";

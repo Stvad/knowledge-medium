@@ -1,1 +1,0 @@
-export{irt as loadTypeIdsByBlock}from"../../chunks/app-D6BFFWap.js";

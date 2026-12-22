@@ -1,1 +1,0 @@
-export{$D as plainOutlinerPlugin}from"../../../chunks/app-CvP2wfaf.js";

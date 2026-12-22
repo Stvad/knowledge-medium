@@ -1,1 +1,0 @@
-export{qK as isIOS,JK as isMacPlatform}from"../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{qD as usePromotableBreadcrumb}from"../../../chunks/app-CvP2wfaf.js";

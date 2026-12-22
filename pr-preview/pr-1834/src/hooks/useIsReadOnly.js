@@ -1,1 +1,0 @@
-export{PS as useIsReadOnly}from"../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{yL as dynamicExtensionsExtension}from"../../chunks/app-CvP2wfaf.js";

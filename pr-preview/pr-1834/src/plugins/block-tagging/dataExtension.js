@@ -1,1 +1,0 @@
-export{bf as blockTaggingDataExtension}from"../../../chunks/app-CvP2wfaf.js";

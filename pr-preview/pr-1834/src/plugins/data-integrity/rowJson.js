@@ -1,1 +1,0 @@
-export{Ol as parsePropertiesJson}from"../../../chunks/app-CvP2wfaf.js";

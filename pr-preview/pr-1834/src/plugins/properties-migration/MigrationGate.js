@@ -1,1 +1,0 @@
-export{nc as MigrationGate}from"../../../chunks/app-CvP2wfaf.js";

@@ -1,1 +1,0 @@
-export{T0 as characterCounterDataExtension}from"../../../chunks/app-CvP2wfaf.js";
