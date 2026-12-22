@@ -1,1 +1,1 @@
-export{uat as mergeProperties}from"../../chunks/app-BZuuA3K0.js";
+export{uat as mergeProperties}from"../../chunks/app-BSedFyZ6.js";
