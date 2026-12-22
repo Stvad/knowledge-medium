@@ -339,8 +339,6 @@ export const ColumnToolbar = ({host, workspaceId, query, viewId, columnNames, hi
               await addColumnForChoice(repo, viewId, choice)
               setAdding(0)
             }}
-            // The glyph registers the property and opens it, to choose its type;
-            // the picker then submits it to onAdd.
             onConfigureNewSchema={async choice => {
               const {schema} = await adoptOrCreatePropertySchema(repo, choice)
               const fieldId = userSchemas.getSchemaBlockId(schema.name)

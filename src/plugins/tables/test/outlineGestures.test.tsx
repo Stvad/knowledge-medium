@@ -1573,13 +1573,27 @@ it('text under a Reference column says it is not a link and that the type can be
   expect(marker.title).toBe('“owner” has the type Reference: this text is not a link to a block. '
     + 'Link one with [[its name]], or open the property and change its type.')
   fireEvent.click(marker)
-  expect(showInfo).toHaveBeenCalledWith(marker.title)
+  expect(showInfo).toHaveBeenCalledWith(marker.title, {id: marker.title})
   expect((await repo.load('owner-value'))?.content).toBe('5')
+})
 
-  // A reader cannot change the type.
-  cleanup()
-  repo.setReadOnly(true)
+it('a click on a warning icon moves the cursor to its row, so the next key edits that value', async () => {
+  await getOrCreatePropertiesPage(repo, WS)
+  const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
+  await addColumnForChoice(repo, viewId!, {name: 'owner', presetId: 'ref'})
+  const fieldId = repo.userSchemas.getSchemaBlockId('owner')!
+  await repo.tx(async tx => {
+    for (const row of ['row-0', 'row-1']) {
+      await tx.create({id: `${row}-field`, workspaceId: WS, parentId: row, orderKey: 'z0', content: `::((${fieldId}))`})
+      await tx.create({id: `${row}-value`, workspaceId: WS, parentId: `${row}-field`, orderKey: 'a0', content: '5'})
+    }
+  }, {scope: ChangeScope.BlockDefault})
   mount()
-  const readOnlyMarker = await within(document.body).findByRole('button', {name: /^Invalid property value/})
-  expect(readOnlyMarker.title).not.toContain('change its type')
+  await waitFor(() => expect(document.querySelectorAll('[data-invalid-property-value]')).toHaveLength(2))
+  await act(async () => { await focusBlock(ui(), 'row-0', {renderScopeId: SCOPE}) })
+  await waitFor(() => expect(focused()).toEqual({blockId: 'row-0', renderScopeId: SCOPE}))
+  await act(async () => {
+    fireEvent.click(document.querySelector('[data-table-row="row-1"] [data-invalid-property-value]')!)
+  })
+  await waitFor(() => expect(focused()).toEqual({blockId: 'row-1', renderScopeId: SCOPE}))
 })

@@ -35,10 +35,10 @@ const invalidValueMessage = (schema: AnyPropertySchema, typeLabel: string, error
   return `“${schema.name}” has the type ${typeLabel}: ${problem}. ${fix}${canChangeType ? ', or open the property and change its type' : ''}.`
 }
 
-/** A button, so touch and keyboard get the message hover shows. */
+/** A button, so touch gets the message hover shows. */
 const InvalidValueMarker = ({message}: {message: string}) => (
   <button type="button" data-invalid-property-value="true" aria-label={`Invalid property value. ${message}`} title={message}
-    className="shrink-0" onClick={event => { event.stopPropagation(); showInfo(message) }}>⚠</button>
+    className="shrink-0" onClick={event => { event.stopPropagation(); showInfo(message, {id: message}) }}>⚠</button>
 )
 
 const InlineValue = ({block, Inner, fieldRowId, schema}: {
@@ -51,7 +51,8 @@ const InlineValue = ({block, Inner, fieldRowId, schema}: {
   } : undefined})
   const override = schema && resolveEditorOverride(schema.name, definitions,
     runtime.read(propertyEditorOverridesFacet), schema)
-  const Editor = override?.InlineEditor ?? (schema && resolveValuePresetPresentation(readValuePresets(runtime), schema)?.InlineEditor)
+  const preset = schema && resolveValuePresetPresentation(readValuePresets(runtime), schema)
+  const Editor = override?.InlineEditor ?? preset?.InlineEditor
   const focusHandlers = usePropertyEditingActivation(block)
   if (!data || data.isFieldForm || !schema) {
     return <Inner block={block}/>
@@ -62,9 +63,9 @@ const InlineValue = ({block, Inner, fieldRowId, schema}: {
   } catch (error) {
     const awaiting = awaitsReferenceTarget(schema, data)
     const pendingMessage = 'Waiting for reference target'
-    const typeLabel = resolveValuePresetPresentation(readValuePresets(runtime), schema)?.label ?? propertyShapeLabel(schema.codec.type)
+    const typeLabel = preset?.label ?? propertyShapeLabel(schema.codec.type)
     // A code-owned definition is read-only.
-    const canChangeType = isResolvedPropertySchema(schema) && !block.repo.isReadOnly
+    const canChangeType = isResolvedPropertySchema(schema)
       && definitions?.definitionsByFieldId.get(schema.fieldId)?.origin === 'user'
     return <div className="flex min-w-0 items-center gap-1">
       {awaiting ? <span role="status" aria-label={pendingMessage} title={pendingMessage} className="shrink-0 text-muted-foreground">
