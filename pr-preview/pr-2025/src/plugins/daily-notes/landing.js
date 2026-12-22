@@ -1,1 +1,1 @@
-export{sP as todayDailyNoteLanding}from"../../../chunks/app-Cf6trw5C.js";
+export{sP as todayDailyNoteLanding}from"../../../chunks/app-Cqv1O8I5.js";

@@ -1,1 +1,1 @@
-export{aI as CommandPaletteHeaderItem}from"../../../chunks/app-Cf6trw5C.js";
+export{aI as CommandPaletteHeaderItem}from"../../../chunks/app-Cqv1O8I5.js";

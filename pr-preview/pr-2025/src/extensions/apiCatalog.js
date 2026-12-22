@@ -1,1 +1,1 @@
-export{Dv as extensionApiCatalog,Ov as extensionApiRuntimeExports}from"../../chunks/app-Cf6trw5C.js";
+export{Dv as extensionApiCatalog,Ov as extensionApiRuntimeExports}from"../../chunks/app-Cqv1O8I5.js";
