@@ -1,1 +1,1 @@
-export{EU as blockEditSettled,DU as notifyBlockEditSettled}from"../../chunks/app-Bia8x_Gr.js";
+export{EU as blockEditSettled,DU as notifyBlockEditSettled}from"../../chunks/app-DbcDyAOw.js";

@@ -1,1 +1,1 @@
-export{eC as blockrefMarkdownExtension}from"../../../../../chunks/app-Bia8x_Gr.js";
+export{eC as blockrefMarkdownExtension}from"../../../../../chunks/app-DbcDyAOw.js";

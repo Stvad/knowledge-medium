@@ -1,1 +1,1 @@
-export{RB as ensureMetricsConsoleHook}from"../../chunks/app-Bia8x_Gr.js";
+export{RB as ensureMetricsConsoleHook}from"../../chunks/app-DbcDyAOw.js";

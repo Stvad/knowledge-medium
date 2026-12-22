@@ -1,1 +1,1 @@
-export{OK as typePropertyGroups}from"../../chunks/app-Bia8x_Gr.js";
+export{OK as typePropertyGroups}from"../../chunks/app-DbcDyAOw.js";

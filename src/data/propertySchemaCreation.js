@@ -1,1 +1,1 @@
-export{ZX as adoptOrCreatePropertySchema}from"../../chunks/app-Bia8x_Gr.js";
+export{ZX as adoptOrCreatePropertySchema}from"../../chunks/app-DbcDyAOw.js";

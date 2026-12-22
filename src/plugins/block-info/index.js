@@ -1,1 +1,1 @@
-export{Mx as blockInfoPlugin}from"../../../chunks/app-Bia8x_Gr.js";
+export{Mx as blockInfoPlugin}from"../../../chunks/app-DbcDyAOw.js";

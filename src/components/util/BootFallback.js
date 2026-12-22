@@ -1,1 +1,1 @@
-export{MZ as BootFallback}from"../../../chunks/app-Bia8x_Gr.js";
+export{MZ as BootFallback}from"../../../chunks/app-DbcDyAOw.js";

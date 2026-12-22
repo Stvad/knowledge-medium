@@ -1,1 +1,1 @@
-export{GF as CommandPaletteHeaderItem}from"../../../chunks/app-Bia8x_Gr.js";
+export{GF as CommandPaletteHeaderItem}from"../../../chunks/app-DbcDyAOw.js";

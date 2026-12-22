@@ -1,1 +1,1 @@
-export{QS as Wikilink}from"../../../../../chunks/app-Bia8x_Gr.js";
+export{QS as Wikilink}from"../../../../../chunks/app-DbcDyAOw.js";

@@ -1,1 +1,1 @@
-export{YM as Label}from"../../../chunks/app-Bia8x_Gr.js";
+export{YM as Label}from"../../../chunks/app-DbcDyAOw.js";
