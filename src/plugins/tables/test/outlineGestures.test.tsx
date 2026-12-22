@@ -31,6 +31,9 @@ import { BlockContextProvider } from '@/context/block'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { RepoContext } from '@/context/repo'
 import { BlockComponent } from '@/components/BlockComponent'
+import { BlockEmbed } from '@/components/references/BlockEmbed'
+import { blockLayoutFacet } from '@/extensions/blockInteraction'
+import { surfaceRenderScopeParts } from '@/utils/renderScope'
 import { __resetLazyMountCachesForTesting } from '@/components/util/LazyViewportMount'
 import { __resetLazyMountRegistryForTesting } from '@/components/util/lazyMountRegistry'
 import { kernelPropertyUiExtension } from '@/components/propertyEditors/typesPropertyUi'
@@ -55,7 +58,7 @@ import { openQueryValue } from '../query/queryValue'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { tablesPlugin } from '../index'
 import { CELL_CONTROL_SELECTOR } from '../controller'
-import { gridOfHost, tableNotesScopeId, tableRenderScopeId } from '../registry'
+import { TABLE_SURFACE, gridOfHost, tableNotesScopeId, tableRenderScopeId } from '../registry'
 import { queryProp } from '../schema'
 
 const USER: User = {id: 'test-user', name: 'Test user'}
@@ -1499,4 +1502,118 @@ it('Vim gg from query row notes focuses the owner row drawn in the grid', async 
     await invokeAction(runtime, {action: last, deps: noteDeps, trigger: new KeyboardEvent('keydown')})
   })
   await waitFor(() => expect(focused()).toEqual({blockId: 'row-0', renderScopeId: SCOPE}))
+})
+
+describe('a table inside its own rows', () => {
+  /** How many grids a block drawn in `renderScopeId` sits inside. */
+  const gridsAround = (renderScopeId: string | undefined): number => {
+    const parts = renderScopeId === undefined ? undefined : surfaceRenderScopeParts(renderScopeId)
+    return parts ? gridsAround(parts.parentRenderScopeId) + (parts.surface === TABLE_SURFACE ? 1 : 0) : 0
+  }
+  // Without the guard the render never ends, so a test would hang instead of
+  // failing. A throw this deep lands in a block's error boundary and stops it.
+  const stopEndlessRender = blockLayoutFacet.of(({blockContext}) => {
+    if (gridsAround(blockContext?.renderScopeId) > 4) throw new Error('A table draws itself without end')
+    return null
+  }, {source: 'test', precedence: 1000})
+
+  const OTHER = 'other-table'
+  const BOX = '0190a0c0-0000-7000-8000-0000000000b0'
+  const OTHER_BOX = '0190a0c0-0000-7000-8000-0000000000b1'
+  const YEAR = 365 * 24 * 3_600_000
+
+  /** The host in a box and, beside it, a second table in a box of its own. */
+  const setUp = async (queries: {host: string; other?: string}, more: AppExtension[] = []) => {
+    configureRuntime(stopEndlessRender, ...more)
+    await repo.tx(async tx => {
+      await tx.create({id: BOX, workspaceId: WS, parentId: null, orderKey: 'b0', content: 'Box'})
+      await tx.move(HOST, {parentId: BOX, orderKey: 'a0'})
+      await tx.create({id: 'beside', workspaceId: WS, parentId: BOX, orderKey: 'a1', content: 'Beside the table'})
+      await tx.create({id: OTHER_BOX, workspaceId: WS, parentId: null, orderKey: 'b1', content: 'Other box'})
+      await tx.create({id: OTHER, workspaceId: WS, parentId: OTHER_BOX, orderKey: 'a0', content: 'Other table'})
+    }, {scope: ChangeScope.BlockDefault})
+    await turnIntoTable(repo, OTHER)
+    // 1971 selects the host's box, 1973 the other one.
+    await db.db.execute('UPDATE blocks SET created_at = ? WHERE id = ?', [1.5 * YEAR, BOX])
+    await db.db.execute('UPDATE blocks SET created_at = ? WHERE id = ?', [3.5 * YEAR, OTHER_BOX])
+    await repo.block(HOST).set(queryProp, queries.host)
+    if (queries.other) await repo.block(OTHER).set(queryProp, queries.other)
+    await repo.awaitReprojections()
+    await repo.awaitProcessors()
+  }
+  const HOST_BOX_QUERY = 'created<1972-01-01'
+  const OTHER_BOX_QUERY = 'created>=1973-01-01 created<1975-01-01'
+
+  const drawnRow = (id: string) => waitFor(() => {
+    const row = document.querySelector<HTMLElement>(`[data-table-row="${id}"]`)
+    expect(row).not.toBeNull()
+    return row!
+  })
+  /** The one note, once drawn, with nothing drawn past it. */
+  const settledNote = async (grids: number) => {
+    const note = await waitFor(() => {
+      const notes = document.querySelectorAll<HTMLElement>('[data-table-inside-itself]')
+      expect(notes).toHaveLength(1)
+      return notes[0]!
+    })
+    expect(document.querySelectorAll('[data-table-grid]')).toHaveLength(grids)
+    expect(document.body.textContent).not.toContain('without end')
+    return note
+  }
+
+  it('draws a row that contains it, with the row’s other children and a note for itself', async () => {
+    await setUp({host: HOST_BOX_QUERY})
+    mount()
+    const row = await drawnRow(BOX)
+    const note = await settledNote(1)
+    expect(row).toContainElement(note)
+    expect(note.closest('[data-block-id]')).toHaveAttribute('data-block-id', HOST)
+    expect(within(row).getByText('Beside the table')).toBeInTheDocument()
+  }, 20_000)
+
+  it('stops where two tables select each other’s containers', async () => {
+    await setUp({host: OTHER_BOX_QUERY, other: HOST_BOX_QUERY})
+    mount()
+    const outer = await drawnRow(OTHER_BOX)
+    const inner = await drawnRow(BOX)
+    const note = await settledNote(2)
+    expect(outer).toContainElement(inner)
+    expect(inner).toContainElement(note)
+    expect(note.closest('[data-block-id]')).toHaveAttribute('data-block-id', HOST)
+  }, 20_000)
+
+  it('stops where a row embeds a block that contains it', async () => {
+    await setUp({host: OTHER_BOX_QUERY}, [referencesPlugin])
+    await repo.mutate.createChild({parentId: OTHER_BOX, content: `!((${BOX}))`, position: {kind: 'last'}})
+    await repo.awaitProcessors()
+    mount()
+    const row = await drawnRow(OTHER_BOX)
+    // The host's own grid and the unrelated table's.
+    const note = await settledNote(2)
+    expect(row).toContainElement(note)
+    expect(note.closest('.blockembed')).not.toBeNull()
+  }, 20_000)
+
+  it('draws in full where an embed outside its rows shows it', async () => {
+    await setUp({host: HOST_BOX_QUERY}, [referencesPlugin])
+    await repo.tx(tx => tx.move(HOST, {parentId: OTHER_BOX, orderKey: 'a1'}), {scope: ChangeScope.BlockDefault})
+    render(
+      <RepoContext value={repo}>
+        <AppRuntimeContextProvider value={runtime}>
+          <ActiveContextsProvider>
+            <Suspense fallback={null}>
+              <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId: PARENT_SCOPE, scopeRootId: BOX}}>
+                <PropertyDisplayScopeContext value={{childBacked: true, workspace: 'non-hidden', panel: 'inherit'}}>
+                  <BlockEmbed blockId={OTHER_BOX} sourceBlockId={BOX} occurrenceId="embed"/>
+                  <BlockEmbed blockId={HOST} sourceBlockId={BOX} occurrenceId="embed-host"/>
+                </PropertyDisplayScopeContext>
+              </BlockContextProvider>
+            </Suspense>
+          </ActiveContextsProvider>
+        </AppRuntimeContextProvider>
+      </RepoContext>,
+    )
+    await waitFor(() => expect(document.querySelectorAll(`[data-table-row="${BOX}"]`)).toHaveLength(2))
+    expect(document.querySelector('[data-table-inside-itself]')).toBeNull()
+  }, 20_000)
 })
