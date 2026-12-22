@@ -1,1 +1,1 @@
-export{ox as DATA_MODEL_GUIDE,sx as dataModelGuide}from"../../../chunks/app-3pAKIr7x.js";
+export{ox as DATA_MODEL_GUIDE,sx as dataModelGuide}from"../../../chunks/app-C56-O2FM.js";

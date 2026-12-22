@@ -1,1 +1,1 @@
-export{_W as BlockReadText}from"../../../chunks/app-3pAKIr7x.js";
+export{_W as BlockReadText}from"../../../chunks/app-C56-O2FM.js";

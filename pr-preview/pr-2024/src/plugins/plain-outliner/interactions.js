@@ -1,1 +1,1 @@
-export{yk as blockEditingContentRenderer}from"../../../chunks/app-3pAKIr7x.js";
+export{yk as blockEditingContentRenderer}from"../../../chunks/app-C56-O2FM.js";

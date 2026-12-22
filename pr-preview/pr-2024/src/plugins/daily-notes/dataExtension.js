@@ -1,1 +1,1 @@
-export{t2 as dailyNotesDataExtension}from"../../../chunks/app-3pAKIr7x.js";
+export{t2 as dailyNotesDataExtension}from"../../../chunks/app-C56-O2FM.js";

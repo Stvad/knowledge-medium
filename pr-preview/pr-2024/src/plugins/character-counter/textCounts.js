@@ -1,1 +1,1 @@
-export{nr as countCharacters,rr as countWords}from"../../../chunks/app-3pAKIr7x.js";
+export{nr as countCharacters,rr as countWords}from"../../../chunks/app-C56-O2FM.js";

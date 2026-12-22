@@ -1,1 +1,1 @@
-export{DR as ClientLocalSettings,OR as clientLocalSettings}from"../../chunks/app-3pAKIr7x.js";
+export{DR as ClientLocalSettings,OR as clientLocalSettings}from"../../chunks/app-C56-O2FM.js";
