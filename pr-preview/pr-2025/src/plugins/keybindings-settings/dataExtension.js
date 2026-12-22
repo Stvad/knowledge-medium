@@ -1,1 +1,0 @@
-export{Fr as keybindingsSettingsDataExtension}from"../../../chunks/app-DBmC6O-w.js";

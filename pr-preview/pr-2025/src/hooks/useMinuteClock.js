@@ -1,1 +1,0 @@
-export{fA as useMinuteClock}from"../../chunks/app-DBmC6O-w.js";

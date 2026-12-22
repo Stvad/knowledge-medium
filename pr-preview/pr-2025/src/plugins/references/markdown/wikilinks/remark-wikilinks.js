@@ -1,1 +1,0 @@
-export{bx as remarkWikilinks}from"../../../../../chunks/app-DBmC6O-w.js";

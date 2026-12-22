@@ -1,1 +1,0 @@
-export{UU as useShortcutSurfaceActivations}from"../../chunks/app-DBmC6O-w.js";

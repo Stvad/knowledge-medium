@@ -1,1 +1,0 @@
-export{drt as kernelDataExtension}from"../../chunks/app-DBmC6O-w.js";

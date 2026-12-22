@@ -1,1 +1,0 @@
-export{JK as typePropertyGroups}from"../../chunks/app-DBmC6O-w.js";

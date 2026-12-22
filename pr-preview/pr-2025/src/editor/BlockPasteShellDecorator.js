@@ -1,1 +1,0 @@
-export{xL as BlockPasteShellDecorator,SL as blockPasteShellDecorator}from"../../chunks/app-DBmC6O-w.js";

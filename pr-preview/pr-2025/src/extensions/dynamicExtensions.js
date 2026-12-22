@@ -1,1 +1,0 @@
-export{JR as dynamicExtensionsExtension,YR as isExtensionContribution}from"../../chunks/app-DBmC6O-w.js";

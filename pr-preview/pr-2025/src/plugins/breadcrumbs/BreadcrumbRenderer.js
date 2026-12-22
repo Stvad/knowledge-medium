@@ -1,1 +1,0 @@
-export{ID as BreadcrumbRenderer}from"../../../chunks/app-DBmC6O-w.js";

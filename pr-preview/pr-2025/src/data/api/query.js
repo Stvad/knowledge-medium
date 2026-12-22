@@ -1,1 +1,0 @@
-export{Syt as defineQuery}from"../../../chunks/app-DBmC6O-w.js";

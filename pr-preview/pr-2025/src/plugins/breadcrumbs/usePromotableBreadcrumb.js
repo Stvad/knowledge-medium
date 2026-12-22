@@ -1,1 +1,0 @@
-export{PD as usePromotableBreadcrumb}from"../../../chunks/app-DBmC6O-w.js";

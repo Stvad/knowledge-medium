@@ -1,1 +1,0 @@
-export{f6 as contributorsDataExtension}from"../../../chunks/app-DBmC6O-w.js";

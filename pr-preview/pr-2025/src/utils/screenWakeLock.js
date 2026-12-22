@@ -1,1 +1,0 @@
-export{d as holdScreenWakeLock}from"../../chunks/app-DBmC6O-w.js";

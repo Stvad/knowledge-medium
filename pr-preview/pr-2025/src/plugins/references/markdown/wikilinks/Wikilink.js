@@ -1,1 +1,0 @@
-export{yx as Wikilink}from"../../../../../chunks/app-DBmC6O-w.js";

@@ -1,1 +1,0 @@
-export{Rat as mergeProperties}from"../../chunks/app-DBmC6O-w.js";

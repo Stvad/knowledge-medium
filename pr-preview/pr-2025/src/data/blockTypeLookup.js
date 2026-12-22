@@ -1,1 +1,0 @@
-export{Prt as loadTypeIdsByBlock}from"../../chunks/app-DBmC6O-w.js";

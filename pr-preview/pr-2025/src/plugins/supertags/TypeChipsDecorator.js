@@ -1,1 +1,0 @@
-export{an as typeChipsDecoratorContribution}from"../../../chunks/app-DBmC6O-w.js";

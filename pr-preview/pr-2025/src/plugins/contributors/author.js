@@ -1,1 +1,0 @@
-export{L_ as authorIdOf}from"../../../chunks/app-DBmC6O-w.js";

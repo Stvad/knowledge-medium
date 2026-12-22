@@ -1,1 +1,0 @@
-export{Uc as MigrationGate}from"../../../chunks/app-DBmC6O-w.js";

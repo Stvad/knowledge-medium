@@ -1,1 +1,0 @@
-export{OM as CompactReferenceLink}from"../../../chunks/app-DBmC6O-w.js";

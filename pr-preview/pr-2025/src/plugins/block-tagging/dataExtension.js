@@ -1,1 +1,0 @@
-export{ap as blockTaggingDataExtension}from"../../../chunks/app-DBmC6O-w.js";

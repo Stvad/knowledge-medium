@@ -1,1 +1,0 @@
-export{WR as resolveAppRuntime,GR as resolveAppRuntimeSync}from"../../chunks/app-DBmC6O-w.js";

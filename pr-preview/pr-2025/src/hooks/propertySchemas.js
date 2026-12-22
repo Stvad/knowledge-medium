@@ -1,1 +1,0 @@
-export{rZ as usePropertySchemas}from"../../chunks/app-DBmC6O-w.js";

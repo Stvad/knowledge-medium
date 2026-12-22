@@ -1,1 +1,0 @@
-export{gb as inlineBacklinkCountsExtension}from"../../../../chunks/app-DBmC6O-w.js";

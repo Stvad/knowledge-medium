@@ -1,1 +1,0 @@
-export{gx as referencesMarkdownExtension}from"../../../../chunks/app-DBmC6O-w.js";

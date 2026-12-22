@@ -1,1 +1,0 @@
-export{WL as approveExtensionHere}from"../../chunks/app-DBmC6O-w.js";

@@ -1,1 +1,0 @@
-export{K1 as htmlDocumentDataExtension}from"../../../chunks/app-DBmC6O-w.js";
