@@ -1,1 +1,1 @@
-export{lk as PromotableBreadcrumbList}from"../../../chunks/app-u8MjWoTd.js";
+export{uk as PromotableBreadcrumbList}from"../../../chunks/app-DDs2QsWl.js";

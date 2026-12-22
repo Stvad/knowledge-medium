@@ -1,1 +1,1 @@
-export{PC as findSlot,FC as projectDrop}from"../../../chunks/app-u8MjWoTd.js";
+export{FC as findSlot,IC as projectDrop}from"../../../chunks/app-DDs2QsWl.js";

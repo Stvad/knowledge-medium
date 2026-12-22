@@ -1,1 +1,1 @@
-export{GV as ConfirmBulkDeleteDialog}from"../../chunks/app-u8MjWoTd.js";
+export{JV as ConfirmBulkDeleteDialog}from"../../chunks/app-DDs2QsWl.js";

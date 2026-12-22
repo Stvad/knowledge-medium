@@ -1,1 +1,1 @@
-export{Irt as assertAliasClaimable,Lrt as claimedAliases}from"../../chunks/app-u8MjWoTd.js";
+export{Frt as assertAliasClaimable,Irt as claimedAliases}from"../../chunks/app-DDs2QsWl.js";
