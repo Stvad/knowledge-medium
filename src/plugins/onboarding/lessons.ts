@@ -116,7 +116,7 @@ export const STEPS = {
     touch: 'The arrow at the top right of the page goes back.',
   },
   embed: {
-    text: 'Now bring in a whole book, notes and all. Start a new line below, type `!((`, which is the same with an exclamation mark in front, then a few letters of a book, and pick it. This is an **embed**, and it isn\'t a copy: change a word in it and the book changes everywhere.',
+    text: 'Now bring in a whole book, notes and all. Start a new line below, type `!((`, which is the same with an exclamation mark in front, and pick the book you wrote a note under in lesson 1. Unfold it: the note is here too. This is an **embed**, and it isn\'t a copy: change a word in it and the book changes everywhere.',
     keys: [vimEdit, editing('New line', 'split_block_cm')],
     check: {watches: 'thisWeek', met: rows => written(rows).some(row => EMBED.test(row.content))},
   },
@@ -165,14 +165,14 @@ export const STEPS = {
     check: onList(rows => rows.some(row => row.properties[viewSortColumnProp.name] != null)),
   },
   query: {
-    text: 'Turn “Every book I mention” into a table from its bullet\'s menu, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and the books you tagged appear.',
+    text: 'Right below this step is a line that says “Every book I mention”. Turn that line into a table from its own bullet, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and the books you tagged appear.',
     check: {
       watches: 'everyBook',
       met: rows => rows.some(row => row.depth === 0 && /#\w/.test(String(row.properties[queryProp.name] ?? ''))),
     },
   },
   capture: {
-    text: 'Now open today\'s daily note, the page the app starts on. Add a line, “Started Dune”, and tag it `#book` from the menu. Come back: Dune is already in the table below. Tick this box when you see it.',
+    text: 'Now open today\'s daily note, the page the app starts on. Add a line, “Started Dune”, and tag it `#book` from the menu. Come back: Dune is already in the table above. Tick this box when you see it.',
     keys: [anywhere('Today', OPEN_TODAY_ACTION_ID), anywhere('Back', 'navigate_back')],
     touch: 'The calendar button (at the bottom on a phone) opens today. The arrow at the top right goes back.',
   },
@@ -222,7 +222,7 @@ export const STEPS = {
     text: 'A block can hold a small program, like this timer. Because code in a note could do harm, the app warns you and asks before running any. This timer only counts down, so it is safe to say yes: click **Run scripts**, confirm, and start it. Then tick this box.',
   },
   extension: {
-    text: 'Open the command palette and run **Manage extensions**. This is every part of the app, each with its own switch. Find **Emoji reactions**, a small example that came with this workspace, and switch it on. It asks first, because an extension can read your notes; this one is safe. Then hold `Alt` (`Option` on a Mac), click any line, and tick this box.',
+    text: 'Open the command palette and run **Manage extensions**. This is every part of the app, each with its own switch. Scroll to the very end for **Emoji reactions**, a small example that came with this workspace, and switch it on. It asks first, because an extension can read your notes; this one is safe. Then hold `Alt` (`Option` on a Mac), click any line, and tick this box.',
     keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
     touch: 'The command palette is the ⌘ button (at the bottom right on a phone). Reacting needs a mouse, so on a phone just look around.',
   },
@@ -281,7 +281,7 @@ export const PATHS: readonly TutorialLesson[] = [
   {
     title: 'Keep track of things: books, recipes, people (tables)',
     idea: 'A table is another way to look at blocks you already have, so your list from the lessons becomes one too. A table can also ask a question, and collect its rows from wherever you wrote them.',
-    body: ['table', 'rateInTable', 'sort', {practice: 'readingList'}, 'query', 'capture', {practice: 'everyBook'}],
+    body: ['table', 'rateInTable', 'sort', {practice: 'readingList'}, 'query', {practice: 'everyBook'}, 'capture'],
   },
   {
     title: 'Read and study (highlights, video notes, flashcards)',
