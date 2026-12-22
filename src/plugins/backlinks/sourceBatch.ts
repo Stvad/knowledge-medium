@@ -38,9 +38,9 @@ import {
 type Projection = 'ids' | 'count'
 type Answer<P extends Projection> = P extends 'ids' ? readonly string[] : number
 
-/** The `eligible_edges` predicate is a COPY of the typed-query compiler's
+/** The `target_edges` predicate is a COPY of the typed-query compiler's
  *  `referencedBy` branch plus `backlinks.forBlock`'s self filter, ordered as
- *  `created-desc` orders, with the edge predicate added. Built from the
+ *  `created-desc` orders; `candidates` adds the edge predicate. Built from the
  *  compiler's own per-target SQL instead (one `UNION ALL` arm per target), a
  *  wave measured several times slower than this `IN` list. `query.test.ts`
  *  pins the filtered list, which starts from the compiler, to the same ids in
@@ -68,19 +68,21 @@ const backlinkSourcesSql = (
   // An edge `hidden` can hide: a bare value of its target. Whether it is hidden
   // depends on its parent's row, which `resolveSources` depends on.
   const valueShaped = `e.source_field = '' AND (${bareId} OR ${bareAlias})`
-  // `eligible_edges` stays inlined so the owner lookup can seek the
+  // `target_edges` stays inlined so the owner lookup can seek the
   // `block_references` primary key by (source, target); materialized, it scans
   // every edge of the target per candidate. That seek also needs
   // `block_references` statistics: without them, while `blocks` has some, the
   // planner takes the target index there too, until the analyze pass runs.
   // `candidates` is the one pass over a target's edges that both arms read.
   //
-  // `hidden`: a canonical value reference repeats its owner's same-field edge.
+  // `hidden`: a canonical value reference repeats its owner's same-field edge,
+  // and goes with it when that edge is excluded, so the owner lookup must read
+  // the edges before the edge predicate.
   // Other content and edges keep their own source, including notes below value
   // blocks. An unresolved definition cannot establish that identity, so its
   // values stay visible. Day fields also store whole wikilinks as their
   // canonical reference spelling.
-  const ctes = `eligible_edges AS NOT MATERIALIZED (
+  const ctes = `target_edges AS NOT MATERIALIZED (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
       JOIN blocks b ON b.id = br.source_id
@@ -88,7 +90,6 @@ const backlinkSourcesSql = (
        AND br.target_id IN (${Array.from({length: targetCount}, () => '?').join(', ')})
        AND b.deleted = 0
        AND b.id != br.target_id
-       AND (${edges.sql})
   ), candidates AS MATERIALIZED (
     SELECT e.target_id, e.id, e.parent_id, ${valueShaped} AS value_shaped,
       CASE WHEN ${valueShaped} THEN EXISTS (
@@ -96,7 +97,7 @@ const backlinkSourcesSql = (
        JOIN blocks definition ON definition.id = field.reference_target_id
        JOIN block_types definition_type ON definition_type.block_id = definition.id
          AND definition_type.type = '${PROPERTY_SCHEMA_TYPE}'
-       JOIN eligible_edges owner_edge ON owner_edge.id = field.parent_id
+       JOIN target_edges owner_edge ON owner_edge.id = field.parent_id
          AND owner_edge.target_id = e.target_id
          AND owner_edge.source_field = json_extract(definition.properties_json, '$."${propertyNameProp.name}"')
         WHERE (${bareId} OR ${dayField})
@@ -105,7 +106,8 @@ const backlinkSourcesSql = (
           AND field.workspace_id = definition.workspace_id
           AND definition.deleted = 0
       ) ELSE 0 END AS hidden
-      FROM eligible_edges e
+      FROM target_edges e
+     WHERE (${edges.sql})
   ), pairs(target_id, id) AS (
     SELECT DISTINCT target_id, id FROM candidates WHERE NOT hidden
   )`

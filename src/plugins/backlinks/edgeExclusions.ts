@@ -22,7 +22,8 @@ import type { Repo } from '@/data/repo'
 import { defineFacet } from '@/facets/facet.js'
 
 export type BacklinkEdgeExclusion =
-  /** Every edge this property projects (`source_field = field`). */
+  /** Every edge this property projects (`source_field = field`), and the value
+   *  rows that repeat one where properties are stored as child blocks. */
   | { kind: 'field'; field: string }
   /** Content edges (`source_field = ''`) from sources of this type, whose
    *  content is a copy of other text rather than their own words. */
@@ -46,7 +47,7 @@ export const backlinkEdgeExclusionsFacet = defineFacet<BacklinkEdgeExclusion, re
 export type BacklinkEdges = 'mentions' | { field: string }
 
 export interface EdgePredicate {
-  /** A predicate over `br`, a `block_references` row. */
+  /** A predicate over `e`, a row of the batch's `target_edges`. */
   sql: string
   params: readonly string[]
 }
@@ -61,14 +62,14 @@ export const contentCopyTypes = (repo: Pick<Repo, 'facetRuntime'>): string[] =>
   [...new Set(exclusionsOf(repo).flatMap(e => e.kind === 'content-from-type' ? [e.type] : []))].sort()
 
 export const edgePredicate = (repo: Repo, edges: BacklinkEdges): EdgePredicate => {
-  if (edges !== 'mentions') return {sql: 'br.source_field = ?', params: [edges.field]}
+  if (edges !== 'mentions') return {sql: 'e.source_field = ?', params: [edges.field]}
   const fields = [...new Set(exclusionsOf(repo).flatMap(e => e.kind === 'field' ? [e.field] : []))].sort()
   const types = contentCopyTypes(repo)
   const clauses: {sql: string; params: readonly string[]}[] = []
-  if (fields.length > 0) clauses.push({sql: `br.source_field NOT IN (${buildInClause(fields.length)})`, params: fields})
+  if (fields.length > 0) clauses.push({sql: `e.source_field NOT IN (${buildInClause(fields.length)})`, params: fields})
   if (types.length > 0) {
-    clauses.push({sql: `NOT (br.source_field = '' AND EXISTS (
-      SELECT 1 FROM block_types bt WHERE bt.block_id = br.source_id AND bt.type IN (${buildInClause(types.length)})))`, params: types})
+    clauses.push({sql: `NOT (e.source_field = '' AND EXISTS (
+      SELECT 1 FROM block_types bt WHERE bt.block_id = e.id AND bt.type IN (${buildInClause(types.length)})))`, params: types})
   }
   return clauses.length === 0
     ? {sql: '1', params: []}

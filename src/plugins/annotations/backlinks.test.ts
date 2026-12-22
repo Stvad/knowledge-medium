@@ -2,6 +2,7 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 import {ChangeScope} from '@/data/api'
 import {PAGE_TYPE} from '@/data/blockTypes'
+import {materializePropertySeeds} from '@/data/definitionSeeds'
 import {aliasesProp, typesProp} from '@/data/properties'
 import type {Repo} from '@/data/repo'
 import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
@@ -17,6 +18,7 @@ import {buildTaggedCandidatesQuery, selectNewCards} from '@/plugins/srs-review/d
 import {captureAnchor} from './anchor'
 import {annotationsDataExtension} from './dataExtension'
 import {THREAD_IDS_FOR_BLOCK_QUERY} from './queries'
+import {annotationPropertySeeds} from './schema'
 import {createThread} from './threads'
 
 const WS = 'ws'
@@ -40,14 +42,25 @@ interface Graph {
 }
 
 let graph: Graph
-beforeEach(async () => {
+/** How the workspace stores properties: in each block's cell, or as child blocks. */
+type PropertyStorage = 'cell' | 'children'
+const setUp = async (storage: PropertyStorage) => {
   await resetTestDb(db.db)
+  if (storage === 'children') {
+    await db.db.execute(
+      `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time,
+         encryption_mode, wk_canary, properties_migration)
+       VALUES (?, 'test ws', 'alex', 1, 1, 'none', NULL, 'children')`, [WS])
+  }
   repo = createTestRepo({
     db: db.db,
     user: {id: 'alex', name: 'Alex'},
     extensions: [referencesDataExtension, backlinksDataExtension, groupedBacklinksDataExtension, annotationsDataExtension],
   }).repo
   repo.setActiveWorkspaceId(WS)
+  // Opening a workspace does this; a value row is recognised through its
+  // property's definition block.
+  if (storage === 'children') await materializePropertySeeds(repo, WS, annotationPropertySeeds)
   await repo.tx(async tx => {
     await tx.create({id: CLAUDE, workspaceId: WS, parentId: null, orderKey: 'a0', content: 'claude',
       properties: {[typesProp.name]: [PAGE_TYPE], [aliasesProp.name]: ['claude']}})
@@ -67,7 +80,7 @@ beforeEach(async () => {
   })
   await repo.awaitProcessors()
   graph = {mention: 'mention', highlight, comment: commentId!}
-})
+}
 
 const exclude = {exclude: [{scope: 'self' as const, id: 'no-such-block'}]}
 
@@ -89,55 +102,59 @@ const expectSources = async (route: string, id: string, expected: string[]) => {
   else expect([...answer].sort()).toEqual([...expected].sort())
 }
 
-describe.each(Object.keys(ROUTES))('backlinks route: %s', route => {
-  it('does not count a thread as a backlink of its target', async () => {
-    // Both threads hold an annotation:target edge to B; only the mention counts.
-    await expectSources(route, B, [graph.mention])
+describe.each<PropertyStorage>(['cell', 'children'])('properties stored in %s', storage => {
+  beforeEach(() => setUp(storage))
+
+  describe.each(Object.keys(ROUTES))('backlinks route: %s', route => {
+    it('does not count a thread as a backlink of its target', async () => {
+      // Both threads hold an annotation:target edge to B; only the mention counts.
+      await expectSources(route, B, [graph.mention])
+    })
+
+    it('does not count a quoted page as mentioned by the thread, but counts a comment that mentions it', async () => {
+      await expectSources(route, CLAUDE, [B, graph.comment])
+    })
   })
 
-  it('does not count a quoted page as mentioned by the thread, but counts a comment that mentions it', async () => {
-    await expectSources(route, CLAUDE, [B, graph.comment])
-  })
-})
-
-describe('raw sources', () => {
-  it('still returns every edge, the excluded ones included', async () => {
-    const raw = await repo.query[BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: CLAUDE, rawSources: true}).load()
-    expect(raw).toContain(graph.highlight)
-  })
-})
-
-describe('annotations.threadIdsForBlock', () => {
-  it('answers the threads anchored to a block from the target edge alone', async () => {
-    const threads = await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B}).load()
-    const commentThread = (await repo.load(graph.comment))!.parentId!
-    expect([...threads].sort()).toEqual([graph.highlight, commentThread].sort())
-    expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: CLAUDE}).load()).toEqual([])
-    expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'mention'}).load()).toEqual([])
+  describe('raw sources', () => {
+    it('still returns every edge, the excluded ones included', async () => {
+      const raw = await repo.query[BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: CLAUDE, rawSources: true}).load()
+      expect(raw).toContain(graph.highlight)
+    })
   })
 
-  it('re-resolves a mounted handle when a thread is added', async () => {
-    const handle = repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B})
-    const unsubscribe = handle.subscribe(() => {})
-    expect(await handle.load()).toHaveLength(2)
-    await createThread(repo, {targetId: B, anchor: null, comment: 'third'})
-    await vi.waitFor(() => expect(handle.peek()).toHaveLength(3))
-    unsubscribe()
+  describe('annotations.threadIdsForBlock', () => {
+    it('answers the threads anchored to a block from the target edge alone', async () => {
+      const threads = await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B}).load()
+      const commentThread = (await repo.load(graph.comment))!.parentId!
+      expect([...threads].sort()).toEqual([graph.highlight, commentThread].sort())
+      expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: CLAUDE}).load()).toEqual([])
+      expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'mention'}).load()).toEqual([])
+    })
+
+    it('re-resolves a mounted handle when a thread is added', async () => {
+      const handle = repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B})
+      const unsubscribe = handle.subscribe(() => {})
+      expect(await handle.load()).toHaveLength(2)
+      await createThread(repo, {targetId: B, anchor: null, comment: 'third'})
+      await vi.waitFor(() => expect(handle.peek()).toHaveLength(3))
+      unsubscribe()
+    })
+
+    it('drops a deleted thread', async () => {
+      await repo.tx(tx => tx.delete(graph.highlight), opts)
+      const commentThread = (await repo.load(graph.comment))!.parentId!
+      expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B}).load()).toEqual([commentThread])
+    })
   })
 
-  it('drops a deleted thread', async () => {
-    await repo.tx(tx => tx.delete(graph.highlight), opts)
-    const commentThread = (await repo.load(graph.comment))!.parentId!
-    expect(await repo.query[THREAD_IDS_FOR_BLOCK_QUERY]({workspaceId: WS, id: B}).load()).toEqual([commentThread])
-  })
-})
-
-describe('other readers of content references', () => {
-  it('do not enrol a highlight quoting a deck tag as a new review card', async () => {
-    // B's text tags it for the `claude` deck, and so does the comment's; the
-    // highlight only quotes B's tag.
-    const candidates = await repo.query['core.typedBlocks'](buildTaggedCandidatesQuery({workspaceId: WS, tagBlockId: CLAUDE})).load()
-    expect(candidates.map(c => c.id)).toContain(graph.highlight)
-    expect(selectNewCards(candidates, contentCopyTypes(repo)).map(c => c.id).sort()).toEqual([B, graph.comment].sort())
+  describe('other readers of content references', () => {
+    it('do not enrol a highlight quoting a deck tag as a new review card', async () => {
+      // B's text tags it for the `claude` deck, and so does the comment's; the
+      // highlight only quotes B's tag.
+      const candidates = await repo.query['core.typedBlocks'](buildTaggedCandidatesQuery({workspaceId: WS, tagBlockId: CLAUDE})).load()
+      expect(candidates.map(c => c.id)).toContain(graph.highlight)
+      expect(selectNewCards(candidates, contentCopyTypes(repo)).map(c => c.id).sort()).toEqual([B, graph.comment].sort())
+    })
   })
 })
