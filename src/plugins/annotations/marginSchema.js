@@ -1,1 +1,1 @@
-export{m3 as annotationMarginOpenProp,h3 as annotationMarginShareProp}from"../../../chunks/app-CkqB8ftQ.js";
+export{m3 as annotationMarginOpenProp,h3 as annotationMarginShareProp}from"../../../chunks/app-DF7pLDQn.js";

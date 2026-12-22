@@ -1,1 +1,1 @@
-export{JL as appUpdatePromptExtension}from"../../../chunks/app-CkqB8ftQ.js";
+export{JL as appUpdatePromptExtension}from"../../../chunks/app-DF7pLDQn.js";

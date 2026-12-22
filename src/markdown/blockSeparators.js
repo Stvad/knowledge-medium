@@ -1,1 +1,1 @@
-export{UG as drawsAsBlockBox,WG as rehypeTrimBlockSeparators,GG as resizeSerializerBreaks}from"../../chunks/app-CkqB8ftQ.js";
+export{UG as drawsAsBlockBox,WG as rehypeTrimBlockSeparators,GG as resizeSerializerBreaks}from"../../chunks/app-DF7pLDQn.js";

@@ -1,1 +1,1 @@
-export{bn as AnnotatedFrame,xn as gesturesPlacement}from"../../../chunks/app-CkqB8ftQ.js";
+export{bn as AnnotatedFrame,xn as gesturesPlacement}from"../../../chunks/app-DF7pLDQn.js";
