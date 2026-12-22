@@ -1,0 +1,1 @@
+export{IS as geoPlugin}from"../../../chunks/app-3pAKIr7x.js";

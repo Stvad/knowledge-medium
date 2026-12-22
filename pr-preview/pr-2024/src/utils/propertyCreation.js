@@ -1,0 +1,1 @@
+export{Bc as canConvertEmptyChildBlockToProperty}from"../../chunks/app-3pAKIr7x.js";

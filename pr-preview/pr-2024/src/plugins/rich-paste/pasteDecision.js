@@ -1,0 +1,1 @@
+export{mw as richPasteDecisionContribution}from"../../../chunks/app-3pAKIr7x.js";

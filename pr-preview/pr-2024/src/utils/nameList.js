@@ -1,0 +1,1 @@
+export{dit as NAMES_IN_A_SENTENCE,fit as describeNames,pit as firstFew}from"../../chunks/app-3pAKIr7x.js";

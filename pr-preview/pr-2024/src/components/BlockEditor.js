@@ -1,0 +1,1 @@
+export{TU as BlockEditor}from"../../chunks/app-3pAKIr7x.js";

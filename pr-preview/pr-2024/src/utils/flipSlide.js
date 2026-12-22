@@ -1,0 +1,1 @@
+export{GB as withRowSlide}from"../../chunks/app-3pAKIr7x.js";

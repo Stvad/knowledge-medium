@@ -1,0 +1,1 @@
+export{gy as authorIdOf}from"../../../chunks/app-3pAKIr7x.js";

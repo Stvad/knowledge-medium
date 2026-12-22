@@ -1,0 +1,1 @@
+export{BI as BlockEmbed}from"../../../chunks/app-3pAKIr7x.js";

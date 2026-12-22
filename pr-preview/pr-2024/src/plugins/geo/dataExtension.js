@@ -1,0 +1,1 @@
+export{K1 as geoDataExtension}from"../../../chunks/app-3pAKIr7x.js";

@@ -1,0 +1,1 @@
+export{CV as PropertyDisplayScope}from"../../../chunks/app-3pAKIr7x.js";

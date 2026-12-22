@@ -1,0 +1,1 @@
+export{d as holdScreenWakeLock}from"../../chunks/app-3pAKIr7x.js";

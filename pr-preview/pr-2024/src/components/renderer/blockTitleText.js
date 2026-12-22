@@ -1,0 +1,1 @@
+export{$W as BLOCK_TITLE_TEXT_CLASS,eG as useBlockTitleTextClass}from"../../../chunks/app-3pAKIr7x.js";

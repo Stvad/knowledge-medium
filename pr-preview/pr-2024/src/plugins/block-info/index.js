@@ -1,0 +1,1 @@
+export{Mx as blockInfoPlugin}from"../../../chunks/app-3pAKIr7x.js";
