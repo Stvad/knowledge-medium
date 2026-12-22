@@ -20,6 +20,7 @@ import {
 import { loadRecentBlockIds } from '@/plugins/quick-find/recents.js'
 import { canRenderAsWikilink, faithfulWikilinkReplacement } from './referenceParser.ts'
 import type { TypeContribution } from '@/data/api'
+import type { Repo } from '@/data/repo.js'
 
 const referenceAutocompleteTheme = EditorView.theme({
   '.cm-tooltip.cm-tooltip-autocomplete.tm-reference-autocomplete': {
@@ -144,20 +145,32 @@ export const aliasCompletions = (
       detail: completionTypeHint(match.typeIds, typeRegistry),
     }))
 
-/** The row for a name no candidate has. It only writes `[[name]]`; the
- *  references processor then creates the page, as for a link typed by hand.
+type WikilinkCandidate = BacklinkCompletionCandidate & {iso?: string}
+
+/** Adds the typed name to `candidates` when none of them has it: its page
+ *  first if there is one, else a row to create it. That row only writes
+ *  `[[name]]`; the references processor then creates the page, as for a link
+ *  typed by hand. It goes last, so Enter still takes the best match.
  *
  *  `faithfulWikilinkReplacement`, not `canRenderAsWikilink`: the row promises
  *  this exact name, and that check passes names the link would change. */
-const createPageRow = (
-  name: string,
-  candidates: readonly {label: string; iso?: string}[],
-): BacklinkCompletionCandidate[] => {
+const withTypedName = async (
+  {repo, workspaceId, name, candidates}: {
+    repo: Repo
+    workspaceId: string
+    name: string
+    candidates: WikilinkCandidate[]
+  },
+): Promise<WikilinkCandidate[]> => {
   const wanted = name.toLowerCase()
-  const taken = candidates.some(({label, iso}) => label.toLowerCase() === wanted || iso === name)
-  return taken || !faithfulWikilinkReplacement(name)
-    ? []
-    : [{label: `Create page “${name}”`, apply: name, type: 'keyword'}]
+  if (!faithfulWikilinkReplacement(name)) return candidates
+  if (candidates.some(({label, iso}) => label.toLowerCase() === wanted || iso === name)) return candidates
+  // Absent from the search is not absent from the workspace: the search
+  // misses a name with a capital non-ASCII letter (#1598).
+  const page = await repo.query.aliasLookup({workspaceId, alias: name}).load()
+  return page
+    ? [...aliasCompletions([{label: name, typeIds: readTypeIds(page)}], repo.types), ...candidates]
+    : [...candidates, {label: `Create page “${name}”`, apply: name, type: 'keyword'}]
 }
 
 export const buildWikilinkSource = ({repo, block}: CodeMirrorExtensionContext): CompletionSource =>
@@ -218,9 +231,9 @@ export const buildWikilinkSource = ({repo, block}: CodeMirrorExtensionContext): 
         ...dateCompletions,
         ...aliases.filter(alias => !dateLabels.has(alias.label)),
       ]
-      // Last, so Enter still takes the best match. It has to come with the
-      // matches: shown while they load, it would be what a fast Enter picks.
-      return completesLink ? [...candidates, ...createPageRow(filter.trim(), candidates)] : candidates
+      return completesLink
+        ? withTypedName({repo, workspaceId, name: filter.trim(), candidates})
+        : candidates
     },
   })
 

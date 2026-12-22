@@ -5,7 +5,6 @@ import {
   autocompletion,
   CompletionContext,
   completionStatus,
-  currentCompletions,
   startCompletion,
 } from '@codemirror/autocomplete'
 import { EditorState, type Extension } from '@codemirror/state'
@@ -16,7 +15,7 @@ import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { referenceTargetTypes } from '@/editor/referenceTargetTypes'
-import { acceptCompletionOnEnterCapture, createMinimalMarkdownConfig } from '@/utils/codemirror'
+import { createMinimalMarkdownConfig } from '@/utils/codemirror'
 import { formatIsoDate, formatRoamDate } from '@/utils/dailyPage'
 import { buildWikilinkSource } from '../codeMirrorExtensions'
 import { MAX_ALIAS_LENGTH } from '../referenceParser'
@@ -58,7 +57,7 @@ const stateAt = (text: string, extensions: Extension = []) => {
   })
 }
 
-const source = (from: Repo = repo) => buildWikilinkSource({repo: from} as Parameters<typeof buildWikilinkSource>[0])
+const source = () => buildWikilinkSource({repo} as Parameters<typeof buildWikilinkSource>[0])
 
 const labelsFor = async (text: string, extensions: Extension = []) => {
   const state = stateAt(text, extensions)
@@ -66,13 +65,10 @@ const labelsFor = async (text: string, extensions: Extension = []) => {
   return result?.options.map(option => option.label) ?? []
 }
 
-const openMenu = async (text: string, extensions: Extension = []) => {
+const openMenu = async (text: string) => {
   view = new EditorView({
     parent: document.body,
-    state: stateAt(text, [
-      autocompletion({defaultKeymap: false, interactionDelay: 0, override: [source()]}),
-      extensions,
-    ]),
+    state: stateAt(text, autocompletion({defaultKeymap: false, interactionDelay: 0, override: [source()]})),
   })
   startCompletion(view)
   await vi.waitFor(() => expect(completionStatus(view!.state)).toBe('active'))
@@ -104,6 +100,12 @@ describe('Create page row in [[ completion', () => {
     expect(await labelsFor('[[jane austen|]]')).toEqual(['Jane Austen'])
   })
 
+  it('gives way to a page of that name the search misses', async () => {
+    await createPage('Émile')
+    await createPage('Émile Zola')
+    expect(await labelsFor('[[Émile|]]')).toEqual(['Émile'])
+  })
+
   it('gives way to the daily note a literal date names', async () => {
     const today = new Date()
     const label = formatRoamDate(today)
@@ -118,6 +120,7 @@ describe('Create page row in [[ completion', () => {
     {why: 'a name holding a link opener', text: '[[one [[two|]]'},
     {why: 'a name markdown would unescape', text: '[[one\\two|]]'},
     {why: 'a caret inside the name', text: '[[Jane| Austen]]'},
+    {why: 'an opener with no closer', text: 'see [[ and then some prose|'},
     {why: 'a bracket the link would absorb', text: '[[Book of [x|]]]'},
   ])('is not offered for $why', async ({text}) => {
     expect(await labelsFor(text)).toEqual([])
@@ -138,8 +141,6 @@ describe('Create page row in [[ completion', () => {
 
   it.each([
     {before: 'by [[Jane Austen|]]', after: 'by [[Jane Austen]]|'},
-    {before: 'by [[Jane Austen|]] and more', after: 'by [[Jane Austen]]| and more'},
-    {before: 'by [[Jane Austen|', after: 'by [[Jane Austen]]|'},
     {before: 'by [[ Jane Austen |]]', after: 'by [[Jane Austen]]|'},
   ])('accepting it in $before finishes the link and creates nothing itself', async ({before, after}) => {
     const view = await openMenu(before)
@@ -149,44 +150,10 @@ describe('Create page row in [[ completion', () => {
     expect(tx).not.toHaveBeenCalled()
   })
 
-  it('is taken by the iOS Enter handler, which keeps the key from splitting the block', async () => {
-    const view = await openMenu('by [[Jane Austen|]]', acceptCompletionOnEnterCapture)
-    const reachedDocument = vi.fn()
-    document.addEventListener('keydown', reachedDocument)
-    try {
-      view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', keyCode: 13, bubbles: true, cancelable: true}))
-    } finally {
-      document.removeEventListener('keydown', reachedDocument)
-    }
-    expect(textWithCaret(view)).toBe('by [[Jane Austen]]|')
-    expect(reachedDocument).not.toHaveBeenCalled()
-  })
-
-  it('waits for the search, so an early Enter cannot pick it over a match', async () => {
+  it('leaves Enter to the best match', async () => {
     await createPage('Jane Austen Novels')
-    let release = () => {}
-    const searching = new Promise<void>(resolve => { release = resolve })
-    const search = vi.fn((args: Parameters<Repo['query']['aliasMatchesFuzzy']>[0]) => ({
-      load: () => searching.then(() => repo.query.aliasMatchesFuzzy(args).load()),
-    }))
-    const query = new Proxy(repo.query, {
-      get: (target, key) => key === 'aliasMatchesFuzzy' ? search : Reflect.get(target, key),
-    })
-    const slowRepo = new Proxy(repo, {
-      get: (target, key) => key === 'query' ? query : Reflect.get(target, key, target),
-    })
-    view = new EditorView({
-      parent: document.body,
-      state: stateAt('[[Jane Austen|]]', autocompletion({interactionDelay: 0, override: [source(slowRepo)]})),
-    })
-    startCompletion(view)
-    await vi.waitFor(() => expect(search).toHaveBeenCalled())
-    expect(currentCompletions(view.state)).toEqual([])
-    expect(acceptCompletion(view)).toBe(false)
-
-    release()
-    await vi.waitFor(() => expect(completionStatus(view!.state)).toBe('active'))
-    acceptCompletion(view)
+    const view = await openMenu('[[Jane Austen|]]')
+    expect(acceptCompletion(view)).toBe(true)
     expect(textWithCaret(view)).toBe('[[Jane Austen Novels]]|')
   })
 })

@@ -26,8 +26,8 @@ export interface BacklinkAutocompleteOptions {
    * Function to get completion candidates based on a filter string
    * @param filter The current search term to filter aliases
    * @param completesLink Whether accepting a candidate leaves exactly
-   *  `[[candidate]]`: no more of the name follows the caret, and the text is
-   *  a link rather than code
+   *  `[[candidate]]`: the closer follows the caret, and the text is a link
+   *  rather than code
    * @returns Promise resolving to array of matching candidates
    */
   getAliases: (
@@ -84,7 +84,7 @@ export function backlinkCompletionSource(options: BacklinkAutocompleteOptions) {
     const constrained = constrainedReferenceRange(context, startPos, ']]')
 
     // `]]]` is excluded: a name with an open `[` takes the first `]` as its own.
-    const completesLink = (!hasClosingBrackets || /^\]\](?!\])/.test(afterCursor))
+    const completesLink = /^\]\](?!\])/.test(afterCursor)
       && !isInsideLiteralMarkdown(state, pos)
 
     // Get filtered candidates
