@@ -1,7 +1,6 @@
 /**
  * First-run onboarding, expressed as a `workspaceLandingFacet` resolver —
- * the seam the kernel already hands `freshlyCreated` (its docstring calls
- * out "seed first-run affordances (a [[Tutorial]] bullet etc.)"). So there
+ * the seam the kernel already hands `freshlyCreated` so there
  * is no bespoke kernel seeding hook: onboarding is just another landing
  * contributor.
  *

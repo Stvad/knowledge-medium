@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { BlockData } from '@/data/api'
 import type { Block } from '@/data/block.js'
-import { getBlockTypes, isCollapsedProp } from '@/data/properties'
+import { hasBlockType, isCollapsedProp } from '@/data/properties'
 import { Button } from '@/components/ui/button.js'
 import { Kbd } from '@/components/ui/kbd.js'
 import type {
@@ -81,8 +81,8 @@ export const TutorialStepExtras: BlockRenderer = ({block}) => {
 
 interface Progress { done: number; total: number }
 
-export const lessonProgress = (children: readonly BlockData[] | undefined): Progress => {
-  const steps = (children ?? []).filter(row => getBlockTypes(row).includes(STEP_TYPE))
+const lessonProgress = (children: readonly BlockData[] | undefined): Progress => {
+  const steps = (children ?? []).filter(row => hasBlockType(row, STEP_TYPE))
   return {done: steps.filter(row => row.properties[statusProp.name] === 'done').length, total: steps.length}
 }
 

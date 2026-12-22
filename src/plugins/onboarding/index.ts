@@ -55,6 +55,3 @@ export const onboardingPlugin = ({ repo }: { repo: Repo }): AppExtension =>
     blockGutterItemsFacet.of(lessonCountContribution, { source: 'onboarding' }),
     blockChildrenFooterFacet.of(lessonFooterContribution, { source: 'onboarding' }),
   ])
-
-export { seedTutorial } from './seed.ts'
-export { TUTORIAL_TITLE, HANDBOOK_TITLE, EXAMPLE_EXTENSIONS_TITLE } from './outline.ts'

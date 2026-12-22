@@ -2,12 +2,11 @@
 /**
  * Tests for `insertTutorialIntoWorkspace` — the core of the "Insert
  * tutorial" command-palette action. The action lets a user drop the
- * Tutorial subtree into ANY workspace (the auto-seed in `landing.ts`
+ * tutorial pages into ANY workspace (the auto-seed in `landing.ts`
  * only fires on the user's first, freshly-created workspace).
  *
  * The behaviour worth pinning is idempotency: re-running must NOT mint a
- * second `Tutorial` page, because two pages sharing the `Tutorial` alias
- * would make `[[Tutorial]]` lookups ambiguous. The alias index
+ * second tutorial, because page names are unique. The alias index
  * (`block_aliases`) is trigger-maintained and synchronous, so the guard
  * sees the first seed's page immediately. The toast / navigation / hash
  * resolution in the action wrapper aren't covered here — they're thin

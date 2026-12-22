@@ -56,6 +56,14 @@ const childrenOf = (id: string) => db.db.getAll<{id: string; content: string; pr
 )
 const typesOf = (row: {properties_json: string}) => getBlockTypes({properties: JSON.parse(row.properties_json)})
 
+/** A row's author property: its field row and that row's value. */
+const authorRowsOf = async (id: string) => {
+  const [field] = await db.db.getAll<{id: string}>(
+    'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1 AND reference_target_id = ?', [id, authorField])
+  const [value] = await db.db.getAll<{id: string}>('SELECT id FROM blocks WHERE parent_id = ?', [field!.id])
+  return {field: field!.id, value: value!.id}
+}
+
 describe('turnIntoTable', () => {
   it('adds one view whose columns are the rows’ text and the visible properties the rows carry', async () => {
     const repo = await setup()
@@ -94,12 +102,10 @@ describe('turnIntoTable', () => {
 
   it('refuses a property field row or value row, leaving the stored value alone', async () => {
     const repo = await setup()
-    const [field] = await db.db.getAll<{id: string}>(
-      'SELECT id FROM blocks WHERE parent_id = ? AND is_field_form = 1 AND reference_target_id = ?', ['emma', authorField])
-    const [value] = await db.db.getAll<{id: string}>('SELECT id FROM blocks WHERE parent_id = ?', [field!.id])
+    const {field, value} = await authorRowsOf('emma')
     const before = await db.db.getAll('SELECT * FROM blocks ORDER BY id')
-    await turnIntoTable(repo, field!.id)
-    await turnIntoTable(repo, value!.id)
+    await turnIntoTable(repo, field)
+    await turnIntoTable(repo, value)
     expect(await db.db.getAll('SELECT * FROM blocks ORDER BY id')).toEqual(before)
   })
 })
@@ -108,11 +114,8 @@ describe('the bullet menu item', () => {
   it('turns a block into a table, and a table back into an outline', async () => {
     const repo = await setup()
     await repo.load('host')
-    const item = () => {
-      const block = repo.block('host')
-      const types = getBlockTypes(block.peek()!)
-      return tableConversionMenuItem({block, types} as unknown as BlockResolveContext) as {label: string; onSelect: () => void}
-    }
+    const item = () =>
+      tableConversionMenuItem({block: repo.block('host')} as BlockResolveContext) as {label: string; onSelect: () => void}
     const typesNow = () => getBlockTypes(repo.block('host').peek()!)
 
     expect(item().label).toBe('Turn into table')
@@ -122,5 +125,13 @@ describe('the bullet menu item', () => {
     expect(item().label).toBe('Show table as outline')
     item().onSelect()
     await vi.waitFor(() => expect(typesNow()).not.toContain(TABLE_TYPE))
+  })
+
+  it('is not offered on a property row or its values', async () => {
+    const repo = await setup()
+    const {field, value} = await authorRowsOf('emma')
+    for (const id of ['emma', field, value]) await repo.load(id)
+    const offered = (id: string) => tableConversionMenuItem({block: repo.block(id)} as BlockResolveContext) !== null
+    expect(['emma', field, value].map(offered)).toEqual([true, false, false])
   })
 })

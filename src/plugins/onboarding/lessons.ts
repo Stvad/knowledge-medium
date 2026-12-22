@@ -8,7 +8,7 @@
 // backticks (see `outline.ts`), so syntax is shown unclosed: `[[`.
 
 import type { SubtreeRow } from '@/data/api'
-import { getBlockTypes, isCollapsedProp } from '@/data/properties'
+import { getBlockTypes, hasBlockType, isCollapsedProp } from '@/data/properties'
 import { OPEN_TODAY_ACTION_ID } from '@/plugins/daily-notes/actions.ts'
 import { COMMAND_PALETTE_ACTION_ID } from '@/plugins/command-palette/context.ts'
 import { TABLE_TYPE, queryProp, viewSortColumnProp } from '@/plugins/tables/schema'
@@ -40,14 +40,6 @@ export interface TutorialStep {
   touch?: string
   /** A step with none is ticked by hand. */
   check?: StepCheck
-}
-
-export interface TutorialLesson {
-  title: string
-  /** The one thing to take away, said before the steps. */
-  idea: string
-  steps: readonly string[]
-  practice?: Practice
 }
 
 const editing = (label: string, action: string): StepKey => ({label, context: ActionContextTypes.EDIT_MODE_CM, action})
@@ -112,12 +104,12 @@ export const STEPS = {
   },
   todo: {
     text: 'Some types *do* something. Type `#todo` at the end of a book in the list below, pick **Todo**, and the book gets a checkbox.',
-    check: onList(rows => rows.some(row => row.depth >= 1 && getBlockTypes(row).includes(TODO_TYPE))),
+    check: onList(rows => rows.some(row => row.depth >= 1 && hasBlockType(row, TODO_TYPE))),
   },
   table: {
     text: 'Open the menu on the bullet of “My reading list” (right-click it, or hold it on a touchscreen) and choose **Turn into table**. There are your ratings.',
     touch: 'Hold for a moment, then let go to see the menu.',
-    check: onList(rows => rows.some(row => row.depth === 0 && getBlockTypes(row).includes(TABLE_TYPE))),
+    check: onList(rows => rows.some(row => row.depth === 0 && hasBlockType(row, TABLE_TYPE))),
   },
   rateInTable: {
     text: `Rate another book right in the grid: double-click or double-tap its empty **${RATING}** cell and type a number.`,
@@ -154,9 +146,15 @@ export type StepId = keyof typeof STEPS
 export const stepById = (id: string): TutorialStep | undefined =>
   Object.hasOwn(STEPS, id) ? STEPS[id as StepId] : undefined
 
-interface LessonDefinition extends TutorialLesson { steps: readonly StepId[] }
+interface TutorialLesson {
+  title: string
+  /** The one thing to take away, said before the steps. */
+  idea: string
+  steps: readonly StepId[]
+  practice?: Practice
+}
 
-export const LESSONS: readonly LessonDefinition[] = [
+export const LESSONS: readonly TutorialLesson[] = [
   {
     title: 'Lesson 1: Everything is a block',
     idea: 'Every line is a **block**: something you can edit, nest, fold, move, and point at. This tutorial is made of them too.',

@@ -16,10 +16,6 @@ import {
 } from '@/data/properties'
 import { EXTENSION_TYPE, HTML_DOCUMENT_TYPE } from '@/data/blockTypes'
 import { exampleExtensions } from '@/extensions/exampleExtensions.js'
-// Demo blocks tag themselves with these plugin types so the tutorial shows
-// each feature live. Importing plugin constants is fine now that onboarding
-// is itself a plugin (plugin → plugin); the seed test loads the same
-// plugins' data-extensions so the types resolve there too.
 import { TODO_TYPE } from '@/plugins/todo/schema'
 import { CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE } from '@/plugins/character-counter/blockType'
 import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'

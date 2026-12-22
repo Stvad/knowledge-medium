@@ -4,7 +4,7 @@
  * The tutorial is auto-seeded only on the user's first, freshly-created
  * workspace (see `landing.ts` — gated on `freshlyCreated`). Any later
  * workspace never gets it. This global action lets the user drop the
- * Tutorial subtree into the workspace they're viewing on demand, then
+ * tutorial pages into the workspace they're viewing on demand, then
  * lands on it.
  */
 import type { Repo } from '@/data/repo'
@@ -18,7 +18,7 @@ import { TUTORIAL_TITLE } from './outline.ts'
 export const INSERT_TUTORIAL_ACTION_ID = 'onboarding.insert_tutorial'
 
 /**
- * Seed the Tutorial subtree into `workspaceId`, unless it already carries
+ * Seed the tutorial pages into `workspaceId`, unless it already carries
  * an `Interactive tutorial` page, since names are unique. The `block_aliases`
  * index is trigger-maintained (synchronous), so the guard sees a prior
  * seed immediately. Returns the tutorial page's id (the existing
