@@ -141,7 +141,7 @@ const viewOf = (parent: Block, data: BlockData, renderScopeId: string | undefine
         const grid = gridOfHost(renderScopeId, parent.id)
         if (grid) return insertInGrid(grid, request)
         // With no grid here a first row would be drawn nowhere, its editor included.
-        if (request.block.id !== parent.id || request.position !== 'first') return undefined
+        if (request.position !== 'first') return undefined
         showInfo('This table’s rows are not shown here. Add the row where they are.')
         return null
       },
