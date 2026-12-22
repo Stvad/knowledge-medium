@@ -3,6 +3,7 @@ import { BlockRendererProps, BlockRenderer } from '@/types.js'
 import { cn } from '@/lib/utils'
 import { BlockProperties } from '../BlockProperties.tsx'
 import { BlockChildren } from '../BlockComponent.tsx'
+import { EmptyOutlinePrompt } from '../EmptyOutlinePrompt.tsx'
 import { Button } from '../ui/button.tsx'
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.tsx'
 import type { ComponentType, FunctionComponent, ReactNode, RefObject } from 'react'
@@ -46,6 +47,7 @@ import { useBlockAliases, useHasChildren, usePropertyValue } from '@/hooks/block
 import { useIsFocalRender } from '@/hooks/useIsFocalRender.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import type { Facet } from '@/facets/facet.js'
+import type { Variant } from '@/facets/variantFacet.js'
 import { ExtensionRenderBoundary } from '@/extensions/ExtensionRenderBoundary.js'
 import {
   blockBulletClassFacet,
@@ -643,6 +645,26 @@ const useSectionsSlot = <Input,>(
   }, [facet, block, resolveContext, runtime])
 }
 
+/**
+ * Is a content slot filled with other blocks' rows (a review backlog, a deck,
+ * a recents list) rather than the block itself? Read from whoever CHOSE the
+ * renderer, never from the resolved component — that is a wrapper as often as
+ * not, and the editing dispatcher wraps every block's content renderer in the app.
+ *
+ * A contributed variant answers for itself, EXCEPT the deferring kind that
+ * renders what the block composed. Silence from a variant means "not a view",
+ * not "ask whoever I displaced": an override draws its own content, so
+ * inheriting the displaced view's answer would mark a row that no longer shows
+ * other blocks.
+ */
+const contentIsViewOfOthers = (
+  variant: Variant<BlockRenderer> | undefined,
+  composedShowsOthers: boolean | undefined,
+): boolean =>
+  variant && variant.showsOtherBlocks !== 'as-composed'
+    ? variant.showsOtherBlocks === true
+    : composedShowsOthers === true
+
 export function DefaultBlockRenderer(
   {
     block,
@@ -728,22 +750,7 @@ export function DefaultBlockRenderer(
         [resolveBlockContentRenderer],
       )
       const baseContentRenderer = contentVariant?.render ?? RawContentSlot
-      // Is this slot filled with other blocks' rows (a review backlog, a deck,
-      // a recents list) rather than the block itself? Read from whoever CHOSE
-      // the renderer, never from the resolved component — that is a wrapper as
-      // often as not, and the editing dispatcher wraps every block's content
-      // renderer in the app.
-      //
-      // A contributed variant answers for itself, EXCEPT the deferring kind
-      // that renders what the block composed. Silence from a variant means
-      // "not a view", not "ask whoever I displaced": an override draws its own
-      // content, so inheriting the displaced view's answer would mark a row
-      // that no longer shows other blocks.
-      const showsOtherBlocks = contentVariant
-        ? (contentVariant.showsOtherBlocks === 'as-composed'
-            ? contentShowsOtherBlocks === true
-            : contentVariant.showsOtherBlocks === true)
-        : contentShowsOtherBlocks === true
+      const showsOtherBlocks = contentIsViewOfOthers(contentVariant, contentShowsOtherBlocks)
       const decorateContent = runtime.read(blockContentDecoratorsFacet)
       const ContentRenderer = useMemo(
         () => decorateContent(resolveContext, baseContentRenderer),
@@ -793,11 +800,21 @@ export function DefaultBlockRenderer(
     }
   }, [block, showProperties])
 
+  // A page that lists other blocks (recents, a review deck) is not an empty page.
+  const promptsWhenEmpty = useMemo(() => isTopLevel && !contentIsViewOfOthers(
+    runtime.read(blockContentRendererFacet)(resolveContext).last,
+    contentShowsOtherBlocks,
+  ), [isTopLevel, runtime, resolveContext, contentShowsOtherBlocks])
   const ChildrenSlot = useMemo<ComponentType>(() => {
     return function BlockChildrenSlot() {
-      return <BlockChildren block={block}/>
+      return (
+        <>
+          <BlockChildren block={block}/>
+          {promptsWhenEmpty && <EmptyOutlinePrompt block={block}/>}
+        </>
+      )
     }
-  }, [block])
+  }, [block, promptsWhenEmpty])
 
   const BelowContentSlot = useSectionsSlot(blockBelowContentFacet, block, resolveContext)
   const FooterSlot = useSectionsSlot(blockChildrenFooterFacet, block, resolveContext)
