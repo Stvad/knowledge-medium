@@ -224,7 +224,7 @@ export const handbookOutline = (): TutorialNode[] => {
       `Between blocks: ${keys.move}.`,
       `Zoom into a block (make it the root of the view): ${sharedKeys.zoomIn}. Zoom back out: ${sharedKeys.zoomOut}. These chords fire while you're editing; clicking a block's bullet zooms into it from anywhere (or right-click it → **Zoom In**).`,
       `Back / forward through where you've been: ${sharedKeys.back}.`,
-      `Find or create any page: ${sharedKeys.quickFind}. Type to filter — block results show where they live, typed results their type, and \`Enter\` on a missing name creates the page. Date phrases work too: \`tomorrow\` or \`last friday\` jumps to that daily note.`,
+      `Find or create any page: ${sharedKeys.quickFind}. Type to filter — block results show where they live, typed results their type, and \`Enter\` on a missing name creates the page, ready to type on. (On an empty page you reach by a link, click **Start writing…**.) Date phrases work too: \`tomorrow\` or \`last friday\` jumps to that daily note.`,
       {
         content: 'Search syntax — quick find matches page names first, then block text (from 3 characters):',
         properties: { [isCollapsedProp.name]: true },
@@ -395,7 +395,7 @@ export const handbookOutline = (): TutorialNode[] => {
     topic('Tables', [
       'Any block with children can be a table: right-click its bullet (on touch, hold the bullet, then let go) → **Turn into table**. Each child becomes a row, and each property the children carry a column. The rows are the same blocks as before; **Show table as outline** switches back; the table\'s settings then show as blocks of their own, which it uses if you turn it into a table again.',
       'Cells: double-click one, or click it and start typing. `Enter` finishes and moves down, `Tab` moves right, `Esc` leaves, `Delete` clears. The **Title** column is the outline itself, so there `Enter` adds a row and `Tab` indents it.',
-      'Columns: **+ Add column** shows another property or creates one. Click a property\'s heading to sort by it (lists don\'t sort), drag it to reorder, drag its edge to resize. The arrow in a heading has **Hide column**, **Delete column** (the values stay on the blocks) and, for your own types, adding the property to the type.',
+      'Columns: **+ Add column** shows another property or creates one. A new one holds text, so 10 sorts before 3: for numbers, choose **Open property** from the arrow in its heading and change its type. Click a property\'s heading to sort by it (lists don\'t sort), drag it to reorder, drag its edge to resize. The same arrow has **Hide column**, **Delete column** (the values stay on the blocks) and, for your own types, adding the property to the type.',
       'A table can also collect blocks from the whole workspace. Click **+ Query** under it and describe the rows. **+ New row** then fills in the types and `=` values the query names.',
       {
         content: 'What a query can say:',
