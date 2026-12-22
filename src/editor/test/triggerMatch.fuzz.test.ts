@@ -23,40 +23,18 @@
  * `triggerMatch.test.ts` already pins the "nearest trigger wins" example
  * cases; this suite's differential is the bracket-span half.
  *
- * `matchCharTrigger` restates that condition itself (it stays import-free).
- * Property B below checks it against `openReferenceAt`, the matcher both
- * completion sources use (src/editor/referenceCompletionRange.ts).
+ * The oracle spells "unclosed" as its own regexes, not `openReferenceAt`,
+ * which `matchCharTrigger` itself calls.
  *
- * ──── FIXED: found by this suite, hand-confirmed against the real
- * module before writing this file (see scratch notes) ────
- *
- * `text = ']] [[ #tag'`, `pos = 10`, `trigger = '#'`:
- * `matchCharTrigger` used to return `{from: 6, query: 'tag'}`, but
- * `beforeCursor.match(/\[\[([^\]]*?)$/)` matches at index 3 (the second
- * `[[`), claiming span `[3, 10)` — which contains `from = 6`. Root
- * cause: `isInsideUnclosedWikilink` (triggerMatch.ts, pre-fix)
- * counted `[[` and `]]` occurrences as a flat pair-count (`opens >
- * closes`) rather than tracking whether the LAST bracket pair before
- * `triggerPos` is an unmatched open. The leading, unmatched `]]` there
- * incremented `closes` and cancelled out the LATER, also-unmatched
- * `[[` in the count, so `opens (1) > closes (1)` was false even though
- * position 6 sits inside a genuinely-unclosed `[[` span. This was a
- * real product bug (the module's own stated invariant,
- * triggerMatch.ts, disagreed with the code). Fixed in
- * `triggerMatch.ts` by rewriting `isInsideUnclosedWikilink` to the
- * anchored regex `/\[\[[^\]]*$/` (mirroring the sibling wikilink
- * matcher exactly, instead of pair-counting). The counterexample above
- * is mixed into the generator below (`knownLeadCaseArb`) with nonzero
- * weight, so the fixed smoke seed deterministically re-runs it on every
- * invocation — this suite now doubles as the regression pin for that
- * bug, not just the suite that found it.
+ * `knownLeadCaseArb` pins the shape this suite once caught: in `]] [[ #tag`,
+ * counting `[[` against `]]` lets the stray `]]` cancel the unclosed `[[`.
  *
  * ──── Generators ────
  *
  * Text is drawn from a small alphabet biased toward the exact
- * structural characters both `matchCharTrigger` and the sibling regexes
+ * structural characters both `matchCharTrigger` and the oracle
  * key off (`[`, `]`, `(`, `)`, `#`, `@`, space, tab, plus a couple of
- * plain letters) so bracket-salad shapes like the KNOWN LEAD case are
+ * plain letters) so bracket-salad shapes like the known case are
  * common, not needles in a haystack of prose. The known counterexample
  * itself is mixed in directly (small weight) so the fixed smoke seed
  * reliably explores it without relying on a random draw to land on it.
@@ -64,7 +42,6 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
-import { openReferenceAt } from '../referenceCompletionRange'
 import type { TriggerMatch } from '../triggerMatch'
 import { matchBareAt, matchMentionTrigger, matchPlaceTrigger } from '../atTrigger'
 import { matchHashTrigger } from '@/plugins/supertags/typeAutocomplete'
@@ -84,7 +61,7 @@ const randomCaseArb: fc.Arbitrary<Case> = randomTextArb.chain(text =>
   fc.record({text: fc.constant(text), pos: fc.integer({min: 0, max: text.length})}),
 )
 
-/** The hand-confirmed KNOWN LEAD counterexample (see docblock above),
+/** The known counterexample (see docblock above),
  *  mixed into the generator with nonzero weight so the fixed smoke seed
  *  reliably reaches it rather than depending on a random draw. */
 const knownLeadCaseArb: fc.Arbitrary<Case> = fc.constant({text: ']] [[ #tag', pos: 10})
@@ -121,13 +98,14 @@ describe('matchCharTrigger', () => {
     )
   }, fuzzTestTimeout())
 
-  it('a match never starts inside a reference the `[[` and `((` sources own (triggerMatch.ts ownership invariant, differentialed against openReferenceAt)', () => {
+  it('a match never starts inside a reference the `[[` and `((` sources own (triggerMatch.ts ownership invariant)', () => {
     fc.assert(
       fc.property(caseArb, sourceArb, ({text, pos}, {match}) => {
         const result = match(text, pos)
         if (result === null) return
-        expect(openReferenceAt(text, result.from, '[')).toBeNull()
-        expect(openReferenceAt(text, result.from, '(')).toBeNull()
+        const before = text.slice(0, result.from)
+        expect(before).not.toMatch(/\[\[[^\]]*$/)
+        expect(before).not.toMatch(/\(\([^)]*$/)
       }),
       fuzzParams(300),
     )

@@ -1,7 +1,7 @@
 import { acceptCompletion, completionStatus } from '@codemirror/autocomplete'
 import type { EditorState, Extension } from '@codemirror/state'
 import { type EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { openReferenceAt } from './referenceCompletionRange.js'
+import { openReferenceAt } from './openReference.js'
 
 /** Only a caret between the brackets of a `[[…]]` or `((…))` counts, because
  *  every keystroke in prose starts a search too. The other triggers (`#`, `::`,

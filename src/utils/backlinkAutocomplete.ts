@@ -94,26 +94,3 @@ export function backlinkCompletionSource(options: BacklinkAutocompleteOptions) {
     }
   }
 }
-
-/**
- * Check if cursor is currently inside [[ ]] brackets
- */
-export function isInsideBacklinkBrackets(text: string, position: number): boolean {
-  const beforeCursor = text.slice(0, position)
-  const afterCursor = text.slice(position)
-  
-  const openBrackets = beforeCursor.lastIndexOf('[[')
-  const closeBrackets = beforeCursor.lastIndexOf(']]')
-  
-  // We're inside if the last [[ comes after the last ]]
-  // and there's no ]] in the text after cursor before the next [[
-  if (openBrackets > closeBrackets) {
-    const nextCloseBrackets = afterCursor.indexOf(']]')
-    const nextOpenBrackets = afterCursor.indexOf('[[')
-    
-    // We're inside if there's a ]] coming up and it comes before any new [[
-    return nextCloseBrackets !== -1 && (nextOpenBrackets === -1 || nextCloseBrackets < nextOpenBrackets)
-  }
-  
-  return false
-}
