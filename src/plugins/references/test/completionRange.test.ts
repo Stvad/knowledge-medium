@@ -60,6 +60,7 @@ describe('reference completion token replacement', () => {
     {why: 'the closer is a later link\'s', text: '[[foo| and [[bar]]', expected: '[[Alice]]| and [[bar]]'},
     {why: 'the closer is a later block ref\'s', text: '((foo| and ((bar))', expected: '((target))| and ((bar))'},
     {why: 'another link comes before the closer', text: '[[foo| and [[bar]] baz]]', expected: '[[Alice]]| and [[bar]] baz]]'},
+    {why: 'another link ends where it does', text: '[[foo| and [[bar]]]]', expected: '[[Alice]]| and [[bar]]]]'},
     {why: 'the brackets close prose', text: '[[foo| at a[b[0]] end', expected: '[[Alice]]| at a[b[0]] end'},
     {why: 'the parentheses close prose', text: '((foo| at f(g(x)) end', expected: '((target))| at f(g(x)) end'},
     {why: 'a closer pair inside it comes first', text: '[[outer [[in|ner [x]] tail]]', expected: '[[outer [[Alice]]|ner [x]] tail]]'},
