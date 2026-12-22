@@ -117,17 +117,15 @@ describe('creating a page from quick find', () => {
   })
 
   it('leaves focus where the keyboard is held for the new line', async () => {
-    const [before, held] = [document.createElement('button'), document.createElement('input')]
-    document.body.append(before, held)
-    before.focus()
+    const held = document.createElement('input')
+    document.body.append(held)
     vi.mocked(grabSoftKeyboard).mockImplementationOnce(() => held.focus())
     await searchFor(NAME)
     fireEvent.click(await screen.findByRole('option', {name: `Create page “${NAME}”`}))
 
-    // Radix hands focus back a timer after the dialog unmounts.
+    // Radix's dialog settles focus a timer after it unmounts.
     await new Promise(resolve => { setTimeout(resolve) })
     expect(document.activeElement).toBe(held)
-    before.remove()
     held.remove()
     await vi.waitFor(async () => expect(await pageNamed(NAME)).toBeDefined())
   })

@@ -19,7 +19,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { keepFocusAnItemMoved } from '@/components/ui/context-menu'
 import { Kbd } from '@/components/ui/kbd'
 import { useRepo } from '@/context/repo.js'
 import { useLayoutSessionBlock, usePluginUIStateBlock } from '@/data/globalState.js'
@@ -660,7 +659,7 @@ function QuickFindDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[12vh] translate-y-0 overflow-hidden p-0" onCloseAutoFocus={keepFocusAnItemMoved}>
+      <DialogContent className="top-[12vh] translate-y-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">Quick find</DialogTitle>
         <DialogDescription className="sr-only">
           Find or create a page or block by alias or content.
