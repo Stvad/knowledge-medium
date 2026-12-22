@@ -1,1 +1,1 @@
-export{G$ as referencesDataExtension}from"../../../chunks/app-DRM64lt0.js";
+export{W$ as referencesDataExtension}from"../../../chunks/app-Z4ti9J84.js";

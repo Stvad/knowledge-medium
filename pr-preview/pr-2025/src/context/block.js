@@ -1,1 +1,1 @@
-export{LX as BlockContext,RX as BlockContextProvider,zX as NestedBlockContextProvider,BX as useBlockContext}from"../../chunks/app-DRM64lt0.js";
+export{IX as BlockContext,LX as BlockContextProvider,RX as NestedBlockContextProvider,zX as useBlockContext}from"../../chunks/app-Z4ti9J84.js";

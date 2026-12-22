@@ -1,1 +1,1 @@
-export{nz as extensionDisplayName,rz as extensionName,iz as shownExtensionSource,az as userExtensionShellToggle,oz as userExtensionToggle}from"../../chunks/app-DRM64lt0.js";
+export{tz as extensionDisplayName,nz as extensionName,rz as shownExtensionSource,iz as userExtensionShellToggle,az as userExtensionToggle}from"../../chunks/app-Z4ti9J84.js";

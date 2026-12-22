@@ -1,1 +1,1 @@
-export{HW as BootstrapErrorFallback,UW as FallbackComponent,WW as LocalDbCorruptionSentinel,GW as errorMessage}from"../../../chunks/app-DRM64lt0.js";
+export{VW as BootstrapErrorFallback,HW as FallbackComponent,UW as LocalDbCorruptionSentinel,WW as errorMessage}from"../../../chunks/app-Z4ti9J84.js";

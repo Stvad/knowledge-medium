@@ -1,1 +1,1 @@
-export{Pet as applySyncInvalidation}from"../../../../chunks/app-DRM64lt0.js";
+export{Net as applySyncInvalidation}from"../../../../chunks/app-Z4ti9J84.js";

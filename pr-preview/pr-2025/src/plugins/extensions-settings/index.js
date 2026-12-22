@@ -1,1 +1,1 @@
-export{Av as extensionsOverridesProp,jv as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-DRM64lt0.js";
+export{Av as extensionsOverridesProp,jv as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-Z4ti9J84.js";

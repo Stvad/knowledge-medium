@@ -1,1 +1,1 @@
-export{ik as appendTodayDailyBlockBottomNavItem,ak as commandPaletteBottomNavItem,ok as newNodeBottomNavItem,sk as openSidebarBottomNavItem,ck as searchBottomNavItem,lk as todayBottomNavItem,uk as undoBottomNavItem}from"../../../chunks/app-DRM64lt0.js";
+export{rk as appendTodayDailyBlockBottomNavItem,ik as commandPaletteBottomNavItem,ak as newNodeBottomNavItem,ok as openSidebarBottomNavItem,sk as searchBottomNavItem,ck as todayBottomNavItem,lk as undoBottomNavItem}from"../../../chunks/app-Z4ti9J84.js";

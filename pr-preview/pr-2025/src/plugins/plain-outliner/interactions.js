@@ -1,1 +1,1 @@
-export{Ok as blockEditingContentRenderer}from"../../../chunks/app-DRM64lt0.js";
+export{Dk as blockEditingContentRenderer}from"../../../chunks/app-Z4ti9J84.js";

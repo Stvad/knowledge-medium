@@ -1,1 +1,1 @@
-export{UK as typePropertyGroups}from"../../chunks/app-DRM64lt0.js";
+export{HK as typePropertyGroups}from"../../chunks/app-Z4ti9J84.js";
