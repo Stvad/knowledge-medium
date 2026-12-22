@@ -1,0 +1,1 @@
+export{MG as defineVariant,NG as defineVariantFacet}from"../../chunks/app-BZuuA3K0.js";

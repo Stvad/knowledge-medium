@@ -1,0 +1,1 @@
+export{UB as withRowSlide}from"../../chunks/app-BZuuA3K0.js";

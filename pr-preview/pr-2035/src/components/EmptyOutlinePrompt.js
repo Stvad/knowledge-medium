@@ -1,0 +1,1 @@
+export{$G as EmptyOutlinePrompt}from"../../chunks/app-BZuuA3K0.js";
