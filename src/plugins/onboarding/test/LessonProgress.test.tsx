@@ -48,10 +48,17 @@ beforeEach(async () => {
 })
 afterEach(() => { cleanup(); repo.setActiveWorkspaceId(null) })
 
-/** The query a step finds its practice block with. */
-const practiceQuery = () => repo.query.typedBlocks({
-  workspaceId: WS, types: [PRACTICE_TYPE], where: {[practiceProp.name]: 'readingList'}, order: 'created-desc',
-})
+/** Loads what a step reads, so its watcher is mounted by the time render returns
+ *  and a wrong tick would commit before the next awaited write. Either order: a
+ *  step that asked for the other one would otherwise still be loading. */
+const primeSteps = async (...listIds: string[]) => {
+  for (const order of ['created-desc', 'created-asc', undefined] as const) {
+    await repo.query.typedBlocks({
+      workspaceId: WS, types: [PRACTICE_TYPE], where: {[practiceProp.name]: 'readingList'}, ...(order ? {order} : {}),
+    }).load()
+  }
+  for (const id of listIds) await repo.query.subtree({id, propertyChildren: 'none'}).load()
+}
 const runtime = resolveFacetRuntimeSync([])
 const renderLesson = () => render(
   <RepoContext.Provider value={repo}>
@@ -75,10 +82,7 @@ describe('a tutorial step', () => {
   })
 
   it('does not tick before the check holds', async () => {
-    // Loaded up front, so the watcher is mounted by the time render returns. A
-    // tick it issued would commit before the write awaited next.
-    await practiceQuery().load()
-    await repo.query.subtree({id: ids.list, propertyChildren: 'none'}).load()
+    await primeSteps(ids.list)
     renderLesson()
     await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
     expect(await status()).toBe('open')
@@ -98,8 +102,7 @@ describe('a tutorial step', () => {
       await repo.addTypeInTx(tx, kept, PRACTICE_TYPE, {[practiceProp.name]: 'readingList'})
     }, {scope: ChangeScope.BlockDefault})
     await sharedDb.db.execute('UPDATE blocks SET created_at = 1 WHERE id = ?', [kept])
-    await practiceQuery().load()
-    for (const id of [kept, ids.list]) await repo.query.subtree({id, propertyChildren: 'none'}).load()
+    await primeSteps(kept, ids.list)
     renderLesson()
     await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
     expect(await status()).toBe('open')
