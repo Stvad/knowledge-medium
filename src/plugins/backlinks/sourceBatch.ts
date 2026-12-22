@@ -71,8 +71,8 @@ const backlinkSourcesSql = (
   // `target_edges` stays inlined so the owner lookup can seek the
   // `block_references` primary key by (source, target); materialized, it scans
   // every edge of the target per candidate. That seek also needs
-  // `block_references` statistics: without them, while `blocks` has some, the
-  // planner takes the target index there too, until the analyze pass runs.
+  // `block_references` statistics: without them the planner can take the
+  // target index there too, until the analyze pass runs.
   // `candidates` is the one pass over a target's edges that both arms read.
   //
   // `hidden`: a canonical value reference repeats its owner's same-field edge,

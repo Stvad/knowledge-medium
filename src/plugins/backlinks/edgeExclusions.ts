@@ -23,9 +23,9 @@ import { defineFacet } from '@/facets/facet.js'
 
 export type BacklinkEdgeExclusion =
   /** Every edge this property projects (`source_field = field`), and where
-   *  properties are stored as child blocks, the value rows the batch reads as
-   *  copies of one (`hidden`). A `[[name]]` typed as the value of a non-day
-   *  field is not such a copy, so it still counts. */
+   *  properties are stored as child blocks, its canonical value rows:
+   *  `((id))`, or `[[alias]]` for a day field. A value hand-edited to another
+   *  spelling still counts, as it does for a property that isn't excluded. */
   | { kind: 'field'; field: string }
   /** Content edges (`source_field = ''`) from sources of this type, whose
    *  content is a copy of other text rather than their own words. */
