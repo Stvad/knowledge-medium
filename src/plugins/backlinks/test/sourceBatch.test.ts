@@ -36,7 +36,7 @@ describe('BacklinkSourceBatcher', () => {
   it('answers requests for different edges from separate statements', async () => {
     const db = fakeDb({a: 1})
     const batcher = new BacklinkSourceBatcher(db)
-    const fieldEdges = {sql: 'br.source_field = ?', params: ['annotation:target']}
+    const fieldEdges = {sql: 'e.source_field = ?', params: ['annotation:target']}
     await Promise.all([
       batcher.request('ws', 'a', 'count', ALL_EDGES),
       batcher.request('ws', 'a', 'count', fieldEdges),

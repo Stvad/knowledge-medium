@@ -7,7 +7,7 @@ import type {
 } from '@/editor/codeMirrorExtensions.js'
 import { formatRoamDate } from '@/utils/dailyPage.js'
 import { relativeDateCandidates } from '@/utils/relativeDate.js'
-import { backlinkCompletionSource } from '@/utils/backlinkAutocomplete.js'
+import { backlinkCompletionSource, type BacklinkCompletionCandidate } from '@/utils/backlinkAutocomplete.js'
 import { blockrefCompletionSource } from '@/utils/blockrefAutocomplete.js'
 import {
   completionTypeHint,
@@ -18,8 +18,9 @@ import {
   readTypeIds,
 } from '@/utils/linkTargetAutocomplete.js'
 import { loadRecentBlockIds } from '@/plugins/quick-find/recents.js'
-import { canRenderAsWikilink } from './referenceParser.ts'
+import { canRenderAsWikilink, faithfulWikilinkReplacement } from './referenceParser.ts'
 import type { TypeContribution } from '@/data/api'
+import type { Repo } from '@/data/repo.js'
 
 const referenceAutocompleteTheme = EditorView.theme({
   '.cm-tooltip.cm-tooltip-autocomplete.tm-reference-autocomplete': {
@@ -144,15 +145,45 @@ export const aliasCompletions = (
       detail: completionTypeHint(match.typeIds, typeRegistry),
     }))
 
+type WikilinkCandidate = BacklinkCompletionCandidate & {iso?: string}
+
+/** Adds the typed name to `candidates` when none of them has it: its page
+ *  first if there is one, else a row to create it. That row only writes
+ *  `[[name]]`; the references processor then creates the page, as for a link
+ *  typed by hand. It goes last, so Enter still takes the best match.
+ *
+ *  `faithfulWikilinkReplacement`, not `canRenderAsWikilink`: the row promises
+ *  this exact name, and that check passes names the link would change. */
+const withTypedName = async (
+  {repo, workspaceId, name, candidates}: {
+    repo: Repo
+    workspaceId: string
+    name: string
+    candidates: WikilinkCandidate[]
+  },
+): Promise<WikilinkCandidate[]> => {
+  const wanted = name.toLowerCase()
+  if (!faithfulWikilinkReplacement(name)) return candidates
+  if (candidates.some(({label, iso}) => label.toLowerCase() === wanted || iso === name)) return candidates
+  // Absent from the search is not absent from the workspace: the search
+  // misses a name with a capital non-ASCII letter (#1598).
+  const page = await repo.query.aliasLookup({workspaceId, alias: name}).load()
+  return page
+    ? [...aliasCompletions([{label: name, typeIds: readTypeIds(page)}], repo.types), ...candidates]
+    : [...candidates, {label: `Create page “${name}”`, apply: name, type: 'keyword'}]
+}
+
 export const buildWikilinkSource = ({repo, block}: CodeMirrorExtensionContext): CompletionSource =>
   backlinkCompletionSource({
-    getAliases: async (filter, targetTypes) => {
+    getAliases: async (filter, targetTypes, completesLink) => {
       const workspaceId = targetTypes.length && block ? block.peek()?.workspaceId : repo.activeWorkspaceId
       if (!workspaceId) {
         console.warn('No active workspace for alias search')
         return []
       }
 
+      // No create row here: the page would have none of `targetTypes`, so the
+      // property would flag the new link as a mismatch.
       if (targetTypes.length > 0) {
         const [aliases, dates] = await Promise.all([
           searchTypedAliasCandidates(repo, {workspaceId, query: filter, targetTypes, limit: 50}),
@@ -192,16 +223,17 @@ export const buildWikilinkSource = ({repo, block}: CodeMirrorExtensionContext): 
           type: 'constant',
         }
       })
-      if (dateCompletions.length === 0) return aliases
-
       const dateLabels = new Set(dateCompletions.flatMap(candidate => [
         candidate.label,
         candidate.iso,
       ]))
-      return [
+      const candidates = [
         ...dateCompletions,
         ...aliases.filter(alias => !dateLabels.has(alias.label)),
       ]
+      return completesLink
+        ? withTypedName({repo, workspaceId, name: filter.trim(), candidates})
+        : candidates
     },
   })
 
