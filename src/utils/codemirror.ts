@@ -8,6 +8,7 @@ import { javascript } from '@codemirror/lang-javascript'
 import { insertNewline } from '@codemirror/commands'
 import { acceptCompletion, completionStatus } from '@codemirror/autocomplete'
 import type { BasicSetupOptions } from '@uiw/react-codemirror'
+import { holdEnterForCompletion } from '@/editor/heldCompletionEnter.js'
 import { isIOS } from '@/utils/platform.js'
 
 /** Clamp every range of a selection into `[0, docLength]`. For
@@ -188,20 +189,14 @@ class AcceptCompletionOnEnterCapture {
         event.ctrlKey
       )
         return
-      // Gate on 'active' only — NOT 'pending'. With activateOnTyping + async
-      // completion sources, completionStatus reports 'pending' transiently after
-      // *every* keystroke in plain prose (sources flip to Pending on input, before
-      // the debounce and before any popup exists), so swallowing on 'pending' would
-      // eat prose Enters. Accepted edge: pressing Enter during the brief async
-      // refresh of an already-open popup (status 'pending', panel disabled) still
-      // splits under it. Closing that would need to track the open dialog directly —
-      // no public autocomplete helper reports a *disabled* refreshing panel.
-      if (completionStatus(this.view.state) !== 'active') return
-      // Accept (a no-op inside CM's brief post-open interactionDelay) and swallow
-      // the key: preventDefault stops the native paragraph; stopImmediatePropagation
-      // stops both CM's deferral (its listener is on contentDOM, a descendant) and
-      // the window-level split shortcut (bubble phase).
-      acceptCompletion(this.view)
+      const {view} = this
+      const taken = acceptCompletion(view) || holdEnterForCompletion(view)
+      // A menu that is open but too new to accept still swallows the key. 'pending'
+      // must not: every keystroke in prose is briefly 'pending', with no popup.
+      if (!taken && completionStatus(view.state) !== 'active') return
+      // Swallow the key: preventDefault stops the native paragraph;
+      // stopImmediatePropagation stops both CM's deferral (its listener is on
+      // contentDOM, a descendant) and the window-level split shortcut (bubble phase).
       event.preventDefault()
       event.stopImmediatePropagation()
     }

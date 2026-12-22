@@ -13,6 +13,7 @@ import {
   codeMirrorExtensionsFacet,
   type CodeMirrorExtensionContribution,
 } from './codeMirrorExtensions.ts'
+import { heldCompletionEnter } from './heldCompletionEnter.js'
 import type { AppExtension } from '@/facets/facet.js'
 
 const editorAutocompleteContribution: CodeMirrorExtensionContribution = () => [
@@ -31,6 +32,7 @@ const editorAutocompleteContribution: CodeMirrorExtensionContribution = () => [
     tooltipClass: () => 'tm-reference-autocomplete',
   }),
   keymap.of(completionKeymapWithEscapeFallthrough),
+  heldCompletionEnter,
 ]
 
 export const editorAutocompleteExtension: AppExtension =

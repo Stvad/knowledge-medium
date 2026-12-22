@@ -76,6 +76,12 @@ const MAX_QUERY_WORDS = 6
 const isInsideUnclosedWikilink = (text: string, beforePos: number): boolean =>
   /\[\[[^\]]*$/.test(text.slice(0, beforePos))
 
+/** The same for `((`: the span ends at the first single `)`.
+ *  Pair-counting `((`/`))` here would poison the rest of the line after
+ *  prose like `f((x)` and miss a genuine `((` preceded by a stray `))`. */
+const isInsideUnclosedBlockref = (text: string, beforePos: number): boolean =>
+  /\(\([^)]*$/.test(text.slice(0, beforePos))
+
 /** True when a word-glued `#` (`allowWordCharBefore`) actually sits at
  *  the tail of a URL path (`example.com/page#section`) rather than on a
  *  plain word (`title`) — signalled by a `/` earlier in the same
@@ -191,11 +197,8 @@ export const matchCharTrigger = (
   // Trigger lives inside an unclosed `[[...` earlier on the line →
   // the wikilink autocomplete owns the input.
   if (isInsideUnclosedWikilink(text, triggerPos)) return null
-  // Same condition as `openReferenceAt` for a blockref: a `((` span
-  // ends at the first single `)`. Pair-counting `((`/`))` here would
-  // poison the rest of the line after prose like `f((x)` and miss a
-  // genuine `((` preceded by a stray `))`.
-  if (/\(\([^)]*$/.test(text.slice(0, triggerPos))) return null
+  // Likewise an unclosed `((` and the blockref autocomplete.
+  if (isInsideUnclosedBlockref(text, triggerPos)) return null
 
   return {from: triggerPos, query}
 }
