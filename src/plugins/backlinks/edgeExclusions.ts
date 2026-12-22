@@ -22,8 +22,10 @@ import type { Repo } from '@/data/repo'
 import { defineFacet } from '@/facets/facet.js'
 
 export type BacklinkEdgeExclusion =
-  /** Every edge this property projects (`source_field = field`), and the value
-   *  rows that repeat one where properties are stored as child blocks. */
+  /** Every edge this property projects (`source_field = field`), and where
+   *  properties are stored as child blocks, the value rows the batch reads as
+   *  copies of one (`hidden`). A `[[name]]` typed as the value of a non-day
+   *  field is not such a copy, so it still counts. */
   | { kind: 'field'; field: string }
   /** Content edges (`source_field = ''`) from sources of this type, whose
    *  content is a copy of other text rather than their own words. */
