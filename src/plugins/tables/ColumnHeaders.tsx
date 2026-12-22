@@ -1,6 +1,6 @@
 /** The column headers and the column gestures they carry: click a header to
  *  sort by it, drag its edge to resize, drag the header to reorder, and its
- *  menu to hide, delete or add the property to a type. Every gesture writes
+ *  menu to open its property, hide, delete or add the property to a type. Every gesture writes
  *  once, when it ends. */
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type Ref } from 'react'
 import { ChevronDown } from 'lucide-react'
@@ -9,10 +9,13 @@ import { PropertyPicker } from '@/components/propertyPanel/PropertyPicker'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useBlockContext } from '@/context/block'
 import type { Block } from '@/data/block'
 import { adoptOrCreatePropertySchema } from '@/data/propertySchemaCreation'
 import { NO_BLOCK_GESTURES_ATTRIBUTE } from '@/extensions/continuousGestures'
+import { OUTLINE_PROPERTY_PRESET_ID } from '@/plugins/property-rows/autocomplete'
 import { useModalShadowing } from '@/shortcuts/useActionContext'
+import { useNavigate } from '@/utils/navigation'
 import { showInfo } from '@/utils/toast'
 import {
   addColumn, addColumnForChoice, addPropertyToType, clearColumnWidth, columnWidthFor, deleteColumn, moveColumn,
@@ -222,6 +225,13 @@ const useMenuOpen = () => {
   return [open, setOpen] as const
 }
 
+/** Opens a property's definition beside the table, where its type can be changed. */
+const useOpenProperty = () => {
+  const navigate = useNavigate()
+  const {panelId} = useBlockContext()
+  return (fieldId: string) => { void navigate({blockId: fieldId, target: 'new-panel', sourcePanelId: panelId}) }
+}
+
 const refusalNotice = (result: ColumnDeletion) => {
   if (result === 'nested') showInfo('This column has blocks nested under it. Show the table as an outline to move or delete them.')
 }
@@ -234,6 +244,7 @@ const ColumnMenu = ({host, workspaceId, column, name, rowIds, sort, onSort}: {
 }) => {
   const [types, setTypes] = useState<readonly TypeTarget[]>([])
   const [open, setOpen] = useMenuOpen()
+  const openProperty = useOpenProperty()
   const fieldId = column.fieldId
   // Looked up afresh on every open: the rows' types and the type's
   // declaration may have changed since the last one.
@@ -259,6 +270,7 @@ const ColumnMenu = ({host, workspaceId, column, name, rowIds, sort, onSort}: {
           {sort?.columnId === column.id && <DropdownMenuItem onSelect={() => onSort(undefined)}>Remove sort</DropdownMenuItem>}
           <DropdownMenuSeparator/>
         </>}
+        {fieldId !== null && <DropdownMenuItem onSelect={() => openProperty(fieldId)}>Open property</DropdownMenuItem>}
         <DropdownMenuItem onSelect={() => { void setColumnHidden(repo, column.id, true).catch(report('column hide')) }}>
           Hide column
         </DropdownMenuItem>
@@ -313,19 +325,28 @@ export const ColumnToolbar = ({host, workspaceId, query, viewId, columnNames, hi
   const [hiddenOpen, setHiddenOpen] = useMenuOpen()
   const repo = host.repo
   const userSchemas = repo.userSchemas
+  const openProperty = useOpenProperty()
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
       {adding > 0
         ? <div className="w-56" data-table-add-column-picker="true">
           <PropertyPicker key={adding} block={host} autoFocus placeholder="Column property"
             preferredNames={rowNames} excludedNames={columnNames}
+            // A cell is a text editor, like the outline's value rows.
+            defaultPresetId={OUTLINE_PROPERTY_PRESET_ID}
             filterSchema={schema => userSchemas.getSchemaBlockId(schema.name) !== undefined}
             onAdd={async choice => {
               await addColumnForChoice(repo, viewId, choice)
               setAdding(0)
             }}
-            // The glyph registers the property; the picker then submits it to onAdd.
-            onConfigureNewSchema={async choice => (await adoptOrCreatePropertySchema(repo, choice)).schema}
+            // The glyph registers the property and opens it, to choose its type;
+            // the picker then submits it to onAdd.
+            onConfigureNewSchema={async choice => {
+              const {schema} = await adoptOrCreatePropertySchema(repo, choice)
+              const fieldId = userSchemas.getSchemaBlockId(schema.name)
+              if (fieldId) openProperty(fieldId)
+              return schema
+            }}
             onEscape={() => setAdding(0)}/>
         </div>
         : <button type="button" data-table-add-column="true" className="px-2 py-1 hover:text-foreground"

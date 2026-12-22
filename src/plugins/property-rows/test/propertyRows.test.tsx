@@ -1194,7 +1194,7 @@ describe('a scalar whose first value child its codec cannot read', () => {
     const row = blockRow(marker)
     expect(row).toHaveAttribute('data-block-id', id)
     expect(within(row).getByText('Late arrival')).toBeInTheDocument()
-    expect(within(row).queryByLabelText('Invalid property value')).toBeNull()
+    expect(within(row).queryByLabelText(/^Invalid property value/)).toBeNull()
     await act(() => focusBlock(repo.block(PANEL), id, {edit: true}))
     expect((await editorFor(id)).state.doc.toString()).toBe('[[Late arrival]]')
   })
@@ -1213,6 +1213,8 @@ describe('a scalar whose first value child its codec cannot read', () => {
     await waitFor(() => expect(document.querySelector('[data-block-id="unreadable"]')).not.toBeNull())
     const marker = document.querySelector<HTMLElement>('[data-block-id="unreadable"] [data-invalid-property-value="true"]')
     expect(marker?.title).toMatch(/finite number content/)
+    // A code-owned definition is read-only, so changing its type is no way out.
+    expect(marker?.title).not.toContain('change its type')
     expect(blockRow(await screen.findByText('call Bob about this'))).toHaveAttribute('data-block-id', 'unreadable')
     const valueId = blockRow(await screen.findByText('5')).dataset.blockId!
     await act(() => focusBlock(repo.block(PANEL), valueId, {edit: true}))

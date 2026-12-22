@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { Clock3 } from 'lucide-react'
-import { ChangeScope, type AnyPropertySchema } from '@/data/api'
+import { ChangeScope, isRefCodec, type AnyPropertySchema } from '@/data/api'
 import { referenceWarningMessage } from './referenceWarning'
 import { propertyValueTargetTypes } from './valueSchema'
 import { PropertyFieldRowContext, PropertyRowListingContext } from '@/context/propertyDisplay'
@@ -15,15 +15,31 @@ import { useAppRuntime } from '@/extensions/runtimeContext'
 import { cachedContentDecorator, type BlockContentDecoratorContribution } from '@/extensions/blockInteraction'
 import { MarkdownContentRenderer } from '@/components/renderer/MarkdownContentRenderer'
 import { useHandle } from '@/hooks/block'
+import { propertyShapeLabel } from '@/components/propertyPanel/shapes'
 import { usePropertyEditingActivation } from '@/components/propertyPanel/usePropertyEditingActivation'
 import { isPropertyPanelReadOnlyProperty } from '@/components/propertyPanel/visibility'
 import { isResolvedPropertySchema } from '@/data/internals/propertySchemaResolution'
+import { showInfo } from '@/utils/toast'
 import { drawsPropertyRows, useFieldRowDefinition, isSingleValueProperty, useIsChildOf, usePropertyDefinitions } from './fieldRow'
 
 const ReferenceWarning = ({block, schema, targetId}: {block: Block; schema: AnyPropertySchema; targetId: string}) => {
   const warning = useHandle(block.repo.block(targetId), {selector: target => referenceWarningMessage(block, schema, target)})
   return warning ? <span data-reference-type-warning="true" aria-label={warning} title={warning}>⚠</span> : null
 }
+
+/** What is wrong with a value its property cannot read, and the ways out. */
+const invalidValueMessage = (schema: AnyPropertySchema, typeLabel: string, error: unknown, canChangeType: boolean) => {
+  const [problem, fix] = isRefCodec(valueChildCodec(schema))
+    ? ['this text is not a link to a block', 'Link one with [[its name]]']
+    : [error instanceof Error ? error.message : 'this text cannot be read', 'Correct the text']
+  return `“${schema.name}” has the type ${typeLabel}: ${problem}. ${fix}${canChangeType ? ', or open the property and change its type' : ''}.`
+}
+
+/** A button, so touch and keyboard get the message hover shows. */
+const InvalidValueMarker = ({message}: {message: string}) => (
+  <button type="button" data-invalid-property-value="true" aria-label={`Invalid property value. ${message}`} title={message}
+    className="shrink-0" onClick={event => { event.stopPropagation(); showInfo(message) }}>⚠</button>
+)
 
 const InlineValue = ({block, Inner, fieldRowId, schema}: {
   block: Block; Inner: BlockRenderer; fieldRowId: string; schema: AnyPropertySchema | undefined
@@ -46,11 +62,14 @@ const InlineValue = ({block, Inner, fieldRowId, schema}: {
   } catch (error) {
     const awaiting = awaitsReferenceTarget(schema, data)
     const pendingMessage = 'Waiting for reference target'
-    const reason = error instanceof Error ? error.message : 'Value cannot be decoded'
+    const typeLabel = resolveValuePresetPresentation(readValuePresets(runtime), schema)?.label ?? propertyShapeLabel(schema.codec.type)
+    // A code-owned definition is read-only.
+    const canChangeType = isResolvedPropertySchema(schema) && !block.repo.isReadOnly
+      && definitions?.definitionsByFieldId.get(schema.fieldId)?.origin === 'user'
     return <div className="flex min-w-0 items-center gap-1">
       {awaiting ? <span role="status" aria-label={pendingMessage} title={pendingMessage} className="shrink-0 text-muted-foreground">
         <Clock3 aria-hidden="true" className="size-3.5"/>
-      </span> : <span data-invalid-property-value="true" aria-label="Invalid property value" title={reason}>⚠</span>}
+      </span> : <InvalidValueMarker message={invalidValueMessage(schema, typeLabel, error, canChangeType)}/>}
       <Inner block={block}/>
     </div>
   }
