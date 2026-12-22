@@ -1,0 +1,1 @@
+export{iI as SwipeActionMenu}from"../../../chunks/app-BITZ9cJo.js";

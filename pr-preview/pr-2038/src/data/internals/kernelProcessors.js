@@ -1,0 +1,1 @@
+export{Frt as KERNEL_PROCESSORS}from"../../../chunks/app-BITZ9cJo.js";

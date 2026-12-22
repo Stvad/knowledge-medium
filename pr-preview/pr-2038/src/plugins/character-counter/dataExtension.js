@@ -1,0 +1,1 @@
+export{r6 as characterCounterDataExtension}from"../../../chunks/app-BITZ9cJo.js";

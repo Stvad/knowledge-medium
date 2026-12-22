@@ -1,0 +1,1 @@
+export{KF as commandPaletteToggle}from"../../../chunks/app-BITZ9cJo.js";

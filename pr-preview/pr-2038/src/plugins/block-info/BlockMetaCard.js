@@ -1,0 +1,1 @@
+export{Nx as BlockMetaCard}from"../../../chunks/app-BITZ9cJo.js";

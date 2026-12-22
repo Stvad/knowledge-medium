@@ -1,0 +1,1 @@
+export{YI as TypeChip}from"../../../chunks/app-BITZ9cJo.js";

@@ -1,0 +1,1 @@
+export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-BITZ9cJo.js";

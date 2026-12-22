@@ -1,0 +1,1 @@
+export{vL as editorAutocompleteExtension}from"../../chunks/app-BITZ9cJo.js";

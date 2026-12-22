@@ -1,0 +1,1 @@
+export{gk as plainOutlinerPlugin}from"../../../chunks/app-BITZ9cJo.js";

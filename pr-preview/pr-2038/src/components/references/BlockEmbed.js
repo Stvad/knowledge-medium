@@ -1,0 +1,1 @@
+export{BI as BlockEmbed}from"../../../chunks/app-BITZ9cJo.js";

@@ -1,0 +1,1 @@
+export{MZ as BootFallback}from"../../../chunks/app-BITZ9cJo.js";

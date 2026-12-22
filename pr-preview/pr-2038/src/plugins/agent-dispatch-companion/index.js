@@ -1,0 +1,1 @@
+export{A_ as agentDispatchCompanionPlugin}from"../../../chunks/app-BITZ9cJo.js";

@@ -1,0 +1,1 @@
+export{cA as createEncryptedWorkspace}from"../../../../chunks/app-BITZ9cJo.js";

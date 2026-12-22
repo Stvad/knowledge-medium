@@ -1,0 +1,1 @@
+export{rK as BlockProperties}from"../../chunks/app-BITZ9cJo.js";
