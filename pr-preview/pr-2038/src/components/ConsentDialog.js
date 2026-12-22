@@ -1,1 +1,1 @@
-export{LL as ConsentDialog,RL as textReview}from"../../chunks/app-BITZ9cJo.js";
+export{LL as ConsentDialog,RL as textReview}from"../../chunks/app-BMSJPqaC.js";
