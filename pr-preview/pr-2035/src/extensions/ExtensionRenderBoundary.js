@@ -1,1 +1,0 @@
-export{SW as ExtensionRenderBoundary}from"../../chunks/app-BSedFyZ6.js";

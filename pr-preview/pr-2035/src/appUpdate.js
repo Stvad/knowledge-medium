@@ -1,1 +1,0 @@
-export{iR as appUpdate,aR as useAppUpdateAvailable}from"../chunks/app-BSedFyZ6.js";

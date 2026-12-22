@@ -1,1 +1,0 @@
-export{hg as confirmThreadDeletion}from"../../../chunks/app-BSedFyZ6.js";

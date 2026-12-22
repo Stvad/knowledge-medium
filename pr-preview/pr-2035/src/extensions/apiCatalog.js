@@ -1,1 +1,0 @@
-export{Ev as extensionApiCatalog,Dv as extensionApiRuntimeExports}from"../../chunks/app-BSedFyZ6.js";

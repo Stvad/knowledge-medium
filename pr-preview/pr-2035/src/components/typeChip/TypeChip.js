@@ -1,1 +1,0 @@
-export{JI as TypeChip}from"../../../chunks/app-BSedFyZ6.js";

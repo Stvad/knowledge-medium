@@ -1,1 +1,0 @@
-export{JQ as tablesDataExtension}from"../../../chunks/app-BSedFyZ6.js";

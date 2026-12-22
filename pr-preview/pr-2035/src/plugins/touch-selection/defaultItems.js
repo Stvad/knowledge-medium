@@ -1,1 +1,0 @@
-export{SC as defaultToolbarItems}from"../../../chunks/app-BSedFyZ6.js";

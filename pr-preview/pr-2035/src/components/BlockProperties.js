@@ -1,1 +1,0 @@
-export{aK as BlockProperties}from"../../chunks/app-BSedFyZ6.js";

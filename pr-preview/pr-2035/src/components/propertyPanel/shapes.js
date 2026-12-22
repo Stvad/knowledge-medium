@@ -1,1 +1,0 @@
-export{UX as propertyShapeLabel}from"../../../chunks/app-BSedFyZ6.js";

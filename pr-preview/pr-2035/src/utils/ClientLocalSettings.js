@@ -1,1 +1,0 @@
-export{ER as ClientLocalSettings,DR as clientLocalSettings}from"../../chunks/app-BSedFyZ6.js";

@@ -1,1 +1,0 @@
-export{oK as MetadataRow,sK as PropertySectionLabel}from"../../../chunks/app-BSedFyZ6.js";

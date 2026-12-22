@@ -1,1 +1,0 @@
-export{zX as usePropertySchemas}from"../../chunks/app-BSedFyZ6.js";

@@ -1,1 +1,0 @@
-export{a6 as characterCounterDataExtension}from"../../../chunks/app-BSedFyZ6.js";

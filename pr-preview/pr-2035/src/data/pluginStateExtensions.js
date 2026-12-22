@@ -1,1 +1,0 @@
-export{t8 as pluginPrefsExtension,n8 as pluginUIStateExtension}from"../../chunks/app-BSedFyZ6.js";

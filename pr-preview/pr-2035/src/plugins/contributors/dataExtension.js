@@ -1,1 +1,0 @@
-export{R3 as contributorsDataExtension}from"../../../chunks/app-BSedFyZ6.js";

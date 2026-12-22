@@ -1,1 +1,0 @@
-export{_L as editorAutocompleteExtension}from"../../chunks/app-BSedFyZ6.js";
