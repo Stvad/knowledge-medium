@@ -1,1 +1,1 @@
-export{E6 as characterCounterDataExtension}from"../../../chunks/app-Z4ti9J84.js";
+export{E6 as characterCounterDataExtension}from"../../../chunks/app-DQcV5Pgd.js";
