@@ -59,6 +59,7 @@ describe('reference completion token replacement', () => {
     {why: 'nothing closes it', text: '((foo| trailing prose', expected: '((target))| trailing prose'},
     {why: 'the closer is a later link\'s', text: '[[foo| and [[bar]]', expected: '[[Alice]]| and [[bar]]'},
     {why: 'the closer is a later block ref\'s', text: '((foo| and ((bar))', expected: '((target))| and ((bar))'},
+    {why: 'another link comes before the closer', text: '[[foo| and [[bar]] baz]]', expected: '[[Alice]]| and [[bar]] baz]]'},
     {why: 'the brackets close prose', text: '[[foo| at a[b[0]] end', expected: '[[Alice]]| at a[b[0]] end'},
     {why: 'the parentheses close prose', text: '((foo| at f(g(x)) end', expected: '((target))| at f(g(x)) end'},
     {why: 'the closer is on the next line', text: '[[foo| a\nb]]', expected: '[[Alice]]| a\nb]]'},
@@ -68,10 +69,11 @@ describe('reference completion token replacement', () => {
 
   it.each([
     {text: '[[foo [bar|]]', expected: '[[Alice]]|'},
+    {text: '[[foo [a| b] c]]]', expected: '[[Alice]]|]'},
     {text: '[[foo|]]]', expected: '[[Alice]]|]'},
     {text: '((foo (bar|))', expected: '((target))|'},
     {text: '(see ((foo|)))', expected: '(see ((target))|)'},
-  ])('takes a closer from the bracket run right after the caret: $text', async ({text, expected}) => {
+  ])('splits a longer bracket run between the name and the closer: $text', async ({text, expected}) => {
     expect((await acceptAt(text)).text).toBe(expected)
   })
 
@@ -79,6 +81,7 @@ describe('reference completion token replacement', () => {
     {text: '[[outer [[inn|er]] tail]]', query: 'inn', expected: '[[outer [[Alice]]| tail]]'},
     {text: '[[unclosed and [[ba|r]]', query: 'ba', expected: '[[unclosed and [[Alice]]|'},
     {text: '((unclosed and ((ba|r))', query: 'ba', expected: '((unclosed and ((target))|'},
+    {text: '[[[foo|]]]', query: '[foo', expected: '[[Alice]]|'},
     {text: '[label](((foo|)))', query: 'foo', expected: '[label](((target))|)'},
   ])('starts at the nearest opener: $text', async ({text, query, expected}) => {
     expect(await acceptAt(text)).toMatchObject({text: expected, query})
