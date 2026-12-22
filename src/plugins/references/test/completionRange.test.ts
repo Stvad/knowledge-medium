@@ -49,7 +49,7 @@ describe('reference completion token replacement', () => {
     {why: 'the rest of a block search', text: '((Jane Aus|en)) wrote', query: 'Jane Aus', expected: '((target))| wrote'},
     {why: 'a space, in a block ref', text: '((foo| )) bar', query: 'foo', expected: '((target))| bar'},
     {why: 'an auto-closed parenthesis, in a block ref', text: '((foo (bar|)))', query: 'foo (bar', expected: '((target))|'},
-    {why: 'balanced parentheses, in a block ref', text: '((foo| f(g(x)) bar)) baz', query: 'foo', expected: '((target))| baz'},
+    {why: 'balanced parentheses, in a block ref', text: '((foo| f(x) bar)) baz', query: 'foo', expected: '((target))| baz'},
   ])('replaces $why before the closer: $text', async ({text, name, query, expected}) => {
     expect(await acceptAt(text, name)).toMatchObject({text: expected, query})
   })
@@ -62,6 +62,10 @@ describe('reference completion token replacement', () => {
     {why: 'another link comes before the closer', text: '[[foo| and [[bar]] baz]]', expected: '[[Alice]]| and [[bar]] baz]]'},
     {why: 'the brackets close prose', text: '[[foo| at a[b[0]] end', expected: '[[Alice]]| at a[b[0]] end'},
     {why: 'the parentheses close prose', text: '((foo| at f(g(x)) end', expected: '((target))| at f(g(x)) end'},
+    {why: 'a closer pair inside it comes first', text: '[[outer [[in|ner [x]] tail]]', expected: '[[outer [[Alice]]|ner [x]] tail]]'},
+    {why: 'balanced brackets end in a closer pair', text: '((foo| f(g(x)) bar))', expected: '((target))| f(g(x)) bar))'},
+    {why: 'the closer is the enclosing parentheses\'', text: '(per Smith (2020, ((foo|see [[Bob]]))', expected: '(per Smith (2020, ((target))|see [[Bob]]))'},
+    {why: 'the closer is the enclosing call\'s', text: 'f(g(((foo|x)) tail', expected: 'f(g(((target))|x)) tail'},
     {why: 'the closer is on the next line', text: '[[foo| a\nb]]', expected: '[[Alice]]| a\nb]]'},
   ])('keeps the text after the caret when $why: $text', async ({text, expected}) => {
     expect((await acceptAt(text)).text).toBe(expected)
@@ -70,9 +74,17 @@ describe('reference completion token replacement', () => {
   it.each([
     {text: '[[foo [bar|]]', expected: '[[Alice]]|'},
     {text: '[[foo [a| b] c]]]', expected: '[[Alice]]|]'},
+    {text: '[[foo| [x]]] c', expected: '[[Alice]]| c'},
+    {text: '((foo (bar| (x)))) c', expected: '((target))| c'},
     {text: '[[foo|]]]', expected: '[[Alice]]|]'},
     {text: '((foo (bar|))', expected: '((target))|'},
     {text: '(see ((foo|)))', expected: '(see ((target))|)'},
+    {text: '(see ((foo|))', expected: '(see ((target))|'},
+    {text: '(see ((foo| bar)) there)', expected: '(see ((target))| there)'},
+    {text: '(see ((foo (bar|))))', expected: '(see ((target))|)'},
+    {text: '(see ((foo (bar|)))', expected: '(see ((target))|)'},
+    {text: '[label](((foo (bar|)))', expected: '[label](((target))|)'},
+    {text: '((foo (bar| x)) more)', expected: '((target))| more)'},
   ])('splits a longer bracket run between the name and the closer: $text', async ({text, expected}) => {
     expect((await acceptAt(text)).text).toBe(expected)
   })
@@ -80,7 +92,7 @@ describe('reference completion token replacement', () => {
   it.each([
     {text: '[[outer [[inn|er]] tail]]', query: 'inn', expected: '[[outer [[Alice]]| tail]]'},
     {text: '[[unclosed and [[ba|r]]', query: 'ba', expected: '[[unclosed and [[Alice]]|'},
-    {text: '((unclosed and ((ba|r))', query: 'ba', expected: '((unclosed and ((target))|'},
+    {text: '((unclosed and ((ba|r))', query: 'ba', expected: '((unclosed and ((target))|r))'},
     {text: '[[[foo|]]]', query: '[foo', expected: '[[Alice]]|'},
     {text: '[label](((foo|)))', query: 'foo', expected: '[label](((target))|)'},
   ])('starts at the nearest opener: $text', async ({text, query, expected}) => {

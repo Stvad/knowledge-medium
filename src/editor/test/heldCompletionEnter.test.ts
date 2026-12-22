@@ -117,6 +117,8 @@ describe.each([
   it.each([
     {before: 'by [[Jane Auste|]]', after: 'by [[Jane Austen|]]'},
     {before: 'by ((Jane Auste|))', after: 'by ((Jane Austen|))'},
+    {before: '[[Jane Auste| [x] b]]', after: '[[Jane Austen| [x] b]]'},
+    {before: '((Jane Auste| (x)))', after: '((Jane Austen| (x)))'},
   ])('takes the first row once the search in $before settles', async ({before, after}) => {
     open(before, extensions)
     const event = await quickEnter()
