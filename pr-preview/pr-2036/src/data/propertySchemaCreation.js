@@ -1,0 +1,1 @@
+export{$X as adoptOrCreatePropertySchema}from"../../chunks/app-BKYR39w6.js";

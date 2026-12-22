@@ -1,0 +1,1 @@
+export{J8 as aliasDataExtension}from"../../../chunks/app-BKYR39w6.js";

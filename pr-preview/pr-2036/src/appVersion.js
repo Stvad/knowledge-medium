@@ -1,0 +1,1 @@
+export{ud as appVersion}from"../chunks/app-BKYR39w6.js";

@@ -1,0 +1,1 @@
+export{pn as hasScripts,mn as useDocumentScripts}from"../../../chunks/app-BKYR39w6.js";

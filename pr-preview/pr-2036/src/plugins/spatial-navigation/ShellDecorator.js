@@ -1,0 +1,1 @@
+export{HD as SpatialNavigationShellDecorator}from"../../../chunks/app-BKYR39w6.js";

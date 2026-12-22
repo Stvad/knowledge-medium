@@ -1,0 +1,1 @@
+export{Frt as assertAliasClaimable,Irt as claimedAliases}from"../../chunks/app-BKYR39w6.js";

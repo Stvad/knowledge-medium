@@ -1,0 +1,1 @@
+export{Wj as useMinuteClock}from"../../chunks/app-BKYR39w6.js";

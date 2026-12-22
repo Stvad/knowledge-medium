@@ -1,0 +1,1 @@
+export{en as AppRuntimeProvider}from"../../chunks/app-BKYR39w6.js";

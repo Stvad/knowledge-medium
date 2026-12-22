@@ -1,0 +1,1 @@
+export{_M as BlockCrumbs}from"../../chunks/app-BKYR39w6.js";

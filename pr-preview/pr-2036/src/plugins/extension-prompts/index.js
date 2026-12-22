@@ -1,0 +1,1 @@
+export{xL as ExtensionPromptSurface,SL as extensionPromptsExtension}from"../../../chunks/app-BKYR39w6.js";

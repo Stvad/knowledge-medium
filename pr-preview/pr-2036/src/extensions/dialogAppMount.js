@@ -1,0 +1,1 @@
+export{FB as DialogHost,IB as dialogAppMountExtension}from"../../chunks/app-BKYR39w6.js";

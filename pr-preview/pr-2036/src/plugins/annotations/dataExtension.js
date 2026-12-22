@@ -1,0 +1,1 @@
+export{M2 as annotationsDataExtension}from"../../../chunks/app-BKYR39w6.js";

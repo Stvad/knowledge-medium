@@ -1,0 +1,1 @@
+export{kv as extensionsOverridesProp,Av as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-BKYR39w6.js";

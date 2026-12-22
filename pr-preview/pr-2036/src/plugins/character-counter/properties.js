@@ -1,0 +1,1 @@
+export{p6 as RAW_CHARACTER_COUNT_PROFILE_ID,m6 as WORDS_COUNT_PROFILE_ID,h6 as charExcludeProp,g6 as charLimitProp,_6 as charProfileProp,v6 as charScopeProp}from"../../../chunks/app-BKYR39w6.js";
