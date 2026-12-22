@@ -1,1 +1,1 @@
-export{tb as buildBlockView,nb as renderBlockView}from"../../../../chunks/app-BKYR39w6.js";
+export{tb as buildBlockView,nb as renderBlockView}from"../../../../chunks/app-xqRRyrP9.js";

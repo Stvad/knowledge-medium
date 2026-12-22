@@ -1,1 +1,1 @@
-export{pw as richPastePlugin}from"../../../chunks/app-BKYR39w6.js";
+export{pw as richPastePlugin}from"../../../chunks/app-xqRRyrP9.js";

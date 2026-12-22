@@ -1,1 +1,1 @@
-export{Hc as MigrationGate}from"../../../chunks/app-BKYR39w6.js";
+export{Hc as MigrationGate}from"../../../chunks/app-xqRRyrP9.js";

@@ -1,1 +1,1 @@
-export{tG as BLOCK_TITLE_TEXT_CLASS,nG as useBlockTitleTextClass}from"../../../chunks/app-BKYR39w6.js";
+export{tG as BLOCK_TITLE_TEXT_CLASS,nG as useBlockTitleTextClass}from"../../../chunks/app-xqRRyrP9.js";

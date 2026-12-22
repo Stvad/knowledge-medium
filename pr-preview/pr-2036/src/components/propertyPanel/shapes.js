@@ -1,1 +1,1 @@
-export{UX as propertyShapeLabel}from"../../../chunks/app-BKYR39w6.js";
+export{UX as propertyShapeLabel}from"../../../chunks/app-xqRRyrP9.js";
