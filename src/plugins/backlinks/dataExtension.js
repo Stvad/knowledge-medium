@@ -1,1 +1,1 @@
-export{y6 as backlinksDataExtension}from"../../../chunks/app-DYl0jA3y.js";
+export{x6 as backlinksDataExtension}from"../../../chunks/app-C2fFjisF.js";

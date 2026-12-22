@@ -1,1 +1,1 @@
-export{UX as addProperty,WX as deleteProperty,GX as reportPropertyEditRefusal,KX as writeProperty}from"../../../chunks/app-DYl0jA3y.js";
+export{GX as addProperty,KX as deleteProperty,qX as reportPropertyEditRefusal,JX as writeProperty}from"../../../chunks/app-C2fFjisF.js";

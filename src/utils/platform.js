@@ -1,1 +1,1 @@
-export{xY as isIOS,SY as isMacPlatform}from"../../chunks/app-DYl0jA3y.js";
+export{CY as isIOS,wY as isMacPlatform}from"../../chunks/app-C2fFjisF.js";
