@@ -1,0 +1,1 @@
+export{gy as authorIdOf}from"../../../chunks/app-Cx1_Mb02.js";

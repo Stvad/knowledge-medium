@@ -1,0 +1,1 @@
+export{JL as appUpdatePromptExtension}from"../../../chunks/app-Cx1_Mb02.js";

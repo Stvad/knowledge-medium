@@ -1,0 +1,1 @@
+export{VX as propertyShapeLabel}from"../../../chunks/app-Cx1_Mb02.js";

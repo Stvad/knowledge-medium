@@ -1,0 +1,1 @@
+export{ip as blockTaggingDataExtension}from"../../../chunks/app-Cx1_Mb02.js";

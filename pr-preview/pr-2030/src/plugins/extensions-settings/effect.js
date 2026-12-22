@@ -1,0 +1,1 @@
+export{Xr as extensionsSyncEffect,Zr as overridesEqual,Qr as readOverridesFromBlock,$r as reconcileOverrides}from"../../../chunks/app-Cx1_Mb02.js";

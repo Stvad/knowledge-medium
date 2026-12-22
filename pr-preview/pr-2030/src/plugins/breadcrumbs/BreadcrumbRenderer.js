@@ -1,0 +1,1 @@
+export{fk as BreadcrumbRenderer}from"../../../chunks/app-Cx1_Mb02.js";

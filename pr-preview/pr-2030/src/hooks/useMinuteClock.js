@@ -1,0 +1,1 @@
+export{Wj as useMinuteClock}from"../../chunks/app-Cx1_Mb02.js";

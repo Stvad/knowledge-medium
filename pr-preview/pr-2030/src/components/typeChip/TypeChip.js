@@ -1,0 +1,1 @@
+export{YI as TypeChip}from"../../../chunks/app-Cx1_Mb02.js";

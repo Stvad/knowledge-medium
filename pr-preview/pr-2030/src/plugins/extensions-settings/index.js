@@ -1,0 +1,1 @@
+export{kv as extensionsOverridesProp,Av as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-Cx1_Mb02.js";

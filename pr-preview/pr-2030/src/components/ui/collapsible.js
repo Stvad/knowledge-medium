@@ -1,0 +1,1 @@
+"use client";export{$G as Collapsible,eK as CollapsibleContent,tK as CollapsibleTrigger}from"../../../chunks/app-Cx1_Mb02.js";

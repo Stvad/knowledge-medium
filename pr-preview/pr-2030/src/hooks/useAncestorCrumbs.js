@@ -1,0 +1,1 @@
+export{vM as useAncestorCrumbs}from"../../chunks/app-Cx1_Mb02.js";

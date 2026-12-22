@@ -1,0 +1,1 @@
+export{Frt as KERNEL_PROCESSORS}from"../../../chunks/app-Cx1_Mb02.js";

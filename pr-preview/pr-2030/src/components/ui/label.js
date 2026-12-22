@@ -1,0 +1,1 @@
+export{YM as Label}from"../../../chunks/app-Cx1_Mb02.js";

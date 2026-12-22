@@ -1,0 +1,1 @@
+export{vR as dispatchPointerAction,yR as setPointerActionDispatcher}from"../../chunks/app-Cx1_Mb02.js";

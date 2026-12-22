@@ -1,0 +1,1 @@
+export{MZ as BootFallback}from"../../../chunks/app-Cx1_Mb02.js";

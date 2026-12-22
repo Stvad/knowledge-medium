@@ -1,0 +1,1 @@
+export{Aj as DEFAULT_THEME_ID_DARK,jj as DEFAULT_THEME_ID_LIGHT,hj as defaultThemeContributions,mj as defaultThemesPlugin}from"../../../chunks/app-Cx1_Mb02.js";

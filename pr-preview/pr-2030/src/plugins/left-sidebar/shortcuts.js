@@ -1,0 +1,1 @@
+export{Ik as getOrCreateShortcutsBlock,Lk as journalShortcutBlockId,Rk as shortcutsBlockId}from"../../../chunks/app-Cx1_Mb02.js";
