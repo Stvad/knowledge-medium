@@ -41,7 +41,7 @@ const day = seedProperty({
 /** A property whose edges another surface owns, declared through the facet. */
 const watches = seedProperty({
   seedKey: 'test:backlinks/property/watches', revision: 1, name: 'backlinks-test:watches',
-  preset: 'refList', changeScope: ChangeScope.BlockDefault, hidden: true,
+  preset: 'refList', changeScope: ChangeScope.BlockDefault,
 })
 const watchedDay = seedProperty({
   seedKey: 'test:backlinks/property/watched-day', revision: 1, name: 'backlinks-test:watched-day',

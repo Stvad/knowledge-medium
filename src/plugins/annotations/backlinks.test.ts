@@ -7,6 +7,7 @@ import {aliasesProp, typesProp} from '@/data/properties'
 import type {Repo} from '@/data/repo'
 import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo} from '@/data/test/createTestRepo'
+import {insertWorkspaceRow} from '@/data/test/syncCheckpoint'
 import {backlinksDataExtension} from '@/plugins/backlinks/dataExtension.js'
 import {BACKLINKS_COUNT_FOR_BLOCK_QUERY} from '@/plugins/backlinks/inline-counts/countQuery.js'
 import {BACKLINKS_FOR_BLOCK_QUERY} from '@/plugins/backlinks/query.js'
@@ -46,12 +47,7 @@ let graph: Graph
 type PropertyStorage = 'cell' | 'children'
 const setUp = async (storage: PropertyStorage) => {
   await resetTestDb(db.db)
-  if (storage === 'children') {
-    await db.db.execute(
-      `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time,
-         encryption_mode, wk_canary, properties_migration)
-       VALUES (?, 'test ws', 'alex', 1, 1, 'none', NULL, 'children')`, [WS])
-  }
+  if (storage === 'children') await insertWorkspaceRow(db.db, WS, 'alex')
   repo = createTestRepo({
     db: db.db,
     user: {id: 'alex', name: 'Alex'},
