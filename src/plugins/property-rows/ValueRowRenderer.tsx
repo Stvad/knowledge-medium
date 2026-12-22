@@ -29,10 +29,11 @@ const ReferenceWarning = ({block, schema, targetId}: {block: Block; schema: AnyP
 
 /** What is wrong with a value its property cannot read, and the ways out. */
 const invalidValueMessage = (schema: AnyPropertySchema, typeLabel: string, error: unknown, canChangeType: boolean) => {
-  const [problem, fix] = isRefCodec(valueChildCodec(schema))
-    ? ['this text is not a link to a block', 'Link one with [[its name]]']
-    : [error instanceof Error ? error.message : 'this text cannot be read', 'Correct the text']
-  return `“${schema.name}” has the type ${typeLabel}: ${problem}. ${fix}${canChangeType ? ', or open the property and change its type' : ''}.`
+  const says = `“${schema.name}” has the type ${typeLabel}`
+  // No type change offered here: re-typing a reference to text replaces its good links with bare ids.
+  if (isRefCodec(valueChildCodec(schema))) return `${says}: this text is not a link to a block. Link one with [[its name]].`
+  const problem = error instanceof Error ? error.message : 'this text cannot be read'
+  return `${says}: ${problem}. Correct the text${canChangeType ? ', or open the property and change its type' : ''}.`
 }
 
 /** A button, so touch gets the message hover shows. */

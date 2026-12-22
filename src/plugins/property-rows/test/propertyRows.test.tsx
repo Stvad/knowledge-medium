@@ -1227,6 +1227,17 @@ describe('a scalar whose first value child its codec cannot read', () => {
     expect(unreadable.content).toBe('call Bob about this')
   })
 
+  it('offers a type change where the property is the user’s own', async () => {
+    await getOrCreatePropertiesPage(repo, WS)
+    const score = await repo.userSchemas.addSchema({name: 'test:score', presetId: 'number'})
+    await repo.block(OWNER).set(score, 5)
+    await insertSyncedValue('unreadable', (await fieldRow(score.name)).id, 'A0', 'about five')
+    mount({workspace: 'non-hidden'})
+    const marker = await screen.findByRole('button', {name: /^Invalid property value/})
+    expect(marker.title).toBe('“test:score” has the type Number: expected finite number content, got string ("about five"). '
+      + 'Correct the text, or open the property and change its type.')
+  })
+
   it.each([
     ['a reference', sourceProp, 'not a reference'],
     ['a list member', jsonListProp, 'not json'],

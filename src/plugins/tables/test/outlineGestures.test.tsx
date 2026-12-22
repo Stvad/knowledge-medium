@@ -1558,7 +1558,7 @@ it('a number typed under a column made from a new name is its value, and the col
     .map(row => row.dataset.tableRow)).toEqual(['row-1', 'row-0']))
 }, 20_000)
 
-it('text under a Reference column says it is not a link and that the type can be changed', async () => {
+it('text under a Reference column says it is not a link', async () => {
   await getOrCreatePropertiesPage(repo, WS)
   const [viewId] = await repo.query.typedBlockIds(viewQuery(HOST, WS)).load()
   await addColumnForChoice(repo, viewId!, {name: 'owner', presetId: 'ref'})
@@ -1571,7 +1571,7 @@ it('text under a Reference column says it is not a link and that the type can be
   mount()
   const marker = await within(document.body).findByRole('button', {name: /^Invalid property value/})
   expect(marker.title).toBe('“owner” has the type Reference: this text is not a link to a block. '
-    + 'Link one with [[its name]], or open the property and change its type.')
+    + 'Link one with [[its name]].')
   fireEvent.click(marker)
   expect(showInfo).toHaveBeenCalledWith(marker.title, {id: marker.title})
   expect((await repo.load('owner-value'))?.content).toBe('5')

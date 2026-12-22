@@ -180,8 +180,8 @@ const booleanFromContent = (content: string): boolean => {
 const jsonFromContent = (content: string): unknown => {
   try {
     return JSON.parse(content)
-  } catch (err) {
-    throw new CodecError('JSON content', err)
+  } catch {
+    throw new CodecError('JSON content', content)
   }
 }
 

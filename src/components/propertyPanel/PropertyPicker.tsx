@@ -105,8 +105,9 @@ export interface PropertyPickerProps {
   /** Names to suggest ahead of the rest, in this order (e.g. the properties a
    *  table's rows already have). The others follow alphabetically. */
   preferredNames?: ReadonlyArray<string>
-  /** The type a new name gets. Pass the one the caller's value editor takes:
-   *  the property panel's is a reference picker, hence the default. */
+  /** The type a new name gets: a reference unless the caller says otherwise.
+   *  Where values are typed as plain text, pass a text type, since text is
+   *  not a reference. */
   defaultPresetId?: string
   /** Placeholder text shown in the name input. */
   placeholder?: string

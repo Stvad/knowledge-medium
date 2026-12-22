@@ -225,7 +225,7 @@ const useMenuOpen = () => {
   return [open, setOpen] as const
 }
 
-/** Opens a property's definition beside the table, where its type can be changed. */
+/** Opens a property's definition beside the table. */
 const useOpenProperty = () => {
   const navigate = useNavigate()
   const {panelId} = useBlockContext()
