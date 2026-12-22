@@ -1,1 +1,1 @@
-export{ZA as usePendingInvitations}from"../../chunks/app-DbcDyAOw.js";
+export{ZA as usePendingInvitations}from"../../chunks/app-D6TulRDs.js";

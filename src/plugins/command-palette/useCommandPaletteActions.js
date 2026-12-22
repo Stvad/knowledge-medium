@@ -1,1 +1,1 @@
-export{AF as useCommandPaletteActions}from"../../../chunks/app-DbcDyAOw.js";
+export{AF as useCommandPaletteActions}from"../../../chunks/app-D6TulRDs.js";
