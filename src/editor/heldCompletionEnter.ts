@@ -1,19 +1,17 @@
 import { acceptCompletion, completionStatus } from '@codemirror/autocomplete'
 import type { EditorState, Extension } from '@codemirror/state'
 import { type EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { isInsideUnclosedBlockref, isInsideUnclosedWikilink } from './triggerMatch.js'
+import { openReferenceAt } from './openReference.js'
 
 /** Only a caret between the brackets of a `[[…]]` or `((…))` counts, because
  *  every keystroke in prose starts a search too. The other triggers (`#`, `::`,
  *  `@`) are left out: nothing closes them, so they look like prose until picked,
  *  and a split at their end tears nothing. */
 const isInsideOpenReference = ({doc, selection}: EditorState): boolean => {
-  const {from, to} = selection.main
-  const line = doc.lineAt(from)
-  const start = from - line.from
-  const after = line.text.slice(to - line.from)
-  return (isInsideUnclosedWikilink(line.text, start) && /^[^[\]]*\]\]/.test(after))
-    || (isInsideUnclosedBlockref(line.text, start) && /^[^()]*\)\)/.test(after))
+  const {to} = selection.main
+  const line = doc.lineAt(to)
+  return (['[', '('] as const).some(bracket =>
+    openReferenceAt(line.text, to - line.from, bracket)?.closer != null)
 }
 
 const RETRY_MS = 15

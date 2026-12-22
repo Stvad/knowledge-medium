@@ -1,12 +1,11 @@
-import { ChangeScope } from '@/data/api'
 import type { Block } from '@/data/block'
-import { createChild } from '@/data/mutators'
 import {
   focusBlock,
   requestEditorFocus,
   topLevelBlockIdProp,
 } from '@/data/properties.js'
 import { panelRenderScopeId } from '@/utils/renderScope'
+import { startFirstLine } from '@/utils/startFirstLine'
 import { goBackInPanel, navigateInPanel, panelHistory } from '@/utils/panelHistory'
 import { prepareExclusiveMaximize } from '@/utils/panelLayoutProjection'
 import { isMobileViewport } from '@/utils/viewport'
@@ -46,34 +45,7 @@ export const focusVideoNote = async (
     return noteId
   }
 
-  return ensureEditableVideoNoteChild(videoBlock, uiStateBlock, renderScopeId)
-}
-
-export const ensureEditableVideoNoteChild = async (
-  videoBlock: Block,
-  uiStateBlock: Block,
-  renderScopeId?: string,
-): Promise<string | null> => {
-  if (videoBlock.repo.isReadOnly) return null
-
-  const childIds = await videoBlock.repo.query.childIds({id: videoBlock.id, propertyChildren: 'none'}).load()
-  if (childIds.length > 0) return null
-
-  // The check above is a snapshot: a note that syncs in (or arrives from
-  // another tab) after it would get an empty sibling, so the create re-decides
-  // inside its own tx.
-  let newId: string | null = null
-  await videoBlock.repo.tx(async tx => {
-    const video = await tx.get(videoBlock.id)
-    if (!video || video.deleted) return
-    if ((await tx.childrenOf(video.id, undefined, {propertyChildren: 'none'})).length > 0) return
-    newId = await tx.run(createChild, {parentId: video.id, position: {kind: 'first'}})
-  }, {scope: ChangeScope.BlockDefault, description: `create first note under ${videoBlock.id}`})
-
-  if (!newId) return null
-
-  await focusVideoNoteChild(newId, uiStateBlock, renderScopeId)
-  return newId
+  return startFirstLine(videoBlock, uiStateBlock, renderScopeId)
 }
 
 /** Enter the video-notes view: put the PANE into the mode AND maximize it.
@@ -100,8 +72,7 @@ export const ensureEditableVideoNoteChild = async (
  *  session's rows.
  *
  *  The gesture also seeds the first note child (gesture-side only — the
- *  RENDERER never writes; its empty-state affordance calls
- *  `ensureEditableVideoNoteChild` on activation instead).
+ *  RENDERER never writes; `EmptyOutlinePrompt` offers the first note instead).
  *
  *  `uiStateBlock` is the panel row in panel contexts (`getUIStateBlock`);
  *  on a non-panel surface there is no pane to put into the mode → no-op. */
@@ -119,7 +90,7 @@ export const enterVideoNotesView = async (
     // and a pane that is already maximized needs no write to stay that way.
     ...(claimedMaximize ? {maximized: true} : {}),
   })
-  await ensureEditableVideoNoteChild(
+  await startFirstLine(
     videoBlock,
     uiStateBlock,
     // The pane now renders the video top-level — focus the note in the

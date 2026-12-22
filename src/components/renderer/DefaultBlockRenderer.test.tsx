@@ -1007,10 +1007,15 @@ describe('content-view marking', () => {
 
   it('marks a slot whose view won the facet', async () => {
     // The half a check on the prop cannot see: the caller passes nothing.
+    await uiStateBlockRef.current!.set(topLevelBlockIdProp, 'view-root')
     renderBlock('view-root')
 
     await waitFor(() => expect(document.querySelector('.view-surface')).not.toBeNull())
     expect(marked()).toBe(true)
+    // …nor is it offered a first line, for the same reason.
+    await repo.query.childIds({id: 'view-root', hydrate: true, propertyChildren: 'none'}).load()
+    expect(document.querySelector('.top-level-block')).not.toBeNull()
+    expect(screen.queryByRole('button', {name: 'Start writing…'})).toBeNull()
   })
 
   it('leaves an ordinary block showing its own text unmarked', async () => {

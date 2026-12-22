@@ -77,5 +77,6 @@ describe('blockrefCompletionSource', () => {
     // no open `((` to anchor on, so we get null.
     const result = await source(makeContext('((abc)) more', 12))
     expect(result).toBeNull()
+    expect(searchBlocks).not.toHaveBeenCalled()
   })
 })
