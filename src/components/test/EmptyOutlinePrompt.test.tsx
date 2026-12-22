@@ -78,8 +78,10 @@ describe('EmptyOutlinePrompt', () => {
     expect(await repo().query.childIds({id: SOURCE_BLOCK, propertyChildren: 'all'}).load()).toHaveLength(1)
 
     await showPage()
-    await screen.findByRole('button', PROMPT)
-  })
+    fireEvent.click(await screen.findByRole('button', PROMPT))
+    await vi.waitFor(() => expect(ui.panel().peekProperty(isEditingProp)).toBe(true), {timeout: 5_000})
+    expect(await childIdsOf(repo(), SOURCE_BLOCK)).toHaveLength(1)
+  }, 15_000)
 
   it('is absent once the page has a line', async () => {
     await repo().mutate.createChild({parentId: SOURCE_BLOCK, content: 'a line'})

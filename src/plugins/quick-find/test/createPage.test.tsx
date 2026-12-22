@@ -137,11 +137,11 @@ describe('creating a page from quick find', () => {
     await searchFor(NAME)
     fireEvent.click(await screen.findByRole('option', {name: `Create page “${NAME}”`}))
 
-    await vi.waitFor(() => expect(opened).toHaveBeenCalled())
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled(), {timeout: 5_000})
     await opened.mock.results[0].value
     await repo.tx(async () => {}, {scope: ChangeScope.UiEphemeral})
     expect(layoutSession.peekProperty(isEditingProp)).toBeFalsy()
-  })
+  }, 15_000)
 
   it('leaves focus where the keyboard is held for the new line', async () => {
     const held = document.createElement('input')
@@ -155,6 +155,11 @@ describe('creating a page from quick find', () => {
     await new Promise(resolve => { setTimeout(resolve) })
     expect(document.activeElement).toBe(held)
     held.remove()
+    // The last write of the gesture: one still pending at teardown would land in the next test's database.
+    await vi.waitFor(() => {
+      const panel = repo.block(layoutSession.peekProperty(activePanelIdProp)!)
+      expect(panel.peekProperty(isEditingProp)).toBe(true)
+    }, {timeout: 5_000})
   }, 15_000)
 
   it('is not offered in a read-only workspace', async () => {
