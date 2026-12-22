@@ -11,6 +11,7 @@ import {
   completionQueryEnd,
 } from '@/utils/codemirrorCompletion.js'
 import { constrainedReferenceRange } from '@/editor/referenceCompletionRange.js'
+import { isInsideLiteralMarkdown } from '@/editor/syntaxContext.js'
 import { acceptCompletionInsert } from '@/editor/contentFlush.js'
 
 export interface BacklinkCompletionCandidate {
@@ -24,9 +25,16 @@ export interface BacklinkAutocompleteOptions {
   /**
    * Function to get completion candidates based on a filter string
    * @param filter The current search term to filter aliases
+   * @param completesLink Whether accepting a candidate leaves exactly
+   *  `[[candidate]]`: no more of the name follows the caret, and the text is
+   *  a link rather than code
    * @returns Promise resolving to array of matching candidates
    */
-  getAliases: (filter: string, targetTypes: readonly string[]) => Promise<Array<string | BacklinkCompletionCandidate>>
+  getAliases: (
+    filter: string,
+    targetTypes: readonly string[],
+    completesLink: boolean,
+  ) => Promise<Array<string | BacklinkCompletionCandidate>>
 }
 
 /**
@@ -75,8 +83,12 @@ export function backlinkCompletionSource(options: BacklinkAutocompleteOptions) {
 
     const constrained = constrainedReferenceRange(context, startPos, ']]')
 
+    // `]]]` is excluded: a name with an open `[` takes the first `]` as its own.
+    const completesLink = (!hasClosingBrackets || /^\]\](?!\])/.test(afterCursor))
+      && !isInsideLiteralMarkdown(state, pos)
+
     // Get filtered candidates
-    const candidates = await options.getAliases(searchTerm, constrained?.types ?? [])
+    const candidates = await options.getAliases(searchTerm, constrained?.types ?? [], completesLink)
 
     if (candidates.length === 0) {
       return null
