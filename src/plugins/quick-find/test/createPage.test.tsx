@@ -10,11 +10,15 @@ import {
   topLevelBlockIdProp,
 } from '@/data/properties'
 import { getLayoutSessionBlock, getPluginUIStateBlock, getUIStateBlock } from '@/data/stateBlocks.ts'
-import type { User } from '@/data/api'
+import { ChangeScope, type User } from '@/data/api'
 import type { Block } from '@/data/block'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { childIdsOf, createTestRepo } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
+import { kernelDataExtension } from '@/data/kernelDataExtension'
+import { resolveFacetRuntimeSync } from '@/facets/facet'
+import { navigationVerb, type NavigationRequest } from '@/utils/navigation'
+import { grabSoftKeyboard } from '@/utils/softKeyboardGrab'
 import { allPanelRowsInLayoutOrder, insertPanelRow, layoutSessionRows } from '@/utils/panelLayoutProjection'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import { QuickFind, quickFindPlugin } from '../index.ts'
@@ -29,9 +33,12 @@ vi.mock('@/components/Login.js', () => ({
   useUser: () => ALICE,
 }))
 
+vi.mock('@/utils/softKeyboardGrab.ts', () => ({grabSoftKeyboard: vi.fn()}))
+
 let sharedDb: TestDb
 let repo: Repo
 let layoutSession: Block
+let homeId: string
 
 beforeAll(async () => { sharedDb = await createTestDb() })
 afterAll(async () => { await sharedDb.cleanup() })
@@ -44,7 +51,7 @@ beforeEach(async () => {
   const root = await getUIStateBlock(repo, WS, ALICE, {})
   await getPluginUIStateBlock(repo, WS, ALICE, quickFindUIStateType)
   layoutSession = await getLayoutSessionBlock(root, repo.activeLayoutSessionId)
-  const homeId = await repo.mutate.createChild({parentId: root.id, content: 'Home'})
+  homeId = await repo.mutate.createChild({parentId: root.id, content: 'Home'})
   const panelId = await insertPanelRow(repo, layoutSession, homeId)
   await layoutSession.set(activePanelIdProp, panelId)
 })
@@ -93,6 +100,35 @@ describe('creating a page from quick find', () => {
     await repo.undo()
     expect(await pageNamed(NAME)).toBeUndefined()
   }, 15_000)
+
+  it('leaves a panel alone that a navigation decorator pointed elsewhere', async () => {
+    const opened = vi.fn(async (request: NavigationRequest) => {
+      await layoutSession.repo.tx(async () => {}, {scope: ChangeScope.UiEphemeral})
+      return {panelId: layoutSession.id, blockId: homeId, workspaceId: request.input.workspaceId!}
+    })
+    repo.setFacetRuntime(resolveFacetRuntimeSync([kernelDataExtension, quickFindPlugin, navigationVerb.impl(opened)]))
+    await searchFor(NAME)
+    fireEvent.click(await screen.findByRole('option', {name: `Create page “${NAME}”`}))
+
+    await vi.waitFor(() => expect(opened).toHaveBeenCalled())
+    await opened.mock.results[0].value
+    await repo.tx(async () => {}, {scope: ChangeScope.UiEphemeral})
+    expect(layoutSession.peekProperty(isEditingProp)).toBeFalsy()
+  })
+
+  it('leaves focus where the keyboard is held for the new line', async () => {
+    const held = document.createElement('input')
+    document.body.append(held)
+    vi.mocked(grabSoftKeyboard).mockImplementationOnce(() => held.focus())
+    await searchFor(NAME)
+    fireEvent.click(await screen.findByRole('option', {name: `Create page “${NAME}”`}))
+
+    // Radix hands focus back a timer after the dialog unmounts.
+    await new Promise(resolve => { setTimeout(resolve) })
+    expect(document.activeElement).toBe(held)
+    held.remove()
+    await vi.waitFor(async () => expect(await pageNamed(NAME)).toBeDefined())
+  })
 
   it('is not offered in a read-only workspace', async () => {
     repo.setReadOnly(true)

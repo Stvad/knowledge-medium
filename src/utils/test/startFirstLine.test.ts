@@ -4,7 +4,9 @@ import { ChangeScope } from '@/data/api'
 import {
   focusedBlockLocationProp,
   isEditingProp,
+  selectionStateProp,
 } from '@/data/properties.js'
+import { hasBlockSelection } from '@/data/stateBlocks'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { childIdsOf, createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -68,6 +70,23 @@ describe('startFirstLine', () => {
 
     expect(await childIdsOf(repo, 'page-1')).toEqual(['existing-line'])
     expect(repo.block('ui-state').peekProperty(focusedBlockLocationProp)).toBeUndefined()
+  })
+
+  it('creates nothing under a page deleted meanwhile', async () => {
+    await repo.tx(tx => tx.delete('page-1'), {scope: ChangeScope.BlockDefault})
+
+    expect(await startFirstLine(repo.block('page-1'), repo.block('ui-state'))).toBeNull()
+
+    expect(await childIdsOf(repo, 'page-1')).toEqual([])
+  })
+
+  it('leaves multi-select, so keys reach the new line', async () => {
+    const ui = repo.block('ui-state')
+    await ui.set(selectionStateProp, {selectedBlockIds: ['page-1'], anchorBlockId: 'page-1'})
+
+    await startFirstLine(repo.block('page-1'), ui)
+
+    expect(hasBlockSelection(ui)).toBe(false)
   })
 
   it('creates nothing in a read-only workspace', async () => {
