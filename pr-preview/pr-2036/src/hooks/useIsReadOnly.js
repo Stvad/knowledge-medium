@@ -1,1 +1,0 @@
-export{RC as useIsReadOnly}from"../../chunks/app-BlAhrHwQ.js";

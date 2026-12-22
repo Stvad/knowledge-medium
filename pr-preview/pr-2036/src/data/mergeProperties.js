@@ -1,1 +1,0 @@
-export{fat as mergeProperties}from"../../chunks/app-BlAhrHwQ.js";

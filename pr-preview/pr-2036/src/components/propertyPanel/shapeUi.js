@@ -1,1 +1,0 @@
-export{VX as PropertyShapeButton,HX as PropertyShapeGlyph}from"../../../chunks/app-BlAhrHwQ.js";

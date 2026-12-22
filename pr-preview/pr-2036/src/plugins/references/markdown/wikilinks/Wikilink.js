@@ -1,1 +1,0 @@
-export{QS as Wikilink}from"../../../../../chunks/app-BlAhrHwQ.js";
