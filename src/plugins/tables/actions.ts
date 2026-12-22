@@ -1,4 +1,6 @@
+import type { Block } from '@/data/block'
 import { hasBlockType } from '@/data/properties'
+import type { BlockContextMenuItemsContribution } from '@/extensions/blockInteraction'
 import { bindBlockActionContext, type BlockAction } from '@/shortcuts/blockActions'
 import { ActionContextTypes, type ActionConfig, type BlockShortcutDependencies } from '@/shortcuts/types'
 import { showTableAsOutline, turnIntoTable } from './convert'
@@ -16,20 +18,20 @@ const isPropertyRow = ({block}: BlockShortcutDependencies) => {
   return data?.parentId ? block.repo.block(data.parentId).peek()?.isFieldForm === true : false
 }
 
+const convert = async (block: Block, to: typeof turnIntoTable) => {
+  if (!block.repo.isReadOnly) await to(block.repo, block.id)
+}
+
 const turnIntoTableAction: BlockAction = {
   id: 'tables.turn-into-table',
   description: 'Turn into table',
-  handler: async ({block}) => {
-    if (!block.repo.isReadOnly) await turnIntoTable(block.repo, block.id)
-  },
+  handler: ({block}) => convert(block, turnIntoTable),
 }
 
 const showAsOutlineAction: BlockAction = {
   id: 'tables.show-as-outline',
   description: 'Show table as outline',
-  handler: async ({block}) => {
-    if (!block.repo.isReadOnly) await showTableAsOutline(block.repo, block.id)
-  },
+  handler: ({block}) => convert(block, showTableAsOutline),
 }
 
 const bindBoth = (action: BlockAction, isVisible: (deps: BlockShortcutDependencies) => boolean): ActionConfig[] => [
@@ -42,3 +44,12 @@ export const tableConversionActions: ActionConfig[] = [
   ...bindBoth(turnIntoTableAction, deps => !isTable(deps) && !isPropertyRow(deps)),
   ...bindBoth(showAsOutlineAction, deps => isTable(deps)),
 ]
+
+/** The bullet menu is the one route on touch without vim mode: opening the
+ *  palette there leaves the editor, and with it the edit-mode action. */
+export const tableConversionMenuItem: BlockContextMenuItemsContribution = ({block, types}) => {
+  const [action, to] = types.includes(TABLE_TYPE)
+    ? [showAsOutlineAction, showTableAsOutline] as const
+    : [turnIntoTableAction, turnIntoTable] as const
+  return {id: action.id, label: action.description, onSelect: () => { void convert(block, to) }}
+}

@@ -15,8 +15,6 @@ import { TABLE_TYPE, queryProp, viewSortColumnProp } from '@/plugins/tables/sche
 import { TODO_TYPE } from '@/plugins/todo/schema'
 import { ActionContextTypes, type ActionContextType } from '@/shortcuts/types.js'
 
-/** The seeded line the first step asks the learner to replace. */
-export const PLACEHOLDER_BOOK = 'A book you loved'
 export const RATING = 'rating'
 
 /** The practice blocks steps watch. */
@@ -28,14 +26,20 @@ export interface StepKey {
   action: string
 }
 
+export interface StepCheck {
+  watches: Practice
+  /** Whether the practice block's subtree (itself first, at depth 0, no
+   *  property rows) shows the step was done. */
+  met: (rows: readonly SubtreeRow[]) => boolean
+}
+
 export interface TutorialStep {
   text: string
   keys?: readonly StepKey[]
   /** Replaces `keys` where there is no keyboard. */
   touch?: string
-  /** Whether the practice block's subtree (itself first, at depth 0, no
-   *  property rows) shows the step was done. A step with none is ticked by hand. */
-  check?: { watches: Practice; met: (rows: readonly SubtreeRow[]) => boolean }
+  /** A step with none is ticked by hand. */
+  check?: StepCheck
 }
 
 export interface TutorialLesson {
@@ -56,68 +60,68 @@ const rated = (row: SubtreeRow) => {
   return value !== undefined && value !== null && String(value).trim() !== ''
 }
 
-const onList = (met: (rows: readonly SubtreeRow[]) => boolean): TutorialStep['check'] => ({watches: 'readingList', met})
+const onList = (met: StepCheck['met']): StepCheck => ({watches: 'readingList', met})
 
 export const STEPS = {
-  edit: {
-    text: `Click “${PLACEHOLDER_BOOK}” in the list below and type a real title over it.`,
-    check: onList(rows => books(rows).length > 0 && !rows.some(row => row.content.includes(PLACEHOLDER_BOOK))),
-  },
   add: {
-    text: 'With the cursor at the end of that line, start a new line and add another book. Do it once more.',
+    text: 'In the list below, click just after “Emma”. Start a new line and type a book you like. Then add one more.',
     keys: [editing('New line', 'split_block_cm')],
+    touch: 'The Enter key starts a new line.',
     check: onList(rows => books(rows).length >= 4),
   },
   nest: {
-    text: 'Say why you liked one: start a new line under it, indent the line, and write a few words. It now belongs to that book and goes wherever the book goes.',
+    text: 'Say why you like one: start a new line under it, indent that line, and write a few words. It now belongs to the book and goes wherever the book goes.',
     keys: [editing('Indent', 'edit.cm.indent_block'), editing('Outdent', 'edit.cm.outdent_block')],
-    touch: 'Use the indent button above the keyboard.',
+    touch: 'Indent is the second button in the row above the keyboard.',
     check: onList(rows => rows.some(row => row.depth >= 2 && row.content.trim() !== '')),
   },
   fold: {
-    text: 'Fold that book: click the small arrow to the left of its bullet. Long notes stay readable because you only open what you need.',
+    text: 'Fold that book away with the small arrow on its line. Click the arrow again whenever you want the note back.',
     keys: [editing('Fold', 'collapse_block_cm'), editing('Unfold', 'expand_block_cm')],
-    touch: 'Tap the small arrow.',
+    touch: 'The arrow is at the right end of the line.',
     check: onList(rows => rows.some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
   },
   link: {
-    text: 'Add an author to a book: at the end of its line type `by [[`, then the author\'s name, then two closing brackets.',
-    check: onList(rows => rows.some(row => row.depth >= 1 && /\[\[[^[\]]+\]\]/.test(row.content))),
+    text: 'Add an author: at the end of a book\'s line type `by [[` and the author\'s name. The closing brackets appear by themselves. Then stop editing, and the name turns into a link.',
+    keys: [editing('Stop editing', 'exit_edit_mode_cm')],
+    touch: 'To stop editing, use the last button in the row above the keyboard.',
+    // Long enough not to tick on the first letter of a name.
+    check: onList(rows => rows.some(row => row.depth >= 1 && /\[\[[^[\]]{3,}\]\]/.test(row.content))),
   },
   backlinks: {
-    text: 'Click the author\'s name to open their page. You never wrote anything there, yet **Linked References** already shows your book. Then come back here and tick this box yourself.',
-    keys: [editing('Stop editing', 'exit_edit_mode_cm'), anywhere('Back', 'navigate_back')],
+    text: 'Click the author\'s name to open their page. You never wrote anything there, yet **Linked References** already shows your book. Come back here and tick this box yourself.',
+    keys: [anywhere('Back', 'navigate_back')],
     touch: 'The arrow at the top right of the page goes back.',
   },
   embed: {
-    text: 'The list below isn\'t a copy. It is the same list as in lesson 1, shown in a second place (an **embed**). Change a word here, unfold lesson 1 to see it changed there too, then tick this box.',
+    text: 'The list below isn\'t a copy. It is the very list from lesson 1, shown in a second place (an **embed**). Change a word here, open lesson 1 to see the same change there, then tick this box.',
   },
   type: {
-    text: 'At the end of a book\'s line type `#book` and choose **Create type "book"**. You just made up your own kind of thing.',
+    text: 'At the end of a book\'s line type `#book`, and pick **Create type "book"** from the menu that appears. You just made up your own kind of thing.',
     check: onList(rows => rows.some(row => row.depth >= 1 && tagged(row))),
   },
   typeAgain: {
-    text: 'Tag a second book the same way. Now `#book` is in the menu.',
+    text: 'Tag a second book. This time `#book` is already in the menu; pick it. (Without picking, it stays plain text.)',
     check: onList(rows => rows.filter(row => row.depth >= 1 && tagged(row)).length >= 2),
   },
   rate: {
-    text: `Give a book a rating: start a new line under it, indent it, type \`::${RATING}\`, choose **Create “${RATING}”**, and enter a number from 1 to 5. (It tucks itself away when you leave. That's fine, it comes back in the next lesson.)`,
+    text: `Rate one of them: start a new line under the book, indent it, type \`::${RATING}\` and pick **Create “${RATING}”**. A box opens beside it: type a number from 1 to 5. When you leave, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
     keys: [editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
-    touch: 'Use the indent button above the keyboard.',
+    touch: 'Indent is the second button in the row above the keyboard.',
     check: onList(rows => rows.some(rated)),
   },
   todo: {
-    text: 'Types can also *do* something. Tag any line `#todo` and it grows a checkbox, like the steps you\'ve been ticking.',
+    text: 'Some types *do* something. Type `#todo` at the end of a book in the list below, pick **Todo**, and the book gets a checkbox.',
     check: onList(rows => rows.some(row => row.depth >= 1 && getBlockTypes(row).includes(TODO_TYPE))),
   },
   table: {
-    text: 'Click into “My reading list”, open the command palette, and run **Turn into table**.',
-    keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
-    touch: 'The command palette is in the bar at the bottom of the screen.',
+    text: 'Right-click the bullet in front of “My reading list” and choose **Turn into table**. There are your ratings.',
+    touch: 'Hold the bullet for a moment, then let go to see the menu.',
     check: onList(rows => rows.some(row => row.depth === 0 && getBlockTypes(row).includes(TABLE_TYPE))),
   },
   rateInTable: {
     text: `Rate another book right in the grid: double-click its empty **${RATING}** cell and type a number.`,
+    touch: 'Double-tap the cell.',
     check: onList(rows => rows.filter(rated).length >= 2),
   },
   sort: {
@@ -125,26 +129,24 @@ export const STEPS = {
     check: onList(rows => rows.some(row => row.properties[viewSortColumnProp.name] != null)),
   },
   query: {
-    text: 'Turn “Every book I mention” below into a table too. Then click **+ Query** under it and type `#book`.',
-    keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
-    touch: 'The command palette is in the bar at the bottom of the screen.',
+    text: 'Turn “Every book I mention” below into a table the same way. Click **+ Query** under it, type `#book` with the `#`, and your books appear.',
     check: {
       watches: 'everyBook',
       met: rows => rows.some(row => row.depth === 0 && String(row.properties[queryProp.name] ?? '').includes('#')),
     },
   },
   capture: {
-    text: 'Open today\'s daily note, the page you land on each day, and add a line like `Started Dune #book`. Come back: it is already in the table. Tick this box.',
+    text: 'Now open today\'s daily note, the page the app starts on. Add a line, “Started Dune”, and tag it `#book` from the menu. Come back: Dune is already in the table below. Tick this box when you see it.',
     keys: [anywhere('Today', OPEN_TODAY_ACTION_ID), anywhere('Back', 'navigate_back')],
-    touch: 'The calendar button in the bottom bar opens today.',
-  },
-  program: {
-    text: 'A block can be a small program. Click **Run scripts** on the timer below, confirm, and start it. Then tick this box.',
+    touch: 'The calendar button at the bottom opens today. The arrow at the top right goes back.',
   },
   theme: {
-    text: 'Change how everything looks: open the command palette and run **Cycle through themes**. Everything the app can do is in that menu, so it\'s the thing to open when you wonder “can I…?”. Then tick this box.',
+    text: 'Open the **command palette**, a searchable list of what you can do here. Type `theme` and run **Cycle through themes**, as often as you like. When you wonder “can I…?”, look here first. Then tick this box.',
     keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
-    touch: 'The command palette is in the bar at the bottom of the screen.',
+    touch: 'The command palette is the ⌘ button at the bottom right.',
+  },
+  program: {
+    text: 'A block can hold a small program, like this timer. The app asks before it runs code from a note, because code can read what you type and go online. This timer does neither: click **Run scripts**, confirm, and start it. Then tick this box.',
   },
 } as const satisfies Record<string, TutorialStep>
 
@@ -159,7 +161,7 @@ export const LESSONS: readonly LessonDefinition[] = [
   {
     title: 'Lesson 1: Everything is a block',
     idea: 'Every line is a **block**: something you can edit, nest, fold, move, and point at. This tutorial is made of them too.',
-    steps: ['edit', 'add', 'nest', 'fold'],
+    steps: ['add', 'nest', 'fold'],
     practice: 'readingList',
   },
   {
@@ -176,7 +178,7 @@ export const LESSONS: readonly LessonDefinition[] = [
   },
   {
     title: 'Lesson 4: See the same notes as a table',
-    idea: 'A table is another way to look at blocks you already have. Nothing is copied or converted, and **Show table as outline** turns it back.',
+    idea: 'A table is another way to look at blocks you already have. Nothing is copied, so the list in lesson 1 becomes a table too.',
     steps: ['table', 'rateInTable', 'sort'],
     practice: 'readingList',
   },

@@ -27,11 +27,12 @@ live in-browser (no build step); config, prefs, and UI state live *in the
 document* as blocks (so they sync and version with your notes); and a runtime
 bridge lets agents/scripts drive the live app from your terminal.
 
-**Features** (learn them in the built-in `[[Tutorial]]`): outlining with fold /
+**Features** (learn them by doing in the built-in interactive tutorial; the handbook
+beside it covers the rest): outlining with fold /
 zoom / drag and vim or arrow-key motion · `[[wiki links]]`, block refs `((id))`,
 inline embeds `!((id))`, and indexed backlinks · side panels + multi-select ·
 QuickFind and workspace-wide find-and-replace · daily notes with quick capture ·
-typed properties & user-defined types · first-class places & maps · todos and
+typed properties & user-defined types · tables over any blocks, or over a query · first-class places & maps · todos and
 SM-2.5 spaced repetition · Roam import, themes, and a touch-first mobile UI.
 
 ---

@@ -31,7 +31,7 @@ import {
   type TutorialNode,
 } from '../outline'
 import { STEPS, stepById } from '../lessons'
-import { LESSON_TYPE, STEP_TYPE, stepIdProp, stepWatchesProp } from '../schema'
+import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from '../schema'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 import { annotationsDataExtension } from '@/plugins/annotations/dataExtension'
 
@@ -159,18 +159,17 @@ describe('seedTutorial', {timeout: 30_000}, () => {
   })
 
   it('seeds every step once, as an open todo whose check does not hold yet', async () => {
-    const steps = (await listAllBlockIds(env.h)).map(id => env.repo.block(id)).filter(b => b.hasType(STEP_TYPE))
+    const blocks = (await listAllBlockIds(env.h)).map(id => env.repo.block(id))
+    const steps = blocks.filter(b => b.hasType(STEP_TYPE))
     expect(steps.map(b => b.peekProperty(stepIdProp)).sort()).toEqual(Object.keys(STEPS).sort())
     for (const step of steps) {
       expect(step.hasType(TODO_TYPE)).toBe(true)
       expect(step.peekProperty(statusProp) ?? 'open').toBe('open')
       const check = stepById(step.peekProperty(stepIdProp)!)!.check
-      const watched = step.peekProperty(stepWatchesProp)
-      expect(watched === undefined).toBe(check === undefined)
       if (!check) continue
-      const rows = await env.repo.query.subtree({id: watched!, propertyChildren: 'none'}).load()
-      expect(rows.length).toBeGreaterThan(0)
-      expect(check.met(rows)).toBe(false)
+      const practice = blocks.filter(b => b.hasType(PRACTICE_TYPE) && b.peekProperty(practiceProp) === check.watches)
+      expect(practice).toHaveLength(1)
+      expect(check.met(await env.repo.query.subtree({id: practice[0].id, propertyChildren: 'none'}).load())).toBe(false)
     }
   })
 
@@ -245,7 +244,7 @@ describe('seedTutorial', {timeout: 30_000}, () => {
     )
     for (const typeId of [
       TODO_TYPE, CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE, SRS_SM25_TYPE, MAP_TYPE, PLACE_TYPE,
-      HTML_DOCUMENT_TYPE, THREAD_TYPE, LESSON_TYPE, STEP_TYPE,
+      HTML_DOCUMENT_TYPE, THREAD_TYPE, LESSON_TYPE, STEP_TYPE, PRACTICE_TYPE,
     ]) {
       expect(typeIds.has(typeId)).toBe(true)
     }

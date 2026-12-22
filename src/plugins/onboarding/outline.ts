@@ -25,8 +25,8 @@ import { CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE } from '@/plugins/character-counte
 import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'
 import { MAP_TYPE, PLACE_TYPE } from '@/plugins/geo/blockTypes'
 import { keys, sharedKeys, vimKeys } from './keys'
-import { LESSONS, PLACEHOLDER_BOOK, STEPS, type Practice, type StepId, type TutorialStep } from './lessons'
-import { LESSON_TYPE, STEP_TYPE, stepIdProp, stepWatchesProp } from './schema'
+import { LESSONS, STEPS, type Practice, type StepId } from './lessons'
+import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from './schema'
 import { cheatSheetDocument } from './documents/cheatSheet'
 import blockAnatomyDocument from './documents/blockAnatomy.html?raw'
 import linkClicksDocument from './documents/linkClicks.html?raw'
@@ -66,35 +66,30 @@ const markdownTable = (header: readonly [string, string], rows: ReadonlyArray<re
 
 const htmlDocument = (source: string): TutorialNode => ({ content: source, types: [HTML_DOCUMENT_TYPE] })
 
-const stepNode = (id: StepId, practiceIds: Record<Practice, string>): TutorialNode => {
-  const step: TutorialStep = STEPS[id]
-  return {
-    content: step.text,
-    types: [TODO_TYPE, STEP_TYPE],
-    typeProperties: {
-      [stepIdProp.name]: id,
-      ...(step.check ? {[stepWatchesProp.name]: practiceIds[step.check.watches]} : {}),
-    },
-  }
-}
+const stepNode = (id: StepId): TutorialNode => ({
+  content: STEPS[id].text,
+  types: [TODO_TYPE, STEP_TYPE],
+  typeProperties: {[stepIdProp.name]: id},
+})
 
 /** The tutorial page's children. The first lesson that uses a practice block
  *  holds it; later ones embed it, so the learner keeps working on one list. */
 export const tutorialOutline = (): TutorialNode[] => {
   const practiceIds: Record<Practice, string> = {readingList: uuidv4(), everyBook: uuidv4()}
   const practiceNodes: Record<Practice, TutorialNode> = {
-    readingList: {
-      id: practiceIds.readingList,
-      content: 'My reading list',
-      children: [{content: PLACEHOLDER_BOOK}, {content: 'The Left Hand of Darkness'}],
-    },
-    everyBook: {id: practiceIds.everyBook, content: 'Every book I mention'},
+    readingList: {content: 'My reading list', children: [{content: 'The Hobbit'}, {content: 'Emma'}]},
+    everyBook: {content: 'Every book I mention'},
   }
   const placed = new Set<Practice>()
   const practiceNode = (practice: Practice): TutorialNode => {
     if (placed.has(practice)) return {content: `!((${practiceIds[practice]}))`}
     placed.add(practice)
-    return practiceNodes[practice]
+    return {
+      ...practiceNodes[practice],
+      id: practiceIds[practice],
+      types: [PRACTICE_TYPE],
+      typeProperties: {[practiceProp.name]: practice},
+    }
   }
 
   return [
@@ -105,13 +100,14 @@ export const tutorialOutline = (): TutorialNode[] => {
       ...(index > 0 ? {properties: {[isCollapsedProp.name]: true}} : {}),
       children: [
         {content: lesson.idea},
-        ...lesson.steps.map(id => stepNode(id, practiceIds)),
+        ...lesson.steps.map(stepNode),
         ...(lesson.practice ? [practiceNode(lesson.practice)] : []),
         ...(lesson.steps.includes('program') ? [htmlDocument(focusTimerDocument)] : []),
       ],
     })),
     topic('Where next', [
       'Start writing. Today\'s daily note is the easiest place: put anything there, link and tag as you go, and let the pages fill themselves.',
+      'Want a page for something? Open search (the magnifier) and type its name. It finds the page, or offers to create it.',
       `[[${HANDBOOK_TITLE}]] explains everything else, from comments, flashcards and maps to vim keys, encryption, and AI agents that work in your notes. Its cheat sheet has the shortcuts.`,
       'Stuck? **Help**, at the top right, lists every key and gesture that works where you are.',
       'Done with this page? Delete it. To keep your reading list, first drag it by its bullet to another page.',
@@ -380,7 +376,7 @@ export const handbookOutline = (): TutorialNode[] => {
     ]),
 
     topic('Tables', [
-      `Any block with children can be a table: edit the block, open the command palette (${sharedKeys.commandPalette}) and run **Turn into table**. Each child becomes a row, and each property the children carry a column. The rows are the same blocks as before; **Show table as outline** switches back and remembers the columns.`,
+      'Any block with children can be a table: right-click its bullet (on touch, hold the bullet, then let go) → **Turn into table**. Each child becomes a row, and each property the children carry a column. The rows are the same blocks as before; **Show table as outline** switches back; the table\'s settings then show as blocks of their own, which it uses if you turn it into a table again.',
       'Cells: double-click one, or click it and start typing. `Enter` finishes and moves down, `Tab` moves right, `Esc` leaves, `Delete` clears.',
       'Columns: **+ Add column** shows another property or creates one. Click a heading to sort by it, drag it to reorder, drag its edge to resize. The arrow in a heading has **Hide column**, **Delete column** (the values stay on the blocks) and, for your own types, adding the property to the type.',
       'A table can also collect blocks from the whole workspace. Click **+ Query** under it and describe the rows. **+ New row** then creates blocks that match.',

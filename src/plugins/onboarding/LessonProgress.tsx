@@ -12,24 +12,24 @@ import type {
   BlockGutterItem,
   BlockGutterItemContribution,
 } from '@/extensions/blockInteraction.js'
-import { useHandle, useProperty } from '@/hooks/block.js'
+import { useBlockQuery, useHandle, useProperty, useWorkspaceId } from '@/hooks/block.js'
 import { useIsReadOnly } from '@/hooks/useIsReadOnly.js'
 import { statusProp } from '@/plugins/todo/schema'
 import { getActionKeyHint } from '@/shortcuts/actionKeyHints.js'
 import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import type { BlockRenderer } from '@/types.js'
 import { usePointerCoarse } from '@/utils/react.js'
-import { stepById, type TutorialStep } from './lessons.ts'
-import { LESSON_TYPE, STEP_TYPE, stepIdProp, stepWatchesProp } from './schema.ts'
+import { stepById, type Practice, type StepCheck, type TutorialStep } from './lessons.ts'
+import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from './schema.ts'
 
 /** Ticks the step when its check starts to hold, and on mount if it already
  *  does: a step off screen (folded, or on a page the learner left) has no
  *  watcher. It never unticks, and ticking follows the check rather than the
  *  status, so a box the learner clears by hand stays clear. */
-const StepWatcher = ({step, watched, met}: {step: Block; watched: Block; met: NonNullable<TutorialStep['check']>['met']}) => {
+const StepWatcher = ({step, practiceId, met}: {step: Block; practiceId: string; met: StepCheck['met']}) => {
   const readOnly = useIsReadOnly(step.repo)
   const select = useCallback((rows: Parameters<typeof met>[0] | undefined) => rows !== undefined && met(rows), [met])
-  const holds = useHandle(step.repo.query.subtree({id: watched.id, propertyChildren: 'none'}), {selector: select})
+  const holds = useHandle(step.repo.query.subtree({id: practiceId, propertyChildren: 'none'}), {selector: select})
   useEffect(() => {
     if (holds && !readOnly && step.peekProperty(statusProp) !== 'done') void step.set(statusProp, 'done')
   }, [holds, readOnly, step])
@@ -40,6 +40,12 @@ const StepWatcher = ({step, watched, met}: {step: Block; watched: Block; met: No
  *  for someone who has not met them yet. */
 const KEY_NAMES: Record<string, string> = {'⏎': 'Enter', '⇥': 'Tab', '⇧': 'Shift ', '⌃': 'Control '}
 const spelled = (hint: string): string => [...hint].map(glyph => KEY_NAMES[glyph] ?? glyph).join('')
+
+const PracticeWatcher = ({step, practice, met}: {step: Block; practice: Practice; met: StepCheck['met']}) => {
+  const workspaceId = useWorkspaceId(step)
+  const [row] = useBlockQuery({workspaceId, types: [PRACTICE_TYPE], where: {[practiceProp.name]: practice}})
+  return row ? <StepWatcher step={step} practiceId={row.id} met={met}/> : null
+}
 
 const StepHint = ({step}: {step: TutorialStep}) => {
   const actions = useEffectiveActions()
@@ -63,14 +69,11 @@ const StepHint = ({step}: {step: TutorialStep}) => {
 
 export const TutorialStepExtras: BlockRenderer = ({block}) => {
   const [id] = useProperty(block, stepIdProp)
-  const [watches] = useProperty(block, stepWatchesProp)
   const step = stepById(id)
   if (!step) return null
   return (
     <div className="pb-1 pl-6">
-      {step.check && watches && (
-        <StepWatcher step={block} watched={block.repo.block(watches)} met={step.check.met}/>
-      )}
+      {step.check && <PracticeWatcher step={block} practice={step.check.watches} met={step.check.met}/>}
       <StepHint step={step}/>
     </div>
   )

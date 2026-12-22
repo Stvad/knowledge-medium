@@ -1,13 +1,13 @@
 import { propertyEditorOverridesFacet } from '@/data/facets'
 import { codeMirrorExtensionsFacet } from '@/editor/codeMirrorExtensions'
-import { blockLayoutFacet, shortcutSurfaceActivationsFacet, type BlockLayoutContribution } from '@/extensions/blockInteraction'
+import { blockContextMenuItemsFacet, blockLayoutFacet, shortcutSurfaceActivationsFacet, type BlockLayoutContribution } from '@/extensions/blockInteraction'
 import { actionContextsFacet, actionsFacet } from '@/extensions/core'
 import type { AppExtension } from '@/facets/facet'
 import { systemToggle } from '@/facets/togglable'
 import { propertyRowsPlugin } from '@/plugins/property-rows'
 import { drawsPropertyRows } from '@/plugins/property-rows/fieldRow'
 import { spatialNavExclusionsFacet } from '@/plugins/spatial-navigation/exclusionsFacet'
-import { tableConversionActions } from './actions'
+import { tableConversionActions, tableConversionMenuItem } from './actions'
 import { tableChildrenViews } from './childrenViews'
 import { cellEditorExtension } from './cellEdits'
 import { tablesDataExtension } from './dataExtension'
@@ -51,6 +51,7 @@ export const tablesPlugin: AppExtension = systemToggle({
   propertyEditorOverridesFacet.of(queryPropertyUi, {source: SOURCE}),
   tableActionContexts.map(config => actionContextsFacet.of(config, {source: SOURCE})),
   [...tableActions, ...tableConversionActions].map(action => actionsFacet.of(action, {source: SOURCE})),
+  blockContextMenuItemsFacet.of(tableConversionMenuItem, {source: SOURCE}),
   tableOutlineVerbRedirects,
   tableRowVerbs,
 ])
