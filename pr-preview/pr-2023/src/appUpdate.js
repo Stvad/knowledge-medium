@@ -1,1 +1,1 @@
-export{aR as appUpdate,oR as useAppUpdateAvailable}from"../chunks/app-B70f6-Df.js";
+export{aR as appUpdate,oR as useAppUpdateAvailable}from"../chunks/app-C3i5nvJV.js";

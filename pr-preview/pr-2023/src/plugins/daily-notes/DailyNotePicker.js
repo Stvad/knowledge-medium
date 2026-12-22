@@ -1,1 +1,1 @@
-export{fP as DailyNotePicker}from"../../../chunks/app-B70f6-Df.js";
+export{fP as DailyNotePicker}from"../../../chunks/app-C3i5nvJV.js";

@@ -1,1 +1,1 @@
-export{lB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,uB as openExtensionsSettings}from"../../chunks/app-B70f6-Df.js";
+export{lB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,uB as openExtensionsSettings}from"../../chunks/app-C3i5nvJV.js";

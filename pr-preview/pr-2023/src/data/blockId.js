@@ -1,1 +1,1 @@
-export{eft as InvalidBlockIdError,tft as assertCanonicalBlockId}from"../../chunks/app-B70f6-Df.js";
+export{eft as InvalidBlockIdError,tft as assertCanonicalBlockId}from"../../chunks/app-C3i5nvJV.js";

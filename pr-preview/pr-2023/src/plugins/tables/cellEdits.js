@@ -1,1 +1,1 @@
-export{ec as cellEditorExtension,tc as forgetCellEdit,nc as openedCellEdit,rc as peekValueOwner}from"../../../chunks/app-B70f6-Df.js";
+export{ec as cellEditorExtension,tc as forgetCellEdit,nc as openedCellEdit,rc as peekValueOwner}from"../../../chunks/app-C3i5nvJV.js";

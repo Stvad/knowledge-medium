@@ -1,1 +1,1 @@
-export{Frt as KERNEL_PROCESSORS}from"../../../chunks/app-B70f6-Df.js";
+export{Frt as KERNEL_PROCESSORS}from"../../../chunks/app-C3i5nvJV.js";
