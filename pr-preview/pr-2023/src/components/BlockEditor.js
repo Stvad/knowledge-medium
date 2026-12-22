@@ -1,0 +1,1 @@
+export{TU as BlockEditor}from"../../chunks/app-B70f6-Df.js";

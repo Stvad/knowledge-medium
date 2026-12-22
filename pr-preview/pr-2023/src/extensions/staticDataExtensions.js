@@ -1,0 +1,1 @@
+export{jQ as staticDataExtensions}from"../../chunks/app-B70f6-Df.js";

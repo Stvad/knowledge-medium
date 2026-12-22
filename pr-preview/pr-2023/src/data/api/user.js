@@ -1,0 +1,1 @@
+export{Rvt as SYSTEM_AUTHOR_PREFIX,zvt as isSystemAuthor,Bvt as systemAuthor}from"../../../chunks/app-B70f6-Df.js";

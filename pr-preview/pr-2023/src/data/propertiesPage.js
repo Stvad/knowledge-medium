@@ -1,0 +1,1 @@
+export{rmt as getOrCreatePropertiesPage,imt as propertiesPageBlockId,amt as propertiesPageSpec}from"../../chunks/app-B70f6-Df.js";

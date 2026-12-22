@@ -1,0 +1,1 @@
+export{I3 as contributorsDataExtension}from"../../../chunks/app-B70f6-Df.js";

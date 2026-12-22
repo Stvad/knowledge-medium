@@ -1,0 +1,1 @@
+export{Wr as extensionsOverridesUi}from"../../../chunks/app-B70f6-Df.js";

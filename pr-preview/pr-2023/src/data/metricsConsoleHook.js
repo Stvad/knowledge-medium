@@ -1,0 +1,1 @@
+export{RB as ensureMetricsConsoleHook}from"../../chunks/app-B70f6-Df.js";

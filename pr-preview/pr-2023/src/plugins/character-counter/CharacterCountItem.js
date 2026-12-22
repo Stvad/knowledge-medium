@@ -1,0 +1,1 @@
+export{Jn as characterCountItemContribution}from"../../../chunks/app-B70f6-Df.js";

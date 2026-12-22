@@ -1,0 +1,1 @@
+export{KX as declarationOnlyDefinitionForName,qX as declarationOnlyStatusText}from"../../../chunks/app-B70f6-Df.js";

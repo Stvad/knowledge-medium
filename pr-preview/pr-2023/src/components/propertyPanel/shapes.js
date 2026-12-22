@@ -1,0 +1,1 @@
+export{VX as propertyShapeLabel}from"../../../chunks/app-B70f6-Df.js";

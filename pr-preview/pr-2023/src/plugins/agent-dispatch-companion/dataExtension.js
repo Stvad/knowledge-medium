@@ -1,0 +1,1 @@
+export{k5 as agentDispatchCompanionDataExtension}from"../../../chunks/app-B70f6-Df.js";

@@ -1,0 +1,1 @@
+export{K1 as geoDataExtension}from"../../../chunks/app-B70f6-Df.js";

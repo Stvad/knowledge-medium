@@ -1,0 +1,1 @@
+export{y_ as contributorsPlugin}from"../../../chunks/app-B70f6-Df.js";

@@ -1,0 +1,1 @@
+export{GF as CommandPaletteHeaderItem}from"../../../chunks/app-B70f6-Df.js";

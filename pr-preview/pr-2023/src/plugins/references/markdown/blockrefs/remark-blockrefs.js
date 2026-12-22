@@ -1,0 +1,1 @@
+export{rC as remarkBlockrefs}from"../../../../../chunks/app-B70f6-Df.js";

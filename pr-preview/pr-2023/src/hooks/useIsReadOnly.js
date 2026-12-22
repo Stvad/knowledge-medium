@@ -1,0 +1,1 @@
+export{RC as useIsReadOnly}from"../../chunks/app-B70f6-Df.js";

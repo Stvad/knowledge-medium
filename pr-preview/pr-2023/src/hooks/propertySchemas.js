@@ -1,0 +1,1 @@
+export{LX as usePropertySchemas}from"../../chunks/app-B70f6-Df.js";

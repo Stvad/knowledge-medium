@@ -1,0 +1,1 @@
+export{omt as aliasSeatNamespacesInTx,smt as resolveAliasSeatNamespaces}from"../../chunks/app-B70f6-Df.js";

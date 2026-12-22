@@ -1,0 +1,1 @@
+export{IG as defineVariant,LG as defineVariantFacet}from"../../chunks/app-B70f6-Df.js";

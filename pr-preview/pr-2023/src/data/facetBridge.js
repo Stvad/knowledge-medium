@@ -1,0 +1,1 @@
+export{w9 as FacetBridge}from"../../chunks/app-B70f6-Df.js";

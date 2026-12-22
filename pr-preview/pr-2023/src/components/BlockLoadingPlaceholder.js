@@ -1,0 +1,1 @@
+export{Gz as BlockLoadingPlaceholder}from"../../chunks/app-B70f6-Df.js";

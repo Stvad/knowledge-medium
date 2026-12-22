@@ -1,0 +1,1 @@
+export{vo as tablesPlugin}from"../../../chunks/app-B70f6-Df.js";

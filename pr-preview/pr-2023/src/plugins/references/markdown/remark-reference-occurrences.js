@@ -1,0 +1,1 @@
+export{XS as remarkReferenceOccurrences}from"../../../../chunks/app-B70f6-Df.js";

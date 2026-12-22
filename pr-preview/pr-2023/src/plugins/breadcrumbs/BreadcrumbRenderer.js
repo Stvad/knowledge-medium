@@ -1,0 +1,1 @@
+export{fk as BreadcrumbRenderer}from"../../../chunks/app-B70f6-Df.js";

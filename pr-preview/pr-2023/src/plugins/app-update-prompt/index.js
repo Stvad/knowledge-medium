@@ -1,0 +1,1 @@
+export{JL as appUpdatePromptExtension}from"../../../chunks/app-B70f6-Df.js";

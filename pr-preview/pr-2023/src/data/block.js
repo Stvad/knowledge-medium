@@ -1,0 +1,1 @@
+export{Mnt as Block,Nnt as requireLoadedBlock}from"../../chunks/app-B70f6-Df.js";

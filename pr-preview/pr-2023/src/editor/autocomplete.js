@@ -1,0 +1,1 @@
+export{vL as editorAutocompleteExtension}from"../../chunks/app-B70f6-Df.js";

@@ -1,0 +1,1 @@
+export{jb as boundDisplayId,Mb as idMark}from"../../../../chunks/app-B70f6-Df.js";

@@ -1,0 +1,1 @@
+export{vM as useAncestorCrumbs}from"../../chunks/app-B70f6-Df.js";

@@ -1,0 +1,1 @@
+export{Vx as backlinksViewPlugin}from"../../../chunks/app-B70f6-Df.js";

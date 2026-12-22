@@ -1,0 +1,1 @@
+export{FX as floatingAnchorFromRect,IX as useAnchoredFloating}from"../../../chunks/app-B70f6-Df.js";

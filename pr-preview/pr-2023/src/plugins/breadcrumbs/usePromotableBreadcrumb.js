@@ -1,0 +1,1 @@
+export{uk as usePromotableBreadcrumb}from"../../../chunks/app-B70f6-Df.js";

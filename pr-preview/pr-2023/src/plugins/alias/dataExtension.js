@@ -1,0 +1,1 @@
+export{K8 as aliasDataExtension}from"../../../chunks/app-B70f6-Df.js";

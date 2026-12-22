@@ -1,0 +1,1 @@
+export{XI as chipStyle}from"../../../chunks/app-B70f6-Df.js";

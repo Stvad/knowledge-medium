@@ -1,0 +1,1 @@
+export{kt as bootstrapWorkspace}from"../../chunks/app-B70f6-Df.js";

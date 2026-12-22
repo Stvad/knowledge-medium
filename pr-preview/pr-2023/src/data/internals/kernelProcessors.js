@@ -1,0 +1,1 @@
+export{Frt as KERNEL_PROCESSORS}from"../../../chunks/app-B70f6-Df.js";
