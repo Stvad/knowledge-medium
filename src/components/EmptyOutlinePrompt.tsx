@@ -4,6 +4,7 @@ import { useUIStateBlock } from '@/data/globalState.js'
 import { useHandle } from '@/hooks/block.js'
 import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
 import { startFirstLine } from '@/utils/startFirstLine.js'
+import { showError } from '@/utils/toast.js'
 import { BulletDot } from '@/components/renderer/DefaultBlockRenderer.js'
 import { useIsMobile } from '@/utils/react.js'
 
@@ -18,7 +19,9 @@ export function EmptyOutlinePrompt({block}: {block: Block}) {
   const isEmpty = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: 'none'}), {
     selector: ids => ids?.length === 0,
   })
-  if (!isEmpty || block.repo.isReadOnly) return null
+  // A property row's children are its values, so a line there would set one.
+  const isPropertyRow = useHandle(block, {selector: data => data?.isFieldForm === true})
+  if (!isEmpty || isPropertyRow || block.repo.isReadOnly) return null
 
   return (
     <button
@@ -27,7 +30,10 @@ export function EmptyOutlinePrompt({block}: {block: Block}) {
       onClick={() => {
         // Before the first await: see grabSoftKeyboard.
         grabSoftKeyboard()
-        void startFirstLine(block, uiStateBlock, renderScopeId)
+        startFirstLine(block, uiStateBlock, renderScopeId).catch(error => {
+          console.error('[outline] creating the first line failed', error)
+          showError('Could not create the first line')
+        })
       }}
     >
       <span className="block-controls flex items-center" aria-hidden>

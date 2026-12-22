@@ -13,8 +13,10 @@ import {
 } from '@/data/properties'
 import { DefaultBlockRenderer } from '@/components/renderer/DefaultBlockRenderer'
 import { defaultEditorInteractionExtension } from '@/editor/defaultInteractions'
+import { showError } from '@/utils/toast'
 import { setupBlockUi, SOURCE_BLOCK } from '@/test/blockUiFixture'
 
+vi.mock('@/utils/toast.ts', async importOriginal => ({...await importOriginal<object>(), showError: vi.fn()}))
 vi.mock('@/components/Login.tsx', () => ({useUser: () => ({id: 'user-1', name: 'Alice'})}))
 
 const PROMPT = {name: 'Start writing…'}
@@ -58,6 +60,15 @@ describe('EmptyOutlinePrompt', () => {
     await vi.waitFor(() => expect(screen.queryByRole('button', PROMPT)).toBeNull())
   }, 15_000)
 
+  it('says so when the line cannot be created', async () => {
+    await showPage()
+    const prompt = await screen.findByRole('button', PROMPT)
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    vi.spyOn(repo(), 'tx').mockRejectedValueOnce(new Error('disk full'))
+    fireEvent.click(prompt)
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith('Could not create the first line'))
+  })
+
   it('treats a page whose only children are property rows as empty', async () => {
     await repo().db.execute(
       `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time,
@@ -78,6 +89,18 @@ describe('EmptyOutlinePrompt', () => {
 
   it('is absent below a childless block that is not the page', async () => {
     await showPage({}, 'another-page')
+    expect(screen.queryByRole('button', PROMPT)).toBeNull()
+  })
+
+  it('is absent on a zoomed property row, whose children are its values', async () => {
+    const fieldRow = await repo().mutate.createChild({
+      parentId: SOURCE_BLOCK, content: '::((3f9c2f2e-6f0b-4b53-9a55-0d6a1d1f7a10))',
+    })
+    expect((await repo().load(fieldRow))?.isFieldForm).toBe(true)
+    await ui.panel().set(topLevelBlockIdProp, fieldRow)
+    ui.mount(() => <DefaultBlockRenderer block={repo().block(fieldRow)}/>)
+    await vi.waitFor(() => expect(document.querySelector('.top-level-block')).not.toBeNull())
+    await repo().query.childIds({id: fieldRow, hydrate: true, propertyChildren: 'none'}).load()
     expect(screen.queryByRole('button', PROMPT)).toBeNull()
   })
 

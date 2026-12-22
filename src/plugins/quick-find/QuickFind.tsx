@@ -31,6 +31,7 @@ import { createChild } from '@/data/mutators'
 import { panelRenderScopeId } from '@/utils/renderScope.js'
 import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
 import { editNewLine } from '@/utils/startFirstLine.js'
+import { showError } from '@/utils/toast.js'
 import { v4 as uuidv4 } from 'uuid'
 import { useNavigate, useNavigateFromGlobalCommand } from '@/utils/navigation.js'
 import { parseRelativeDate, relativeDateCandidates } from '@/utils/relativeDate.js'
@@ -524,14 +525,9 @@ function QuickFindDialog({
     const trimmed = alias.trim()
     if (!trimmed) return
 
-    // Before the first await (see grabSoftKeyboard), and closed first: an open
-    // dialog takes focus back from anything outside it.
-    flushSync(() => onOpenChange(false))
-    grabSoftKeyboard()
-
     const existing = await repo.query.aliasLookup({workspaceId, alias: trimmed}).load()
     if (existing) {
-      void navigateToBlock(existing.id, target)
+      openResolvedBlock(existing.id, target)
       return
     }
 
@@ -549,9 +545,14 @@ function QuickFindDialog({
       return tx.run(createChild, {parentId: newId})
     }, {scope: ChangeScope.BlockDefault, description: 'create page from QuickFind'})
 
+    // The dialog stays open until the page is on screen: once it closes, keys
+    // typed ahead go to whatever block the panel has focused. It closes before
+    // the keyboard is grabbed because it takes focus back from anything outside.
     const opened = await navigateToBlock(newId, target)
+    flushSync(() => onOpenChange(false))
     // A navigation decorator can open something else in the panel instead.
     if (opened?.blockId !== newId) return
+    grabSoftKeyboard()
     await editNewLine(repo.block(opened.panelId), firstLineId, panelRenderScopeId(opened.panelId, newId))
   }
 
@@ -567,7 +568,10 @@ function QuickFindDialog({
     if (!action) return
 
     if (action.kind === 'create-page') {
-      void createPage(action.alias, action.target)
+      createPage(action.alias, action.target).catch(error => {
+        console.error('[quick-find] creating the page failed', error)
+        showError(`Could not create “${action.alias}”`)
+      })
       return
     }
     if (action.kind === 'open-date') {
