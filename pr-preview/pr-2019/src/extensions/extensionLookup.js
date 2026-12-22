@@ -1,0 +1,1 @@
+export{ey as findExtensionBlock}from"../../chunks/app-D0coAMqQ.js";

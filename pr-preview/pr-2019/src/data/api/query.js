@@ -1,0 +1,1 @@
+export{Kvt as defineQuery}from"../../../chunks/app-D0coAMqQ.js";

@@ -1,0 +1,1 @@
+export{irt as loadTypeIdsByBlock}from"../../chunks/app-D0coAMqQ.js";

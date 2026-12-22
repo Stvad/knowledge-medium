@@ -1,0 +1,1 @@
+export{ZX as adoptOrCreatePropertySchema}from"../../chunks/app-D0coAMqQ.js";

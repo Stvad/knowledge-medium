@@ -1,0 +1,1 @@
+export{Ir as keybindingsOverridesUi}from"../../../chunks/app-D0coAMqQ.js";

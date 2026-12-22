@@ -1,0 +1,1 @@
+export{QS as Wikilink}from"../../../../../chunks/app-D0coAMqQ.js";

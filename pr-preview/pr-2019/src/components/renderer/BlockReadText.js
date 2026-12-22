@@ -1,0 +1,1 @@
+export{_W as BlockReadText}from"../../../chunks/app-D0coAMqQ.js";

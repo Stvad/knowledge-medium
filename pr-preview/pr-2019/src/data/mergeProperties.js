@@ -1,0 +1,1 @@
+export{cat as mergeProperties}from"../../chunks/app-D0coAMqQ.js";

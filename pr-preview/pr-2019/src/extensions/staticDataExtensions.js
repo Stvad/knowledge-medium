@@ -1,0 +1,1 @@
+export{jQ as staticDataExtensions}from"../../chunks/app-D0coAMqQ.js";
