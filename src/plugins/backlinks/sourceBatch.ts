@@ -81,7 +81,9 @@ const backlinkSourcesSql = (
   // Other content and edges keep their own source, including notes below value
   // blocks. An unresolved definition cannot establish that identity, so its
   // values stay visible. Day fields also store whole wikilinks as their
-  // canonical reference spelling.
+  // canonical reference spelling. Accepted: self edges are left out before the
+  // owner lookup, so a property pointing at its own block shows its value,
+  // excluded or not.
   const ctes = `target_edges AS NOT MATERIALIZED (
     SELECT br.target_id, br.source_field, br.alias, b.id, b.parent_id, b.content, b.workspace_id, b.reference_target_id
       FROM block_references br
