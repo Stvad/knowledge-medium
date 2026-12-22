@@ -21,7 +21,7 @@ import { CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE } from '@/plugins/character-counte
 import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'
 import { MAP_TYPE, PLACE_TYPE } from '@/plugins/geo/blockTypes'
 import { keys, sharedKeys, vimKeys } from './keys'
-import { LESSONS, STEPS, type Practice, type StepId } from './lessons'
+import { LESSONS, PATHS, PATHS_TITLE, STEPS, type Practice, type StepId, type TutorialLesson } from './lessons'
 import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from './schema'
 import { cheatSheetDocument } from './documents/cheatSheet'
 import blockAnatomyDocument from './documents/blockAnatomy.html?raw'
@@ -68,43 +68,64 @@ const stepNode = (id: StepId): TutorialNode => ({
   typeProperties: {[stepIdProp.name]: id},
 })
 
+/** What the learner works on, per practice block. */
+const PRACTICE_NODES: Record<Practice, TutorialNode> = {
+  readingList: {content: 'My reading list', children: [{content: 'The Hobbit'}, {content: 'Emma'}]},
+  thisWeek: {content: 'This week', children: [{content: 'Start reading'}]},
+  everyBook: {content: 'Every book I mention'},
+  study: {content: 'Things to study', children: [
+    {content: 'An octopus has three hearts and blue blood, and most of its nerve cells are in its arms.'},
+    {content: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', children: [{content: 'Write your note here'}]},
+    {content: 'What do blue whales eat?', children: [{content: 'Krill, up to four tonnes a day'}]},
+  ]},
+  trip: {content: 'A weekend in Paris', children: [{content: 'See the sights'}, {content: 'Book the train'}]},
+}
+
+/** What a step uses that isn't a practice block, shown right after it. */
+const STEP_MATERIAL: Partial<Record<StepId, readonly TutorialNode[]>> = {
+  program: [htmlDocument(focusTimerDocument)],
+  agent: [
+    {content: `[[${HANDBOOK_TITLE}]]`},
+    {content: 'Read the page “Interactive tutorial” in my Knowledge Medium workspace. I want to use Knowledge Medium for … . Write me a new page that walks me through that in my own notes: a few short lessons, one to-do per step, and each step something I do, not something I read.'},
+  ],
+}
+
 /** The tutorial page's children. The first lesson that uses a practice block
  *  holds it; later ones embed it, so the learner keeps working on one list. */
 export const tutorialOutline = (): TutorialNode[] => {
-  const practiceIds: Record<Practice, string> = {readingList: uuidv4(), everyBook: uuidv4()}
-  const practiceNodes: Record<Practice, TutorialNode> = {
-    readingList: {content: 'My reading list', children: [{content: 'The Hobbit'}, {content: 'Emma'}]},
-    everyBook: {content: 'Every book I mention'},
-  }
-  const placed = new Set<Practice>()
+  const placed = new Map<Practice, string>()
   const practiceNode = (practice: Practice): TutorialNode => {
-    if (placed.has(practice)) return {content: `!((${practiceIds[practice]}))`}
-    placed.add(practice)
-    return {
-      ...practiceNodes[practice],
-      id: practiceIds[practice],
-      types: [PRACTICE_TYPE],
-      typeProperties: {[practiceProp.name]: practice},
-    }
+    const placedId = placed.get(practice)
+    if (placedId) return {content: `!((${placedId}))`}
+    const id = uuidv4()
+    placed.set(practice, id)
+    return {...PRACTICE_NODES[practice], id, types: [PRACTICE_TYPE], typeProperties: {[practiceProp.name]: practice}}
   }
+  const lessonNode = (lesson: TutorialLesson, folded: boolean): TutorialNode => ({
+    content: lesson.title,
+    types: [LESSON_TYPE],
+    ...(folded ? {properties: {[isCollapsedProp.name]: true}} : {}),
+    children: [
+      {content: lesson.idea},
+      ...lesson.body.flatMap(part =>
+        typeof part === 'string' ? [stepNode(part), ...(STEP_MATERIAL[part] ?? [])] : [practiceNode(part.practice)]),
+    ],
+  })
 
   return [
-    {content: 'In six short lessons you\'ll grow a plain reading list into a live table. **Do each step and its box ticks itself**; a few ask you to tick them. Nothing here can break: it is all ordinary text, and undo works everywhere.'},
-    ...LESSONS.map((lesson, index): TutorialNode => ({
-      content: lesson.title,
-      types: [LESSON_TYPE],
-      ...(index > 0 ? {properties: {[isCollapsedProp.name]: true}} : {}),
+    {content: 'Five short lessons on the ideas everything else is built from, then pick what you want to use it for. **Do each step and its box ticks itself**; a few ask you to tick them. Nothing here can break: it is all ordinary text, and undo works everywhere.'},
+    ...LESSONS.map((lesson, index) => lessonNode(lesson, index > 0)),
+    {
+      content: PATHS_TITLE,
       children: [
-        {content: lesson.idea},
-        ...lesson.steps.map(stepNode),
-        ...(lesson.practice ? [practiceNode(lesson.practice)] : []),
-        ...(lesson.steps.includes('program') ? [htmlDocument(focusTimerDocument)] : []),
+        {content: 'Open any that sound useful, in any order. They pick up where the lessons end.'},
+        ...PATHS.map(path => lessonNode(path, true)),
       ],
-    })),
+    },
     topic('Where next', [
       'Start writing. Today\'s daily note is the easiest place: put anything there, link and tag as you go, and let the pages fill themselves.',
       'Want a page for something? Open search (the magnifier) and type its name. It finds the page, or offers to create it.',
-      `[[${HANDBOOK_TITLE}]] explains everything else, from comments, flashcards and maps to vim keys, encryption, and AI agents that work in your notes. Its cheat sheet has the shortcuts.`,
+      `[[${HANDBOOK_TITLE}]] explains everything, from comments and panels to vim keys, encryption, and AI agents that work in your notes. Its cheat sheet has the shortcuts.`,
       'Stuck? **Help** (or the **?**) at the top right lists every key and gesture that works where you are.',
       'Done with this page? Delete it. Your reading list lives in lesson 1 and would go with it: to keep it, right-click its bullet there and choose **Move to…** first.',
     ]),
@@ -353,8 +374,8 @@ export const handbookOutline = (): TutorialNode[] => {
           // fields on PLACE_TYPE, so coordinates go via addType (typeProperties).
           // Two landmarks close together (both central Paris) so the map's
           // auto-fit lands on the city, not on water between distant pins.
-          { content: 'Eiffel Tower', types: [PLACE_TYPE], typeProperties: { 'place:lat': 48.8584, 'place:lng': 2.2945 } },
-          { content: 'Louvre Museum', types: [PLACE_TYPE], typeProperties: { 'place:lat': 48.8606, 'place:lng': 2.3376 } },
+          { content: 'Eiffel Tower', properties: { [isCollapsedProp.name]: true }, types: [PLACE_TYPE], typeProperties: { 'place:lat': 48.8584, 'place:lng': 2.2945 } },
+          { content: 'Louvre Museum', properties: { [isCollapsedProp.name]: true }, types: [PLACE_TYPE], typeProperties: { 'place:lat': 48.8606, 'place:lng': 2.3376 } },
         ],
       },
       'Each Place page itself renders with a mini-map of just that one pin, so a Place behaves like a "location card" with the coordinates always visible.',

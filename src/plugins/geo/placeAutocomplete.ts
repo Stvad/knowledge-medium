@@ -67,6 +67,8 @@ export interface PlaceAutocompleteCandidate {
 
 export type PlaceResolveResult =
   | {kind: 'insert', name: string}
+  /** A place no `[[name]]` reaches, linked by its block id. */
+  | {kind: 'insert-block', id: string}
   /** Resolver handled the change itself (e.g. opened a follow-up
    *  picker). Source skips the default `[[...]]` insertion. */
   | {kind: 'handled'}
@@ -179,7 +181,7 @@ const candidateToOption = (
       const resolved = await options.resolvePlace(candidate, {view, from: applyFrom, to: applyTo})
       if (!resolved) return
       if (resolved.kind === 'handled') return
-      const insert = `[[${resolved.name}]]`
+      const insert = resolved.kind === 'insert-block' ? `((${resolved.id}))` : `[[${resolved.name}]]`
       const delivered = applyInsertToView(
         view, {from: applyFrom, to: applyTo}, triggerText, insert,
       )

@@ -9,6 +9,7 @@ import { EXTENSION_TYPE, HTML_DOCUMENT_TYPE, PAGE_TYPE } from '@/data/blockTypes
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
+import type { Block } from '@/data/block'
 import { Repo } from '@/data/repo'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { typeSeedsFacet } from '@/data/facets'
@@ -30,7 +31,7 @@ import {
   TUTORIAL_TITLE,
   type TutorialNode,
 } from '../outline'
-import { STEPS, stepById } from '../lessons'
+import { LESSONS, PATHS, PATHS_TITLE, STEPS, stepById } from '../lessons'
 import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from '../schema'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 import { annotationsDataExtension } from '@/plugins/annotations/dataExtension'
@@ -150,8 +151,17 @@ describe('seedTutorial', {timeout: 30_000}, () => {
   })
 
   it('opens on the first lesson, with the later ones and every handbook topic folded', async () => {
-    const lessons = (await childIdsOf(env.repo, tutorialId)).map(id => env.repo.block(id)).filter(b => b.hasType(LESSON_TYPE))
-    expect(lessons.map(b => b.peekProperty(isCollapsedProp) ?? false)).toEqual([false, true, true, true, true, true])
+    const folded = (blocks: Block[]) => blocks.map(b => b.peekProperty(isCollapsedProp) ?? false)
+    const lessonsIn = async (id: string) =>
+      (await childIdsOf(env.repo, id)).map(id => env.repo.block(id)).filter(b => b.hasType(LESSON_TYPE))
+    expect(folded(await lessonsIn(tutorialId))).toEqual(LESSONS.map((_, index) => index > 0))
+
+    // Open, so the paths can be read as a menu before the lessons are done.
+    const menu = (await childIdsOf(env.repo, tutorialId)).map(id => env.repo.block(id)).find(b => b.peek()?.content === PATHS_TITLE)!
+    expect(folded([menu])).toEqual([false])
+    const paths = await lessonsIn(menu.id)
+    expect(paths.map(b => b.peek()?.content)).toEqual(PATHS.map(path => path.title))
+    expect(folded(paths)).toEqual(PATHS.map(() => true))
 
     const handbookId = await findPageByAlias(env.h, env.repo, HANDBOOK_TITLE)
     const topics = (await childIdsOf(env.repo, handbookId!)).map(id => env.repo.block(id))

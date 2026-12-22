@@ -145,7 +145,7 @@ const NextLesson = ({lesson, parentId}: {lesson: Block; parentId: string}) => {
   }
   return (
     <div ref={ref} className="my-2 flex items-center gap-3 pl-6">
-      <Button type="button" size="sm" onClick={() => void open()}>Continue: {next.content}</Button>
+      <Button type="button" size="sm" onClick={() => void open()}>Next: {next.content}</Button>
     </div>
   )
 }

@@ -6,7 +6,12 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { turnIntoTable } from '@/plugins/tables/convert'
 import { tablesDataExtension } from '@/plugins/tables/dataExtension'
 import { COLUMN_TYPE } from '@/plugins/tables/schema'
-import { STEPS } from '../lessons'
+import type { SubtreeRow } from '@/data/api'
+import { typesProp } from '@/data/properties'
+import { MAP_TYPE } from '@/plugins/geo/blockTypes'
+import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'
+import { TODO_TYPE } from '@/plugins/todo/schema'
+import { STEPS, stepById, type StepId } from '../lessons'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 
 let db: TestDb
@@ -32,5 +37,32 @@ describe('step checks', () => {
       return 'check' in step && step.check.watches === 'readingList' && step.check.met(rows)
     })
     expect(met).toEqual(['table'])
+  })
+
+  const ID = '0b0c3a52-7c1e-4a53-9a51-0d6f3f1b2c3d'
+  const row = (depth: number, content: string, ...types: string[]) =>
+    ({depth, content, properties: {[typesProp.name]: types}}) as unknown as SubtreeRow
+  const holds = (step: StepId, ...rows: SubtreeRow[]) => stepById(step)!.check!.met([row(0, 'Practice'), ...rows])
+
+  it.each<[string, StepId, SubtreeRow, SubtreeRow]>([
+    ['a finished reference', 'ref', row(1, `Start reading ((${ID}))`), row(1, 'Start reading ((emm')],
+    ['a reference, not an embed', 'ref', row(1, `((${ID}))`), row(1, `!((${ID}))`)],
+    ['an embed, not a reference', 'embed', row(1, `!((${ID}))`), row(1, `((${ID}))`)],
+    ['a time in a note, not in the video\'s address', 'videoNote', row(2, '0:30 the bunny wakes up'), row(1, 'https://example.com/v?start=0:30')],
+    ['a graded card', 'card', row(1, 'What?', SRS_SM25_TYPE), row(1, 'What?')],
+    ['a linked place', 'place', row(1, '[[Eiffel Tower]]'), row(1, '@@eiffel')],
+    ['a place without a page', 'place', row(1, `((${ID}))`), row(1, 'Eiffel Tower')],
+    ['a place, not a day', 'place', row(1, '[[Eiffel Tower]]'), row(1, '[[December 25th, 2026]]')],
+    ['a to-do with a day', 'date', row(1, 'Train [[December 25th, 2026]]', TODO_TYPE), row(1, 'Train [[December 25th, 2026]]')],
+    ['a day, not a page called friday', 'date', row(1, '[[2026-12-25]]', TODO_TYPE), row(1, '[[friday]]', TODO_TYPE)],
+  ])('hold for %s', (_, step, done, notYet) => {
+    expect(holds(step, notYet)).toBe(false)
+    expect(holds(step, done)).toBe(true)
+  })
+
+  it('ask for the map on the plan itself', () => {
+    const met = stepById('map')!.check!.met
+    expect(met([row(0, 'A weekend', MAP_TYPE)])).toBe(true)
+    expect(met([row(0, 'A weekend'), row(1, 'See the sights', MAP_TYPE)])).toBe(false)
   })
 })
