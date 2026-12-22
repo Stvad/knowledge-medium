@@ -1,1 +1,1 @@
-export{hot as deleteSubtreeAnnouncedInTx,got as deleteSubtreeInTx}from"../../chunks/app-DF7pLDQn.js";
+export{pot as deleteSubtreeAnnouncedInTx,mot as deleteSubtreeInTx}from"../../chunks/app-DYl0jA3y.js";

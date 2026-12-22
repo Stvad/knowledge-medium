@@ -1,1 +1,1 @@
-export{HC as MOVE_BLOCKS_ACTION_ID,UC as MULTI_SELECT_MOVE_BLOCKS_ACTION_ID,WC as moveBlockAction,GC as moveBlocksAction,KC as runMoveFlow}from"../../../chunks/app-DF7pLDQn.js";
+export{VC as MOVE_BLOCKS_ACTION_ID,HC as MULTI_SELECT_MOVE_BLOCKS_ACTION_ID,UC as moveBlockAction,WC as moveBlocksAction,GC as runMoveFlow}from"../../../chunks/app-DYl0jA3y.js";

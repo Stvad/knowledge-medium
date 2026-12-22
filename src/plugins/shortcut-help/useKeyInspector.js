@@ -1,1 +1,1 @@
-export{IP as useKeyInspector}from"../../../chunks/app-DF7pLDQn.js";
+export{FP as useKeyInspector}from"../../../chunks/app-DYl0jA3y.js";
