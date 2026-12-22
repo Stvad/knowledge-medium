@@ -1,1 +1,1 @@
-export{BA as mintCanary,VA as validateCanary}from"../../../chunks/app-qCi6hOrl.js";
+export{BA as mintCanary,VA as validateCanary}from"../../../chunks/app-Bia8x_Gr.js";

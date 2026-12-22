@@ -1,1 +1,1 @@
-export{GB as withRowSlide}from"../../chunks/app-qCi6hOrl.js";
+export{GB as withRowSlide}from"../../chunks/app-Bia8x_Gr.js";
