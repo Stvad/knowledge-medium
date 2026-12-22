@@ -23,22 +23,9 @@
  * `triggerMatch.test.ts` already pins the "nearest trigger wins" example
  * cases; this suite's differential is the bracket-span half.
  *
- * `matchCharTrigger` claims to implement that wikilink half via
- * `isInsideUnclosedWikilink` (triggerMatch.ts) and the blockref
- * half via a same-shape regex the docblock says "mirrors
- * blockrefAutocomplete's own matcher exactly"
- * (triggerMatch.ts). Property B below checks that claim against
- * the ACTUAL sibling regexes rather than trusting the docblock:
- *   - `backlinkCompletionSource`'s open-bracket match,
- *     src/utils/backlinkAutocomplete.ts:56: `/\[\[([^\]]*?)$/` against
- *     `beforeCursor = lineText.slice(0, linePos)`.
- *   - `blockrefCompletionSource`'s open-paren match,
- *     src/utils/blockrefAutocomplete.ts:38: `/\(\(([^)]*?)$/`, same
- *     shape.
- * Both regexes are anchored at `$` (end of `beforeCursor`), so when they
- * match, the span they claim is `[match.index, pos)` — the sibling
- * source considers every position in that span part of an unclosed
- * bracket sequence it owns.
+ * `matchCharTrigger` restates that condition itself (it stays import-free).
+ * Property B below checks it against `openReferenceAt`, the matcher both
+ * completion sources use (src/editor/referenceCompletionRange.ts).
  *
  * ──── FIXED: found by this suite, hand-confirmed against the real
  * module before writing this file (see scratch notes) ────
@@ -77,6 +64,7 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { openReferenceAt } from '../referenceCompletionRange'
 import type { TriggerMatch } from '../triggerMatch'
 import { matchBareAt, matchMentionTrigger, matchPlaceTrigger } from '../atTrigger'
 import { matchHashTrigger } from '@/plugins/supertags/typeAutocomplete'
@@ -133,36 +121,13 @@ describe('matchCharTrigger', () => {
     )
   }, fuzzTestTimeout())
 
-  it('a match never falls inside a span backlinkAutocomplete or blockrefAutocomplete claims as an unclosed bracket sequence (triggerMatch.ts ownership invariant, differentialed against backlinkAutocomplete.ts:56 and blockrefAutocomplete.ts:38)', () => {
+  it('a match never starts inside a reference the `[[` and `((` sources own (triggerMatch.ts ownership invariant, differentialed against openReferenceAt)', () => {
     fc.assert(
       fc.property(caseArb, sourceArb, ({text, pos}, {match}) => {
         const result = match(text, pos)
         if (result === null) return
-
-        // Both completion sources compute this exact slice from their
-        // CodeMirror line/pos before matching
-        // (backlinkAutocomplete.ts:52, blockrefAutocomplete.ts:32).
-        const beforeCursor = text.slice(0, pos)
-
-        // backlinkAutocomplete.ts:56 — matches iff `beforeCursor` ends
-        // in an unclosed `[[...`; when it does, span `[index, pos)` is
-        // wikilink-owned.
-        const backlinkMatch = beforeCursor.match(/\[\[([^\]]*?)$/)
-        if (backlinkMatch) {
-          const spanStart = backlinkMatch.index!
-          const insideBacklinkSpan = result.from >= spanStart && result.from < pos
-          expect(insideBacklinkSpan).toBe(false)
-        }
-
-        // blockrefAutocomplete.ts:38 — matches iff `beforeCursor` ends
-        // in an unclosed `((...`; when it does, span `[index, pos)` is
-        // blockref-owned.
-        const blockrefMatch = beforeCursor.match(/\(\(([^)]*?)$/)
-        if (blockrefMatch) {
-          const spanStart = blockrefMatch.index!
-          const insideBlockrefSpan = result.from >= spanStart && result.from < pos
-          expect(insideBlockrefSpan).toBe(false)
-        }
+        expect(openReferenceAt(text, result.from, '[')).toBeNull()
+        expect(openReferenceAt(text, result.from, '(')).toBeNull()
       }),
       fuzzParams(300),
     )

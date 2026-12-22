@@ -66,9 +66,9 @@ const MAX_QUERY_WORDS = 6
 
 /** True when `beforePos` sits after an unclosed `[[` — wikilink spans
  *  belong to the wikilink autocomplete, so char triggers inside them
- *  must not fire. Mirrors backlinkAutocomplete's own matcher exactly
- *  (`/\[\[([^\]]*?)$/`): the span is a `[[` with no `]` between it and
- *  the position. Pair-counting `[[`/`]]` here is WRONG the same way the
+ *  must not fire. Same condition as `openReferenceAt`
+ *  (referenceCompletionRange.ts): the span is a `[[` with no `]` between
+ *  it and the position. Pair-counting `[[`/`]]` here is WRONG the same way the
  *  blockref comment below explains: a stray leading `]]` numerically
  *  cancels a later, genuinely-unclosed `[[` (found by
  *  triggerMatch.fuzz.test.ts — `']] [[ #tag'` fired both the wikilink
@@ -191,11 +191,10 @@ export const matchCharTrigger = (
   // Trigger lives inside an unclosed `[[...` earlier on the line →
   // the wikilink autocomplete owns the input.
   if (isInsideUnclosedWikilink(text, triggerPos)) return null
-  // Blockref ownership mirrors blockrefAutocomplete's own matcher
-  // exactly (`/\(\(([^)]*?)$/`): a `((` span ends at the first single
-  // `)`. Pair-counting `((`/`))` here would poison the rest of the
-  // line after prose like `f((x)` and miss a genuine `((` preceded by
-  // a stray `))`.
+  // Same condition as `openReferenceAt` for a blockref: a `((` span
+  // ends at the first single `)`. Pair-counting `((`/`))` here would
+  // poison the rest of the line after prose like `f((x)` and miss a
+  // genuine `((` preceded by a stray `))`.
   if (/\(\([^)]*$/.test(text.slice(0, triggerPos))) return null
 
   return {from: triggerPos, query}
