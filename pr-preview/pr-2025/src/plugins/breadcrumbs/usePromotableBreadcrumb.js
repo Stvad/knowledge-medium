@@ -1,0 +1,1 @@
+export{yk as usePromotableBreadcrumb}from"../../../chunks/app-DRM64lt0.js";

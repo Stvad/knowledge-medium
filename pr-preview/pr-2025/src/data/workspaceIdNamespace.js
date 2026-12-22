@@ -1,0 +1,1 @@
+export{Mmt as DerivedIdNamespaceUnavailableError,Nmt as derivedIdNamespaceInTx,Pmt as resolveDerivedIdNamespace}from"../../chunks/app-DRM64lt0.js";

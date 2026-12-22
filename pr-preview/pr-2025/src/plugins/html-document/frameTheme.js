@@ -1,0 +1,1 @@
+export{Cn as useFrameThemeCss}from"../../../chunks/app-DRM64lt0.js";

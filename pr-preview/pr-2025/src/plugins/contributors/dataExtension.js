@@ -1,0 +1,1 @@
+export{o6 as contributorsDataExtension}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{l3 as adoptTypedBlock,u3 as createTypedChild,Bht as derivedBlockId,d3 as getOrCreateTypedChild}from"../../chunks/app-DRM64lt0.js";

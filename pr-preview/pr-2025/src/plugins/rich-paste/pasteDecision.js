@@ -1,0 +1,1 @@
+export{mw as richPasteDecisionContribution}from"../../../chunks/app-DRM64lt0.js";

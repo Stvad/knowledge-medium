@@ -1,0 +1,1 @@
+export{$G as isFocalRender,eK as useIsFocalRender}from"../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{art as kernelDataExtension}from"../../chunks/app-DRM64lt0.js";

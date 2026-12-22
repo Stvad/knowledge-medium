@@ -1,0 +1,1 @@
+export{jR as gestureBindingDescriptor,MR as matchesGestureEvent}from"../../chunks/app-DRM64lt0.js";

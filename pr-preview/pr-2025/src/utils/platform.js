@@ -1,0 +1,1 @@
+export{FY as isIOS,IY as isMacPlatform}from"../../chunks/app-DRM64lt0.js";

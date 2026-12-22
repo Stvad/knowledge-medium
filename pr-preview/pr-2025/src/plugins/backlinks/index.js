@@ -1,0 +1,1 @@
+export{Yx as backlinksPlugin}from"../../../chunks/app-DRM64lt0.js";

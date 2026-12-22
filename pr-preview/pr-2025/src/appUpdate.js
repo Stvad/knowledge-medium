@@ -1,0 +1,1 @@
+export{bR as appUpdate,xR as useAppUpdateAvailable}from"../chunks/app-DRM64lt0.js";

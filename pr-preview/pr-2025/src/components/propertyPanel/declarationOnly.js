@@ -1,0 +1,1 @@
+export{sZ as declarationOnlyDefinitionForName,cZ as declarationOnlyStatusText}from"../../../chunks/app-DRM64lt0.js";

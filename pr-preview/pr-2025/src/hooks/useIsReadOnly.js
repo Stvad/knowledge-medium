@@ -1,0 +1,1 @@
+export{lD as useIsReadOnly}from"../../chunks/app-DRM64lt0.js";

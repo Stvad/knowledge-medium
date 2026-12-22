@@ -1,0 +1,1 @@
+export{kU as defaultPasteDecision,AU as pasteDecisionVerb}from"../../chunks/app-DRM64lt0.js";

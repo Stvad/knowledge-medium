@@ -1,0 +1,1 @@
+export{uC as backlinkCompletionSource,dC as createBacklinkAutocomplete,fC as isInsideBacklinkBrackets}from"../../chunks/app-DRM64lt0.js";

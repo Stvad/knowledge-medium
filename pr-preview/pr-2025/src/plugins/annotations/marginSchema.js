@@ -1,0 +1,1 @@
+export{P3 as annotationMarginOpenProp,F3 as annotationMarginShareProp}from"../../../chunks/app-DRM64lt0.js";

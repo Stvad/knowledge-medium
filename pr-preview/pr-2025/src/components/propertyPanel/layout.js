@@ -1,0 +1,1 @@
+export{GK as METADATA_ROW_GRID_STYLE,KK as PROPERTY_ROW_GRID_STYLE}from"../../../chunks/app-DRM64lt0.js";

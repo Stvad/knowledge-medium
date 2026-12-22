@@ -1,0 +1,1 @@
+export{XD as spatialNavigationShellDecorator}from"../../../chunks/app-DRM64lt0.js";

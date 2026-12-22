@@ -1,0 +1,1 @@
+export{wk as BreadcrumbList}from"../../../chunks/app-DRM64lt0.js";

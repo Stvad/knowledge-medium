@@ -1,0 +1,1 @@
+export{tM as OPEN_RECENTS_ACTION_ID,nM as openRecentsPage}from"../../../chunks/app-DRM64lt0.js";

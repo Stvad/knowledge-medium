@@ -1,0 +1,1 @@
+export{I3 as COMMENTS_PAGE_ALIAS,L3 as commentsPageBlockId,R3 as commentsPageSpec,z3 as getOrCreateCommentsPage}from"../../../chunks/app-DRM64lt0.js";

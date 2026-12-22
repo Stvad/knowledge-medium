@@ -1,0 +1,1 @@
+export{YR as dynamicExtensionsExtension,XR as isExtensionContribution}from"../../chunks/app-DRM64lt0.js";

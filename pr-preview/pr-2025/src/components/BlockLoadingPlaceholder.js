@@ -1,0 +1,1 @@
+export{oB as BlockLoadingPlaceholder}from"../../chunks/app-DRM64lt0.js";

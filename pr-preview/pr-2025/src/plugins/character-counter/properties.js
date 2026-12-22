@@ -1,0 +1,1 @@
+export{F6 as RAW_CHARACTER_COUNT_PROFILE_ID,I6 as WORDS_COUNT_PROFILE_ID,L6 as charExcludeProp,R6 as charLimitProp,z6 as charProfileProp,B6 as charScopeProp}from"../../../chunks/app-DRM64lt0.js";

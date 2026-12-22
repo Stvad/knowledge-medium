@@ -1,0 +1,1 @@
+export{Nx as blockInfoPlugin}from"../../../chunks/app-DRM64lt0.js";

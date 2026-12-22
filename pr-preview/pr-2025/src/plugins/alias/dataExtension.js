@@ -1,0 +1,1 @@
+export{g5 as aliasDataExtension}from"../../../chunks/app-DRM64lt0.js";

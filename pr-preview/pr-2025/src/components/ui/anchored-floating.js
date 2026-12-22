@@ -1,0 +1,1 @@
+export{XX as floatingAnchorFromRect,ZX as useAnchoredFloating}from"../../../chunks/app-DRM64lt0.js";

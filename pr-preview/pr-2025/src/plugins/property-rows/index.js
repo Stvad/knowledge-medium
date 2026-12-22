@@ -1,0 +1,1 @@
+export{gc as propertyRowsPlugin}from"../../../chunks/app-DRM64lt0.js";

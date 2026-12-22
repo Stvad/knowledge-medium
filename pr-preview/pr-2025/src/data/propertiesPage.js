@@ -1,0 +1,1 @@
+export{Dmt as getOrCreatePropertiesPage,Omt as propertiesPageBlockId,kmt as propertiesPageSpec}from"../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{KQ as staticDataExtensions}from"../../chunks/app-DRM64lt0.js";

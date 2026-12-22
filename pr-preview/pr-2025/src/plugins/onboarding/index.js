@@ -1,0 +1,1 @@
+export{iF as EXAMPLE_EXTENSIONS_TITLE,aF as HANDBOOK_TITLE,oF as TUTORIAL_TITLE,eD as onboardingPlugin,rF as seedTutorial}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{v7 as SYNCED_TABLES,y7 as syncedWriteTarget,b7 as writeTargets}from"../../chunks/app-DRM64lt0.js";

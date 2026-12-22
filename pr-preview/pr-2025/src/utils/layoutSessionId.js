@@ -1,0 +1,1 @@
+export{Zft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,Qft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,$ft as __resetLayoutSessionIdForTesting,ept as getLayoutSessionId,tpt as isInstalledAppDisplayMode,npt as readOrCreateLayoutSessionId}from"../../chunks/app-DRM64lt0.js";

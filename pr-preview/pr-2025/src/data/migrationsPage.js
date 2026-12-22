@@ -1,0 +1,1 @@
+export{ppt as MIGRATIONS_PAGE_ALIAS,mpt as getOrCreateMigrationsPage,hpt as migrationsPageBlockId,gpt as migrationsPageSpec}from"../../chunks/app-DRM64lt0.js";

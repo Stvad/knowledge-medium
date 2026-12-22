@@ -1,0 +1,1 @@
+export{x7 as LOCAL_DB_VFS_OVERRIDE_KEY,S7 as LocalDbVfsHandoffError,C7 as asLostWriteAheadSupport,w7 as handoffErrorUserId,T7 as isLocalDbVfsHandoffError,E7 as markDbOpenFailure,D7 as prepareLocalDbForVfs,O7 as readLocalDbFileSizes,k7 as readLocalDbVfsOverride,A7 as resolveLocalDbVfs,j7 as supportsWriteAheadVfs,M7 as tagHandoffErrorUserId}from"../../chunks/app-DRM64lt0.js";

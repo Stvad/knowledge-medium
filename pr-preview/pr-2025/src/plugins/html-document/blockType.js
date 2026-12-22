@@ -1,0 +1,1 @@
+export{H1 as htmlDocumentTypeSeed}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{V1 as htmlDocumentDataExtension}from"../../../chunks/app-DRM64lt0.js";

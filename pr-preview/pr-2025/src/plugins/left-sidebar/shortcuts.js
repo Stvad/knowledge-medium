@@ -1,0 +1,1 @@
+export{Gk as getOrCreateShortcutsBlock,Kk as journalShortcutBlockId,qk as shortcutsBlockId}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{PD as COLEMAK_KEYBINDINGS_PLUGIN_ID,FD as colemakKeybindingsPlugin,ID as colemakMovementKeybindingOverrides}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{ait as KERNEL_PROCESSORS}from"../../../chunks/app-DRM64lt0.js";

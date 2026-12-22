@@ -1,0 +1,1 @@
+export{vK as BlockProperties}from"../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{D6 as characterCounterDataExtension}from"../../../chunks/app-DRM64lt0.js";

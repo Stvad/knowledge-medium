@@ -1,0 +1,1 @@
+export{g0 as geoDataExtension}from"../../../chunks/app-DRM64lt0.js";

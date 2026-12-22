@@ -1,0 +1,1 @@
+export{XS as referencesMarkdownExtension}from"../../../../chunks/app-DRM64lt0.js";

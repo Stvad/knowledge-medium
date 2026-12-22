@@ -1,0 +1,1 @@
+export{PA as BINARY_ENVELOPE_MAGIC,FA as BINARY_ENVELOPE_MIN_BYTES,IA as BINARY_ENVELOPE_OVERHEAD_BYTES,LA as BINARY_MAGIC_BYTES,RA as decodeBinaryEnvelope,zA as encodeBinaryEnvelope,BA as hasBinaryEnvelopeMagic}from"../../../chunks/app-DRM64lt0.js";

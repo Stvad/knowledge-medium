@@ -1,0 +1,1 @@
+export{I$ as onboardingDataExtension}from"../../../chunks/app-DRM64lt0.js";

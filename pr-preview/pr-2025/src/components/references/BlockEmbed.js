@@ -1,0 +1,1 @@
+export{tL as BlockEmbed}from"../../../chunks/app-DRM64lt0.js";

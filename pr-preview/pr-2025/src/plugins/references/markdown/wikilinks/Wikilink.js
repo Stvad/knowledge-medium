@@ -1,0 +1,1 @@
+export{$S as Wikilink}from"../../../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{hu as parsePropertiesJson}from"../../../chunks/app-DRM64lt0.js";

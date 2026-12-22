@@ -1,0 +1,1 @@
+export{lbt as CHANGE_SCOPE_POLICIES,ubt as ChangeScope,dbt as UI_STATE_SCOPES,fbt as isChangeScope,pbt as isUiStateScope,mbt as policyForScope,hbt as scopeAllowedInReadOnly,gbt as scopeIsUndoable,_bt as scopePoliciesEquivalent,vbt as scopeUploadsToServer,ybt as sourceForScope}from"../../../chunks/app-DRM64lt0.js";

@@ -1,0 +1,1 @@
+export{wk as BreadcrumbList,xk as BreadcrumbRenderer,Ck as Breadcrumbs,bk as PromotableBreadcrumbList,_k as breadcrumbRendererContribution,vk as breadcrumbsPlugin,Sk as getBreadcrumbContentPreview,yk as usePromotableBreadcrumb}from"../../../chunks/app-DRM64lt0.js";
