@@ -189,19 +189,11 @@ class AcceptCompletionOnEnterCapture {
         event.ctrlKey
       )
         return
-      // Not on 'pending' alone. With activateOnTyping + async completion sources,
-      // completionStatus reports 'pending' transiently after *every* keystroke in
-      // plain prose (sources flip to Pending on input, before the debounce and
-      // before any popup exists), so swallowing on 'pending' would eat prose Enters.
-      // Only a caret inside an open reference waits (`holdEnterForCompletion`).
       const {view} = this
-      if (completionStatus(view.state) !== 'active') {
-        if (!holdEnterForCompletion(view)) return
-      } else if (!acceptCompletion(view)) {
-        // Inside CM's brief post-open interactionDelay: held in a reference,
-        // swallowed with no effect elsewhere.
-        holdEnterForCompletion(view)
-      }
+      const taken = acceptCompletion(view) || holdEnterForCompletion(view)
+      // A menu that is open but too new to accept still swallows the key. 'pending'
+      // must not: every keystroke in prose is briefly 'pending', with no popup.
+      if (!taken && completionStatus(view.state) !== 'active') return
       // Swallow the key: preventDefault stops the native paragraph;
       // stopImmediatePropagation stops both CM's deferral (its listener is on
       // contentDOM, a descendant) and the window-level split shortcut (bubble phase).

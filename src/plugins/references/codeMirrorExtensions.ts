@@ -241,6 +241,18 @@ export const buildBlockrefSource = ({repo, block}: CodeMirrorExtensionContext): 
     },
   })
 
+/** A failed search counts as one that found nothing. CodeMirror never runs a
+ *  source again on the same line once it has rejected, and reports its search as
+ *  pending from the next letter on, which would hold Enter there for good. */
+const findingNothingOnFailure = (source: CompletionSource): CompletionSource => async context => {
+  try {
+    return await source(context)
+  } catch (error) {
+    console.error('[references] completion search failed', error)
+    return null
+  }
+}
+
 /** References plugin CM contribution: theme + chrome diff workaround +
  *  wikilink / blockref completion sources. Sources are built once per
  *  editor mount (outside the languageData callback) so each instance
@@ -248,8 +260,8 @@ export const buildBlockrefSource = ({repo, block}: CodeMirrorExtensionContext): 
  *  `autocompletion()` call walks `EditorState.languageData` and picks
  *  up everything contributed via the `autocomplete` field. */
 export const referencesCodeMirrorExtensions: CodeMirrorExtensionContribution = (ctx) => {
-  const wikilinkSource = buildWikilinkSource(ctx)
-  const blockrefSource = buildBlockrefSource(ctx)
+  const wikilinkSource = findingNothingOnFailure(buildWikilinkSource(ctx))
+  const blockrefSource = findingNothingOnFailure(buildBlockrefSource(ctx))
   return [
     insertAtCaretForMisplacedDiff,
     referenceAutocompleteTheme,

@@ -73,8 +73,15 @@ const MAX_QUERY_WORDS = 6
  *  cancels a later, genuinely-unclosed `[[` (found by
  *  triggerMatch.fuzz.test.ts — `']] [[ #tag'` fired both the wikilink
  *  and the `#` dropdown at once). */
-const isInsideUnclosedWikilink = (text: string, beforePos: number): boolean =>
+export const isInsideUnclosedWikilink = (text: string, beforePos: number): boolean =>
   /\[\[[^\]]*$/.test(text.slice(0, beforePos))
+
+/** The same for `((`. Mirrors blockrefAutocomplete's own matcher exactly
+ *  (`/\(\(([^)]*?)$/`): a `((` span ends at the first single `)`.
+ *  Pair-counting `((`/`))` here would poison the rest of the line after
+ *  prose like `f((x)` and miss a genuine `((` preceded by a stray `))`. */
+export const isInsideUnclosedBlockref = (text: string, beforePos: number): boolean =>
+  /\(\([^)]*$/.test(text.slice(0, beforePos))
 
 /** True when a word-glued `#` (`allowWordCharBefore`) actually sits at
  *  the tail of a URL path (`example.com/page#section`) rather than on a
@@ -191,12 +198,8 @@ export const matchCharTrigger = (
   // Trigger lives inside an unclosed `[[...` earlier on the line →
   // the wikilink autocomplete owns the input.
   if (isInsideUnclosedWikilink(text, triggerPos)) return null
-  // Blockref ownership mirrors blockrefAutocomplete's own matcher
-  // exactly (`/\(\(([^)]*?)$/`): a `((` span ends at the first single
-  // `)`. Pair-counting `((`/`))` here would poison the rest of the
-  // line after prose like `f((x)` and miss a genuine `((` preceded by
-  // a stray `))`.
-  if (/\(\([^)]*$/.test(text.slice(0, triggerPos))) return null
+  // Likewise an unclosed `((` and the blockref autocomplete.
+  if (isInsideUnclosedBlockref(text, triggerPos)) return null
 
   return {from: triggerPos, query}
 }

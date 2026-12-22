@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A focused CodeMirror needs selectionchange after its DOM update; happy-dom
 // dispatches it synchronously from Selection.collapse.
-import { completionStatus, currentCompletions, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import { completionStatus, currentCompletions, startCompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ interface Search {
 let view: EditorView
 let searches: Search[]
 let reachedWindow: string[]
+let reachedCodeMirror: string[]
 const onWindowKey = (event: KeyboardEvent) => { reachedWindow.push(event.key) }
 
 /** One source for every trigger, as slow as the test wants. */
@@ -56,6 +57,9 @@ const open = (text: string, extensions: Extension = []) => {
       ],
     }),
   })
+  // Bubble phase on the element CodeMirror listens on: on iOS it defers any Enter
+  // that gets this far and lets the split have it.
+  view.contentDOM.addEventListener('keydown', event => { reachedCodeMirror.push(event.key) })
   view.focus()
 }
 
@@ -94,6 +98,7 @@ const setUp = () => {
   vi.useFakeTimers()
   searches = []
   reachedWindow = []
+  reachedCodeMirror = []
   window.addEventListener('keydown', onWindowKey)
 }
 const tearDown = () => {
@@ -103,9 +108,9 @@ const tearDown = () => {
 }
 
 describe.each([
-  {keys: 'desktop', extensions: []},
-  {keys: 'iOS capture', extensions: acceptCompletionOnEnterCapture},
-])('Enter before the menu is ready, on $keys', ({extensions}) => {
+  {keys: 'desktop', extensions: [], codeMirrorSees: ['Enter']},
+  {keys: 'iOS capture', extensions: acceptCompletionOnEnterCapture, codeMirrorSees: []},
+])('Enter before the menu is ready, on $keys', ({extensions, codeMirrorSees}) => {
   beforeEach(setUp)
   afterEach(tearDown)
 
@@ -116,6 +121,7 @@ describe.each([
     open(before, extensions)
     const event = await quickEnter()
     expect(event.defaultPrevented).toBe(true)
+    expect(reachedCodeMirror).toEqual(codeMirrorSees)
     expect(reachedWindow).toEqual([])
     expect(text()).toBe(after)
 
@@ -133,6 +139,7 @@ describe.each([
     expect(completionStatus(view.state)).toBe('active')
     pressEnter()
     expect(text()).toBe('[[Jane Austen|]]')
+    expect(reachedCodeMirror).toEqual(codeMirrorSees)
     await wait()
     expect(text()).toBe('[[Jane Austen Novels|]]')
     expect(reachedWindow).toEqual([])
@@ -147,6 +154,33 @@ describe.each([
     searches[0].finds('Janet Frame')
     await wait()
     expect(text()).toBe('[[Janet Frame|]]')
+  })
+
+  it('takes nothing in the moment after focus leaves', async () => {
+    open('[[Jane|]]', extensions)
+    type('t')
+    await wait(60)
+    searches[0].finds('Janet Frame')
+    await wait(1)
+    pressEnter()
+    // The next retry is the first that may accept, and comes before CodeMirror
+    // reports the lost focus.
+    await wait(74)
+    view.contentDOM.blur()
+    await wait()
+    expect(text()).toBe('[[Janet|]]')
+  })
+
+  it('takes nothing at a caret moved while another search starts', async () => {
+    open('[[Jane|]]', extensions)
+    await quickEnter('t')
+    view.dispatch({selection: {anchor: 3}})
+    startCompletion(view)
+    await wait()
+    searches.at(-1)!.finds('Janet Frame')
+    await wait()
+    expect(completionStatus(view.state)).toBe('active')
+    expect(text()).toBe('[[J|anet]]')
   })
 
   it('takes nothing once the editor is gone', async () => {
@@ -209,6 +243,7 @@ describe.each([
     await wait()
     expect(text()).toBe('[[Janet|]]')
     expect(reachedWindow).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
 
     expect(pressEnter().defaultPrevented).toBe(false)
     expect(reachedWindow).toEqual(['Enter'])
@@ -224,6 +259,8 @@ describe.each([
     'an opener (( with no close|',
     '[[a link]] then a closer|]]',
     'an aside (one (two) three|))',
+    'an aside ((one) two|))',
+    'an opener (( before| ((a ref))',
     '#ta|',
     '::nam|',
   ])('lets Enter split at once in %s', async before => {
@@ -242,5 +279,23 @@ describe.each([
     expect(completionStatus(view.state)).toBe('pending')
     pressEnter()
     expect(reachedWindow).toEqual(['Enter'])
+  })
+})
+
+describe('iOS capture outside a reference', () => {
+  beforeEach(setUp)
+  afterEach(tearDown)
+
+  it('swallows an Enter that a new menu is not ready to take', async () => {
+    open('#ta|', acceptCompletionOnEnterCapture)
+    type('g')
+    await wait(60)
+    searches[0].finds('tag')
+    await wait(1)
+    expect(completionStatus(view.state)).toBe('active')
+    expect(pressEnter().defaultPrevented).toBe(true)
+    expect(reachedCodeMirror).toEqual([])
+    await wait()
+    expect(text()).toBe('#tag|')
   })
 })
