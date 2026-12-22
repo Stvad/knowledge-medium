@@ -1,1 +1,0 @@
-export{Frt as assertAliasClaimable,Irt as claimedAliases}from"../../chunks/app-DDs2QsWl.js";

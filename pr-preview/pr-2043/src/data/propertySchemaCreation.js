@@ -1,1 +1,0 @@
-export{QX as adoptOrCreatePropertySchema}from"../../chunks/app-DDs2QsWl.js";

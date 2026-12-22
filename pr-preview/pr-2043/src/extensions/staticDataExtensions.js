@@ -1,1 +1,0 @@
-export{MQ as staticDataExtensions}from"../../chunks/app-DDs2QsWl.js";

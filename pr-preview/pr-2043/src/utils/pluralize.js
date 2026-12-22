@@ -1,1 +1,0 @@
-export{dit as agree,fit as pluralize}from"../../chunks/app-DDs2QsWl.js";

@@ -1,1 +1,0 @@
-export{DW as ExtensionRenderBoundary}from"../../chunks/app-DDs2QsWl.js";

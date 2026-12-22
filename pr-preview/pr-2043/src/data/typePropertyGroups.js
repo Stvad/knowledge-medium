@@ -1,1 +1,0 @@
-export{kK as typePropertyGroups}from"../../chunks/app-DDs2QsWl.js";

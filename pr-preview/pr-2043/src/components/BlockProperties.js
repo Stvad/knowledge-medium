@@ -1,1 +1,0 @@
-export{iK as BlockProperties}from"../../chunks/app-DDs2QsWl.js";

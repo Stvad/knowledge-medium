@@ -1,1 +1,0 @@
-export{X5 as SYNCED_TABLES,Z5 as syncedWriteTarget,Q5 as writeTargets}from"../../chunks/app-DDs2QsWl.js";

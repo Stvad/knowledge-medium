@@ -1,1 +1,0 @@
-export{qX as declarationOnlyDefinitionForName,JX as declarationOnlyStatusText}from"../../../chunks/app-DDs2QsWl.js";

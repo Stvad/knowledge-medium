@@ -1,1 +1,0 @@
-export{UX as addProperty,WX as deleteProperty,GX as reportPropertyEditRefusal,KX as writeProperty}from"../../../chunks/app-DDs2QsWl.js";

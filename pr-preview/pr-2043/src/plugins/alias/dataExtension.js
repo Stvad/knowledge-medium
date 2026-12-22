@@ -1,1 +1,0 @@
-export{J8 as aliasDataExtension}from"../../../chunks/app-DDs2QsWl.js";

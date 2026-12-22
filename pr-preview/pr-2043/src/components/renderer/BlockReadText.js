@@ -1,1 +1,0 @@
-export{vW as BlockReadText}from"../../../chunks/app-DDs2QsWl.js";

@@ -1,1 +1,0 @@
-export{qQ as tablesDataExtension}from"../../../chunks/app-DDs2QsWl.js";

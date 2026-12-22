@@ -1,1 +1,0 @@
-export{a6 as characterCounterDataExtension}from"../../../chunks/app-DDs2QsWl.js";

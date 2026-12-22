@@ -1,1 +1,0 @@
-export{Jvt as defineQuery}from"../../../chunks/app-DDs2QsWl.js";

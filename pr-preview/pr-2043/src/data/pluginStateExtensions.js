@@ -1,1 +1,0 @@
-export{t8 as pluginPrefsExtension,n8 as pluginUIStateExtension}from"../../chunks/app-DDs2QsWl.js";

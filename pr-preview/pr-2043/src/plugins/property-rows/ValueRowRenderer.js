@@ -1,1 +1,0 @@
-export{gc as propertyReadContentContribution}from"../../../chunks/app-DDs2QsWl.js";

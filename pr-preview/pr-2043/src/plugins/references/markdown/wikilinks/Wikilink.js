@@ -1,1 +1,0 @@
-export{QS as Wikilink}from"../../../../../chunks/app-DDs2QsWl.js";
