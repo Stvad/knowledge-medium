@@ -3,6 +3,7 @@ import { BlockRendererProps, BlockRenderer } from '@/types.js'
 import { cn } from '@/lib/utils'
 import { BlockProperties } from '../BlockProperties.tsx'
 import { BlockChildren } from '../BlockComponent.tsx'
+import { EmptyOutlinePrompt } from '../EmptyOutlinePrompt.tsx'
 import { Button } from '../ui/button.tsx'
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.tsx'
 import type { ComponentType, FunctionComponent, ReactNode, RefObject } from 'react'
@@ -793,11 +794,18 @@ export function DefaultBlockRenderer(
     }
   }, [block, showProperties])
 
+  // A page that lists other blocks (recents, a review deck) is not an empty page.
+  const promptsWhenEmpty = isTopLevel && !contentShowsOtherBlocks
   const ChildrenSlot = useMemo<ComponentType>(() => {
     return function BlockChildrenSlot() {
-      return <BlockChildren block={block}/>
+      return (
+        <>
+          <BlockChildren block={block}/>
+          {promptsWhenEmpty && <EmptyOutlinePrompt block={block}/>}
+        </>
+      )
     }
-  }, [block])
+  }, [block, promptsWhenEmpty])
 
   const BelowContentSlot = useSectionsSlot(blockBelowContentFacet, block, resolveContext)
   const FooterSlot = useSectionsSlot(blockChildrenFooterFacet, block, resolveContext)
