@@ -1,1 +1,0 @@
-export{gy as authorIdOf}from"../../../chunks/app-Cv_UtLTI.js";

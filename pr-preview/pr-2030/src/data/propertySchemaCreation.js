@@ -1,1 +1,0 @@
-export{$X as adoptOrCreatePropertySchema}from"../../chunks/app-Cv_UtLTI.js";

@@ -1,1 +1,0 @@
-export{U4 as adoptTypedBlock,W4 as createTypedChild,bht as derivedBlockId,G4 as getOrCreateTypedChild}from"../../chunks/app-Cv_UtLTI.js";

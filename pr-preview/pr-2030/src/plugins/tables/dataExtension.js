@@ -1,1 +1,0 @@
-export{JQ as tablesDataExtension}from"../../../chunks/app-Cv_UtLTI.js";

@@ -1,1 +1,0 @@
-export{NQ as staticDataExtensions}from"../../chunks/app-Cv_UtLTI.js";

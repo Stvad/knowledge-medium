@@ -1,1 +1,0 @@
-export{s6 as characterCounterDataExtension}from"../../../chunks/app-Cv_UtLTI.js";

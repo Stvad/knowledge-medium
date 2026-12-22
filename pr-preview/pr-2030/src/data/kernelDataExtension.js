@@ -1,1 +1,0 @@
-export{znt as kernelDataExtension}from"../../chunks/app-Cv_UtLTI.js";

@@ -1,1 +1,0 @@
-export{Lq as MOBILE_BREAKPOINT_QUERY,Rq as POINTER_COARSE_QUERY,zq as isMobileViewport,Bq as isPointerCoarse}from"../../chunks/app-Cv_UtLTI.js";

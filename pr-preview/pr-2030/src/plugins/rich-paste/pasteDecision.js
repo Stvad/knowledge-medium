@@ -1,1 +1,0 @@
-export{mw as richPasteDecisionContribution}from"../../../chunks/app-Cv_UtLTI.js";

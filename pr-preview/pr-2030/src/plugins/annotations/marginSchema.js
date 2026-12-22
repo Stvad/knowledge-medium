@@ -1,1 +1,0 @@
-export{m3 as annotationMarginOpenProp,h3 as annotationMarginShareProp}from"../../../chunks/app-Cv_UtLTI.js";

@@ -1,1 +1,0 @@
-"use client";export{tK as Collapsible,nK as CollapsibleContent,rK as CollapsibleTrigger}from"../../../chunks/app-Cv_UtLTI.js";

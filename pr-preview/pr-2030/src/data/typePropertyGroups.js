@@ -1,1 +1,0 @@
-export{AK as typePropertyGroups}from"../../chunks/app-Cv_UtLTI.js";

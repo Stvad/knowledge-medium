@@ -1,1 +1,0 @@
-export{JL as appUpdatePromptExtension}from"../../../chunks/app-Cv_UtLTI.js";
