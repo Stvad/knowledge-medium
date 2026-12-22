@@ -405,8 +405,7 @@ describe('materializePropertySeeds', () => {
     expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
   })
 
-  it('revalidates every seed in the write transaction before materializing any', async () => {
-    await materializePropertySeeds(repo, WS, [seed])
+  it('writes none of a batch when one of its ids is taken after the probe', async () => {
     const poisonedId = propertyDefinitionBlockId(WS, seed.seedKey)
     const untouchedId = propertyDefinitionBlockId(WS, seedWithoutDefault.seedKey)
     const originalGetAll = repo.db.getAll.bind(repo.db)
@@ -414,7 +413,12 @@ describe('materializePropertySeeds', () => {
       const rows = await originalGetAll(sql, params)
       // Automation scope: the raced impostor mimics a synced/legacy write, not
       // a (guarded) user edit to the seed row.
-      await repo.tx(tx => tx.update(poisonedId, {
+      await repo.tx(tx => tx.create({
+        id: poisonedId,
+        workspaceId: WS,
+        parentId: propertiesPageBlockId(WS),
+        orderKey: 'a0',
+        content: 'raced impostor',
         properties: {
           ...canonicalPropertySeedProperties(seed),
           [seedKeyProp.name]: 'system:test/property/raced-impostor',
@@ -423,9 +427,88 @@ describe('materializePropertySeeds', () => {
       return rows
     })
 
-    await expect(materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+    await expect(materializePropertySeeds(repo, WS, [seedWithoutDefault, seed]))
       .rejects.toThrow(`seed id ${poisonedId} does not carry expected seed key ${seed.seedKey}`)
     expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
+  })
+
+  describe('a pass over many seeds', () => {
+    const seeds = Array.from({length: 24}, (_, index) => seedProperty({
+      seedKey: `system:test/property/bulk-${index}`,
+      revision: 1,
+      name: `test:bulk-${index}`,
+      preset: 'string',
+      changeScope: ChangeScope.BlockDefault,
+    }))
+    const seedRowCount = async (read: Pick<TestDb['db'], 'get'>): Promise<number> =>
+      (await read.get<{count: number}>(
+        `SELECT COUNT(*) AS count FROM blocks WHERE id IN (${seeds.map(() => '?').join(', ')})`,
+        seeds.map(({seedKey}) => propertyDefinitionBlockId(WS, seedKey)),
+      )).count
+    const seedTxCount = async (): Promise<number> =>
+      (await sharedDb.db.get<{count: number}>(
+        'SELECT COUNT(*) AS count FROM command_events WHERE description = ?',
+        ['materialize property definitions'],
+      )).count
+    /** Run `during` once, inside the pass's first write transaction: before the
+     *  pass's own work in it, or after. */
+    const onFirstSeedTx = (when: 'before' | 'after', during: () => void): void => {
+      const realTx = repo.tx.bind(repo)
+      let fired = false
+      vi.spyOn(repo, 'tx').mockImplementation(((fn, opts) => realTx(async tx => {
+        const fires = !fired && opts.description === 'materialize property definitions'
+        if (fires) fired = true
+        if (fires && when === 'before') during()
+        const result = await fn(tx)
+        if (fires && when === 'after') during()
+        return result
+      }, opts)) as typeof repo.tx)
+    }
+
+    it('lets a write queued behind it land before it finishes', async () => {
+      let queuedWrite: Promise<number> | undefined
+      onFirstSeedTx('after', () => { queuedWrite = sharedDb.db.writeTransaction(seedRowCount) })
+
+      expect((await materializePropertySeeds(repo, WS, seeds)).created).toBe(seeds.length)
+      const materializedWhenItLanded = await queuedWrite!
+      expect(materializedWhenItLanded).toBeGreaterThan(0)
+      expect(materializedWhenItLanded).toBeLessThan(seeds.length)
+      expect(await seedRowCount(sharedDb.db)).toBe(seeds.length)
+    })
+
+    it('stops when aborted part-way, and the next pass creates the rest', async () => {
+      const controller = new AbortController()
+      onFirstSeedTx('after', () => controller.abort())
+
+      const {created} = await materializePropertySeeds(repo, WS, seeds, controller.signal)
+      expect(created).toBeGreaterThan(0)
+      expect(created).toBeLessThan(seeds.length)
+      expect(await seedRowCount(sharedDb.db)).toBe(created)
+      expect(await seedTxCount()).toBe(1)
+
+      expect((await materializePropertySeeds(repo, WS, seeds)).created).toBe(seeds.length - created)
+      expect(await seedRowCount(sharedDb.db)).toBe(seeds.length)
+    })
+
+    it('opens no further transactions once demoted to viewer part-way', async () => {
+      onFirstSeedTx('after', () => repo.setReadOnly(true))
+      const {created} = await materializePropertySeeds(repo, WS, seeds)
+      expect(await seedRowCount(sharedDb.db)).toBe(created)
+      expect(await seedTxCount()).toBe(1)
+    })
+
+    it.each(['abort', 'demotion to viewer'] as const)(
+      'writes nothing when the %s lands inside the write transaction',
+      async event => {
+        const controller = new AbortController()
+        onFirstSeedTx('before', () => {
+          if (event === 'abort') controller.abort()
+          else repo.setReadOnly(true)
+        })
+        expect((await materializePropertySeeds(repo, WS, seeds, controller.signal)).created).toBe(0)
+        expect(await seedRowCount(sharedDb.db)).toBe(0)
+      },
+    )
   })
 
   it('never restores a tombstoned deterministic-id occupant with missing provenance', async () => {
