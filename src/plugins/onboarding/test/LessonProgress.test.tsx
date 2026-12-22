@@ -70,6 +70,16 @@ describe('a tutorial step', () => {
     expect(await status()).toBe('done')
   })
 
+  it('does not tick before the check holds', async () => {
+    // Loaded up front, so the watcher is mounted by the time render returns. A
+    // tick it issued would commit before the write awaited next.
+    await repo.query.typedBlocks({workspaceId: WS, types: [PRACTICE_TYPE], where: {[practiceProp.name]: 'readingList'}}).load()
+    await repo.query.subtree({id: ids.list, propertyChildren: 'none'}).load()
+    renderLesson()
+    await repo.mutate.setContent({id: ids.book, content: 'Emma, again'})
+    expect(await status()).toBe('open')
+  })
+
   it('ticks when it comes back on screen already done', async () => {
     await repo.mutate.setContent({id: ids.book, content: 'Emma by [[Austen]]'})
     renderLesson()
