@@ -139,7 +139,11 @@ const viewOf = (parent: Block, data: BlockData, renderScopeId: string | undefine
       read: () => hostMembers(parent, data, renderScopeId),
       insert: async (_ctx, request) => {
         const grid = gridOfHost(renderScopeId, parent.id)
-        return grid && insertInGrid(grid, request)
+        if (grid) return insertInGrid(grid, request)
+        // With no grid here a first row would be drawn nowhere, its editor included.
+        if (request.position !== 'first') return undefined
+        showInfo('This table’s rows are not shown here. Add the row where they are.')
+        return null
       },
     }
     : null
