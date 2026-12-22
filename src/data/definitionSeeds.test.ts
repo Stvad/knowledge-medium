@@ -432,6 +432,18 @@ describe('materializePropertySeeds', () => {
     expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
   })
 
+  it('leaves a seed alone when its valid row arrives after the probe', async () => {
+    const originalGetAll = repo.db.getAll.bind(repo.db)
+    vi.spyOn(repo.db, 'getAll').mockImplementationOnce(async (sql, params) => {
+      const rows = await originalGetAll(sql, params)
+      await materializePropertySeeds(repo, WS, [seed])
+      return rows
+    })
+
+    expect(await materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+      .toEqual({created: 1, restored: 0, skippedReadOnly: false})
+  })
+
   describe('a pass over many seeds', () => {
     const seeds = Array.from({length: 24}, (_, index) => seedProperty({
       seedKey: `system:test/property/bulk-${index}`,
@@ -1475,7 +1487,7 @@ describe('type definition materialization', () => {
     )
   })
 
-  it('does not open the write tx when the generation aborts during the probe', async () => {
+  it('writes nothing, the parent page included, when the generation aborts during the probe', async () => {
     // The switch-away window: the abort lands AFTER the caller's pre-probe check,
     // while the seed-id probe is in flight. materializeSeeds must recheck the
     // signal and skip the write — not create a backing block in the workspace the
@@ -1488,10 +1500,13 @@ describe('type definition materialization', () => {
       return []
     }) as typeof repo.db.getAll)
 
-    expect(await materializeTypeSeeds(repo, WS, [typeSeed], controller.signal))
+    const freshWs = 'ws-abort-in-probe'
+    repo.setActiveWorkspaceId(freshWs)
+    expect(await materializeTypeSeeds(repo, freshWs, [typeSeed], controller.signal))
       .toEqual({created: 0, restored: 0, skippedReadOnly: false})
-    expect(await sharedDb.db.getOptional('SELECT id FROM blocks WHERE id = ?',
-      [typeDefinitionBlockId(WS, typeSeed.seedKey)])).toBeNull()
+    for (const id of [typesPageBlockId(freshWs), typeDefinitionBlockId(freshWs, typeSeed.seedKey)]) {
+      expect(await sharedDb.db.getOptional('SELECT id FROM blocks WHERE id = ?', [id])).toBeNull()
+    }
   })
 
   it('ensures its own Types page when it does not exist yet (self-sufficient before bootstrap)', async () => {

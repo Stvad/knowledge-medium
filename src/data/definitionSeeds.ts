@@ -501,13 +501,8 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
   })
   if (pending.length === 0) return {created: 0, restored: 0, skippedReadOnly: false}
 
-  // The probe above awaited; if the generation aborted since (the user switched
-  // workspaces — `setActiveWorkspaceId` aborts it), don't ensure the page or open
-  // the write tx. `repo.tx` pins writes by the row's own workspace, so materializing
-  // here would create backing blocks in the workspace the user just left, past the
-  // caller's pre-probe abort check. The write is idempotent and scope-correct, but
-  // the active-workspace guard exists to not do it — so honor the abort at the last
-  // point before the tx.
+  // `ensureParent` ignores the signal, so without this an abort during the probe
+  // would still create the page in the workspace the user just left.
   if (signal?.aborted) return {created: 0, restored: 0, skippedReadOnly: false}
 
   // Ensure the parent system page exists before minting children. `tx.create`
