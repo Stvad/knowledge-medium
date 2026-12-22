@@ -1,10 +1,10 @@
 /**
  * "Open tutorial" command-palette action.
  *
- * The Tutorial is auto-seeded only on the user's first, freshly-created
+ * The tutorial is auto-seeded only on the user's first, freshly-created
  * workspace (see `landing.ts` — gated on `freshlyCreated`). Any later
  * workspace never gets it. This global action lets the user drop the
- * Tutorial subtree into the workspace they're viewing on demand, then
+ * tutorial pages into the workspace they're viewing on demand, then
  * lands on it.
  */
 import type { Repo } from '@/data/repo'
@@ -13,16 +13,15 @@ import { activeWorkspaceIdPreferringHash, navigateFromGlobalCommand } from '@/ut
 import { showError, showProgress, type ProgressToast } from '@/utils/toast.js'
 import { GraduationCap } from 'lucide-react'
 import { seedTutorial } from './seed.ts'
-import { TUTORIAL_DEFAULT_TITLE } from './outline.ts'
+import { TUTORIAL_TITLE } from './outline.ts'
 
 export const INSERT_TUTORIAL_ACTION_ID = 'onboarding.insert_tutorial'
 
 /**
- * Seed the Tutorial subtree into `workspaceId`, unless it already carries
- * a `Tutorial` page — re-seeding would mint a second page with the same
- * alias and leave `[[Tutorial]]` lookups ambiguous. The `block_aliases`
+ * Seed the tutorial pages into `workspaceId`, unless it already carries
+ * an `Interactive tutorial` page, since names are unique. The `block_aliases`
  * index is trigger-maintained (synchronous), so the guard sees a prior
- * seed immediately. Returns the default Tutorial page id (the existing
+ * seed immediately. Returns the tutorial page's id (the existing
  * one when present) plus whether it was already there, so the caller can
  * route to it either way.
  *
@@ -38,7 +37,7 @@ export const insertTutorialIntoWorkspace = async (
   onSeedStart?: () => void,
 ): Promise<{ tutorialId: string; alreadyExisted: boolean }> => {
   const existing = await repo.query
-    .aliasLookup({ workspaceId, alias: TUTORIAL_DEFAULT_TITLE })
+    .aliasLookup({ workspaceId, alias: TUTORIAL_TITLE })
     .load()
   if (existing) return { tutorialId: existing.id, alreadyExisted: true }
 

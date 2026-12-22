@@ -134,7 +134,7 @@ export const bootstrapWorkspace = async ({
   if (applyResult.kind === 'empty') {
     // Empty layout — ask plugins via `workspaceLandingFacet` what block
     // to land on. The daily-notes plugin contributes the historical
-    // "open today's note (and seed a [[Tutorial]] bullet on first
+    // "open today's note (and seed a link to the tutorial on first
     // run)" behavior; other plugins (or none) can override. We resolve
     // the static-extension runtime here SYNCHRONOUSLY rather than
     // waiting for AppRuntimeProvider's full async resolution because

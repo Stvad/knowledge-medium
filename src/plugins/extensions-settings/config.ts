@@ -62,6 +62,7 @@ export const extensionsOverridesProp = seedProperty({
   preset: extensionsOverridesPresetCore,
   defaultValue: new Map<string, boolean>(),
   changeScope: ChangeScope.UserPrefs,
+  hideInOutline: true,
 })
 
 /** Per-user prefs sub-block type for the Extensions meta-plugin.

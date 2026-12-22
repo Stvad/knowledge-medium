@@ -307,8 +307,13 @@ const writeInEditor = (view: EditorView, text: string) => {
 }
 
 describe('the property display mode', () => {
-  it('hides every property row by default, as the outline did before rows', async () => {
+  it('shows the non-hidden rows by default', async () => {
     mount()
+    await waitFor(() => expect(shownRows()).toEqual(['rows:status']))
+  })
+
+  it('shows no property row when set to none', async () => {
+    mount({workspace: 'none'})
     await outlineSettled()
     expect(shownRows()).toEqual([])
   })
