@@ -8,52 +8,44 @@ import { keysBetween } from '@/data/orderKey'
 import { recaptureAnchor } from '@/plugins/annotations/anchor'
 import { createThread } from '@/plugins/annotations/threads'
 import {
-  EXTENSIONS_PAGE_TITLE,
-  extensionsPageOutline,
+  EXAMPLE_EXTENSIONS_TITLE,
+  exampleExtensionsOutline,
+  HANDBOOK_TITLE,
+  handbookOutline,
+  TUTORIAL_TITLE,
   tutorialOutline,
-  TUTORIAL_DEFAULT_TITLE,
-  TUTORIAL_VIM_TITLE,
   type TutorialNode,
   type TutorialThread,
 } from './outline'
 
 /**
- * Seeds the starter Tutorial subtree. Three parent-less pages are written in
- * one tx:
+ * Seeds three parent-less pages in one tx and returns the tutorial's id:
  *
- *   - `Tutorial` (default / non-vim variant; the landing target — vim is
- *     off by default, so this matches the shipped keymap)
- *   - `Tutorial (vim)` (variant for users who enable vim mode)
- *   - `extensions` (shared page that holds the explanatory bullets and
- *     the seven example-extension source blocks; both Tutorial variants
- *     link to it via `[[extensions]]` so the examples aren't duplicated)
+ *   - `Interactive tutorial`, the landing target;
+ *   - `Knowledge Medium handbook`, the reference it hands over to;
+ *   - `Example extensions`, linked from the handbook.
  *
- * The two Tutorial variants share one outline builder so their
- * structure stays in sync between variants. Reachable from the landing
- * daily note via a `[[Tutorial]]` bullet that the daily-notes landing
- * resolver prepends on first run; the vim variant is reachable from a
- * cross-link bullet at the top of the default Tutorial.
+ * A supporting page whose name the workspace already uses is left alone, and
+ * links to it resolve to the page that is there. The caller checks the
+ * tutorial's own name (`action.ts`); a fresh workspace has none.
  *
- * The pages share one tx so the subtree appears atomically AND the
- * cross-page wiki links resolve correctly — every alias row exists before
- * `parseReferences` (the post-commit processor) runs against the bullets
- * that reference the other pages. Returns the id of the default Tutorial so
- * callers can use it as a tutorial-first landing target.
+ * One tx, so the pages appear together AND the links between them resolve:
+ * every alias row exists before `parseReferences` (the post-commit processor)
+ * runs against the blocks that reference the other pages.
  *
  * The comment-thread demos (a node's `thread`) go in after that tx, each in
  * its own, through the annotations plugin's `createThread`: a thread's anchor
  * is checked against its target as committed, and the Comments page is that
- * plugin's to create. They are decoration on a tutorial that already exists,
+ * plugin's to create. They are decoration on pages that already exist,
  * so a failure there is logged rather than thrown — the caller still lands on
- * the page. Deleting the tutorial leaves its threads on the Comments page,
+ * the page. Deleting the handbook leaves its threads on the Comments page,
  * shown as on a deleted block: annotations has no target-delete cascade.
  *
  * All of it is one undo step, so undoing right after landing removes the
- * tutorial whole rather than one demo thread at a time.
+ * pages whole rather than one demo thread at a time.
  *
- * The typed demos (todo / char-counter / word-counter / srs / place / map /
- * html-document) tag themselves against `repo.snapshotTypeRegistries()` — the
- * Repo's live registry. Those plugin types are installed onto the Repo at
+ * Typed blocks tag themselves against `repo.snapshotTypeRegistries()` — the
+ * Repo's live registry. Their plugins' types are installed onto the Repo at
  * construction via `staticDataExtensions`, so they're present here even
  * though this runs at bootstrap, before the React app runtime is applied.
  */
@@ -61,12 +53,16 @@ export const seedTutorial = (
   repo: Repo,
   workspaceId: string,
 ): Promise<string> => repo.undoGroup(async repo => {
-  const defaultTutorialId = uuidv4()
-  const pages: SeedPage[] = [
-    { id: uuidv4(), title: TUTORIAL_VIM_TITLE, children: tutorialOutline('vim') },
-    { id: defaultTutorialId, title: TUTORIAL_DEFAULT_TITLE, children: tutorialOutline('default') },
-    { id: uuidv4(), title: EXTENSIONS_PAGE_TITLE, children: extensionsPageOutline() },
-  ]
+  const tutorialId = uuidv4()
+  const supporting: SeedPage[] = []
+  for (const [title, outline] of [
+    [HANDBOOK_TITLE, handbookOutline],
+    [EXAMPLE_EXTENSIONS_TITLE, exampleExtensionsOutline],
+  ] as const) {
+    if (await repo.query.aliasLookup({workspaceId, alias: title}).load()) continue
+    supporting.push({id: uuidv4(), title, children: outline()})
+  }
+  const pages: SeedPage[] = [{id: tutorialId, title: TUTORIAL_TITLE, children: tutorialOutline()}, ...supporting]
   // Parent-less pages: their root order keys don't really matter (parent=null
   // means no canonical sibling list) but `tx.create` requires one.
   const orderKeys = keysBetween(null, null, pages.length)
@@ -82,10 +78,10 @@ export const seedTutorial = (
   try {
     for (const thread of context.threads) await seedThread(repo, thread)
   } catch (error) {
-    console.error('[onboarding] seeding the tutorial\'s demo comments failed', error)
+    console.error('[onboarding] seeding the handbook\'s demo comments failed', error)
   }
 
-  return defaultTutorialId
+  return tutorialId
 })
 
 interface SeededThread extends TutorialThread {
@@ -153,8 +149,8 @@ const seedChildren = async (
       content: node.content,
       properties: node.properties,
     })
-    if (node.type) {
-      await repo.addTypeInTx(tx, id, node.type, node.typeProperties ?? {})
+    for (const [index, type] of (node.types ?? []).entries()) {
+      await repo.addTypeInTx(tx, id, type, index === node.types!.length - 1 ? node.typeProperties : {})
     }
     if (node.thread) context.threads.push({...node.thread, targetId: id, targetContent: node.content})
     if (node.children && node.children.length > 0) {
