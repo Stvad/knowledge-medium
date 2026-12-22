@@ -1,1 +1,1 @@
-export{Mb as boundDisplayId,Nb as idMark}from"../../../../chunks/app-Cqv1O8I5.js";
+export{Qv as boundDisplayId,$v as idMark}from"../../../../chunks/app-a0G6xdKx.js";

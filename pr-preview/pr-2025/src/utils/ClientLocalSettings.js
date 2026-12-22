@@ -1,1 +1,1 @@
-export{VR as ClientLocalSettings,HR as clientLocalSettings}from"../../chunks/app-Cqv1O8I5.js";
+export{VR as ClientLocalSettings,HR as clientLocalSettings}from"../../chunks/app-a0G6xdKx.js";

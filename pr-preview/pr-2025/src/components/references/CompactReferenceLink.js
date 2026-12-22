@@ -1,1 +1,1 @@
-export{gP as CompactReferenceLink}from"../../../chunks/app-Cqv1O8I5.js";
+export{OM as CompactReferenceLink}from"../../../chunks/app-a0G6xdKx.js";
