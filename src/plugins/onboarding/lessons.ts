@@ -43,6 +43,9 @@ export interface TutorialStep {
 }
 
 const editing = (label: string, action: string): StepKey => ({label, context: ActionContextTypes.EDIT_MODE_CM, action})
+/** Shows only with vim mode on, whose action this is: there a click focuses a
+ *  line without editing it, and typed letters are commands. */
+const vimEdit: StepKey = {label: 'Vim mode: edit the line first', context: ActionContextTypes.NORMAL_MODE, action: 'enter_edit_mode'}
 const anywhere = (label: string, action: string): StepKey => ({label, context: ActionContextTypes.GLOBAL, action})
 
 /** What the learner wrote below the practice block. A table keeps its view and
@@ -51,7 +54,9 @@ const written = (rows: readonly SubtreeRow[]) => rows.filter(row =>
   row.depth >= 1 && row.content.trim() !== '' && !hasBlockType(row, VIEW_TYPE) && !hasBlockType(row, COLUMN_TYPE))
 const tagged = (row: SubtreeRow) => getBlockTypes(row).some(type => type !== TODO_TYPE)
 const rated = (row: SubtreeRow) => {
-  const value = row.properties[RATING]
+  // A workspace may already have it under another casing; `::` then offers that one.
+  const name = Object.keys(row.properties).find(key => key.toLowerCase() === RATING)
+  const value = name && row.properties[name]
   return value !== undefined && value !== null && String(value).trim() !== ''
 }
 
@@ -60,7 +65,7 @@ const onList = (met: StepCheck['met']): StepCheck => ({watches: 'readingList', m
 export const STEPS = {
   add: {
     text: 'In the list below, click just after “Emma”. Start a new line and type a book you like, then another one below it.',
-    keys: [editing('New line', 'split_block_cm')],
+    keys: [vimEdit, editing('New line', 'split_block_cm')],
     touch: 'The Enter key starts a new line.',
     check: onList(rows => written(rows).filter(row => row.depth === 1).length >= 4),
   },
@@ -78,7 +83,7 @@ export const STEPS = {
   },
   link: {
     text: 'Add an author: at the end of a book\'s line type `by [[` and the author\'s name. The closing brackets appear by themselves. Then stop editing, and the name turns into a link.',
-    keys: [editing('Stop editing', 'exit_edit_mode_cm')],
+    keys: [vimEdit, editing('Stop editing', 'exit_edit_mode_cm')],
     touch: 'To stop editing, use the last button in the row above the keyboard.',
     // Long enough not to tick on the first letter of a name.
     check: onList(rows => written(rows).some(row => /\[\[[^[\]]{3,}\]\]/.test(row.content))),
@@ -93,6 +98,7 @@ export const STEPS = {
   },
   type: {
     text: 'At the end of a book\'s line type `#book`, and pick **Create type "book"** from the menu that appears. You just made up your own kind of thing.',
+    keys: [vimEdit],
     check: onList(rows => written(rows).some(tagged)),
   },
   typeAgain: {
@@ -100,7 +106,7 @@ export const STEPS = {
     check: onList(rows => written(rows).filter(tagged).length >= 2),
   },
   rate: {
-    text: `Rate one of them: start a new line under the book, indent it, type \`::${RATING}\` and pick **Create “${RATING}”**. Now type a number from 1 to 5. Once you edit another line, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
+    text: `Rate one of them: click after the book's name, start a new line under it, indent it, type \`::${RATING}\` and pick **Create “${RATING}”** (or **${RATING}**, if it is already listed). Now type a number from 1 to 5. Once you edit another line, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
     keys: [editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
     touch: 'Indent is the second button in the row above the keyboard.',
     check: onList(rows => rows.some(rated)),
@@ -110,7 +116,7 @@ export const STEPS = {
     check: onList(rows => written(rows).some(row => hasBlockType(row, TODO_TYPE))),
   },
   table: {
-    text: 'Open the menu on the bullet of “My reading list” (right-click it, or hold it on a touchscreen) and choose **Turn into table**. There are your ratings.',
+    text: 'Open the menu on the bullet right beside the words “My reading list”, not the one further left (right-click it, or hold it on a touchscreen), and choose **Turn into table**. There are your ratings.',
     touch: 'Hold for a moment, then let go to see the menu.',
     check: onList(rows => rows.some(row => row.depth === 0 && hasBlockType(row, TABLE_TYPE))),
   },
@@ -126,7 +132,7 @@ export const STEPS = {
     text: 'Turn “Every book I mention” into a table from its bullet\'s menu, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and your books appear.',
     check: {
       watches: 'everyBook',
-      met: rows => rows.some(row => row.depth === 0 && String(row.properties[queryProp.name] ?? '').includes('#')),
+      met: rows => rows.some(row => row.depth === 0 && /#\w/.test(String(row.properties[queryProp.name] ?? ''))),
     },
   },
   capture: {

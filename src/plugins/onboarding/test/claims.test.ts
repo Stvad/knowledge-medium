@@ -18,14 +18,17 @@ import { exampleExtensionsOutline, handbookOutline, tutorialOutline, type Tutori
 
 let shared: TestDb
 let actions: readonly ActionConfig[]
+let defaultActions: readonly ActionConfig[]
 beforeAll(async () => {
   // The prose is written for a Mac.
   vi.spyOn(platform, 'isMacPlatform').mockReturnValue(true)
   shared = await createTestDb()
   const {repo} = createTestRepo({db: shared.db})
+  const actionsWith = (overrides: Map<string, boolean>) =>
+    resolveAppRuntimeSync(staticAppExtensions({repo}), {overrides, safeMode: false}).read(actionsFacet)
+  defaultActions = actionsWith(new Map())
   // Vim mode is off by default, and the handbook covers it.
-  const overrides = new Map([['system:vim-normal-mode', true]])
-  actions = resolveAppRuntimeSync(staticAppExtensions({repo}), {overrides, safeMode: false}).read(actionsFacet)
+  actions = actionsWith(new Map([['system:vim-normal-mode', true]]))
 })
 afterAll(async () => { vi.restoreAllMocks(); await shared.cleanup() })
 
@@ -57,6 +60,12 @@ describe('what the tutorial and handbook claim', () => {
         expect(getActionKeyHint(actions, key.context, key.action), `${id}: ${key.action}`).toBeTruthy()
       }
     }
+  })
+
+  it('keeps the vim hint from everyone without vim mode, and only that one', () => {
+    const hidden = Object.keys(STEPS).flatMap(id => (stepById(id)!.keys ?? [])
+      .filter(key => !getActionKeyHint(defaultActions, key.context, key.action)).map(key => key.action))
+    expect(new Set(hidden)).toEqual(new Set(['enter_edit_mode']))
   })
 
   it('writes only chords that some action is bound to', () => {

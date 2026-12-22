@@ -105,8 +105,8 @@ export const tutorialOutline = (): TutorialNode[] => {
       'Start writing. Today\'s daily note is the easiest place: put anything there, link and tag as you go, and let the pages fill themselves.',
       'Want a page for something? Open search (the magnifier) and type its name. It finds the page, or offers to create it.',
       `[[${HANDBOOK_TITLE}]] explains everything else, from comments, flashcards and maps to vim keys, encryption, and AI agents that work in your notes. Its cheat sheet has the shortcuts.`,
-      'Stuck? **Help**, at the top right, lists every key and gesture that works where you are.',
-      'Done with this page? Delete it. To keep your reading list, first drag it by its bullet to another page.',
+      'Stuck? **Help** (or the **?**) at the top right lists every key and gesture that works where you are.',
+      'Done with this page? Delete it. Your reading list lives in lesson 1 and would go with it: to keep it, right-click its bullet there and choose **Move to…** first.',
     ]),
   ]
 }
@@ -222,7 +222,7 @@ export const handbookOutline = (): TutorialNode[] => {
         ],
       },
       `Command palette: ${sharedKeys.commandPalette}. **Every** action available right now is searchable here with its key shown — use it when you forget a shortcut, or to find actions that have no default key.`,
-      `**Shortcuts & gestures** (the **Help** button, or ${sharedKeys.help}) shows everything you can press right now, how link clicks work, and an **Open tutorial** link back here. Press any chord while it's open to see what it would run — and rebind it from there.`,
+      `**Shortcuts & gestures** (the **Help** button, or ${sharedKeys.help}) shows everything you can press right now, how link clicks work, and an **Open tutorial** link. Press any chord while it's open to see what it would run — and rebind it from there.`,
       'The **left sidebar** (panel icon in the header; first button in the bottom nav on a phone) keeps your anchors in reach: **Jump to…** and **Today** controls, the workspace switcher, and a **Shortcuts** section you curate — it starts with [[Journal]].',
       'What did I touch recently? The clock icon in the header (or **Open Recents** in the command palette) opens [[Recents]], a feed of recently edited blocks grouped into activity entries.',
     ]),
@@ -265,7 +265,7 @@ export const handbookOutline = (): TutorialNode[] => {
       `Suggest an edit: select the text, press ${sharedKeys.suggest}, type the replacement (and why, if you like), then **Suggest**. Anyone reading it can **Accept**, which edits the block in one undo step, or **Reject**.`,
       'Quote part of a block somewhere else: right-click selected rendered text → **Copy reference** (while editing: **Copy reference to selection** in the command palette), then paste. It shows as the quoted words, linked to their source, and the thread lists every place it is **Quoted in**.',
       `Read threads inline — click a block's pill, or press ${keys.toggleThreads} — or in the margin: run **Toggle comments margin** from the command palette (or click **Show in margin** under a thread) to see every thread beside the text, on a wide enough panel. Drag the margin's edge to resize it.`,
-      'Tidy up a discussion from a comment\'s own buttons: **Own thread** splits it off from the thread it is in, and **Retarget comment** moves it to another passage or block. A live copy stays where it was.',
+      'Tidy up a discussion from a comment\'s own buttons: **Own thread** splits it off from the thread it is in, and **Retarget comment** moves it to another block. A live copy stays where it was.',
       'Threads are kept as blocks on the **Comments (km)** page.',
     ]),
 
@@ -373,9 +373,9 @@ export const handbookOutline = (): TutorialNode[] => {
 
     topic('Tables', [
       'Any block with children can be a table: right-click its bullet (on touch, hold the bullet, then let go) → **Turn into table**. Each child becomes a row, and each property the children carry a column. The rows are the same blocks as before; **Show table as outline** switches back; the table\'s settings then show as blocks of their own, which it uses if you turn it into a table again.',
-      'Cells: double-click one, or click it and start typing. `Enter` finishes and moves down, `Tab` moves right, `Esc` leaves, `Delete` clears.',
-      'Columns: **+ Add column** shows another property or creates one. Click a heading to sort by it, drag it to reorder, drag its edge to resize. The arrow in a heading has **Hide column**, **Delete column** (the values stay on the blocks) and, for your own types, adding the property to the type.',
-      'A table can also collect blocks from the whole workspace. Click **+ Query** under it and describe the rows. **+ New row** then creates blocks that match.',
+      'Cells: double-click one, or click it and start typing. `Enter` finishes and moves down, `Tab` moves right, `Esc` leaves, `Delete` clears. The **Title** column is the outline itself, so there `Enter` adds a row and `Tab` indents it.',
+      'Columns: **+ Add column** shows another property or creates one. Click a property\'s heading to sort by it (lists don\'t sort), drag it to reorder, drag its edge to resize. The arrow in a heading has **Hide column**, **Delete column** (the values stay on the blocks) and, for your own types, adding the property to the type.',
+      'A table can also collect blocks from the whole workspace. Click **+ Query** under it and describe the rows. **+ New row** then fills in the types and `=` values the query names.',
       {
         content: 'What a query can say:',
         children: [{
@@ -383,8 +383,9 @@ export const handbookOutline = (): TutorialNode[] => {
             ['`#Todo`', 'every block of that type'],
             ['`#Todo status!=done`', 'both must hold: todos not marked done'],
             ['`#Todo !#Place`', 'todos that aren\'t also places'],
-            ['`rating>=4`', 'compares a property (as numbers, if the property holds numbers)'],
-            ['`created>=2026-12-01`', 'created on or after a date'],
+            ['`rating=5`', 'a property with exactly this value'],
+            ['`priority>=3`', 'at least this, for a property that holds numbers or dates'],
+            ['`#Todo created>=2026-12-01`', 'todos created on or after a date'],
           ]),
         }],
       },
