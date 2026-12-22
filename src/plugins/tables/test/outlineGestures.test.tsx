@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
@@ -31,6 +31,8 @@ import { BlockContextProvider } from '@/context/block'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { RepoContext } from '@/context/repo'
 import { BlockComponent } from '@/components/BlockComponent'
+import { BlockEmbed } from '@/components/references/BlockEmbed'
+import { blockLayoutFacet } from '@/extensions/blockInteraction'
 import { __resetLazyMountCachesForTesting } from '@/components/util/LazyViewportMount'
 import { __resetLazyMountRegistryForTesting } from '@/components/util/lazyMountRegistry'
 import { kernelPropertyUiExtension } from '@/components/propertyEditors/typesPropertyUi'
@@ -56,7 +58,7 @@ import { openQueryValue } from '../query/queryValue'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { tablesPlugin } from '../index'
 import { CELL_CONTROL_SELECTOR } from '../controller'
-import { gridOfHost, tableNotesScopeId, tableRenderScopeId } from '../registry'
+import { TABLE_SURFACE, gridOfHost, tableNotesScopeId, tableRenderScopeId } from '../registry'
 import { queryProp } from '../schema'
 
 const USER: User = {id: 'test-user', name: 'Test user'}
@@ -141,7 +143,7 @@ const ContextProbe = () => {
 }
 const GlobalShortcuts = () => { useActionContext(ActionContextTypes.GLOBAL); return null }
 
-const mount = (childBacked = true, showDialogs = false) => render(
+const renderInPanel = (children: ReactNode, {scopeRootId = HOST, childBacked = true, showDialogs = false} = {}) => render(
   <RepoContext value={repo}>
     <AppRuntimeContextProvider value={runtime}>
       <ActiveContextsProvider>
@@ -149,10 +151,10 @@ const mount = (childBacked = true, showDialogs = false) => render(
         {showDialogs && <DialogHost/>}
         <ContextProbe/>
         <Suspense fallback={null}>
-          <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId: PARENT_SCOPE, scopeRootId: HOST}}>
+          <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId: PARENT_SCOPE, scopeRootId}}>
             <GlobalShortcuts/>
             <PropertyDisplayScopeContext value={{childBacked, workspace: 'non-hidden', panel: 'inherit'}}>
-              <BlockComponent blockId={HOST}/>
+              {children}
             </PropertyDisplayScopeContext>
           </BlockContextProvider>
         </Suspense>
@@ -160,6 +162,8 @@ const mount = (childBacked = true, showDialogs = false) => render(
     </AppRuntimeContextProvider>
   </RepoContext>,
 )
+const mount = (childBacked = true, showDialogs = false) =>
+  renderInPanel(<BlockComponent blockId={HOST}/>, {childBacked, showDialogs})
 
 const ui = () => repo.block(PANEL)
 
@@ -1326,23 +1330,7 @@ describe('the outline around a table', () => {
       await tx.move(HOST, {parentId: 'page', orderKey: 'a0'})
       await tx.create({id: 'after', workspaceId: WS, parentId: 'page', orderKey: 'a1', content: 'after'})
     }, {scope: ChangeScope.BlockDefault})
-    render(
-      <RepoContext value={repo}>
-        <AppRuntimeContextProvider value={runtime}>
-          <ActiveContextsProvider>
-            <HotkeyReconciler/>
-            <ContextProbe/>
-            <Suspense fallback={null}>
-              <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId: PARENT_SCOPE, scopeRootId: 'page'}}>
-                <PropertyDisplayScopeContext value={{childBacked: true, workspace: 'non-hidden', panel: 'inherit'}}>
-                  <BlockComponent blockId="page"/>
-                </PropertyDisplayScopeContext>
-              </BlockContextProvider>
-            </Suspense>
-          </ActiveContextsProvider>
-        </AppRuntimeContextProvider>
-      </RepoContext>,
-    )
+    renderInPanel(<BlockComponent blockId="page"/>, {scopeRootId: 'page'})
   }
 
   it('Down from the last row without spatial navigation exits to the following outline block', async () => {
@@ -1596,4 +1584,111 @@ it('a click on a warning icon moves the cursor to its row, so the next key edits
     fireEvent.click(document.querySelector('[data-table-row="row-1"] [data-invalid-property-value]')!)
   })
   await waitFor(() => expect(focused()).toEqual({blockId: 'row-1', renderScopeId: SCOPE}))
+})
+
+describe('a table inside its own rows', () => {
+  // Without the guard the render never ends, so a test would hang instead of
+  // failing. A throw this deep lands in a block's error boundary and stops it.
+  const stopEndlessRender = blockLayoutFacet.of(({blockContext}) => {
+    if ((blockContext?.renderScopeId?.split(`surface.${TABLE_SURFACE}`).length ?? 0) > 10) throw new Error('A table draws itself without end')
+    return null
+  }, {source: 'test', precedence: 1000})
+
+  const OTHER = 'other-table'
+  const BOX = '0190a0c0-0000-7000-8000-0000000000b0'
+  const OTHER_BOX = '0190a0c0-0000-7000-8000-0000000000b1'
+
+  /** The host in a box and, beside it, a second table in a box of its own. */
+  const setUp = async (queries: {host: string; other?: string}) => {
+    configureRuntime(stopEndlessRender, referencesPlugin)
+    await repo.tx(async tx => {
+      await tx.create({id: BOX, workspaceId: WS, parentId: null, orderKey: 'b0', content: 'Box'})
+      await tx.move(HOST, {parentId: BOX, orderKey: 'a0'})
+      await tx.create({id: 'beside', workspaceId: WS, parentId: BOX, orderKey: 'a1', content: 'Beside the table'})
+      await tx.create({id: OTHER_BOX, workspaceId: WS, parentId: null, orderKey: 'b1', content: 'Other box'})
+      await tx.create({id: OTHER, workspaceId: WS, parentId: OTHER_BOX, orderKey: 'a0', content: 'Other table'})
+    }, {scope: ChangeScope.BlockDefault})
+    await turnIntoTable(repo, OTHER)
+    await db.db.execute('UPDATE blocks SET created_at = ? WHERE id = ?', [Date.parse('1971-06-01'), BOX])
+    await db.db.execute('UPDATE blocks SET created_at = ? WHERE id = ?', [Date.parse('1973-06-01'), OTHER_BOX])
+    await repo.block(HOST).set(queryProp, queries.host)
+    if (queries.other) await repo.block(OTHER).set(queryProp, queries.other)
+    await repo.awaitReprojections()
+    await repo.awaitProcessors()
+  }
+  const HOST_BOX_QUERY = 'created<1972-01-01'
+  const OTHER_BOX_QUERY = 'created>=1973-01-01 created<1975-01-01'
+
+  const drawnRow = (id: string) => waitFor(() => {
+    const row = document.querySelector<HTMLElement>(`[data-table-row="${id}"]`)
+    expect(row).not.toBeNull()
+    return row!
+  })
+  /** The one note, once drawn, with nothing drawn past it. */
+  const settledNote = async (grids: number) => {
+    return waitFor(() => {
+      const notes = document.querySelectorAll<HTMLElement>('[data-table-inside-itself]')
+      expect(notes).toHaveLength(1)
+      // Polled too: a grid beside the note loads on its own schedule.
+      expect(document.querySelectorAll('[data-table-grid]')).toHaveLength(grids)
+      return notes[0]!
+    })
+  }
+
+  it('draws a row that contains it, with the row’s other children and a note for itself', async () => {
+    await materializePropertySeeds(repo, WS, [queryProp])
+    await setUp({host: HOST_BOX_QUERY})
+    mount()
+    const row = await drawnRow(BOX)
+    const note = await settledNote(1)
+    expect(row).toContainElement(note)
+    expect(note.closest('[data-block-id]')).toHaveAttribute('data-block-id', HOST)
+    expect(within(row).getByText('Beside the table')).toBeInTheDocument()
+    expect(await within(row).findByText(HOST_BOX_QUERY)).toBeInTheDocument()
+  })
+
+  it('takes no new row where it shows the note', async () => {
+    await setUp({host: HOST_BOX_QUERY})
+    const info = vi.spyOn(toast, 'showInfo')
+    mount()
+    const {renderScopeId} = (await settledNote(1)).closest<HTMLElement>('[data-block-id]')!.dataset
+    const before = await contentsUnder(HOST)
+    const view = await editAt(HOST, 'end', renderScopeId)
+    press(view, 'Enter')
+    await waitFor(() => expect(info).toHaveBeenCalled())
+    expect(await contentsUnder(HOST)).toEqual(before)
+    expect(focused()).toEqual({blockId: HOST, renderScopeId})
+    expect(view.dom.isConnected).toBe(true)
+  })
+
+  it('stops where two tables select each other’s containers', async () => {
+    await setUp({host: OTHER_BOX_QUERY, other: HOST_BOX_QUERY})
+    mount()
+    const outer = await drawnRow(OTHER_BOX)
+    const inner = await drawnRow(BOX)
+    const note = await settledNote(2)
+    expect(outer).toContainElement(inner)
+    expect(inner).toContainElement(note)
+    expect(note.closest('[data-block-id]')).toHaveAttribute('data-block-id', HOST)
+  })
+
+  it('stops where a row embeds a block that contains it', async () => {
+    await setUp({host: OTHER_BOX_QUERY})
+    await repo.mutate.createChild({parentId: OTHER_BOX, content: `!((${BOX}))`, position: {kind: 'last'}})
+    await repo.awaitProcessors()
+    mount()
+    const row = await drawnRow(OTHER_BOX)
+    // The host's own grid and the unrelated table's.
+    const note = await settledNote(2)
+    expect(row).toContainElement(note)
+    expect(note.closest('.blockembed')).not.toBeNull()
+  })
+
+  it('draws in full where an embed outside its rows shows it', async () => {
+    await setUp({host: HOST_BOX_QUERY})
+    await repo.tx(tx => tx.move(HOST, {parentId: OTHER_BOX, orderKey: 'a1'}), {scope: ChangeScope.BlockDefault})
+    renderInPanel(<BlockEmbed blockId={HOST} sourceBlockId={BOX} occurrenceId="embed"/>, {scopeRootId: BOX})
+    await drawnRow(BOX)
+    expect(document.querySelector('[data-table-inside-itself]')).toBeNull()
+  })
 })
