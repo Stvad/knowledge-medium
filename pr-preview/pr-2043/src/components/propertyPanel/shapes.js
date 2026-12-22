@@ -1,0 +1,1 @@
+export{WX as propertyShapeLabel}from"../../../chunks/app-u8MjWoTd.js";

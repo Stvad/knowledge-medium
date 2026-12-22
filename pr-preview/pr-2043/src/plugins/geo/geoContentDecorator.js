@@ -1,0 +1,1 @@
+export{VS as geoContentDecoratorContribution}from"../../../chunks/app-u8MjWoTd.js";

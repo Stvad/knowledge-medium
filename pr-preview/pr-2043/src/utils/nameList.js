@@ -1,0 +1,1 @@
+export{mit as NAMES_IN_A_SENTENCE,hit as describeNames,git as firstFew}from"../../chunks/app-u8MjWoTd.js";

@@ -1,0 +1,1 @@
+export{RI as BlockEmbed}from"../../../chunks/app-u8MjWoTd.js";

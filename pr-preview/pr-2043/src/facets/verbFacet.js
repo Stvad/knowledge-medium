@@ -1,0 +1,1 @@
+export{k5 as defineVerbFacet}from"../../chunks/app-u8MjWoTd.js";

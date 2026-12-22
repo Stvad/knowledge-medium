@@ -1,0 +1,1 @@
+export{Y8 as aliasDataExtension}from"../../../chunks/app-u8MjWoTd.js";

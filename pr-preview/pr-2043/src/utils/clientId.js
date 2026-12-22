@@ -1,0 +1,1 @@
+export{Tft as deviceSurface,Eft as getClientId,Dft as getDeviceLabel,Oft as isClientIdPersistent,kft as resetClientIdCache}from"../../chunks/app-u8MjWoTd.js";

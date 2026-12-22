@@ -1,0 +1,1 @@
+export{YQ as tablesDataExtension}from"../../../chunks/app-u8MjWoTd.js";

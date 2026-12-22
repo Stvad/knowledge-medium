@@ -1,0 +1,1 @@
+export{x1 as htmlDocumentTypeSeed}from"../../../chunks/app-u8MjWoTd.js";

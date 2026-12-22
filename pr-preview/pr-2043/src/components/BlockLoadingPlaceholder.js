@@ -1,0 +1,1 @@
+export{Vz as BlockLoadingPlaceholder}from"../../chunks/app-u8MjWoTd.js";

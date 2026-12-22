@@ -1,0 +1,1 @@
+export{YX as declarationOnlyDefinitionForName,XX as declarationOnlyStatusText}from"../../../chunks/app-u8MjWoTd.js";

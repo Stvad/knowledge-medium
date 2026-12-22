@@ -1,0 +1,1 @@
+export{Rnt as kernelDataExtension}from"../../chunks/app-u8MjWoTd.js";

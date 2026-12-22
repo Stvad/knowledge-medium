@@ -1,0 +1,1 @@
+export{mW as openReferenceAt,hW as referenceCompletionRange}from"../../chunks/app-u8MjWoTd.js";

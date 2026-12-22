@@ -1,0 +1,1 @@
+export{kW as ExtensionRenderBoundary}from"../../chunks/app-u8MjWoTd.js";

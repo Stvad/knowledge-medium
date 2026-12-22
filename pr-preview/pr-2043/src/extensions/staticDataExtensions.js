@@ -1,0 +1,1 @@
+export{PQ as staticDataExtensions}from"../../chunks/app-u8MjWoTd.js";
