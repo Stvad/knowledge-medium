@@ -82,7 +82,7 @@ export const STEPS = {
     check: onList(rows => written(rows).some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
   },
   link: {
-    text: 'Add an author: at the end of a book\'s line type `by [[` and the author\'s name. The closing brackets appear by themselves. Then stop editing, and the name turns into a link.',
+    text: 'Add an author: at the end of a book\'s line type `by [[` and the author\'s name, and pick **Create page** from the menu that appears. Then stop editing, and the name turns into a link.',
     keys: [vimEdit, editing('Stop editing', 'exit_edit_mode_cm')],
     touch: 'To stop editing, use the last button in the row above the keyboard.',
     // Long enough not to tick on the first letter of a name.
@@ -106,7 +106,7 @@ export const STEPS = {
     check: onList(rows => written(rows).filter(tagged).length >= 2),
   },
   rate: {
-    text: `Rate one of them: click after the book's name, start a new line under it, indent it, type \`::${RATING}\` and pick **Create “${RATING}”** (or **${RATING}**, if it is already listed). Now type a number from 1 to 5. Once you edit another line, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
+    text: `Rate one of them: click after the book's name, start a new line under it, indent it, type \`::${RATING}\` and pick **Create “${RATING}”** (or **${RATING}**, if it is already listed). Now type a number from 1 to 5. The rating belongs to the book, and it is a line you can edit like any other.`,
     keys: [editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
     touch: 'Indent is the second button in the row above the keyboard.',
     check: onList(rows => rows.some(rated)),
@@ -116,7 +116,7 @@ export const STEPS = {
     check: onList(rows => written(rows).some(row => hasBlockType(row, TODO_TYPE))),
   },
   table: {
-    text: 'Open the menu on the bullet right beside the words “My reading list”, not the one further left (right-click it, or hold it on a touchscreen), and choose **Turn into table**. There are your ratings.',
+    text: 'Open the menu on the bullet right beside the words “My reading list”, not the one further left (right-click it, or hold it on a touchscreen), and choose **Turn into table**. Your ratings become a column.',
     touch: 'Hold for a moment, then let go to see the menu.',
     check: onList(rows => rows.some(row => row.depth === 0 && hasBlockType(row, TABLE_TYPE))),
   },
