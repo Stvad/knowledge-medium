@@ -1,1 +1,1 @@
-export{fk as MobileBottomNavButton}from"../../../chunks/app-DQcV5Pgd.js";
+export{fk as MobileBottomNavButton}from"../../../chunks/app-Cf6trw5C.js";

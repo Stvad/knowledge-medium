@@ -1,1 +1,1 @@
-export{Frt as USER_TYPES_PROJECTOR_ID,Irt as UserTypesService,Lrt as userTypesProjector}from"../../chunks/app-DQcV5Pgd.js";
+export{Frt as USER_TYPES_PROJECTOR_ID,Irt as UserTypesService,Lrt as userTypesProjector}from"../../chunks/app-Cf6trw5C.js";

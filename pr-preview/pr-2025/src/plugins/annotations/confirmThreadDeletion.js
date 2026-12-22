@@ -1,1 +1,1 @@
-export{gg as confirmThreadDeletion}from"../../../chunks/app-DQcV5Pgd.js";
+export{gg as confirmThreadDeletion}from"../../../chunks/app-Cf6trw5C.js";

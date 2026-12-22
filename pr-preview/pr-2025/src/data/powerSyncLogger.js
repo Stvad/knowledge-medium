@@ -1,1 +1,1 @@
-export{V7 as powerSyncLogger}from"../../chunks/app-DQcV5Pgd.js";
+export{V7 as powerSyncLogger}from"../../chunks/app-Cf6trw5C.js";

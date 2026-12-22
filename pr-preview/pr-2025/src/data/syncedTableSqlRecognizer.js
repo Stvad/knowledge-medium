@@ -1,1 +1,1 @@
-export{_7 as SYNCED_TABLES,v7 as syncedWriteTarget,y7 as writeTargets}from"../../chunks/app-DQcV5Pgd.js";
+export{_7 as SYNCED_TABLES,v7 as syncedWriteTarget,y7 as writeTargets}from"../../chunks/app-Cf6trw5C.js";

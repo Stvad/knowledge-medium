@@ -1,1 +1,1 @@
-export{Qj as useMinuteClock}from"../../chunks/app-DQcV5Pgd.js";
+export{Qj as useMinuteClock}from"../../chunks/app-Cf6trw5C.js";

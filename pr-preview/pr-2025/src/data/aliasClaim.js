@@ -1,1 +1,1 @@
-export{nit as assertAliasClaimable,rit as claimedAliases}from"../../chunks/app-DQcV5Pgd.js";
+export{nit as assertAliasClaimable,rit as claimedAliases}from"../../chunks/app-Cf6trw5C.js";
