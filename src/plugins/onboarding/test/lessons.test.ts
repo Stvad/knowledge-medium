@@ -48,7 +48,7 @@ describe('step checks', () => {
     ['a finished reference', 'ref', row(1, `Start reading ((${ID}))`), row(1, 'Start reading ((emm')],
     ['a reference, not an embed', 'ref', row(1, `((${ID}))`), row(1, `!((${ID}))`)],
     ['an embed, not a reference', 'embed', row(1, `!((${ID}))`), row(1, `((${ID}))`)],
-    ['a time in a note, not in the video\'s address', 'videoNote', row(2, '0:30 the bunny wakes up'), row(1, 'https://example.com/v?start=0:30')],
+    ['a time in a note, not in the video\'s address', 'videoNote', row(2, 'The bunny wakes up at 0:30'), row(1, 'https://example.com/v?start=0:30')],
     ['a graded card', 'card', row(1, 'What?', SRS_SM25_TYPE), row(1, 'What?')],
     ['a linked place', 'place', row(1, '[[Eiffel Tower]]'), row(1, '@@eiffel')],
     ['a place without a page', 'place', row(1, `((${ID}))`), row(1, 'Eiffel Tower')],

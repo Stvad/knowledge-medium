@@ -75,7 +75,7 @@ const PRACTICE_NODES: Record<Practice, TutorialNode> = {
   everyBook: {content: 'Every book I mention'},
   study: {content: 'Things to study', children: [
     {content: 'An octopus has three hearts and blue blood, and most of its nerve cells are in its arms.'},
-    {content: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', children: [{content: 'Write your note here'}]},
+    {content: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', children: [{content: 'The bunny wakes up at'}]},
     {content: 'What do blue whales eat?', children: [{content: 'Krill, up to four tonnes a day'}]},
   ]},
   trip: {content: 'A weekend in Paris', children: [{content: 'See the sights'}, {content: 'Book the train'}]},

@@ -408,10 +408,21 @@ export function getVisualColumn(view: EditorView): number {
   return selection.head - visualStart                          // code-units from wrap start
 }
 
+const BLOCK_ID_IN_PARENS = /\(+[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\)+/gi
+
+/** Moves a caret off a block id, to the end of its reference. The id isn't in
+ *  the rendered line someone clicked, and typing inside it breaks the link. */
+export const caretOutsideBlockId = (doc: string, pos: number): number => {
+  for (const {index, 0: reference} of doc.matchAll(BLOCK_ID_IN_PARENS)) {
+    if (index < pos && pos < index + reference.length) return index + reference.length
+  }
+  return pos
+}
+
 export const placeCursorAtCoords = (view: EditorView, coords: {x: number, y: number}) => {
   const pos = view.posAtCoords(coords)      // number | null
   if (pos != null) {
-    view.dispatch({selection: {anchor: pos}})
+    view.dispatch({selection: {anchor: caretOutsideBlockId(view.state.doc.toString(), pos)}})
   }
 }
 

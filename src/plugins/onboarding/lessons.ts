@@ -107,7 +107,7 @@ export const STEPS = {
   ref: {
     text: 'In “This week” below, click just after “Start reading”. Type a space, `((` and the first few letters of a word in one of your book titles (not “The”), and pick the book from the menu. Then stop editing: the book\'s own line shows up in yours.',
     keys: [vimEdit, editing('Stop editing', 'exit_edit_mode_cm')],
-    touch: 'The row above the keyboard has a `((` button. Its last button stops editing.',
+    touch: 'The row above the keyboard has a button for the two round brackets. Its last button stops editing.',
     check: {watches: 'thisWeek', met: rows => written(rows).some(row => BLOCK_REF.test(row.content))},
   },
   follow: {
@@ -179,10 +179,10 @@ export const STEPS = {
   highlight: {
     text: 'Drag over a few words of the line about octopuses below to select them, then highlight them. Click the small marker at the end of the line, then **Reply**, to write down why they matter: comments stay beside the text and leave it alone. Then tick this box.',
     keys: [{label: 'Highlight', context: READ_SELECTION_CONTEXT, action: HIGHLIGHT_READ_SELECTION_ACTION_ID}],
-    touch: 'Tap the line, select some words, and use the speech-bubble button in the row above the keyboard.',
+    touch: 'On a touchscreen: tap the line, select some words, and use the speech-bubble button in the row above the keyboard. Write your comment there.',
   },
   videoNote: {
-    text: 'Play the video a little. Then click the line under it and write a note that starts with a time, like `0:30`. Stop editing and click the time: the video jumps there.',
+    text: 'Under the video below is a note, “The bunny wakes up at”. Finish it with a time, like `0:30`. Then stop editing and click the time: the video jumps there.',
     keys: [vimEdit, editing('Stop editing', 'exit_edit_mode_cm')],
     touch: 'To stop editing, use the last button in the row above the keyboard.',
     // The video's own URL is not a note.
@@ -191,7 +191,7 @@ export const STEPS = {
   card: {
     text: 'Any line can be a flashcard, with the answer under it. Click into the question about whales and grade how well you knew it, say **Good**. A message says when it will be back. On that day it is waiting in today\'s daily note.',
     keys: [vimEdit, editing('Good', 'edit.cm.srs.reschedule.good'), editing('Again', 'edit.cm.srs.reschedule.again')],
-    touch: 'Swipe the question to the left and choose Good.',
+    touch: 'Instead of clicking, swipe the question to the left. The check mark is Good.',
     check: {watches: 'study', met: rows => written(rows).some(row => hasBlockType(row, SRS_SM25_TYPE))},
   },
   place: {
@@ -214,7 +214,7 @@ export const STEPS = {
     check: {watches: 'trip', met: rows => written(rows).some(row => hasBlockType(row, TODO_TYPE) && linkedNames(row).some(isDay))},
   },
   day: {
-    text: 'Click the date. Every day has a page, and this one already lists the train under **Linked References**, so on Friday it will be there when you open the app. Come back and tick this box.',
+    text: 'Click the date. Every day has a page, and this one already lists the train among its references, so on Friday it will be there when you open the app. Come back and tick this box.',
     keys: [anywhere('Back', 'navigate_back')],
     touch: 'The arrow at the top right of the page goes back.',
   },
