@@ -3,8 +3,8 @@
  *  line text, so without a tree check they fire inside markdown spans
  *  whose text is literal syntax, not prose — and with the dropdown open, Enter accepts the
  *  auto-selected completion and eats that text. Kept beside
- *  triggerMatch.ts (not in it: that module is deliberately import-free
- *  so its tests stay in the cheap node environment). */
+ *  triggerMatch.ts (not in it: that module deliberately imports no
+ *  editor code, so its tests stay in the cheap node environment). */
 
 import type { EditorState } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'

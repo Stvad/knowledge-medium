@@ -19,6 +19,8 @@
  *  sibling trigger, and spans owned by other autocompletes — unclosed
  *  `[[` wikilinks and `((` blockrefs — never fire a char trigger. */
 
+import { openReferenceAt } from './openReference.js'
+
 export interface TriggerMatch {
   /** Position in the text where the trigger char itself sits. The
    *  inserted/deleted span starts here (so the trigger is consumed). */
@@ -63,25 +65,6 @@ const TRIGGER_CHARS: ReadonlySet<string> = new Set(['@', '#'])
  *  of line. */
 const MAX_QUERY_LEN = 50
 const MAX_QUERY_WORDS = 6
-
-/** True when `beforePos` sits after an unclosed `[[` — wikilink spans
- *  belong to the wikilink autocomplete, so char triggers inside them
- *  must not fire. Mirrors backlinkAutocomplete's own matcher exactly
- *  (`/\[\[([^\]]*?)$/`): the span is a `[[` with no `]` between it and
- *  the position. Pair-counting `[[`/`]]` here is WRONG the same way the
- *  blockref comment below explains: a stray leading `]]` numerically
- *  cancels a later, genuinely-unclosed `[[` (found by
- *  triggerMatch.fuzz.test.ts — `']] [[ #tag'` fired both the wikilink
- *  and the `#` dropdown at once). */
-export const isInsideUnclosedWikilink = (text: string, beforePos: number): boolean =>
-  /\[\[[^\]]*$/.test(text.slice(0, beforePos))
-
-/** The same for `((`. Mirrors blockrefAutocomplete's own matcher exactly
- *  (`/\(\(([^)]*?)$/`): a `((` span ends at the first single `)`.
- *  Pair-counting `((`/`))` here would poison the rest of the line after
- *  prose like `f((x)` and miss a genuine `((` preceded by a stray `))`. */
-export const isInsideUnclosedBlockref = (text: string, beforePos: number): boolean =>
-  /\(\([^)]*$/.test(text.slice(0, beforePos))
 
 /** True when a word-glued `#` (`allowWordCharBefore`) actually sits at
  *  the tail of a URL path (`example.com/page#section`) rather than on a
@@ -195,11 +178,8 @@ export const matchCharTrigger = (
   if (opts.allowWordCharBefore && tokenBeforeHasSlash(text, triggerPos)) return null
   // Trigger directly preceded by `[` → inside a half-typed `[[@foo`; skip.
   if (triggerPos > 0 && text[triggerPos - 1] === '[') return null
-  // Trigger lives inside an unclosed `[[...` earlier on the line →
-  // the wikilink autocomplete owns the input.
-  if (isInsideUnclosedWikilink(text, triggerPos)) return null
-  // Likewise an unclosed `((` and the blockref autocomplete.
-  if (isInsideUnclosedBlockref(text, triggerPos)) return null
+  // Inside an unclosed `[[` or `((`, that reference's autocomplete owns the input.
+  if (openReferenceAt(text, triggerPos, '[') || openReferenceAt(text, triggerPos, '(')) return null
 
   return {from: triggerPos, query}
 }

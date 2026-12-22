@@ -86,6 +86,14 @@ describe('Create page row in [[ completion', () => {
     expect(await labelsFor('by [[Jane Austen|]]')).toEqual(['Create page “Jane Austen”'])
   })
 
+  it('names only the innermost link', async () => {
+    expect(await labelsFor('[[one [[two|]]')).toEqual(['Create page “two”'])
+  })
+
+  it('is offered for a full name with parentheses', async () => {
+    expect(await labelsFor('[[Mercury (planet)|]]')).toEqual(['Create page “Mercury (planet)”'])
+  })
+
   it('comes after every match, however weak', async () => {
     await createPage('Jane Austen Novels')
     await createPage('Jane Austin')
@@ -117,9 +125,9 @@ describe('Create page row in [[ completion', () => {
     {why: 'no name yet', text: '[[|]]'},
     {why: 'only spaces', text: '[[  |]]'},
     {why: 'a name over the alias cap', text: `[[${'x'.repeat(MAX_ALIAS_LENGTH + 1)}|]]`},
-    {why: 'a name holding a link opener', text: '[[one [[two|]]'},
     {why: 'a name markdown would unescape', text: '[[one\\two|]]'},
     {why: 'a caret inside the name', text: '[[Jane| Austen]]'},
+    {why: 'a parenthesis still to come', text: '[[Mercury (plan|)]]'},
     {why: 'an opener with no closer', text: 'see [[ and then some prose|'},
     {why: 'a bracket the link would absorb', text: '[[Book of [x|]]]'},
   ])('is not offered for $why', async ({text}) => {

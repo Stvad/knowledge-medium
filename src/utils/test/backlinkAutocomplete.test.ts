@@ -4,32 +4,9 @@ import { CompletionContext, insertBracket } from '@codemirror/autocomplete'
 import {
   type BacklinkCompletionCandidate,
   backlinkCompletionSource,
-  isInsideBacklinkBrackets,
 } from '../backlinkAutocomplete'
 
 describe('backlinkAutocomplete', () => {
-  describe('isInsideBacklinkBrackets', () => {
-    it('should return true when cursor is inside [[ ]]', () => {
-      expect(isInsideBacklinkBrackets('[[test]]', 3)).toBe(true)
-      expect(isInsideBacklinkBrackets('[[test]]', 6)).toBe(true)
-    })
-
-    it('should return false when cursor is outside [[ ]]', () => {
-      expect(isInsideBacklinkBrackets('[[test]]', 0)).toBe(false)
-      expect(isInsideBacklinkBrackets('[[test]]', 8)).toBe(false)
-    })
-
-    it('should return false when cursor is in incomplete [[', () => {
-      expect(isInsideBacklinkBrackets('[[test', 3)).toBe(false) // No closing ]]
-      expect(isInsideBacklinkBrackets('[[test', 6)).toBe(false)
-    })
-
-    it('should handle multiple brackets correctly', () => {
-      expect(isInsideBacklinkBrackets('[[first]] and [[second]]', 17)).toBe(true)
-      expect(isInsideBacklinkBrackets('[[first]] and [[second]]', 10)).toBe(false)
-    })
-  })
-
   describe('completion source filter behavior', () => {
     const callSource = async (
       text: string,
