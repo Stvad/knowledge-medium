@@ -118,7 +118,7 @@ export const tutorialOutline = (): TutorialNode[] => {
     {
       content: PATHS_TITLE,
       children: [
-        {content: 'Open any that sound useful, in any order. They pick up where the lessons end.'},
+        {content: 'All optional, in any order: open the ones that sound useful. The first goes on with your reading list; the others stand on their own.'},
         ...PATHS.map(path => lessonNode(path, true)),
       ],
     },
@@ -362,7 +362,7 @@ export const handbookOutline = (): TutorialNode[] => {
 
     topic('Places & maps', [
       'Real-world locations are first-class. Every place — a Google POI, a friend\'s neighborhood, a coordinate pin on a hike — becomes a typed **Place** block carrying `place:lat`, `place:lng`, `place:address`, and `place:googlePlaceId`.',
-      'Type `@@` at the start of a block or after whitespace to open the **place picker** (`@name` mentions a contributor; a bare `@` lists contributors under a row that switches to places). It searches your existing Places first, then offers Google Places matches; picking either inserts a wikilink with the place\'s name and creates the Place page if it didn\'t exist yet.',
+      'Type `@@` at the start of a block or after whitespace to open the **place picker** (`@name` mentions a contributor; a bare `@` lists contributors under a row that switches to places). It searches your existing Places first, then offers Google Places matches; picking either links the place, and creates its page if you didn\'t have it yet.',
       '`@@` with no query (or `@@here`) surfaces a **Use current location** option — pulls nearby POIs from browser geolocation, plus "Drop pin at exact location" and "Create named place here…" fallbacks for ad-hoc spots.',
       'Give any block a **location property**: open its properties panel (see **Properties & types**) and add a `location` field — its value is a ref to a Place page. Many notes can share one Place (the coords live in exactly one block, so editing the Place updates every reference).',
       'The [[Locations]] page at the workspace root holds every Place. Open it to see a **map of every Place** in your workspace; click a marker for an info card with name/address and a jump-to link.',

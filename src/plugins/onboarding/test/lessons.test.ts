@@ -11,7 +11,7 @@ import { typesProp } from '@/data/properties'
 import { MAP_TYPE } from '@/plugins/geo/blockTypes'
 import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'
 import { TODO_TYPE } from '@/plugins/todo/schema'
-import { STEPS, stepById, type StepId } from '../lessons'
+import { RATING, STEPS, stepById, type StepId } from '../lessons'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 
 let db: TestDb
@@ -58,6 +58,14 @@ describe('step checks', () => {
   ])('hold for %s', (_, step, done, notYet) => {
     expect(holds(step, notYet)).toBe(false)
     expect(holds(step, done)).toBe(true)
+  })
+
+  it.each(['rate', 'rateInTable'] as const)('take no rating on the list itself for a book\'s (%s)', step => {
+    const rated = (depth: number) => ({...row(depth, 'Emma'), properties: {[RATING]: '4'}})
+    const {met} = stepById(step)!.check!
+    expect(met([rated(0), rated(1)])).toBe(step === 'rate')
+    expect(met([rated(0), row(1, 'Emma')])).toBe(false)
+    expect(met([row(0, 'My reading list'), rated(1), rated(1)])).toBe(true)
   })
 
   it('ask for the map on the plan itself', () => {

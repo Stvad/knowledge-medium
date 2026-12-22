@@ -9,9 +9,10 @@
  *  the moment to surface the "Use current location" sentinel.
  *
  *  On select: the caller-supplied `resolvePlace` returns a
- *  `PlaceResolveResult`. Two kinds:
+ *  `PlaceResolveResult`:
  *    - `{kind: 'insert', name}` → we replace the trigger span with
  *      `[[<name>]]` (the references plugin picks up the wikilink).
+ *    - `{kind: 'insert-block', id}` → the same with `((<id>))`.
  *    - `{kind: 'handled'}` → the resolver dispatched its own change /
  *      opened a follow-up picker; the source stays out of the way.
  *  Returning `null` cancels the insertion (user dismissed a sub-prompt).
@@ -56,7 +57,7 @@ export interface PlaceAutocompleteCandidate {
   label: string
   /** Optional secondary text (address, distance, etc.). */
   detail?: string
-  /** Final wikilink text to insert. For Google candidates this is set
+  /** The place's name, to link it by. For Google candidates this is set
    *  during pick (after getDetails resolves the canonical name); for
    *  local matches it's the existing block's name. */
   insertText: string
@@ -105,13 +106,13 @@ export interface PlaceAutocompleteOptions {
     span: {from: number, to: number}
     candidates: PlaceAutocompleteCandidate[]
   } | null
-  /** Persistence fallback for the resolved wikilink. `resolvePlace` can
+  /** Persistence fallback for the resolved link. `resolvePlace` can
    *  settle long after the pick (details fetch, collision toast) — by
    *  then the interaction may have moved focus out of the editor, and
    *  the per-block CodeMirror view unmounts with it, so dispatching the
    *  insert into the captured view goes nowhere. When the view can no
    *  longer take the change, this is called to apply the same
-   *  trigger-text → wikilink replacement to the underlying block. */
+   *  trigger-text → link replacement to the underlying block. */
   persistInsert?: (args: {triggerText: string; insert: string}) => Promise<void>
 }
 
@@ -124,7 +125,7 @@ const handOffToPlaces: Completion = {
   },
 }
 
-/** Where to apply the trigger-text → wikilink replacement once the
+/** Where to apply the trigger-text → link replacement once the
  *  resolution settles. Prefers the recorded span if the text is still
  *  there; re-locates by content when the doc drifted around it (other
  *  edits landed while the resolution was pending); `null` when the

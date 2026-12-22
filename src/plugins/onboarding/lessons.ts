@@ -87,9 +87,9 @@ export const STEPS = {
     check: onList(rows => written(rows).some(row => row.depth >= 2)),
   },
   fold: {
-    text: 'Fold that book away with the small arrow on its line. Click the arrow again whenever you want the note back.',
+    text: 'Fold that book away with the small arrow beside it, which shows when you point at the line. Click the arrow again whenever you want the note back.',
     keys: [editing('Fold', 'collapse_block_cm'), editing('Unfold', 'expand_block_cm')],
-    touch: 'The arrow is at the right end of the line.',
+    touch: 'On a phone the arrow is at the right end of the line.',
     check: onList(rows => written(rows).some(row => row.depth === 1 && row.properties[isCollapsedProp.name] === true)),
   },
   link: {
@@ -105,7 +105,7 @@ export const STEPS = {
     touch: 'The arrow at the top right of the page goes back.',
   },
   ref: {
-    text: 'In “This week” below, click just after “Start reading”. Type a space, `((` and the first three letters of a book from lesson 1, and pick the book from the menu. Then stop editing: the book\'s own line shows up in yours.',
+    text: 'In “This week” below, click just after “Start reading”. Type a space, `((` and the first few letters of a word in one of your book titles (not “The”), and pick the book from the menu. Then stop editing: the book\'s own line shows up in yours.',
     keys: [vimEdit, editing('Stop editing', 'exit_edit_mode_cm')],
     touch: 'The row above the keyboard has a `((` button. Its last button stops editing.',
     check: {watches: 'thisWeek', met: rows => written(rows).some(row => BLOCK_REF.test(row.content))},
@@ -116,8 +116,8 @@ export const STEPS = {
     touch: 'The arrow at the top right of the page goes back.',
   },
   embed: {
-    text: 'Now bring in a whole book, notes and all. Start a new line below, type `!((`, which is the same with an exclamation mark in front, then three letters of a book, and pick it. This is an **embed**, and it isn\'t a copy: change a word in it and the book changes everywhere.',
-    keys: [editing('New line', 'split_block_cm')],
+    text: 'Now bring in a whole book, notes and all. Start a new line below, type `!((`, which is the same with an exclamation mark in front, then a few letters of a book, and pick it. This is an **embed**, and it isn\'t a copy: change a word in it and the book changes everywhere.',
+    keys: [vimEdit, editing('New line', 'split_block_cm')],
     check: {watches: 'thisWeek', met: rows => written(rows).some(row => EMBED.test(row.content))},
   },
   todo: {
@@ -131,25 +131,25 @@ export const STEPS = {
     check: onList(rows => written(rows).some(tagged)),
   },
   rate: {
-    text: `Rate that book: click after the book's name, start a new line under it, indent it, type \`::${RATING}\` and pick **Create “${RATING}”** (or **${RATING}**, if it is already listed). Now type a number from 1 to 5. The rating belongs to the book, and it is a line you can edit like any other.`,
-    keys: [editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
+    text: `Rate that book: click at the very end of its line, start a new line under it, indent it, type \`::${RATING}\` and pick **Create “${RATING}”** (or **${RATING}**, if it is already listed). Now type a number from 1 to 5. The rating belongs to the book, and it is a line you can edit like any other.`,
+    keys: [vimEdit, editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
     touch: 'Indent is the second button in the row above the keyboard.',
-    check: onList(rows => rows.some(rated)),
+    check: onList(rows => written(rows).some(rated)),
   },
   daily: {
     text: 'Open today\'s daily note, the page the app starts on. Write a line that mentions your author from lesson 2: `[[`, the name, and pick it. Stop editing and click the name: the new line has joined your book under **Linked References**. Come back here and tick this box.',
     keys: [anywhere('Today', OPEN_TODAY_ACTION_ID), anywhere('Back', 'navigate_back')],
-    touch: 'The calendar button at the bottom opens today. The arrow at the top right goes back.',
+    touch: 'The calendar button (at the bottom on a phone) opens today. The arrow at the top right goes back.',
   },
   search: {
     text: 'Open **search** and type a few letters of one of your books. It looks through every page and every line, and offers to create a page when there is none by that name. Pick the book or close the search, then tick this box.',
     keys: [anywhere('Search', QUICK_FIND_ACTION_ID)],
-    touch: 'Search is the magnifier at the bottom.',
+    touch: 'Search is the magnifier (at the bottom on a phone).',
   },
   theme: {
     text: 'Open the **command palette**, a searchable list of what you can do here. Type `theme` and run **Cycle through themes**, as often as you like. When you wonder “can I…?”, look here first. Then tick this box.',
     keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
-    touch: 'The command palette is the ⌘ button at the bottom right.',
+    touch: 'The command palette is the ⌘ button (at the bottom right on a phone).',
   },
   table: {
     text: 'Open the menu on the bullet right beside the words “My reading list”, not the one further left (right-click it, or hold it on a touchscreen), and choose **Turn into table**. Your ratings become a column.',
@@ -158,14 +158,14 @@ export const STEPS = {
   },
   rateInTable: {
     text: `Rate another book right in the grid: double-click or double-tap its empty **${RATING}** cell and type a number.`,
-    check: onList(rows => rows.filter(rated).length >= 2),
+    check: onList(rows => written(rows).filter(rated).length >= 2),
   },
   sort: {
     text: `Click the **${RATING}** heading to sort by it.`,
     check: onList(rows => rows.some(row => row.properties[viewSortColumnProp.name] != null)),
   },
   query: {
-    text: 'Turn “Every book I mention” into a table from its bullet\'s menu, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and your books appear.',
+    text: 'Turn “Every book I mention” into a table from its bullet\'s menu, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and the books you tagged appear.',
     check: {
       watches: 'everyBook',
       met: rows => rows.some(row => row.depth === 0 && /#\w/.test(String(row.properties[queryProp.name] ?? ''))),
@@ -174,10 +174,10 @@ export const STEPS = {
   capture: {
     text: 'Now open today\'s daily note, the page the app starts on. Add a line, “Started Dune”, and tag it `#book` from the menu. Come back: Dune is already in the table below. Tick this box when you see it.',
     keys: [anywhere('Today', OPEN_TODAY_ACTION_ID), anywhere('Back', 'navigate_back')],
-    touch: 'The calendar button at the bottom opens today. The arrow at the top right goes back.',
+    touch: 'The calendar button (at the bottom on a phone) opens today. The arrow at the top right goes back.',
   },
   highlight: {
-    text: 'Drag over a few words of the line about octopuses below to select them, then highlight them. Click the small marker at the end of the line to write down why they matter: a comment stays beside the text and leaves the text alone. Then tick this box.',
+    text: 'Drag over a few words of the line about octopuses below to select them, then highlight them. Click the small marker at the end of the line, then **Reply**, to write down why they matter: comments stay beside the text and leave it alone. Then tick this box.',
     keys: [{label: 'Highlight', context: READ_SELECTION_CONTEXT, action: HIGHLIGHT_READ_SELECTION_ACTION_ID}],
     touch: 'Tap the line, select some words, and use the speech-bubble button in the row above the keyboard.',
   },
@@ -199,6 +199,7 @@ export const STEPS = {
     keys: [vimEdit, editing('New line', 'split_block_cm')],
     check: {
       watches: 'trip',
+      // Any link but a day: a row doesn't say whether its target is a place.
       met: rows => written(rows).some(row => BLOCK_REF.test(row.content) || linkedNames(row).some(name => !isDay(name))),
     },
   },
@@ -223,7 +224,7 @@ export const STEPS = {
   extension: {
     text: 'Open the command palette and run **Manage extensions**. This is every part of the app, each with its own switch. Find **Emoji reactions**, a small example that came with this workspace, and switch it on. It asks first, because an extension can read your notes; this one is safe. Then hold `Alt` (`Option` on a Mac), click any line, and tick this box.',
     keys: [anywhere('Command palette', COMMAND_PALETTE_ACTION_ID)],
-    touch: 'The command palette is the ⌘ button at the bottom right. Reacting needs a mouse, so on a phone just look around.',
+    touch: 'The command palette is the ⌘ button (at the bottom right on a phone). Reacting needs a mouse, so on a phone just look around.',
   },
   agent: {
     text: 'An AI agent such as Claude Code can read and write these notes with you. It needs a computer and a terminal: open the handbook below, unfold **Agents**, and follow the first steps. Then give it the request below, with your own words in the gap. Tick this box when you have tried it, or when you have decided it isn\'t for you.',
@@ -275,7 +276,7 @@ export const LESSONS: readonly TutorialLesson[] = [
 export const PATHS_TITLE = 'What do you want to use this for?'
 
 /** Optional, in any order. The first needs what the lessons put on the reading
- *  list; each of the others brings its own practice block. */
+ *  list; the others need nothing from them. */
 export const PATHS: readonly TutorialLesson[] = [
   {
     title: 'Keep track of things: books, recipes, people (tables)',
