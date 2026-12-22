@@ -1,11 +1,13 @@
 // @vitest-environment node
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, codecs, defineProperty } from '@/data/api'
 import { projectedPropertyDefinitionsFacet } from '@/data/facets'
 import { getBlockTypes, typesProp } from '@/data/properties'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import type { BlockResolveContext } from '@/extensions/blockInteraction'
+import { tableConversionMenuItem } from '../actions'
 import { showTableAsOutline, turnIntoTable } from '../convert'
 import { tablesDataExtension } from '../dataExtension'
 import { rowQuery, viewQuery } from '../model'
@@ -99,5 +101,26 @@ describe('turnIntoTable', () => {
     await turnIntoTable(repo, field!.id)
     await turnIntoTable(repo, value!.id)
     expect(await db.db.getAll('SELECT * FROM blocks ORDER BY id')).toEqual(before)
+  })
+})
+
+describe('the bullet menu item', () => {
+  it('turns a block into a table, and a table back into an outline', async () => {
+    const repo = await setup()
+    await repo.load('host')
+    const item = () => {
+      const block = repo.block('host')
+      const types = getBlockTypes(block.peek()!)
+      return tableConversionMenuItem({block, types} as unknown as BlockResolveContext) as {label: string; onSelect: () => void}
+    }
+    const typesNow = () => getBlockTypes(repo.block('host').peek()!)
+
+    expect(item().label).toBe('Turn into table')
+    item().onSelect()
+    await vi.waitFor(() => expect(typesNow()).toContain(TABLE_TYPE))
+
+    expect(item().label).toBe('Show table as outline')
+    item().onSelect()
+    await vi.waitFor(() => expect(typesNow()).not.toContain(TABLE_TYPE))
   })
 })

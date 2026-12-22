@@ -64,7 +64,7 @@ const onList = (met: StepCheck['met']): StepCheck => ({watches: 'readingList', m
 
 export const STEPS = {
   add: {
-    text: 'In the list below, click just after “Emma”. Start a new line and type a book you like. Then add one more.',
+    text: 'In the list below, click just after “Emma”. Start a new line and type a book you like, then another one below it.',
     keys: [editing('New line', 'split_block_cm')],
     touch: 'The Enter key starts a new line.',
     check: onList(rows => books(rows).length >= 4),
@@ -94,7 +94,7 @@ export const STEPS = {
     touch: 'The arrow at the top right of the page goes back.',
   },
   embed: {
-    text: 'The list below isn\'t a copy. It is the very list from lesson 1, shown in a second place (an **embed**). Change a word here, open lesson 1 to see the same change there, then tick this box.',
+    text: 'The list below isn\'t a copy. It is the very list from lesson 1, shown in a second place (an **embed**). Change a word here, unfold lesson 1 with its arrow to see the same change there, then tick this box.',
   },
   type: {
     text: 'At the end of a book\'s line type `#book`, and pick **Create type "book"** from the menu that appears. You just made up your own kind of thing.',
@@ -105,7 +105,7 @@ export const STEPS = {
     check: onList(rows => rows.filter(row => row.depth >= 1 && tagged(row)).length >= 2),
   },
   rate: {
-    text: `Rate one of them: start a new line under the book, indent it, type \`::${RATING}\` and pick **Create “${RATING}”**. A box opens beside it: type a number from 1 to 5. When you leave, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
+    text: `Rate one of them: start a new line under the book, indent it, type \`::${RATING}\` and pick **Create “${RATING}”**. Now type a number from 1 to 5. Once you edit another line, the rating tucks itself away. It isn't lost, and the next lesson brings it back.`,
     keys: [editing('New line', 'split_block_cm'), editing('Indent', 'edit.cm.indent_block')],
     touch: 'Indent is the second button in the row above the keyboard.',
     check: onList(rows => rows.some(rated)),
@@ -115,13 +115,12 @@ export const STEPS = {
     check: onList(rows => rows.some(row => row.depth >= 1 && getBlockTypes(row).includes(TODO_TYPE))),
   },
   table: {
-    text: 'Right-click the bullet in front of “My reading list” and choose **Turn into table**. There are your ratings.',
-    touch: 'Hold the bullet for a moment, then let go to see the menu.',
+    text: 'Open the menu on the bullet of “My reading list” (right-click it, or hold it on a touchscreen) and choose **Turn into table**. There are your ratings.',
+    touch: 'Hold for a moment, then let go to see the menu.',
     check: onList(rows => rows.some(row => row.depth === 0 && getBlockTypes(row).includes(TABLE_TYPE))),
   },
   rateInTable: {
-    text: `Rate another book right in the grid: double-click its empty **${RATING}** cell and type a number.`,
-    touch: 'Double-tap the cell.',
+    text: `Rate another book right in the grid: double-click or double-tap its empty **${RATING}** cell and type a number.`,
     check: onList(rows => rows.filter(rated).length >= 2),
   },
   sort: {
@@ -129,7 +128,7 @@ export const STEPS = {
     check: onList(rows => rows.some(row => row.properties[viewSortColumnProp.name] != null)),
   },
   query: {
-    text: 'Turn “Every book I mention” below into a table the same way. Click **+ Query** under it, type `#book` with the `#`, and your books appear.',
+    text: 'Turn “Every book I mention” into a table from its bullet\'s menu, like before. That puts **+ Query** under it: click that, type `#book` with the `#`, and your books appear.',
     check: {
       watches: 'everyBook',
       met: rows => rows.some(row => row.depth === 0 && String(row.properties[queryProp.name] ?? '').includes('#')),
@@ -146,7 +145,7 @@ export const STEPS = {
     touch: 'The command palette is the ⌘ button at the bottom right.',
   },
   program: {
-    text: 'A block can hold a small program, like this timer. The app asks before it runs code from a note, because code can read what you type and go online. This timer does neither: click **Run scripts**, confirm, and start it. Then tick this box.',
+    text: 'A block can hold a small program, like this timer. Because code in a note could do harm, the app warns you and asks before running any. This timer only counts down, so it is safe to say yes: click **Run scripts**, confirm, and start it. Then tick this box.',
   },
 } as const satisfies Record<string, TutorialStep>
 
