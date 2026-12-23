@@ -10,6 +10,7 @@ import { chunk } from 'lodash-es'
 import type { SyncResolver } from '@/sync/keys/resolver.js'
 import { supabase, hasSupabaseAuthConfig, readPersistedSession } from '@/services/supabase.js'
 import { classifyUploadError } from '@/services/uploadErrorClassifier.js'
+import { holdTabWhile } from '@/utils/tabHold.js'
 import { withLock } from '@/utils/webLock.js'
 import { encryptUploadColumns, snapshotCekPerCall, type GetCek, type UploadMode } from '@/sync/transform.js'
 
@@ -966,7 +967,9 @@ const serializedUploadData = (
   const ambiguousAttempts = new Map<number, number>()
   return database => withLock(
     uploadLockName(dbFilename),
-    () => runUploadLoop(database, deps, ambiguousAttempts),
+    // Unloading would release this lock with the request still on its way, and
+    // the next tab's newer one could then be applied before it.
+    () => holdTabWhile(() => runUploadLoop(database, deps, ambiguousAttempts)),
   )
 }
 

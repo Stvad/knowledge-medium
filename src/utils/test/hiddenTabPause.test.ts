@@ -175,6 +175,22 @@ describe('startHiddenTabPause', () => {
       const input = field('<input type="text" value="half a message">')
       return () => { input.value = '' }
     }],
+    ['a focused field of another text type holds text', () => {
+      const input = field('<input type="email" value="friend@example.com">')
+      return () => { input.value = '' }
+    }],
+    ['a frame has the focus, whatever was typed in it', () => {
+      const focused = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.createElement('iframe'))
+      return () => { focused.mockReturnValue(document.body) }
+    }],
+    ['a dialog is open', () => {
+      document.body.innerHTML = '<div role="dialog"></div>'
+      return () => { document.body.replaceChildren() }
+    }],
+    ['an alert dialog is open', () => {
+      document.body.innerHTML = '<div role="alertdialog"></div>'
+      return () => { document.body.replaceChildren() }
+    }],
     ['a focused text area holds text', () => {
       const area = field('<textarea>half a message</textarea>')
       return () => { area.value = '' }
@@ -183,6 +199,13 @@ describe('startHiddenTabPause', () => {
       const audio = document.body.appendChild(document.createElement('audio'))
       const paused = vi.spyOn(audio, 'paused', 'get').mockReturnValue(false)
       return () => { paused.mockReturnValue(true) }
+    }],
+    ['media is paused part-way through', () => {
+      const video = document.body.appendChild(document.createElement('video'))
+      vi.spyOn(video, 'paused', 'get').mockReturnValue(true)
+      vi.spyOn(video, 'currentTime', 'get').mockReturnValue(42)
+      const ended = vi.spyOn(video, 'ended', 'get').mockReturnValue(false)
+      return () => { ended.mockReturnValue(true) }
     }],
   ])('waits while %s, then pauses', async (_, begin) => {
     const end = begin()

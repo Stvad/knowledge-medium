@@ -71,8 +71,10 @@ export const VideoPlayerContentRenderer = ({block}: BlockRendererProps) => {
   const player = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
-  // An embedded player's media is out of the page's sight, so say it is playing.
-  useEffect(() => isPlaying ? holdTab() : undefined, [isPlaying])
+  // Part-way through, playing or paused: the position is stored nowhere, and an
+  // embedded player's media can't be seen from the page.
+  const [isMidway, setIsMidway] = useState(false)
+  useEffect(() => isMidway ? holdTab() : undefined, [isMidway])
   const inNotesView = blockContext.panelViewMode === VIDEO_NOTES_VIEW_MODE
   const notesPlayerFrameStyle = inNotesView
     ? {width: 'min(100%, calc(var(--video-notes-pane-height) * 16 / 9))'}
@@ -155,8 +157,12 @@ export const VideoPlayerContentRenderer = ({block}: BlockRendererProps) => {
           // this, a video started via the native controls kept playing===false
           // and survived only because nothing re-rendered — any re-render
           // would have paused it.
-          onPlay={() => setIsPlaying(true)}
+          onPlay={() => {
+            setIsPlaying(true)
+            setIsMidway(true)
+          }}
           onPause={() => setIsPlaying(false)}
+          onEnded={() => setIsMidway(false)}
           controls
           tabIndex={0}
           aria-label="Video player"

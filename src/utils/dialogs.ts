@@ -13,7 +13,6 @@
  */
 import type { ComponentType } from 'react'
 import { CallbackSet } from '@/utils/callbackSet'
-import { holdTab } from '@/utils/tabHold'
 
 export interface DialogContextProps<TResult> {
   resolve: (value: TResult) => void
@@ -50,9 +49,7 @@ export const openDialog = <
 ): Promise<TResult | null> =>
   new Promise(resolve => {
     const id = ++nextId
-    const releaseTab = holdTab()
     const finalize = (value: unknown): void => {
-      releaseTab()
       queue = queue.filter(entry => entry.id !== id)
       resolve(value as TResult | null)
       subscribers.notify()

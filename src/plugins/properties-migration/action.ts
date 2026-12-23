@@ -35,6 +35,7 @@ import { openDialog } from '@/utils/dialogs.js'
 import { dismissToast, showInfo } from '@/utils/toast.js'
 import { reportMigrationProgress, type MigrationProgress } from './progressReport.ts'
 import { MIGRATING_STATUS, createSweepProgressLine } from './sweepProgress.ts'
+import { holdTabWhile } from '@/utils/tabHold'
 import { oweAnalyzeInstalledTables, runAnalyzeInstalledTables } from '@/data/maintenance'
 import { runBulkWrite } from '@/data/writeAheadLog'
 import {
@@ -769,7 +770,9 @@ export const migratePropertiesToBlocksAction = ({repo}: {repo: Repo}): ActionCon
   description: 'Migrate properties to child blocks (one-time)',
   context: ActionContextTypes.GLOBAL,
   icon: FolderTree,
-  handler: async () => {
+  // Held from the first survey to the claim's release: cut off in between, the
+  // run leaves every device waiting on the claim.
+  handler: () => holdTabWhile(async () => {
     const workspaceId = repo.activeWorkspaceId
     if (!workspaceId) return
     // Before the count and the confirmation: the dialog must not ask consent
@@ -982,5 +985,5 @@ export const migratePropertiesToBlocksAction = ({repo}: {repo: Repo}): ActionCon
         )
       }
     }
-  },
+  }),
 })

@@ -7,7 +7,6 @@
 
 import { useSyncExternalStore } from 'react'
 import { CallbackSet } from '@/utils/callbackSet'
-import { holdTab } from '@/utils/tabHold'
 
 export interface ConversionFlowTarget {
   /** Who opened it: the store outlives a sign-out, and another account never
@@ -19,11 +18,8 @@ export interface ConversionFlowTarget {
 
 let target: ConversionFlowTarget | null = null
 const subscribers = new CallbackSet('conversionFlow')
-let releaseTab = (): void => {}
 
 const set = (next: ConversionFlowTarget | null): void => {
-  releaseTab()
-  if (next) releaseTab = holdTab()
   target = next
   subscribers.notify()
 }

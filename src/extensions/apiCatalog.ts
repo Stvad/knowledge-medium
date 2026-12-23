@@ -411,7 +411,7 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
   {
     category: 'ui',
     importPath: '@/utils/tabHold.js',
-    description: 'Keep a hidden tab from being paused (reloaded) while it holds unsaved text or runs a job. showProgress and openDialog already do.',
+    description: 'Keep a hidden tab from being paused (reloaded) while it holds unsaved text or runs a job. showProgress holds it, and any open role="dialog" element does too.',
     exports: ['holdTab', 'holdTabWhile'],
     types: [],
   },

@@ -12,6 +12,11 @@
  * as closing the tab does. Closing the database under a running app would
  * instead leave every live query and timer to fail against it.
  *
+ * The user did not ask for the reload, so it waits while anything would be
+ * lost: a write in flight, an open dialog, a focused field with text, media
+ * part-way through, or a hold (`@/utils/tabHold`), which is how a job or an
+ * unsaved draft says it is there.
+ *
  * Accepted: a paused tab does nothing in the background. If the visible tab is
  * then closed, nothing syncs or answers agents until a tab is looked at. Two
  * tabs that are both visible never pause.
@@ -51,18 +56,28 @@ export const tabBootsPaused = (): boolean => {
   return false
 }
 
+/** Every modal surface, whichever way it was opened. Several hold what exists
+ *  nowhere else, such as a new workspace's key. */
+const isDialogOpen = (): boolean =>
+  document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
+
+const VALUE_IS_NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color']
+
 /** Text typed into a plain field that nothing here knows how to store, such as
  *  an extension's message box. The outline's editors are contenteditable and
  *  flush themselves. A hidden tab keeps its focused element. */
-const focusedFieldHasText = (): boolean => {
+const focusedFieldMayHoldText = (): boolean => {
   const focused = document.activeElement
+  // What was typed inside a frame can't be seen from here.
+  if (focused instanceof HTMLIFrameElement) return true
   if (focused instanceof HTMLTextAreaElement) return focused.value !== ''
-  // A checkbox or button has a `value` too, but no selection.
-  return focused instanceof HTMLInputElement && focused.selectionStart !== null && focused.value !== ''
+  return focused instanceof HTMLInputElement && !VALUE_IS_NOT_TEXT.includes(focused.type) && focused.value !== ''
 }
 
-const isPlayingMedia = (): boolean =>
-  [...document.querySelectorAll<HTMLMediaElement>('video, audio')].some(media => !media.paused)
+/** Playing, or paused part-way: the position is stored nowhere. */
+const isMidwayThroughMedia = (): boolean =>
+  [...document.querySelectorAll<HTMLMediaElement>('video, audio')]
+    .some(media => !media.paused || (media.currentTime > 0 && !media.ended))
 
 export interface HiddenTabPauseOptions {
   dbFilename: string
@@ -93,22 +108,22 @@ export const startHiddenTabPause = ({
   const anotherTabIsVisible = async (): Promise<boolean> =>
     ((await locks.query()).held ?? []).some(lock => lock.name === visibleLock)
 
-  const pauseWhenIdle = async (hiddenSince: number, isCurrent: () => boolean): Promise<void> => {
-    if (Date.now() - hiddenSince < HIDDEN_BEFORE_PAUSE_MS) return
-    if (!await anotherTabIsVisible()) return
-    // Everything from here to the reload is one synchronous step, so nothing
-    // can start between a check and the reload.
-    if (!isCurrent()) return
-    flushPendingEditorContent()
-    if (repo.hasWriteInFlight || isTabHeld() || focusedFieldHasText() || isPlayingMedia()) return
-    if (markPaused()) reload()
-  }
-
   const watchHidden = (): (() => void) => {
     const hiddenSince = Date.now()
     let current = true
+    const pauseIfIdle = async (): Promise<void> => {
+      if (Date.now() - hiddenSince < HIDDEN_BEFORE_PAUSE_MS) return
+      if (!await anotherTabIsVisible()) return
+      // From here to the reload is one synchronous step, so nothing can start
+      // between the checks and it. The page does run on until the new one
+      // answers (accepted: that is a moment, from the service worker's cache).
+      if (!current) return
+      flushPendingEditorContent()
+      if (repo.hasWriteInFlight || isTabHeld() || isDialogOpen() || focusedFieldMayHoldText() || isMidwayThroughMedia()) return
+      if (markPaused()) reload()
+    }
     const timer = setInterval(() => {
-      void pauseWhenIdle(hiddenSince, () => current).catch(error => {
+      void pauseIfIdle().catch(error => {
         console.warn('[hidden-tab-pause] check failed:', error)
       })
     }, CHECK_EVERY_MS)

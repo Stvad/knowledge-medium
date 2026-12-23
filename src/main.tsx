@@ -34,7 +34,9 @@ installIdleCallbackPolyfill()
 // Out-of-band local-DB corruption instrumentation (issue #284): lifecycle
 // breadcrumbs + a clean-shutdown flag, so the next OPFS corruption is
 // self-diagnosing (a still-unclean flag on boot ⇒ the process was killed).
-installDbForensicsLifecycle()
+// A paused tab opens no database, and the session record is shared by all tabs.
+const paused = tabBootsPaused()
+if (!paused) installDbForensicsLifecycle()
 
 // L2 data-integrity invariant assertions: on in dev builds, compiled-away to a
 // constant false in prod (import.meta.env.DEV is statically replaced by Vite).
@@ -61,8 +63,7 @@ void requestPersistentStorage()
 // the boot path); see composeBoot.
 const boot = createRepoBoot(prepareInitialLayout)
 
-// Decided before anything mounts: a paused tab must not open the database.
-createRoot(document.getElementById('root')!).render(tabBootsPaused() ? <PausedTab/> : (
+createRoot(document.getElementById('root')!).render(paused ? <PausedTab/> : (
   <StrictMode>
     <Suspense fallback={<SuspenseFallback/>}>
       <Login>
