@@ -146,12 +146,15 @@ describe('startHiddenTabPause', () => {
   })
 
   it('stops watching once stopped', async () => {
+    const added = vi.spyOn(document, 'addEventListener')
+    const removed = vi.spyOn(document, 'removeEventListener')
     const stop = start()
     otherTabVisible()
     show('hidden')
     expect(vi.getTimerCount()).toBe(1)
     stop()
     expect(vi.getTimerCount()).toBe(0)
+    expect(removed.mock.calls).toEqual(expect.arrayContaining(added.mock.calls))
 
     await pass(WELL_PAST)
 
@@ -232,9 +235,13 @@ describe('startHiddenTabPause', () => {
   it('sees an edited field inside a shadow tree', async () => {
     start()
     otherTabVisible()
-    const root = document.body.appendChild(document.createElement('div')).attachShadow({mode: 'open'})
-    root.innerHTML = '<input type="text">'
-    root.firstElementChild!.dispatchEvent(new Event('input', {bubbles: true, composed: true}))
+    // happy-dom doesn't retarget, so the event is shaped the way a browser
+    // hands it over: targeted at the host, with the field first on its path.
+    const host = document.body.appendChild(document.createElement('div'))
+    const field = document.body.appendChild(document.createElement('input'))
+    const event = new Event('input', {bubbles: true})
+    vi.spyOn(event, 'composedPath').mockReturnValue([field, host])
+    host.dispatchEvent(event)
     show('hidden')
 
     await pass(WELL_PAST)
