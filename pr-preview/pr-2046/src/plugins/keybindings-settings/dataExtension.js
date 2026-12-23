@@ -1,1 +1,1 @@
-export{Ir as keybindingsSettingsDataExtension}from"../../../chunks/app-C460zKKI.js";
+export{Ir as keybindingsSettingsDataExtension}from"../../../chunks/app-GdcRio-k.js";

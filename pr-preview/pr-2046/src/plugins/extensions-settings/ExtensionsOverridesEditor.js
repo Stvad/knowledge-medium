@@ -1,1 +1,1 @@
-export{Kr as ExtensionsOverridesEditor}from"../../../chunks/app-C460zKKI.js";
+export{Kr as ExtensionsOverridesEditor}from"../../../chunks/app-GdcRio-k.js";

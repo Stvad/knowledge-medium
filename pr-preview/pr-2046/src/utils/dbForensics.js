@@ -1,1 +1,1 @@
-export{FQ as DbForensics,IQ as dbForensics}from"../../chunks/app-C460zKKI.js";
+export{FQ as DbForensics,IQ as dbForensics}from"../../chunks/app-GdcRio-k.js";

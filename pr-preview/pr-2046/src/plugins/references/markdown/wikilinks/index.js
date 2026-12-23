@@ -1,1 +1,1 @@
-export{yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-C460zKKI.js";
+export{yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-GdcRio-k.js";

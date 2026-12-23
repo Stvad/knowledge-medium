@@ -1,1 +1,1 @@
-export{jyt as defineQuery}from"../../../chunks/app-C460zKKI.js";
+export{jyt as defineQuery}from"../../../chunks/app-GdcRio-k.js";

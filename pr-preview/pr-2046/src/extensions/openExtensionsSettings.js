@@ -1,1 +1,1 @@
-export{OB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,kB as openExtensionsSettings}from"../../chunks/app-C460zKKI.js";
+export{OB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,kB as openExtensionsSettings}from"../../chunks/app-GdcRio-k.js";

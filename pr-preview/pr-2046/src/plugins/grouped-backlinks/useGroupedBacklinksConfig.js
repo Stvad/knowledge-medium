@@ -1,1 +1,1 @@
-export{hb as useGroupedBacklinksConfig}from"../../../chunks/app-C460zKKI.js";
+export{hb as useGroupedBacklinksConfig}from"../../../chunks/app-GdcRio-k.js";

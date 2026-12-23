@@ -1,1 +1,1 @@
-export{za as startupMetricsPlugin}from"../../../chunks/app-C460zKKI.js";
+export{za as startupMetricsPlugin}from"../../../chunks/app-GdcRio-k.js";

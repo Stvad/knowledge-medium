@@ -1,1 +1,1 @@
-export{Pt as decideWorkspaceEntry,Ft as resolveWorkspaceAccess}from"../../../chunks/app-C460zKKI.js";
+export{Pt as decideWorkspaceEntry,Ft as resolveWorkspaceAccess}from"../../../chunks/app-GdcRio-k.js";

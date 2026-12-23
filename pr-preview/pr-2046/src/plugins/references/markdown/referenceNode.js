@@ -1,1 +1,1 @@
-export{Cx as EmbedComponent,wx as referenceTargetOf}from"../../../../chunks/app-C460zKKI.js";
+export{Cx as EmbedComponent,wx as referenceTargetOf}from"../../../../chunks/app-GdcRio-k.js";

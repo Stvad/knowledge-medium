@@ -1,1 +1,1 @@
-export{ti as openExtensionsSettingsAction}from"../../../chunks/app-C460zKKI.js";
+export{ti as openExtensionsSettingsAction}from"../../../chunks/app-GdcRio-k.js";

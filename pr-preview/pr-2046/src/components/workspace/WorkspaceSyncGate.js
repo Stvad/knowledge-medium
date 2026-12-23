@@ -1,1 +1,1 @@
-export{Rt as WorkspaceSyncGate}from"../../../chunks/app-C460zKKI.js";
+export{Rt as WorkspaceSyncGate}from"../../../chunks/app-GdcRio-k.js";

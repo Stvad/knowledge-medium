@@ -1,1 +1,1 @@
-export{Sx as blockrefMarkdownExtension}from"../../../../../chunks/app-C460zKKI.js";
+export{Sx as blockrefMarkdownExtension}from"../../../../../chunks/app-GdcRio-k.js";

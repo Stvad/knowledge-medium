@@ -1,1 +1,1 @@
-export{KR as ClientLocalSettings,qR as clientLocalSettings}from"../../chunks/app-C460zKKI.js";
+export{KR as ClientLocalSettings,qR as clientLocalSettings}from"../../chunks/app-GdcRio-k.js";

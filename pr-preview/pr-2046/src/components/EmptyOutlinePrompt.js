@@ -1,1 +1,1 @@
-export{SK as EmptyOutlinePrompt}from"../../chunks/app-C460zKKI.js";
+export{SK as EmptyOutlinePrompt}from"../../chunks/app-GdcRio-k.js";

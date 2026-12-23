@@ -1,1 +1,1 @@
-export{e_ as PROVENANCE_BLOCKS_PER_KEY,t_ as PROVENANCE_KEY_LIMIT,n_ as auditPropertyRegistration,r_ as describeUnregisteredProperty}from"../../../chunks/app-C460zKKI.js";
+export{e_ as PROVENANCE_BLOCKS_PER_KEY,t_ as PROVENANCE_KEY_LIMIT,n_ as auditPropertyRegistration,r_ as describeUnregisteredProperty}from"../../../chunks/app-GdcRio-k.js";

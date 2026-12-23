@@ -1,1 +1,1 @@
-export{ni as perfMonitorPlugin}from"../../../chunks/app-C460zKKI.js";
+export{ni as perfMonitorPlugin}from"../../../chunks/app-GdcRio-k.js";
