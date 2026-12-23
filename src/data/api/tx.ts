@@ -354,10 +354,12 @@ export interface Tx {
   stagedSyncViewGap(): Promise<string | null>
   workspaceUnappliedCount(workspaceId: string): Promise<number>
 
-  /** Has a synced version of this block been downloaded and not yet applied?
-   *  A background repair must not write such a block: an upload carries a whole
-   *  column, so a value computed from the superseded row would replace the
-   *  newer one on every device. */
+  /** Has a synced version of this block that this device has never held been
+   *  downloaded and not yet applied? Bookkeeping must not write such a block: an
+   *  upload carries a whole column, so a value computed from the superseded row
+   *  would replace the newer one on every device. May be asked after this
+   *  transaction has written, unlike the two above: its own writes only move on
+   *  from versions already held. */
   awaitsSyncedVersion(id: string): Promise<boolean>
 
   /** The fieldIds `parentId` holds a TOMBSTONED field row for.

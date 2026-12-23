@@ -413,9 +413,10 @@ const reprojectOwner = async (
  *
  * `isUserWrite` is the tx's `SameTxCtx.hasUserWrite` (see
  * `AffectedOwner.userEdited`); repair paths omit it, since nothing they
- * project is a user's edit. A repair leaves out an owner whose newer synced
- * version is still to be applied: that version brings its own cell. Accepted:
- * a key that cell also lacks stays absent until a later write to the property.
+ * project is a user's edit. An owner no user edit reached is left out while a
+ * newer synced version of it is still to be applied: that version brings its own
+ * cell. Accepted: where that cell disagrees with the children, it stays so until
+ * a later write to the property, a day typed meanwhile included.
  * `departed` are the BEFORE states of the tx's changed rows
  * (`AffectedOwner.departed`); a stamp repair has none, since a row before its
  * stamp reads as no member.
@@ -470,9 +471,8 @@ export const reprojectOwnersForRowStates = async (
       addDeparted(row.parentId, fieldId, values.map(value => before.get(value.id) ?? value))
     }
   }
-  const isRepair = isUserWrite === undefined
   for (const [parentId, owner] of affected) {
-    if (isRepair && await tx.awaitsSyncedVersion(parentId)) continue
+    if (!owner.userEdited && await tx.awaitsSyncedVersion(parentId)) continue
     await reprojectOwner(tx, parentId, owner, mode)
   }
 }

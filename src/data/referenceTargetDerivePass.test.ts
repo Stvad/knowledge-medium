@@ -1372,8 +1372,8 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
       sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql, blockToSyncedRowParams(row))
 
     /** The local owner still at its old version, over a value row whose page has just arrived. */
-    const seedOldOwner = async (): Promise<BlockData> => {
-      const owner = seededBlock({id: 'named-owner', properties: {legacy: 'old'}})
+    const seedOldOwner = async (overrides: Partial<BlockData> = {}): Promise<BlockData> => {
+      const owner = seededBlock({id: 'named-owner', properties: {legacy: 'old'}, ...overrides})
       await seedRow(owner)
       await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
         referenceTargetId: 'named-ref-field', isFieldForm: true})
@@ -1430,6 +1430,8 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
       const repo = setup()
       registerNamedRefs(repo)
       await deliver(await seedOldOwner())
+      // A bulk load logs no version for the rows it creates.
+      await sharedDb.db.execute('DELETE FROM row_events')
 
       await runPass(repo)
       await repo.awaitProcessors()
@@ -1451,6 +1453,57 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
       await repo.awaitProcessors()
 
       expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+    })
+
+    it.each([
+      ['a version this device already moved on from', 1000, ['late']],
+      // Every device mints at stamp 0, so holding it says nothing about whose row this is.
+      ['another device\'s mint at stamp 0', 0, undefined],
+    ])('judges %s by whether this device has held it', async (_case, updatedAt, projected) => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner({updatedAt})
+      await deliver(seededBlock({id: 'named-owner', updatedAt, properties: {legacy: updatedAt === 0 ? 'theirs' : 'old'}}))
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited again'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(projected)
+    })
+
+    it('a pending edit of the owner does not let the old cell upload', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect((await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join())
+        .not.toContain('properties_json')
+    })
+
+    // The write shape a page rename, a merge and a deleted-reference inlining give a value row.
+    it('a bookkeeping rewrite of the value does not upload the old cell', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+
+      await repo.tx(tx => tx.update('named-value', {content: '((moved))'}, {skipMetadata: true}),
+        {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('moved')
+      expect(await cellOf('named-owner', 'named-refs')).toBeUndefined()
     })
 
     it('a user edit of the value still reaches the owner', async () => {
