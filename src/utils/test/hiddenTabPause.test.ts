@@ -149,7 +149,9 @@ describe('startHiddenTabPause', () => {
     const stop = start()
     otherTabVisible()
     show('hidden')
+    expect(vi.getTimerCount()).toBe(1)
     stop()
+    expect(vi.getTimerCount()).toBe(0)
 
     await pass(WELL_PAST)
 
