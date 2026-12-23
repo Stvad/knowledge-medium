@@ -1,1 +1,1 @@
-export{lR as appUpdatePromptExtension}from"../../../chunks/app-GdcRio-k.js";
+export{lR as appUpdatePromptExtension}from"../../../chunks/app-B4-oA6-S.js";

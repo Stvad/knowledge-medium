@@ -1,1 +1,1 @@
-export{bP as confirmThreadDeletion}from"../../../chunks/app-GdcRio-k.js";
+export{bP as confirmThreadDeletion}from"../../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{tb as BlockMetaCard}from"../../../chunks/app-GdcRio-k.js";
+export{tb as BlockMetaCard}from"../../../chunks/app-B4-oA6-S.js";

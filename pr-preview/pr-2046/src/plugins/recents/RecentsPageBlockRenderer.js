@@ -1,1 +1,1 @@
-export{oA as RecentsList,sA as RecentsPageBlockRenderer}from"../../../chunks/app-GdcRio-k.js";
+export{oA as RecentsList,sA as RecentsPageBlockRenderer}from"../../../chunks/app-B4-oA6-S.js";

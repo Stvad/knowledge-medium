@@ -1,1 +1,1 @@
-export{D0 as PLACES_UNDER_BLOCK_QUERY,O0 as placesUnderBlockQuery}from"../../../chunks/app-GdcRio-k.js";
+export{D0 as PLACES_UNDER_BLOCK_QUERY,O0 as placesUnderBlockQuery}from"../../../chunks/app-B4-oA6-S.js";

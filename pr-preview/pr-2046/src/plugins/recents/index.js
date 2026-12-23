@@ -1,1 +1,1 @@
-export{hA as OPEN_RECENTS_ACTION_ID,rA as openRecentsAction,iA as recentsHeaderItem,aA as recentsPlugin}from"../../../chunks/app-GdcRio-k.js";
+export{hA as OPEN_RECENTS_ACTION_ID,rA as openRecentsAction,iA as recentsHeaderItem,aA as recentsPlugin}from"../../../chunks/app-B4-oA6-S.js";

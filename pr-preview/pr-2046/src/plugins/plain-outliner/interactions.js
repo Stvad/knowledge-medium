@@ -1,1 +1,1 @@
-export{HD as blockEditingContentRenderer}from"../../../chunks/app-GdcRio-k.js";
+export{HD as blockEditingContentRenderer}from"../../../chunks/app-B4-oA6-S.js";

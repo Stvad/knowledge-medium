@@ -1,1 +1,1 @@
-export{nV as ensureMetricsConsoleHook}from"../../chunks/app-GdcRio-k.js";
+export{nV as ensureMetricsConsoleHook}from"../../chunks/app-B4-oA6-S.js";

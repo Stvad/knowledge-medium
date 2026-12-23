@@ -1,1 +1,1 @@
-export{$R as dynamicExtensionsExtension,ez as isExtensionContribution}from"../../chunks/app-GdcRio-k.js";
+export{$R as dynamicExtensionsExtension,ez as isExtensionContribution}from"../../chunks/app-B4-oA6-S.js";

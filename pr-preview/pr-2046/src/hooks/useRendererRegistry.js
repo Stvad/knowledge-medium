@@ -1,1 +1,1 @@
-export{pB as defaultRegistry,dB as refreshRendererRegistry,fB as useRenderer}from"../../chunks/app-GdcRio-k.js";
+export{pB as defaultRegistry,dB as refreshRendererRegistry,fB as useRenderer}from"../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{pB as defaultRegistry,mB as defaultRendererContributions,hB as defaultRenderersExtension}from"../../chunks/app-GdcRio-k.js";
+export{pB as defaultRegistry,mB as defaultRendererContributions,hB as defaultRenderersExtension}from"../../chunks/app-B4-oA6-S.js";

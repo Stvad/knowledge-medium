@@ -1,1 +1,1 @@
-export{$K as typePropertyGroups}from"../../chunks/app-GdcRio-k.js";
+export{$K as typePropertyGroups}from"../../chunks/app-B4-oA6-S.js";

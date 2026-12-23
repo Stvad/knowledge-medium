@@ -1,1 +1,1 @@
-export{Xit as NAMES_IN_A_SENTENCE,Zit as describeNames,Qit as firstFew}from"../../chunks/app-GdcRio-k.js";
+export{Xit as NAMES_IN_A_SENTENCE,Zit as describeNames,Qit as firstFew}from"../../chunks/app-B4-oA6-S.js";

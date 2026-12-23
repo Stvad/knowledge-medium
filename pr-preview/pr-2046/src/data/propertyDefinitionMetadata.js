@@ -1,1 +1,1 @@
-export{Bct as parsePropertyDefinitionMetadata,Vct as propertySchemaOriginForSeedKey}from"../../chunks/app-GdcRio-k.js";
+export{Bct as parsePropertyDefinitionMetadata,Vct as propertySchemaOriginForSeedKey}from"../../chunks/app-B4-oA6-S.js";

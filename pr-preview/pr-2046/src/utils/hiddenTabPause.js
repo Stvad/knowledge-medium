@@ -1,1 +1,1 @@
-export{wR as HIDDEN_BEFORE_PAUSE_MS,TR as startHiddenTabPause,ER as tabBootsPaused}from"../../chunks/app-GdcRio-k.js";
+export{wR as HIDDEN_BEFORE_PAUSE_MS,TR as startHiddenTabPause,ER as tabBootsPaused}from"../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{rV as bindBlockActionContext,iV as createSharedBlockActions,aV as enterEditMode,oV as extendSelectionDown,sV as extendSelectionUp,cV as requestEditorFocusIfEditing}from"../../chunks/app-GdcRio-k.js";
+export{rV as bindBlockActionContext,iV as createSharedBlockActions,aV as enterEditMode,oV as extendSelectionDown,sV as extendSelectionUp,cV as requestEditorFocusIfEditing}from"../../chunks/app-B4-oA6-S.js";

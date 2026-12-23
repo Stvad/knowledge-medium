@@ -1,1 +1,1 @@
-export{Zg as extensionsOverridesProp,Qg as extensionsPrefsType,Ur as extensionsSettingsPlugin}from"../../../chunks/app-GdcRio-k.js";
+export{Zg as extensionsOverridesProp,Qg as extensionsPrefsType,Ur as extensionsSettingsPlugin}from"../../../chunks/app-B4-oA6-S.js";

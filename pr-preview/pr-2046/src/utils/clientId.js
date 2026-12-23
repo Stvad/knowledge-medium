@@ -1,1 +1,1 @@
-export{spt as deviceSurface,cpt as getClientId,lpt as getDeviceLabel,upt as isClientIdPersistent,dpt as resetClientIdCache}from"../../chunks/app-GdcRio-k.js";
+export{spt as deviceSurface,cpt as getClientId,lpt as getDeviceLabel,upt as isClientIdPersistent,dpt as resetClientIdCache}from"../../chunks/app-B4-oA6-S.js";

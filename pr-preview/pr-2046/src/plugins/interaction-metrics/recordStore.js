@@ -1,1 +1,1 @@
-export{Xa as appendClientRecord,Za as clientGroupId,Qa as clientSeriesQuery,$a as updateClientRecord}from"../../../chunks/app-GdcRio-k.js";
+export{Xa as appendClientRecord,Za as clientGroupId,Qa as clientSeriesQuery,$a as updateClientRecord}from"../../../chunks/app-B4-oA6-S.js";

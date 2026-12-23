@@ -1,1 +1,1 @@
-export{ID as PromotableBreadcrumbList}from"../../../chunks/app-GdcRio-k.js";
+export{ID as PromotableBreadcrumbList}from"../../../chunks/app-B4-oA6-S.js";

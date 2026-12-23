@@ -1,1 +1,1 @@
-export{At as bootstrapWorkspace}from"../../chunks/app-GdcRio-k.js";
+export{At as bootstrapWorkspace}from"../../chunks/app-B4-oA6-S.js";

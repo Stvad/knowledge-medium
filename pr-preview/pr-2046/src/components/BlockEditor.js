@@ -1,1 +1,1 @@
-export{VU as BlockEditor}from"../../chunks/app-GdcRio-k.js";
+export{VU as BlockEditor}from"../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{Hmt as getOrCreatePropertiesPage,Umt as propertiesPageBlockId,Wmt as propertiesPageSpec}from"../../chunks/app-GdcRio-k.js";
+export{Hmt as getOrCreatePropertiesPage,Umt as propertiesPageBlockId,Wmt as propertiesPageSpec}from"../../chunks/app-B4-oA6-S.js";

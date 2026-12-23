@@ -1,1 +1,1 @@
-export{zt as forgetWorkspaceFirstSync,Bt as noteColdFirstSync,Vt as readWorkspaceFirstSync,Ht as recordWorkspaceFirstSync}from"../../chunks/app-GdcRio-k.js";
+export{zt as forgetWorkspaceFirstSync,Bt as noteColdFirstSync,Vt as readWorkspaceFirstSync,Ht as recordWorkspaceFirstSync}from"../../chunks/app-B4-oA6-S.js";

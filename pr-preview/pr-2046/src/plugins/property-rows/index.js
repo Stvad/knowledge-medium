@@ -1,1 +1,1 @@
-export{_c as propertyRowsPlugin}from"../../../chunks/app-GdcRio-k.js";
+export{_c as propertyRowsPlugin}from"../../../chunks/app-B4-oA6-S.js";

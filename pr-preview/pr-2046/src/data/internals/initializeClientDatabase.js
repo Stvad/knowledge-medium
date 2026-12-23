@@ -1,1 +1,1 @@
-export{QQ as BATCH_SENTINEL_SQL,$Q as createClientPowerSyncSchema,e$ as initializeClientDatabase,t$ as initializeClientSchema}from"../../../chunks/app-GdcRio-k.js";
+export{QQ as BATCH_SENTINEL_SQL,$Q as createClientPowerSyncSchema,e$ as initializeClientDatabase,t$ as initializeClientSchema}from"../../../chunks/app-B4-oA6-S.js";

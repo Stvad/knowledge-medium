@@ -1,1 +1,1 @@
-export{NS as richPastePlugin}from"../../../chunks/app-GdcRio-k.js";
+export{NS as richPastePlugin}from"../../../chunks/app-B4-oA6-S.js";

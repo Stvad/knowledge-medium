@@ -1,1 +1,1 @@
-export{UD as WorkspaceSwitcherSidebarSection,WD as pendingInvitationsHeaderItem,GD as workspaceHeaderPlugin,KD as workspaceSwitcherSidebarSection}from"../../../chunks/app-GdcRio-k.js";
+export{UD as WorkspaceSwitcherSidebarSection,WD as pendingInvitationsHeaderItem,GD as workspaceHeaderPlugin,KD as workspaceSwitcherSidebarSection}from"../../../chunks/app-B4-oA6-S.js";

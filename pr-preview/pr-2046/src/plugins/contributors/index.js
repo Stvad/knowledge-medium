@@ -1,1 +1,1 @@
-export{Vh as contributorsPlugin}from"../../../chunks/app-GdcRio-k.js";
+export{Vh as contributorsPlugin}from"../../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{uB as BlockLoadingPlaceholder}from"../../chunks/app-GdcRio-k.js";
+export{uB as BlockLoadingPlaceholder}from"../../chunks/app-B4-oA6-S.js";

@@ -1,1 +1,1 @@
-export{gn as grantConsent,_n as readConsent,vn as revokeConsent,yn as subscribeToConsent}from"../../../chunks/app-GdcRio-k.js";
+export{gn as grantConsent,_n as readConsent,vn as revokeConsent,yn as subscribeToConsent}from"../../../chunks/app-B4-oA6-S.js";

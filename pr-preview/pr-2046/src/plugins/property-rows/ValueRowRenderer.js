@@ -1,1 +1,1 @@
-export{vc as propertyReadContentContribution}from"../../../chunks/app-GdcRio-k.js";
+export{vc as propertyReadContentContribution}from"../../../chunks/app-B4-oA6-S.js";

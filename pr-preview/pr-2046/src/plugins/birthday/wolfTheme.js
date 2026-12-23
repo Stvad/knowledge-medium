@@ -1,1 +1,1 @@
-export{dr as WOLF_THEME_ID,fr as applyWolfTheme,pr as syncWolfTheme}from"../../../chunks/app-GdcRio-k.js";
+export{dr as WOLF_THEME_ID,fr as applyWolfTheme,pr as syncWolfTheme}from"../../../chunks/app-B4-oA6-S.js";

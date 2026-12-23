@@ -1,1 +1,1 @@
-export{ds as blockQueryCompletion,fs as queryCompletionExtension,ps as queryTriggerAt}from"../../../../chunks/app-GdcRio-k.js";
+export{ds as blockQueryCompletion,fs as queryCompletionExtension,ps as queryTriggerAt}from"../../../../chunks/app-B4-oA6-S.js";

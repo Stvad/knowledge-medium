@@ -1,1 +1,1 @@
-export{_rt as Block,vrt as requireLoadedBlock}from"../../chunks/app-GdcRio-k.js";
+export{_rt as Block,vrt as requireLoadedBlock}from"../../chunks/app-B4-oA6-S.js";

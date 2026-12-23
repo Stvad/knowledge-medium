@@ -1,1 +1,1 @@
-export{Opt as MIGRATIONS_PAGE_ALIAS,kpt as getOrCreateMigrationsPage,Apt as migrationsPageBlockId,jpt as migrationsPageSpec}from"../../chunks/app-GdcRio-k.js";
+export{Opt as MIGRATIONS_PAGE_ALIAS,kpt as getOrCreateMigrationsPage,Apt as migrationsPageBlockId,jpt as migrationsPageSpec}from"../../chunks/app-B4-oA6-S.js";

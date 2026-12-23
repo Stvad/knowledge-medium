@@ -1,1 +1,1 @@
-export{Uc as propertiesMigrationPlugin}from"../../../chunks/app-GdcRio-k.js";
+export{Uc as propertiesMigrationPlugin}from"../../../chunks/app-B4-oA6-S.js";

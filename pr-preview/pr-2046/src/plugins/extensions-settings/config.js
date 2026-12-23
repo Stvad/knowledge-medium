@@ -1,1 +1,1 @@
-export{Xg as extensionsOverridesPresetCore,Zg as extensionsOverridesProp,Qg as extensionsPrefsType,$g as overridesCodec}from"../../../chunks/app-GdcRio-k.js";
+export{Xg as extensionsOverridesPresetCore,Zg as extensionsOverridesProp,Qg as extensionsPrefsType,$g as overridesCodec}from"../../../chunks/app-B4-oA6-S.js";

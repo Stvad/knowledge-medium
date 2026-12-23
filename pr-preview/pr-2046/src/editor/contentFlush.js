@@ -1,1 +1,1 @@
-export{$0 as acceptCompletionInsert,e2 as editorContentFlushFacet,t2 as flushEditorContent}from"../../chunks/app-GdcRio-k.js";
+export{$0 as acceptCompletionInsert,e2 as editorContentFlushFacet,t2 as flushEditorContent}from"../../chunks/app-B4-oA6-S.js";
