@@ -240,7 +240,7 @@ describe('startHiddenTabPause', () => {
     const host = document.body.appendChild(document.createElement('div'))
     const field = document.body.appendChild(document.createElement('input'))
     const event = new Event('input', {bubbles: true})
-    vi.spyOn(event, 'composedPath').mockReturnValue([field, host])
+    vi.spyOn(event, 'composedPath').mockReturnValue([field, host, document.body, document, window])
     host.dispatchEvent(event)
     show('hidden')
 
