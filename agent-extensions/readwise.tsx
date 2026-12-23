@@ -2119,6 +2119,11 @@ export const syncBookToBlocks = async (
   })
 }
 
+/** Readwise's own picks — passages other readers highlighted in a book the user
+ *  has read. The export mixes them in with the user's highlights and has no
+ *  parameter to leave them out. */
+const isSupplementalBook = (book: BookRecord): boolean => book.category === 'supplementals'
+
 /** Exported for `readwise.idleSync.test.tsx`. */
 export const runSync = async (repo: any, { silent = false } = {}) => {
   const token = loadToken()
@@ -2162,6 +2167,7 @@ export const runSync = async (repo: any, { silent = false } = {}) => {
       const { results, nextPageCursor } = await fetchExportPage(token, updatedAfter, pageCursor)
       pageCursor = nextPageCursor
       for (const book of results) {
+        if (isSupplementalBook(book)) continue
         bookCount++
         const bookHighlights = (book.highlights ?? []).length
         highlightCount += bookHighlights
@@ -2186,7 +2192,7 @@ export const runSync = async (repo: any, { silent = false } = {}) => {
     // The cursor only advances on a clean pass: it is the only thing that
     // brings a failed book back, and moving it past one that did not land
     // would drop that book until Readwise happens to touch it again. Nor on an
-    // empty one: an export with nothing in it leaves nothing behind the old
+    // empty one: an export with nothing to import leaves nothing behind the old
     // cursor to skip, and the write would be the auto-sync tick's only one.
     if (failed.length === 0 && bookCount > 0) await prefs.set(lastSyncedAtProp, syncStartedAt)
 
