@@ -164,10 +164,11 @@ const isInvisibleEitherWay = (staged: BlockRow, local: BlockRow | undefined): bo
  * server-side — every fresh-client bootstrap would re-materialize; the fix is
  * on the creator side, at stamp 0, which never vouches.
  *
- * Two SQL readers restate this, since SQL cannot call it:
- * {@link STAGED_VIEW_GAP_SQL} (negated) and {@link SEED_STAGING_NEEDS_APPLY_SQL},
- * both through {@link blocksReflectsStagedSql}, which is derived from the same
- * column lists so the three cannot disagree about WHICH columns are compared.
+ * The SQL readers restate this, since SQL cannot call it:
+ * {@link STAGED_VIEW_GAP_SQL} and {@link BLOCK_AWAITS_SYNCED_VERSION_SQL} (both
+ * negated) and {@link SEED_STAGING_NEEDS_APPLY_SQL}, all through
+ * {@link blocksReflectsStagedSql}, which is derived from the same column lists
+ * so none can disagree about WHICH columns are compared.
  */
 export const blocksAlreadyReflects = (
   staged: BlockRow,
@@ -194,9 +195,8 @@ const blocksReflectsStagedSql = (local: string, staged: string): string =>
 
 /**
  * Is a synced version of this one block downloaded but not yet in `blocks`,
- * whether queued for the drain or left behind by it? The version it would
- * replace is then already superseded. A row `blocks` already reflects (this
- * device's own echo, a conservatively seeded flag) is not one.
+ * whether queued for the drain or left behind by it? A row `blocks` already
+ * reflects (this device's own echo, a conservatively seeded flag) is not one.
  *
  * Bind `[blockId]`.
  */
