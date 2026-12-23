@@ -1,0 +1,1 @@
+export{fA as useMinuteClock}from"../../chunks/app-CpkOwRmu.js";

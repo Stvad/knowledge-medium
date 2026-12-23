@@ -1,0 +1,1 @@
+export{gx as referencesMarkdownExtension}from"../../../../chunks/app-CpkOwRmu.js";

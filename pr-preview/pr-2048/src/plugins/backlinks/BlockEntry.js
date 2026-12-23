@@ -1,0 +1,1 @@
+export{Fb as LazyBlockEntry}from"../../../chunks/app-CpkOwRmu.js";

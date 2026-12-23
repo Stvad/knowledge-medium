@@ -1,0 +1,1 @@
+export{aB as BlockLoadingPlaceholder}from"../../chunks/app-CpkOwRmu.js";

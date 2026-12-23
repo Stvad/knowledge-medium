@@ -1,0 +1,1 @@
+export{BW as ExtensionRenderBoundary}from"../../chunks/app-CpkOwRmu.js";

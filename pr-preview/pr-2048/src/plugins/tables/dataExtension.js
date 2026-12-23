@@ -1,0 +1,1 @@
+export{f$ as tablesDataExtension}from"../../../chunks/app-CpkOwRmu.js";

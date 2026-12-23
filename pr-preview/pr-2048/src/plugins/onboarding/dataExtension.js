@@ -1,0 +1,1 @@
+export{V$ as onboardingDataExtension}from"../../../chunks/app-CpkOwRmu.js";

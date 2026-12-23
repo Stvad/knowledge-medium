@@ -1,0 +1,1 @@
+export{jyt as definePostCommitProcessor}from"../../../chunks/app-CpkOwRmu.js";

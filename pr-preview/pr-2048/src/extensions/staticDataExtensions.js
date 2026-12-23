@@ -1,0 +1,1 @@
+export{ZQ as staticDataExtensions}from"../../chunks/app-CpkOwRmu.js";

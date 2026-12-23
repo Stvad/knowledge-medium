@@ -1,0 +1,1 @@
+export{rZ as usePropertySchemas}from"../../chunks/app-CpkOwRmu.js";

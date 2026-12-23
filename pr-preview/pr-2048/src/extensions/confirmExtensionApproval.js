@@ -1,0 +1,1 @@
+export{JL as confirmExtensionApproval}from"../../chunks/app-CpkOwRmu.js";

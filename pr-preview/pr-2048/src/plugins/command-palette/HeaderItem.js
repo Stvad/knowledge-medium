@@ -1,0 +1,1 @@
+export{aI as CommandPaletteHeaderItem}from"../../../chunks/app-CpkOwRmu.js";

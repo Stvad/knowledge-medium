@@ -1,0 +1,1 @@
+export{a7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CpkOwRmu.js";

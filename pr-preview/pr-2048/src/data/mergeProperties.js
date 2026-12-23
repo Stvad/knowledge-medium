@@ -1,0 +1,1 @@
+export{Rat as mergeProperties}from"../../chunks/app-CpkOwRmu.js";

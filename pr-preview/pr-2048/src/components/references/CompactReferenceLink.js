@@ -1,0 +1,1 @@
+export{OM as CompactReferenceLink}from"../../../chunks/app-CpkOwRmu.js";
