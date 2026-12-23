@@ -171,13 +171,13 @@ describe('startHiddenTabPause', () => {
       return () => { repo.hasWriteInFlight = false }
     }],
     ['a job or draft holds the tab', () => holdTab()],
-    ['a focused text field holds text', () => {
-      const input = field('<input type="text" value="half a message">')
-      return () => { input.value = '' }
+    ['a text field has the focus, even one just cleared', () => {
+      const input = field('<input type="text" value="">')
+      return () => { input.blur() }
     }],
-    ['a focused field of another text type holds text', () => {
-      const input = field('<input type="email" value="friend@example.com">')
-      return () => { input.value = '' }
+    ['a field of another text type has the focus', () => {
+      const input = field('<input type="email">')
+      return () => { input.blur() }
     }],
     ['a frame has the focus, whatever was typed in it', () => {
       const focused = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.createElement('iframe'))
@@ -191,9 +191,9 @@ describe('startHiddenTabPause', () => {
       document.body.innerHTML = '<div role="alertdialog"></div>'
       return () => { document.body.replaceChildren() }
     }],
-    ['a focused text area holds text', () => {
-      const area = field('<textarea>half a message</textarea>')
-      return () => { area.value = '' }
+    ['a text area has the focus', () => {
+      const area = field('<textarea></textarea>')
+      return () => { area.blur() }
     }],
     ['media is playing', () => {
       const audio = document.body.appendChild(document.createElement('audio'))

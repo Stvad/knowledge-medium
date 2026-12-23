@@ -13,7 +13,7 @@
  * instead leave every live query and timer to fail against it.
  *
  * The user did not ask for the reload, so it waits while anything would be
- * lost: a write in flight, an open dialog, a focused field with text, media
+ * lost: a write in flight, an open dialog, a focused text field, media
  * part-way through, or a hold (`@/utils/tabHold`), which is how a job or an
  * unsaved draft says it is there.
  *
@@ -61,17 +61,17 @@ export const tabBootsPaused = (): boolean => {
 const isDialogOpen = (): boolean =>
   document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
 
-const VALUE_IS_NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color']
+const NOT_TYPED_INTO = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color']
 
-/** Text typed into a plain field that nothing here knows how to store, such as
- *  an extension's message box. The outline's editors are contenteditable and
- *  flush themselves. A hidden tab keeps its focused element. */
-const focusedFieldMayHoldText = (): boolean => {
+/** A field that may hold an edit nothing here knows how to store, such as an
+ *  extension's message box. An empty one counts: clearing it is an edit too.
+ *  So does a frame, whose fields can't be seen from here. The outline's
+ *  editors are contenteditable and flush themselves. A hidden tab keeps its
+ *  focused element. */
+const isFieldFocused = (): boolean => {
   const focused = document.activeElement
-  // What was typed inside a frame can't be seen from here.
-  if (focused instanceof HTMLIFrameElement) return true
-  if (focused instanceof HTMLTextAreaElement) return focused.value !== ''
-  return focused instanceof HTMLInputElement && !VALUE_IS_NOT_TEXT.includes(focused.type) && focused.value !== ''
+  return focused instanceof HTMLIFrameElement || focused instanceof HTMLTextAreaElement
+    || (focused instanceof HTMLInputElement && !NOT_TYPED_INTO.includes(focused.type))
 }
 
 /** Playing, or paused part-way: the position is stored nowhere. */
@@ -119,7 +119,7 @@ export const startHiddenTabPause = ({
       // answers (accepted: that is a moment, from the service worker's cache).
       if (!current) return
       flushPendingEditorContent()
-      if (repo.hasWriteInFlight || isTabHeld() || isDialogOpen() || focusedFieldMayHoldText() || isMidwayThroughMedia()) return
+      if (repo.hasWriteInFlight || isTabHeld() || isDialogOpen() || isFieldFocused() || isMidwayThroughMedia()) return
       if (markPaused()) reload()
     }
     const timer = setInterval(() => {
