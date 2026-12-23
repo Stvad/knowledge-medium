@@ -1,1 +1,0 @@
-export{G8 as cn}from"../../chunks/app-lQM9KZV3.js";

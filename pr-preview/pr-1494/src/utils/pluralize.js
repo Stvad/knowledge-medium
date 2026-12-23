@@ -1,1 +1,0 @@
-export{Wtt as agree,Gtt as pluralize}from"../../chunks/app-BfZp2UIG.js";

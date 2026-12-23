@@ -1,1 +1,0 @@
-export{JI as resolveStructuralEditPolicy,YI as structuralEditPolicyForBlock}from"../../chunks/app-BfZp2UIG.js";

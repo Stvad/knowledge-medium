@@ -1,1 +1,0 @@
-export{I6 as SYNCED_TABLES,L6 as syncedWriteTarget,R6 as writeTargets}from"../../chunks/app-BfZp2UIG.js";

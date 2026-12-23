@@ -1,1 +1,0 @@
-export{sz as BlockLoadingPlaceholder}from"../../chunks/app-BfZp2UIG.js";

@@ -1,1 +1,0 @@
-export{mdt as hasSupabaseAuthConfig,hdt as isAuthCallbackUrl,gdt as readPersistedSession,_dt as sessionUserToAppUser,vdt as supabase}from"../../chunks/app-BfZp2UIG.js";

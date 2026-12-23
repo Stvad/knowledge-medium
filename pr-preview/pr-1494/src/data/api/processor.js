@@ -1,1 +1,0 @@
-export{bgt as definePostCommitProcessor}from"../../../chunks/app-BfZp2UIG.js";

@@ -1,1 +1,0 @@
-export{CI as kernelPropertyUiExtension,wI as typesPropertyUi,TI as typesPropertyUiExtension}from"../../../chunks/app-lQM9KZV3.js";

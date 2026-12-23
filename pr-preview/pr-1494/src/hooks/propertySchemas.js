@@ -1,1 +1,0 @@
-export{iY as usePropertySchemas}from"../../chunks/app-BfZp2UIG.js";

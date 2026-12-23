@@ -1,1 +1,0 @@
-export{G2 as CONTRIBUTOR_TYPE,K2 as attributionCreatorsProp,q2 as attributionEditorsProp,J2 as contributorForProp,Y2 as contributorKindOf,X2 as contributorKindProp,Z2 as contributorProfileType,Q2 as contributorRoleProp}from"../../../chunks/app-BfZp2UIG.js";

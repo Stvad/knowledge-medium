@@ -1,1 +1,0 @@
-export{QX as tablesDataExtension}from"../../../chunks/app-Behb-jUV.js";

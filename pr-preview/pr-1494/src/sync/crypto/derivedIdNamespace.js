@@ -1,1 +1,0 @@
-export{uft as deriveWorkspaceIdNamespace}from"../../../chunks/app-BfZp2UIG.js";

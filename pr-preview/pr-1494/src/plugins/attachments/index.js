@@ -1,1 +1,0 @@
-export{$C as attachmentsPlugin}from"../../../chunks/app-BfZp2UIG.js";

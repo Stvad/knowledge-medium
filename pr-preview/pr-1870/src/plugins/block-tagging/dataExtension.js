@@ -1,1 +1,0 @@
-export{up as blockTaggingDataExtension}from"../../../chunks/app-ie06-VDz.js";

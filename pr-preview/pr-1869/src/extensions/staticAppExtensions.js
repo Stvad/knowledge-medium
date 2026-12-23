@@ -1,1 +1,0 @@
-export{nn as staticAppExtensions}from"../../chunks/app-Behb-jUV.js";

@@ -1,1 +1,0 @@
-export{Wdt as deriveWorkspaceIdNamespace}from"../../../chunks/app-lQM9KZV3.js";

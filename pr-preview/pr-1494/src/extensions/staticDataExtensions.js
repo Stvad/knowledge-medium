@@ -1,1 +1,0 @@
-export{UX as staticDataExtensions}from"../../chunks/app-BfZp2UIG.js";

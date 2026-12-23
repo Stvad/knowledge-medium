@@ -1,1 +1,0 @@
-export{py as authorIdOf}from"../../../chunks/app-lQM9KZV3.js";

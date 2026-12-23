@@ -1,1 +1,0 @@
-export{igt as SYSTEM_AUTHOR_PREFIX,agt as isSystemAuthor,ogt as systemAuthor}from"../../../chunks/app-BfZp2UIG.js";

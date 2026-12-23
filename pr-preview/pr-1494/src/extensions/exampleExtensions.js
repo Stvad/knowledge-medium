@@ -1,1 +1,0 @@
-export{UI as exampleExtensions,WI as insertExampleExtensionsUnder}from"../../chunks/app-BfZp2UIG.js";

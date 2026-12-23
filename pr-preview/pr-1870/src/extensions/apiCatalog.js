@@ -1,1 +1,0 @@
-export{vv as extensionApiCatalog,yv as extensionApiRuntimeExports}from"../../chunks/app-ie06-VDz.js";

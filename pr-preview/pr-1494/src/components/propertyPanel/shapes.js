@@ -1,1 +1,0 @@
-export{cY as propertyShapeLabel}from"../../../chunks/app-BfZp2UIG.js";

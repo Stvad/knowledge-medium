@@ -1,1 +1,0 @@
-export{C1 as annotationsDataExtension}from"../../../chunks/app-Behb-jUV.js";

@@ -1,1 +1,0 @@
-export{Bet as loadTypeIdsByBlock}from"../../chunks/app-BfZp2UIG.js";

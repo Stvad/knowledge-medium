@@ -1,1 +1,0 @@
-export{lc as propertyReadContentContribution}from"../../../chunks/app-BfZp2UIG.js";

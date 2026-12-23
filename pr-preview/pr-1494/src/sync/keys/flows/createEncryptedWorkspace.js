@@ -1,1 +1,0 @@
-export{Vk as createEncryptedWorkspace}from"../../../../chunks/app-BfZp2UIG.js";

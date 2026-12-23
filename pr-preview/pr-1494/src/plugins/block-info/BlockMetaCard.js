@@ -1,1 +1,0 @@
-export{_x as BlockMetaCard}from"../../../chunks/app-BfZp2UIG.js";

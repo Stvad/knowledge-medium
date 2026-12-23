@@ -1,1 +1,0 @@
-export{XC as richPasteDecisionContribution}from"../../../chunks/app-BfZp2UIG.js";

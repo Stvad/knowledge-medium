@@ -1,1 +1,0 @@
-export{Ktt as NAMES_IN_A_SENTENCE,qtt as describeNames,Jtt as firstFew}from"../../chunks/app-BfZp2UIG.js";

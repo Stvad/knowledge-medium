@@ -1,1 +1,0 @@
-export{PS as Wikilink}from"../../../../../chunks/app-BfZp2UIG.js";

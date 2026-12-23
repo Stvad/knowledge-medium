@@ -1,1 +1,0 @@
-export{bC as useIsReadOnly}from"../../chunks/app-BfZp2UIG.js";

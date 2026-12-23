@@ -1,1 +1,0 @@
-export{d5 as FacetBridge}from"../../chunks/app-BfZp2UIG.js";

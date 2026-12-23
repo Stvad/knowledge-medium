@@ -1,1 +1,0 @@
-export{Tx as backlinksViewPlugin}from"../../../chunks/app-BfZp2UIG.js";

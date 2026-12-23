@@ -1,1 +1,0 @@
-export{cp as BlockTagsConfigEditor}from"../../../chunks/app-Behb-jUV.js";

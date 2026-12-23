@@ -1,1 +1,0 @@
-export{fc as propertyRowsPlugin}from"../../../chunks/app-Behb-jUV.js";

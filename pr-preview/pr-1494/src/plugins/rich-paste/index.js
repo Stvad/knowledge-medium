@@ -1,1 +1,0 @@
-export{YC as richPastePlugin}from"../../../chunks/app-BfZp2UIG.js";

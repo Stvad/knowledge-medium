@@ -1,1 +1,0 @@
-export{G4 as pluginPrefsExtension,K4 as pluginUIStateExtension}from"../../chunks/app-BfZp2UIG.js";

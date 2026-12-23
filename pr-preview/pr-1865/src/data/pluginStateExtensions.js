@@ -1,1 +1,0 @@
-export{k4 as pluginPrefsExtension,A4 as pluginUIStateExtension}from"../../chunks/app-lQM9KZV3.js";

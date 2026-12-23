@@ -1,1 +1,0 @@
-export{s8 as instrumentAdapter}from"../../../chunks/app-BfZp2UIG.js";

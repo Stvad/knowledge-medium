@@ -1,1 +1,0 @@
-export{q2 as characterCounterDataExtension}from"../../../chunks/app-Behb-jUV.js";

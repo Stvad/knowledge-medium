@@ -1,1 +1,0 @@
-export{UL as appUpdatePromptExtension}from"../../../chunks/app-lQM9KZV3.js";

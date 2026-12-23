@@ -1,1 +1,0 @@
-export{VA as usePendingInvitations}from"../../chunks/app-lQM9KZV3.js";

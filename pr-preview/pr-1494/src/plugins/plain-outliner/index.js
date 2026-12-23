@@ -1,1 +1,0 @@
-export{YO as plainOutlinerPlugin}from"../../../chunks/app-BfZp2UIG.js";

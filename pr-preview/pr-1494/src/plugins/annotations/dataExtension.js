@@ -1,1 +1,0 @@
-export{M1 as annotationsDataExtension}from"../../../chunks/app-BfZp2UIG.js";

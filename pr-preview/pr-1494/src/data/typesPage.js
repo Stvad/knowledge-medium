@@ -1,1 +1,0 @@
-export{wdt as getOrCreateTypesPage,Tdt as typesPageBlockId,Edt as typesPageSpec}from"../../chunks/app-BfZp2UIG.js";

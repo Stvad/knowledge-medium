@@ -1,1 +1,0 @@
-export{NL as appUpdatePromptExtension}from"../../../chunks/app-BfZp2UIG.js";

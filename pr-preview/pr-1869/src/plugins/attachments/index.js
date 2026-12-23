@@ -1,1 +1,0 @@
-export{rw as attachmentsPlugin}from"../../../chunks/app-Behb-jUV.js";

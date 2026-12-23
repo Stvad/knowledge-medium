@@ -1,1 +1,0 @@
-export{ftt as assertAliasClaimable,ptt as claimedAliases}from"../../chunks/app-BfZp2UIG.js";

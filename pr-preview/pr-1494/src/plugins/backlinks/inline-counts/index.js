@@ -1,1 +1,0 @@
-export{Nx as inlineBacklinkCountsExtension}from"../../../../chunks/app-BfZp2UIG.js";

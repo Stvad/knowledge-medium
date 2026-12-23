@@ -1,1 +1,0 @@
-export{yI as TypeChip}from"../../../chunks/app-Behb-jUV.js";

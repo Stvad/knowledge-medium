@@ -1,1 +1,0 @@
-export{vu as parsePropertiesJson}from"../../../chunks/app-ie06-VDz.js";

@@ -1,1 +1,0 @@
-export{$dt as deriveWorkspaceIdNamespace}from"../../../chunks/app-ie06-VDz.js";

@@ -1,1 +1,0 @@
-export{n4 as characterCounterDataExtension}from"../../../chunks/app-BfZp2UIG.js";

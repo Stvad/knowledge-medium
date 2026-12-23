@@ -1,1 +1,0 @@
-export{kQ as htmlDocumentTypeSeed}from"../../../chunks/app-BfZp2UIG.js";

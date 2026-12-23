@@ -1,1 +1,0 @@
-export{QX as tablesDataExtension}from"../../../chunks/app-ie06-VDz.js";

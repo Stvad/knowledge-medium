@@ -1,1 +1,0 @@
-export{y_ as contributorsPlugin}from"../../../chunks/app-ie06-VDz.js";

@@ -1,1 +1,0 @@
-export{WP as useCommandPaletteActions}from"../../../chunks/app-BfZp2UIG.js";

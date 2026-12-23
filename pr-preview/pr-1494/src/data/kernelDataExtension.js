@@ -1,1 +1,0 @@
-export{_et as kernelDataExtension}from"../../chunks/app-BfZp2UIG.js";

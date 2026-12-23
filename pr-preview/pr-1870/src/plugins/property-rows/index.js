@@ -1,1 +1,0 @@
-export{fc as propertyRowsPlugin}from"../../../chunks/app-ie06-VDz.js";

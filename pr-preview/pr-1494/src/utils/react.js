@@ -1,1 +1,0 @@
-export{aV as useIsMobile,oV as usePointerCoarse}from"../../chunks/app-BfZp2UIG.js";
