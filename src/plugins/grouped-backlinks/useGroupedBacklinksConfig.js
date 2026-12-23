@@ -1,1 +1,1 @@
-export{mb as useGroupedBacklinksConfig}from"../../../chunks/app-CHA22N3O.js";
+export{mb as useGroupedBacklinksConfig}from"../../../chunks/app-BoiCHRrK.js";

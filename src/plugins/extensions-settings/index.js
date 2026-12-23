@@ -1,1 +1,1 @@
-export{Xg as extensionsOverridesProp,Zg as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-CHA22N3O.js";
+export{Xg as extensionsOverridesProp,Zg as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-BoiCHRrK.js";

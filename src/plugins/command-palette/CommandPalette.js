@@ -1,1 +1,1 @@
-export{UF as CommandPalette}from"../../../chunks/app-CHA22N3O.js";
+export{UF as CommandPalette}from"../../../chunks/app-BoiCHRrK.js";

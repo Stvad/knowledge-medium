@@ -1,1 +1,1 @@
-export{uL as chipStyle}from"../../../chunks/app-CHA22N3O.js";
+export{uL as chipStyle}from"../../../chunks/app-BoiCHRrK.js";

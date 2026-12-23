@@ -1,1 +1,1 @@
-export{Qb as useDebouncedSearch}from"../../chunks/app-CHA22N3O.js";
+export{Qb as useDebouncedSearch}from"../../chunks/app-BoiCHRrK.js";

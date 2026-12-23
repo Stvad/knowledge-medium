@@ -1,1 +1,1 @@
-export{BA as useAncestorCrumbs}from"../../chunks/app-CHA22N3O.js";
+export{BA as useAncestorCrumbs}from"../../chunks/app-BoiCHRrK.js";

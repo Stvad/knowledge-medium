@@ -1,1 +1,1 @@
-export{Zh as agentDispatchCompanionPlugin}from"../../../chunks/app-CHA22N3O.js";
+export{Zh as agentDispatchCompanionPlugin}from"../../../chunks/app-BoiCHRrK.js";

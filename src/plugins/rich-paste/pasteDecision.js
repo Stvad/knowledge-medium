@@ -1,1 +1,1 @@
-export{NS as richPasteDecisionContribution}from"../../../chunks/app-CHA22N3O.js";
+export{NS as richPasteDecisionContribution}from"../../../chunks/app-BoiCHRrK.js";

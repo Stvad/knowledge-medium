@@ -1,1 +1,1 @@
-export{a7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CHA22N3O.js";
+export{a7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-BoiCHRrK.js";

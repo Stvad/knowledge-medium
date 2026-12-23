@@ -1,1 +1,1 @@
-export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-CHA22N3O.js";
+export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-BoiCHRrK.js";

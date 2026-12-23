@@ -1,1 +1,1 @@
-export{gX as BackgroundSubtreeContext,_X as BackgroundSubtreeProvider,vX as useIsBackgroundSubtree}from"../../chunks/app-CHA22N3O.js";
+export{gX as BackgroundSubtreeContext,_X as BackgroundSubtreeProvider,vX as useIsBackgroundSubtree}from"../../chunks/app-BoiCHRrK.js";

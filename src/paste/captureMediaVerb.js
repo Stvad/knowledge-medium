@@ -1,1 +1,1 @@
-export{MU as captureMediaVerb}from"../../chunks/app-CHA22N3O.js";
+export{MU as captureMediaVerb}from"../../chunks/app-BoiCHRrK.js";
