@@ -415,9 +415,10 @@ const reprojectOwner = async (
  * `AffectedOwner.userEdited`); repair paths omit it, since nothing they
  * project is a user's edit. A repair leaves out an owner whose newer synced
  * version is still to be applied: that version brings its own cell. Accepted:
- * a key that cell also lacks stays absent until a later write to the property. `departed` are the BEFORE states of the tx's
- * changed rows (`AffectedOwner.departed`); a stamp repair has none, since a
- * row before its stamp reads as no member.
+ * a key that cell also lacks stays absent until a later write to the property.
+ * `departed` are the BEFORE states of the tx's changed rows
+ * (`AffectedOwner.departed`); a stamp repair has none, since a row before its
+ * stamp reads as no member.
  */
 export const reprojectOwnersForRowStates = async (
   tx: Tx,

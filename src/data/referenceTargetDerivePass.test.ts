@@ -1438,6 +1438,21 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
       expect(await cellOf('named-owner', 'legacy')).toBe('old')
     })
 
+    it('still projects when the owner was edited here after its synced version was applied', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      const owner = await seedOldOwner()
+      await deliver({...owner, updatedAt: 500, content: 'before the edit'})
+      await sharedDb.db.execute('UPDATE blocks_synced SET needs_apply = 0')
+      await sharedDb.db.execute('DELETE FROM blocks_synced_changes')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+    })
+
     it('a user edit of the value still reaches the owner', async () => {
       await flipWorkspace()
       const repo = setup()
