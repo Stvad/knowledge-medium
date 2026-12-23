@@ -203,6 +203,26 @@ describe('readwise sync — a tick that brings something', () => {
   })
 })
 
+describe('readwise sync — supplemental books', () => {
+  const supplemental = (userBookId: number, title: string, highlightId: number) =>
+    ({...book(userBookId, title, highlightId), category: 'supplementals'})
+
+  it('imports the books beside one and leaves it out', async () => {
+    await syncWith(supplemental(1, 'Outliers', 11), book(2, 'Deep Work', 21))
+
+    expect((await repo.load(pluginBlockId(WS, READWISE_NS, 'book:2')))?.content).toBe('Deep Work')
+    expect(await repo.load(pluginBlockId(WS, READWISE_NS, 'book:1'))).toBeNull()
+    expect(await repo.load(pluginBlockId(WS, READWISE_NS, 'hl:11'))).toBeNull()
+  })
+
+  it('writes nothing for an export that holds only those', async () => {
+    await syncWith(book(2, 'Deep Work', 21))
+
+    expect(await writesDuring(() => syncWith(supplemental(1, 'Outliers', 11)))).toBe(0)
+    expect(requestedSince).toHaveLength(2)
+  })
+})
+
 describe('readwise sync — a book that will not write', () => {
   /** A record whose import throws before it writes anything. */
   const brokenBook = (userBookId: number, title: string) =>
