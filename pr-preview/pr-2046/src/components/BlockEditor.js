@@ -1,0 +1,1 @@
+export{VU as BlockEditor}from"../../chunks/app-C460zKKI.js";

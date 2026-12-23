@@ -1,0 +1,1 @@
+export{eb as blockInfoPlugin}from"../../../chunks/app-C460zKKI.js";

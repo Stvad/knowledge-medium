@@ -1,0 +1,1 @@
+export{JO as BINARY_ENVELOPE_MAGIC,YO as BINARY_ENVELOPE_MIN_BYTES,XO as BINARY_ENVELOPE_OVERHEAD_BYTES,ZO as BINARY_MAGIC_BYTES,QO as decodeBinaryEnvelope,$O as encodeBinaryEnvelope,ek as hasBinaryEnvelopeMagic}from"../../../chunks/app-C460zKKI.js";

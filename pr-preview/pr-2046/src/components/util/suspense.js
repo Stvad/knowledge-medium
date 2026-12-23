@@ -1,0 +1,1 @@
+export{iQ as SuspenseFallback}from"../../../chunks/app-C460zKKI.js";

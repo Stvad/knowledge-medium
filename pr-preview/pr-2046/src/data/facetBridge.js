@@ -1,0 +1,1 @@
+export{let as FacetBridge}from"../../chunks/app-C460zKKI.js";

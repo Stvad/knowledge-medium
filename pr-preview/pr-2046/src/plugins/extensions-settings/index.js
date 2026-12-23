@@ -1,0 +1,1 @@
+export{Zg as extensionsOverridesProp,Qg as extensionsPrefsType,Ur as extensionsSettingsPlugin}from"../../../chunks/app-C460zKKI.js";

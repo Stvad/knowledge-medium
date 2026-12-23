@@ -1,0 +1,1 @@
+export{brt as kernelDataExtension}from"../../chunks/app-C460zKKI.js";

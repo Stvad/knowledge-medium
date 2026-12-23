@@ -1,0 +1,1 @@
+export{Jit as agree,Yit as pluralize}from"../../chunks/app-C460zKKI.js";

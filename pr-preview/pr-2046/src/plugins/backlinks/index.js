@@ -1,0 +1,1 @@
+export{gb as backlinksPlugin}from"../../../chunks/app-C460zKKI.js";

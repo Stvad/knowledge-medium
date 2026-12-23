@@ -1,0 +1,1 @@
+export{vc as propertyReadContentContribution}from"../../../chunks/app-C460zKKI.js";

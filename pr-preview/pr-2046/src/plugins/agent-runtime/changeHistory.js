@@ -1,0 +1,1 @@
+export{w_ as BLOCK_HISTORY_CONTENT_CHARS,T_ as LISTED_PROPERTY_NAMES,E_ as MAX_LISTED_CHANGES,D_ as blockHistory,O_ as recentChanges}from"../../../chunks/app-C460zKKI.js";

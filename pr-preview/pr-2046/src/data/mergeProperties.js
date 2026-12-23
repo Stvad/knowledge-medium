@@ -1,0 +1,1 @@
+export{qat as mergeProperties}from"../../chunks/app-C460zKKI.js";

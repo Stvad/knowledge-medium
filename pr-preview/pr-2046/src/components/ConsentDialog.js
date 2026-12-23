@@ -1,0 +1,1 @@
+export{QL as ConsentDialog,$L as textReview}from"../../chunks/app-C460zKKI.js";

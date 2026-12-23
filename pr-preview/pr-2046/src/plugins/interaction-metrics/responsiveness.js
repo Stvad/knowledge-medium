@@ -1,0 +1,1 @@
+export{fa as ResponsivenessTotals,pa as SLOW_MS,ma as observeResponsiveness}from"../../../chunks/app-C460zKKI.js";

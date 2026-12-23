@@ -1,0 +1,1 @@
+export{yo as tablesPlugin}from"../../../chunks/app-C460zKKI.js";

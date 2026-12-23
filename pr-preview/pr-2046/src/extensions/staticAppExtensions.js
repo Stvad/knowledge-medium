@@ -1,0 +1,1 @@
+export{in as staticAppExtensions}from"../../chunks/app-C460zKKI.js";

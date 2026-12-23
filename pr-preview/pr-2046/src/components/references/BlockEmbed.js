@@ -1,0 +1,1 @@
+export{tL as BlockEmbed}from"../../../chunks/app-C460zKKI.js";

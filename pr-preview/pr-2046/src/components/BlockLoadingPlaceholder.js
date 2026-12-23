@@ -1,0 +1,1 @@
+export{uB as BlockLoadingPlaceholder}from"../../chunks/app-C460zKKI.js";

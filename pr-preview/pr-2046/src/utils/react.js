@@ -1,0 +1,1 @@
+export{CK as useIsMobile,wK as usePointerCoarse}from"../../chunks/app-C460zKKI.js";

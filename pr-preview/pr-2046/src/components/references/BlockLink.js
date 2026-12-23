@@ -1,0 +1,1 @@
+export{jM as BlockLink}from"../../../chunks/app-C460zKKI.js";

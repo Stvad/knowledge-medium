@@ -1,0 +1,1 @@
+export{kF as openKeybindingsSettingsAction}from"../../../chunks/app-C460zKKI.js";

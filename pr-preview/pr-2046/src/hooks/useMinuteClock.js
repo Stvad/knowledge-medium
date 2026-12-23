@@ -1,0 +1,1 @@
+export{pA as useMinuteClock}from"../../chunks/app-C460zKKI.js";

@@ -1,0 +1,1 @@
+export{D5 as aliasDataExtension}from"../../../chunks/app-C460zKKI.js";

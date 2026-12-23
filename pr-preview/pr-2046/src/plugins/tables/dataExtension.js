@@ -1,0 +1,1 @@
+export{_$ as tablesDataExtension}from"../../../chunks/app-C460zKKI.js";

@@ -1,0 +1,1 @@
+export{k7 as SYNCED_TABLES,A7 as syncedWriteTarget,j7 as writeTargets}from"../../chunks/app-C460zKKI.js";

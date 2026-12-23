@@ -1,0 +1,1 @@
+export{_6 as contributorsDataExtension}from"../../../chunks/app-C460zKKI.js";

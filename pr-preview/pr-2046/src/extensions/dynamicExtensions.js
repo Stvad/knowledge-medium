@@ -1,0 +1,1 @@
+export{$R as dynamicExtensionsExtension,ez as isExtensionContribution}from"../../chunks/app-C460zKKI.js";

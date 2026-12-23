@@ -1,0 +1,1 @@
+export{Uw as videoPlayerMarkdownExtension}from"../../../chunks/app-C460zKKI.js";

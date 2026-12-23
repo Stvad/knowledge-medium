@@ -1,0 +1,1 @@
+export{fpt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,ppt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,mpt as __resetLayoutSessionIdForTesting,hpt as getLayoutSessionId,gpt as isInstalledAppDisplayMode,_pt as readOrCreateLayoutSessionId}from"../../chunks/app-C460zKKI.js";

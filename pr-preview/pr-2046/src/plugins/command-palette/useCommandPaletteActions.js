@@ -1,0 +1,1 @@
+export{GF as useCommandPaletteActions}from"../../../chunks/app-C460zKKI.js";

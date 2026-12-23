@@ -1,0 +1,1 @@
+export{VD as plainOutlinerPlugin}from"../../../chunks/app-C460zKKI.js";

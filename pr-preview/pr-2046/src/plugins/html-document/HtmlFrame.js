@@ -1,0 +1,1 @@
+export{Cn as HtmlFrame}from"../../../chunks/app-C460zKKI.js";

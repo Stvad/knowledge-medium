@@ -1,0 +1,1 @@
+export{CR as hiddenTabPauseExtension}from"../../chunks/app-C460zKKI.js";

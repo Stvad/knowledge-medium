@@ -1,0 +1,1 @@
+export{kM as CompactReferenceLink}from"../../../chunks/app-C460zKKI.js";

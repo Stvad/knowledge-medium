@@ -1,0 +1,1 @@
+export{Xg as extensionsOverridesPresetCore,Zg as extensionsOverridesProp,Qg as extensionsPrefsType,$g as overridesCodec}from"../../../chunks/app-C460zKKI.js";

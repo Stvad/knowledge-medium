@@ -1,0 +1,1 @@
+export{Xr as ExtensionsSettings}from"../../../chunks/app-C460zKKI.js";

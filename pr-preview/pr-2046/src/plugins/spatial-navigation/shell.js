@@ -1,0 +1,1 @@
+export{fE as spatialNavigationShellDecorator}from"../../../chunks/app-C460zKKI.js";
