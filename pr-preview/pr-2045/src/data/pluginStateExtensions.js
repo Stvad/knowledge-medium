@@ -1,1 +1,0 @@
-export{k8 as pluginPrefsExtension,A8 as pluginUIStateExtension}from"../../chunks/app-BiW31KiB.js";

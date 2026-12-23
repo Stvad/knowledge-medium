@@ -1,1 +1,0 @@
-export{ID as BreadcrumbRenderer}from"../../../chunks/app-BiW31KiB.js";

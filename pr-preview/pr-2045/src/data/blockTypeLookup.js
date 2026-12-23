@@ -1,1 +1,0 @@
-export{Prt as loadTypeIdsByBlock}from"../../chunks/app-BiW31KiB.js";

@@ -1,1 +1,0 @@
-export{QG as isFocalRender,$G as useIsFocalRender}from"../../chunks/app-BiW31KiB.js";

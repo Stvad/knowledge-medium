@@ -1,1 +1,0 @@
-export{WL as approveExtensionHere}from"../../chunks/app-BiW31KiB.js";

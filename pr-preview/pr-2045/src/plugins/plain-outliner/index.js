@@ -1,1 +1,0 @@
-export{BD as plainOutlinerPlugin}from"../../../chunks/app-BiW31KiB.js";

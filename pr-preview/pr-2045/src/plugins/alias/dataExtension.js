@@ -1,1 +1,0 @@
-export{S5 as aliasDataExtension}from"../../../chunks/app-BiW31KiB.js";

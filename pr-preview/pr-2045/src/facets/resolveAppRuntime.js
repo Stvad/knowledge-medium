@@ -1,1 +1,0 @@
-export{WR as resolveAppRuntime,GR as resolveAppRuntimeSync}from"../../chunks/app-BiW31KiB.js";

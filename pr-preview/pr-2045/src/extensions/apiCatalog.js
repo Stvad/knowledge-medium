@@ -1,1 +1,0 @@
-export{qg as extensionApiCatalog,Jg as extensionApiRuntimeExports}from"../../chunks/app-BiW31KiB.js";

@@ -1,1 +1,0 @@
-export{crt as Block,lrt as requireLoadedBlock}from"../../chunks/app-BiW31KiB.js";

@@ -1,1 +1,0 @@
-export{vx as wikilinkMarkdownExtension}from"../../../../../chunks/app-BiW31KiB.js";

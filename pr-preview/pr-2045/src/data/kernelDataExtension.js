@@ -1,1 +1,0 @@
-export{drt as kernelDataExtension}from"../../chunks/app-BiW31KiB.js";

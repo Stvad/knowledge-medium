@@ -1,1 +1,0 @@
-export{iV as withRowSlide}from"../../chunks/app-BiW31KiB.js";

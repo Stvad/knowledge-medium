@@ -1,1 +1,0 @@
-export{cR as appUpdatePromptExtension}from"../../../chunks/app-BiW31KiB.js";

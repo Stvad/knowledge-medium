@@ -1,1 +1,0 @@
-export{Rat as mergeProperties}from"../../chunks/app-BiW31KiB.js";
