@@ -354,6 +354,12 @@ export interface Tx {
   stagedSyncViewGap(): Promise<string | null>
   workspaceUnappliedCount(workspaceId: string): Promise<number>
 
+  /** Has a synced version of this block been downloaded and not yet applied?
+   *  A background repair must not write such a block: an upload carries a whole
+   *  column, so a value computed from the superseded row would replace the
+   *  newer one on every device. */
+  awaitsSyncedVersion(id: string): Promise<boolean>
+
   /** The fieldIds `parentId` holds a TOMBSTONED field row for.
    *
    *  The one thing that separates "a cell key was never materialized" from "the

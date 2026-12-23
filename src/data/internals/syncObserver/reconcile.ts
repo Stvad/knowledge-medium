@@ -192,6 +192,19 @@ const blocksReflectsStagedSql = (local: string, staged: string): string =>
   `(${columnsMatchSql(CLEAR_COLUMNS, local, staged)} AND (${local}.updated_at <> 0 `
   + `OR ${columnsMatchSql(SEALED, local, staged)}))`
 
+/**
+ * Is a synced version of this one block downloaded but not yet in `blocks`,
+ * whether queued for the drain or left behind by it? The version it would
+ * replace is then already superseded. A row `blocks` already reflects (this
+ * device's own echo, a conservatively seeded flag) is not one.
+ *
+ * Bind `[blockId]`.
+ */
+export const BLOCK_AWAITS_SYNCED_VERSION_SQL = `
+  SELECT 1 AS awaits
+    FROM blocks_synced s JOIN blocks b ON b.id = s.id
+   WHERE s.id = ? AND s.needs_apply = 1 AND NOT ${blocksReflectsStagedSql('b', 's')}`
+
 /** Staged row `s` has no delivery waiting in the drain's queue. */
 const NOT_QUEUED = 'NOT EXISTS (SELECT 1 FROM blocks_synced_changes c WHERE c.id = s.id)'
 

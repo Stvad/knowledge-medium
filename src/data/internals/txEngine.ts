@@ -100,7 +100,11 @@ import {
   type PropertySchemaResolver,
 } from './propertySchemaResolution'
 import { readIsChildBackedWorkspace, readWorkspaceEncryptionMode } from '@/data/workspaceSchema'
-import { viewGapReadsOver, type ViewGapReads } from '@/data/internals/syncObserver/reconcile'
+import {
+  BLOCK_AWAITS_SYNCED_VERSION_SQL,
+  viewGapReadsOver,
+  type ViewGapReads,
+} from '@/data/internals/syncObserver/reconcile'
 import { readLivePropertyDefinitionNames } from '@/data/internals/propertyKeyScan'
 import {
   encodedPropertyValueToChildContents,
@@ -633,6 +637,10 @@ export class TxImpl implements Tx {
   workspaceUnappliedCount(workspaceId: string): Promise<number> {
     return this.viewGapReadsBeforeAnyWrite('workspaceUnappliedCount')
       .workspaceUnappliedCount(workspaceId)
+  }
+
+  async awaitsSyncedVersion(id: string): Promise<boolean> {
+    return await this.ctx.txDb.getOptional(BLOCK_AWAITS_SYNCED_VERSION_SQL, [id]) !== null
   }
 
   createdInThisTx(id: string): boolean {
