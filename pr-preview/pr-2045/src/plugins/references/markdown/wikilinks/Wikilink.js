@@ -1,0 +1,1 @@
+export{yx as Wikilink}from"../../../../../chunks/app-BiW31KiB.js";

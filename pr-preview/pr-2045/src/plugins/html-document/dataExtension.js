@@ -1,0 +1,1 @@
+export{K1 as htmlDocumentDataExtension}from"../../../chunks/app-BiW31KiB.js";

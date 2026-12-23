@@ -1,0 +1,1 @@
+export{pF as HIGHLIGHT_CLASS,mF as MOVED_HIGHLIGHT_CLASS,hF as SUGGESTION_HIGHLIGHT_CLASS,gF as coveringStyle,_F as highlightClasses,vF as highlightField,yF as highlightRange,bF as highlightRanges,xF as threadHighlights,SF as threadHighlightsContribution}from"../../../chunks/app-BiW31KiB.js";

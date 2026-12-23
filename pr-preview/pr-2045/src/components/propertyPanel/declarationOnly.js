@@ -1,0 +1,1 @@
+export{fZ as declarationOnlyDefinitionForName,pZ as declarationOnlyStatusText}from"../../../chunks/app-BiW31KiB.js";
