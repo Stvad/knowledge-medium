@@ -20,6 +20,8 @@ import { setDevAssertionsEnabled } from '@/data/internals/devAssertions.js'
 import { startStartupObservers } from '@/utils/startupTimeline.js'
 import { installIdleCallbackPolyfill } from '@/utils/idleCallbackPolyfill.js'
 import { installDbForensicsLifecycle } from '@/utils/dbForensicsHooks.js'
+import { PausedTab } from '@/components/util/PausedTab.js'
+import { tabBootsPaused } from '@/utils/hiddenTabPause.js'
 import { ConversionFlowHost } from '@/components/workspace/conversion/ConversionFlowHost.js'
 
 // Begin tracking main-thread long tasks immediately, so the startup-metrics
@@ -59,7 +61,8 @@ void requestPersistentStorage()
 // the boot path); see composeBoot.
 const boot = createRepoBoot(prepareInitialLayout)
 
-createRoot(document.getElementById('root')!).render(
+// Decided before anything mounts: a paused tab must not open the database.
+createRoot(document.getElementById('root')!).render(tabBootsPaused() ? <PausedTab/> : (
   <StrictMode>
     <Suspense fallback={<SuspenseFallback/>}>
       <Login>
@@ -79,5 +82,5 @@ createRoot(document.getElementById('root')!).render(
         </ErrorBoundary>
       </Login>
     </Suspense>
-  </StrictMode>,
-)
+  </StrictMode>
+))

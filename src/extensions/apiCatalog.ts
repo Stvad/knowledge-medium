@@ -408,6 +408,13 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
     exports: ['showError', 'showInfo', 'showSuccess', 'showProgress', 'showCustom', 'dismissToast'],
     types: ['ProgressToast', 'ToastAction', 'ToastOptions'],
   },
+  {
+    category: 'ui',
+    importPath: '@/utils/tabHold.js',
+    description: 'Keep a hidden tab from being paused (reloaded) while it holds unsaved text or runs a job. showProgress and openDialog already do.',
+    exports: ['holdTab', 'holdTabWhile'],
+    types: [],
+  },
 ]
 
 /** Flattened runtime export names across the whole catalog (used for the

@@ -12,6 +12,7 @@
 
 import {useSyncExternalStore} from 'react'
 import {CallbackSet} from '@/utils/callbackSet'
+import {holdTab} from '@/utils/tabHold'
 import {surfaceOfRenderScopeId, surfaceRenderScopeId} from '@/utils/renderScope'
 import {createKeyedToggleSet} from '@/utils/toggleStore'
 import type {RangeAnchor} from './anchor.ts'
@@ -53,6 +54,8 @@ export interface ComposerState {
 const expanded = createKeyedToggleSet('annotations-expanded')
 const showingResolved = createKeyedToggleSet('annotations-show-resolved')
 const composers = new Map<string, ComposerState>()
+/** One hold per open composer: its text is stored only on submit. */
+const composerHolds = new Map<string, () => void>()
 const listeners = new CallbackSet('annotations-ui')
 
 const subscribe = (listener: () => void): (() => void) => listeners.add(listener)
@@ -74,6 +77,7 @@ const editedReplacement = (current: ComposerState | undefined): string | undefin
  *  block's threads. */
 export const openComposer = (key: string, targetId: string, anchor: RangeAnchor): void => {
   const current = composers.get(key)
+  if (!current) composerHolds.set(key, holdTab())
   composers.set(key, {
     targetId,
     anchor,
@@ -98,7 +102,10 @@ export const updateComposer = (key: string, patch: Partial<Omit<ComposerState, '
 }
 
 export const closeComposer = (key: string): void => {
-  if (composers.delete(key)) listeners.notify()
+  if (!composers.delete(key)) return
+  composerHolds.get(key)?.()
+  composerHolds.delete(key)
+  listeners.notify()
 }
 
 export const peekComposer = (key: string): ComposerState | undefined => composers.get(key)

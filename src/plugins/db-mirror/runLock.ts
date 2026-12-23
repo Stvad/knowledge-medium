@@ -12,6 +12,8 @@
  * and useful thing to report.
  */
 
+import { holdTabWhile } from '@/utils/tabHold'
+
 /** Per DATABASE, not per origin: a PR preview and production share an origin
  *  but deliberately have separate database files, and a single name would let
  *  one environment's multi-gigabyte copy defer the other's run — including its
@@ -31,9 +33,10 @@ export const withMirrorRunLock = async <T,>(
   dbFilename: string,
   body: () => Promise<T>,
 ): Promise<T | null> => {
+  const run = () => holdTabWhile(body)
   const manager = locks()
-  if (!manager) return body()
+  if (!manager) return run()
   return manager.request(lockNameFor(dbFilename), {ifAvailable: true}, async lock =>
-    lock ? body() : null,
+    lock ? run() : null,
   )
 }

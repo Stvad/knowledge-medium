@@ -1,5 +1,6 @@
 import type { AppEffectCleanup } from '@/extensions/core.js'
 import { openDialog } from '@/utils/dialogs.js'
+import { holdTabWhile } from '@/utils/tabHold'
 import { agentTokenStore, agentTokensChangedEvent, isAgentTokensStorageKey } from './tokens.ts'
 // Pairing via the hash URL surfaces the tokens dialog. We open it
 // imperatively rather than over a CustomEvent (audit B3). This pulls a
@@ -257,7 +258,7 @@ export const startAgentRuntimeBridge = (
           : [],
       }
     },
-    execute: command => executeCommand(command, createAgentRuntimeContext(options)),
+    execute: command => holdTabWhile(() => executeCommand(command, createAgentRuntimeContext(options))),
     // Looked up per call rather than captured, so a test's spy on it applies.
     fetch: (input, init) => window.fetch(input, init),
   })
