@@ -13,7 +13,7 @@
  * instead leave every live query and timer to fail against it.
  *
  * The user did not ask for the reload, so it waits while anything would be
- * lost: a write in flight, an open dialog, a focused text field, media
+ * lost: a write in flight, an open dialog, an edited field still on the page, media
  * part-way through, or a hold (`@/utils/tabHold`), which is how a job or an
  * unsaved draft says it is there.
  *
@@ -63,16 +63,35 @@ const isDialogOpen = (): boolean =>
 
 const NOT_TYPED_INTO = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color']
 
-/** A field that may hold an edit nothing here knows how to store, such as an
- *  extension's message box. An empty one counts: clearing it is an edit too.
- *  So does a frame, whose fields can't be seen from here. The outline's
- *  editors are contenteditable and flush themselves. A hidden tab keeps its
- *  focused element. */
-const isFieldFocused = (): boolean => {
-  const focused = document.activeElement
-  return focused instanceof HTMLIFrameElement || focused instanceof HTMLTextAreaElement
-    || (focused instanceof HTMLInputElement && !NOT_TYPED_INTO.includes(focused.type))
+/** Remembers the plain fields the user has typed into, for as long as they are
+ *  on the page. Whether a field's text was stored since can't be told from
+ *  outside: some commit on blur, some on a button, an extension's as it likes.
+ *  So every edited one counts, committed or not, and a cleared one too. The
+ *  outline's editors are contenteditable and flush themselves. */
+const trackEditedFields = () => {
+  const edited = new Set<Element>()
+  const dropRemoved = () => {
+    for (const field of edited) if (!field.isConnected) edited.delete(field)
+  }
+  const onInput = (event: Event) => {
+    // Not `target`, which names the host for a field in a shadow tree.
+    const field = event.composedPath()[0]
+    dropRemoved()
+    if (field instanceof HTMLTextAreaElement
+      || (field instanceof HTMLInputElement && !NOT_TYPED_INTO.includes(field.type))) edited.add(field)
+  }
+  document.addEventListener('input', onInput, true)
+  return {
+    any: () => {
+      dropRemoved()
+      return edited.size > 0
+    },
+    stop: () => document.removeEventListener('input', onInput, true),
+  }
 }
+
+/** The user was last inside a frame, where typing can't be seen from here. */
+const isFrameFocused = (): boolean => document.activeElement instanceof HTMLIFrameElement
 
 /** Playing, or paused part-way: the position is stored nowhere. */
 const isMidwayThroughMedia = (): boolean =>
@@ -119,7 +138,7 @@ export const startHiddenTabPause = ({
       // answers (accepted: that is a moment, from the service worker's cache).
       if (!current) return
       flushPendingEditorContent()
-      if (repo.hasWriteInFlight || isTabHeld() || isDialogOpen() || isFieldFocused() || isMidwayThroughMedia()) return
+      if (repo.hasWriteInFlight || isTabHeld() || isDialogOpen() || editedFields.any() || isFrameFocused() || isMidwayThroughMedia()) return
       if (markPaused()) reload()
     }
     const timer = setInterval(() => {
@@ -133,6 +152,7 @@ export const startHiddenTabPause = ({
     }
   }
 
+  const editedFields = trackEditedFields()
   const enter = () => isHidden() ? watchHidden() : announceVisible()
   let leave = enter()
   const onVisibilityChange = () => {
@@ -142,6 +162,7 @@ export const startHiddenTabPause = ({
   document.addEventListener('visibilitychange', onVisibilityChange)
   return () => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
+    editedFields.stop()
     leave()
   }
 }

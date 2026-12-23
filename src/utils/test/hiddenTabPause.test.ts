@@ -158,10 +158,12 @@ describe('startHiddenTabPause', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  const field = (html: string) => {
+  /** Puts `html` on the page and edits it the way a user does, leaving it
+   *  without focus. */
+  const editField = (html: string) => {
     document.body.innerHTML = html
-    const element = document.body.firstElementChild as HTMLInputElement
-    element.focus()
+    const element = document.body.firstElementChild!
+    element.dispatchEvent(new Event('input', {bubbles: true, composed: true}))
     return element
   }
 
@@ -171,14 +173,6 @@ describe('startHiddenTabPause', () => {
       return () => { repo.hasWriteInFlight = false }
     }],
     ['a job or draft holds the tab', () => holdTab()],
-    ['a text field has the focus, even one just cleared', () => {
-      const input = field('<input type="text" value="">')
-      return () => { input.blur() }
-    }],
-    ['a field of another text type has the focus', () => {
-      const input = field('<input type="email">')
-      return () => { input.blur() }
-    }],
     ['a frame has the focus, whatever was typed in it', () => {
       const focused = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.createElement('iframe'))
       return () => { focused.mockReturnValue(document.body) }
@@ -190,10 +184,6 @@ describe('startHiddenTabPause', () => {
     ['an alert dialog is open', () => {
       document.body.innerHTML = '<div role="alertdialog"></div>'
       return () => { document.body.replaceChildren() }
-    }],
-    ['a text area has the focus', () => {
-      const area = field('<textarea></textarea>')
-      return () => { area.blur() }
     }],
     ['media is playing', () => {
       const audio = document.body.appendChild(document.createElement('audio'))
@@ -221,10 +211,44 @@ describe('startHiddenTabPause', () => {
     expect(reload).toHaveBeenCalled()
   })
 
-  it('is not kept running by a focused checkbox', async () => {
-    field('<input type="checkbox" value="on">')
+  it.each([
+    ['text', '<input type="text" value="half a message">'],
+    ['email', '<input type="email">'],
+    ['a text area', '<textarea></textarea>'],
+  ])('waits while an edited field is on the page, whatever became of its focus or text (%s)', async (_, html) => {
     start()
     otherTabVisible()
+    const field = editField(html)
+    show('hidden')
+    await pass(WELL_PAST)
+    expect(reload).not.toHaveBeenCalled()
+
+    field.remove()
+    await pass(60_000)
+
+    expect(reload).toHaveBeenCalled()
+  })
+
+  it('sees an edited field inside a shadow tree', async () => {
+    start()
+    otherTabVisible()
+    const root = document.body.appendChild(document.createElement('div')).attachShadow({mode: 'open'})
+    root.innerHTML = '<input type="text">'
+    root.firstElementChild!.dispatchEvent(new Event('input', {bubbles: true, composed: true}))
+    show('hidden')
+
+    await pass(WELL_PAST)
+
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a ticked checkbox', '<input type="checkbox">'],
+    ['an outline editor, which stores its own text', '<div contenteditable="true">text</div>'],
+  ])('is not kept running by %s', async (_, html) => {
+    start()
+    otherTabVisible()
+    editField(html)
     show('hidden')
 
     await pass(HIDDEN_BEFORE_PAUSE_MS)
