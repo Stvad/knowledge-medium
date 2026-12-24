@@ -1,1 +1,0 @@
-export{dR as appUpdatePromptExtension}from"../../../chunks/app-DWZ5Ae4o.js";

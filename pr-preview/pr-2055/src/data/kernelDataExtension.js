@@ -1,1 +1,0 @@
-export{eit as kernelDataExtension}from"../../chunks/app-DWZ5Ae4o.js";

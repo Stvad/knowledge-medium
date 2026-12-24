@@ -1,1 +1,0 @@
-export{OK as BlockProperties}from"../../chunks/app-DWZ5Ae4o.js";

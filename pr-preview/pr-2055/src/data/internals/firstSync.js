@@ -1,1 +1,0 @@
-export{oat as onFirstSync,sat as onSyncSettled}from"../../../chunks/app-DWZ5Ae4o.js";

@@ -1,1 +1,0 @@
-export{CZ as adoptOrCreatePropertySchema}from"../../chunks/app-DWZ5Ae4o.js";

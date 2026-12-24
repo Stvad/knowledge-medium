@@ -1,1 +1,0 @@
-export{Vgt as isChildBackedPropertiesWorkspace}from"../chunks/app-DWZ5Ae4o.js";

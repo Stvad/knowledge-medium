@@ -1,1 +1,0 @@
-export{G4 as annotationsDataExtension}from"../../../chunks/app-DWZ5Ae4o.js";

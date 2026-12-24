@@ -1,1 +1,0 @@
-export{LD as mobileBottomNavItemsFacet}from"../../../chunks/app-DWZ5Ae4o.js";
