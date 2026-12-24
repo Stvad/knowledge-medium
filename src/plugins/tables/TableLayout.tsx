@@ -220,7 +220,8 @@ const Cell = ({row, index, sticky, isContent, children}: {
   return (
     <div
       data-table-col={index}
-      className={`min-w-0 border-r border-border px-2 py-0.5 ${sticky ? 'sticky left-[var(--tables-gutter)] z-[1] bg-background' : ''}`}
+      // The cell contains its rows; an editing row's completions still escape it.
+      className={`min-w-0 overflow-clip has-[[data-editing=true]]:overflow-visible border-r border-border px-2 py-0.5 ${sticky ? 'sticky left-[var(--tables-gutter)] z-[1] bg-background' : ''}`}
       onClickCapture={click}
       onFocus={focus}
       onBlur={blur}

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { BlockRendererProps, BlockRenderer } from '@/types.js'
 import { DefaultBlockRenderer } from '@/components/renderer/DefaultBlockRenderer.js'
+import { ROW_HOST_X_CLIP_CLASS } from '@/components/renderer/rowHostClip.js'
 import { NestedBlockContextProvider, useBlockContext } from '@/context/block.js'
 import { usePropertyValue } from '@/hooks/block.js'
 import { useRepo } from '@/context/repo.js'
@@ -244,7 +245,9 @@ export const VideoNotesLayout: BlockLayout = (slots) => {
             inherit context, and without this a nested/embedded video block
             would re-claim the video-notes renderer recursively. */}
         <NestedBlockContextProvider overrides={{panelViewMode: undefined}}>
-          <Children/>
+          <div className={ROW_HOST_X_CLIP_CLASS}>
+            <Children/>
+          </div>
         </NestedBlockContextProvider>
       </aside>
       </div>

@@ -46,6 +46,7 @@ import {
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope.js'
+import { ROW_HOST_X_CLIP_CLASS } from './rowHostClip.js'
 import type { MouseEvent, PointerEvent } from 'react'
 
 const SCROLL_WRITE_DELAY_MS = 200
@@ -395,18 +396,14 @@ export function PanelRenderer({block}: BlockRendererProps) {
           // Bottom clearance: below md the bottom nav's; from md up, whatever
           // fixed bar floats over the pane declares in PANEL_BOTTOM_CLEARANCE
           // (`@/utils/panelClearance`), named literally here for Tailwind.
-          className={`${FRAME_RIGHT_CLEARANCE_CLASS} ${stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}`}
+          className={stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}
           onPointerDownCapture={activatePanel}
           onFocusCapture={trackPanelFocus ? activatePanel : undefined}
           onScroll={scheduleScrollTopWrite}
         >
-          {/* The pane's one horizontal clip, so wide content never scrolls the
-              scrollport sideways. It sits above the rows on purpose: a one-axis
-              clip on a row, or inside one, makes WebKit before the fix for its
-              bug 295662 give every composited row a viewport-sized backing
-              store, which kills a long page on iOS. `overflow-x: hidden` here
-              would make a second scroll container. */}
-          <div className="grid min-h-full overflow-x-clip">
+          {/* The clearance is this box's padding, not the scrollport's: the clip
+              is at the padding edge, and side content is drawn in the clearance. */}
+          <div className={`grid min-h-full ${ROW_HOST_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
             <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>
