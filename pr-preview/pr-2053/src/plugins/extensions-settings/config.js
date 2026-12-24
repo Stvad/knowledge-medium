@@ -1,0 +1,1 @@
+export{Yg as extensionsOverridesPresetCore,Xg as extensionsOverridesProp,Zg as extensionsPrefsType,Qg as overridesCodec}from"../../../chunks/app-b7ggZ_Cb.js";

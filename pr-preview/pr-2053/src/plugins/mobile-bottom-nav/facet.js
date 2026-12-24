@@ -1,0 +1,1 @@
+export{kD as mobileBottomNavItemsFacet}from"../../../chunks/app-b7ggZ_Cb.js";

@@ -1,0 +1,1 @@
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-b7ggZ_Cb.js";

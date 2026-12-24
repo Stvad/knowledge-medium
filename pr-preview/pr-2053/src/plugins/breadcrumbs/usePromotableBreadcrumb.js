@@ -1,0 +1,1 @@
+export{PD as usePromotableBreadcrumb}from"../../../chunks/app-b7ggZ_Cb.js";

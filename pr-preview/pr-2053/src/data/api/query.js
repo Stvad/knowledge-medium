@@ -1,0 +1,1 @@
+export{Syt as defineQuery}from"../../../chunks/app-b7ggZ_Cb.js";

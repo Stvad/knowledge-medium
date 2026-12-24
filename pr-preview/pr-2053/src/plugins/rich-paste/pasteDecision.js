@@ -1,0 +1,1 @@
+export{NS as richPasteDecisionContribution}from"../../../chunks/app-b7ggZ_Cb.js";

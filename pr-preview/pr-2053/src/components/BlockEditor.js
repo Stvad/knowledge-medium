@@ -1,0 +1,1 @@
+export{IU as BlockEditor}from"../../chunks/app-b7ggZ_Cb.js";

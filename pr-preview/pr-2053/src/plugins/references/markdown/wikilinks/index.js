@@ -1,0 +1,1 @@
+export{vx as wikilinkMarkdownExtension}from"../../../../../chunks/app-b7ggZ_Cb.js";

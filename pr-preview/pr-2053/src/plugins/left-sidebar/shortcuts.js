@@ -1,0 +1,1 @@
+export{iO as getOrCreateShortcutsBlock,aO as journalShortcutBlockId,oO as shortcutsBlockId}from"../../../chunks/app-b7ggZ_Cb.js";
