@@ -188,7 +188,8 @@ export interface BlockUploadSink {
 // PATCHes from a DIFFERENT tx than the create stay in the separate `patch`
 // slot so they still emit as their own wire op: the CREATE may be a no-op
 // insert-or-skip (server already has the row), but the cross-tx PATCH is a
-// user-intentional edit that must land regardless.
+// user-intentional edit that must land regardless. Its references may be an
+// exception: see `splitCreatedReferences`.
 type PerBlockState = {
   id: string
   order: number
@@ -293,6 +294,31 @@ const mergePatchPayloads = (
   return merged
 }
 
+/** `references_json` is computed from `content` and `properties_json`, so it
+ *  ships with the operation that carries them. After a create, a patch holding
+ *  neither has references computed from the created row: they go into the
+ *  create, because the server ignores a create whose id exists and would apply
+ *  the patch to a row they do not describe.
+ *
+ *  The rest of the patch still ships, even when only its stamps are left: its
+ *  base is what tells the server this device has not seen the existing row, and
+ *  so makes the echo newer than the local copy.
+ *
+ *  Accepted: a merge or rename retarget can also write references alone. Made
+ *  in the same batch as an ignored create, it is ignored too, until the next
+ *  parse of the block. Not covered: a create uploaded in an earlier batch
+ *  than its references. */
+const splitCreatedReferences = (
+  create: BlockUploadPayload,
+  patch: Record<string, unknown>,
+): {create: BlockUploadPayload; patch: Record<string, unknown>} => {
+  if (!('references_json' in patch) || 'content' in patch || 'properties_json' in patch) {
+    return {create, patch}
+  }
+  const {references_json, ...rest} = patch
+  return {create: {...create, references_json}, patch: rest}
+}
+
 const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockOperation[] => {
   const byId = new Map<string, PerBlockState>()
 
@@ -379,12 +405,11 @@ const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockO
       operations.push({kind: 'delete', id: state.id, order: state.order})
       continue
     }
-    if (state.create) {
-      operations.push({kind: 'create', id: state.id, payload: state.create, order: state.order})
-    }
-    if (state.patch) {
-      operations.push({kind: 'patch', id: state.id, payload: state.patch, order: state.order})
-    }
+    const {create, patch} = state.create && state.patch
+      ? splitCreatedReferences(state.create, state.patch)
+      : state
+    if (create) operations.push({kind: 'create', id: state.id, payload: create, order: state.order})
+    if (patch) operations.push({kind: 'patch', id: state.id, payload: patch, order: state.order})
   }
 
   return operations.sort((left, right) => left.order - right.order)

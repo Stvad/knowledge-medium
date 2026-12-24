@@ -166,6 +166,49 @@ describe('PowerSync upload compaction', () => {
     ])
   })
 
+  describe('references written after the create, in a later transaction', () => {
+    const REFS = '[{"id":"x","alias":"X"}]'
+    const payloads = (...later: Record<string, unknown>[]) =>
+      __compactBlockCrudEntriesForTest([
+        put(1, 'block-a', {content: '[[X]]', references_json: '[]', updated_at: 1}, 1),
+        ...later.map((data, i) => patch(i + 2, 'block-a', data, i + 2)),
+      ]).map(op => [op.kind, 'payload' in op ? op.payload : null])
+
+    it('go into the create, and the patch keeps its stamps', () => {
+      expect(payloads({references_json: REFS, updated_at: 2, base_updated_at: 1})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: REFS, updated_at: 1}],
+        ['patch', {updated_at: 2, base_updated_at: 1}],
+      ])
+    })
+
+    it('go into the create when the patch also moves the block', () => {
+      expect(payloads(
+        {order_key: 'a1', updated_at: 2, base_updated_at: 1},
+        {references_json: REFS, updated_at: 3, base_updated_at: 2},
+      )).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: REFS, updated_at: 1}],
+        ['patch', {order_key: 'a1', updated_at: 3, base_updated_at: 1}],
+      ])
+    })
+
+    it('keep the create\'s own when the patch has none', () => {
+      expect(payloads({order_key: 'a1', updated_at: 2})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: '[]', updated_at: 1}],
+        ['patch', {order_key: 'a1', updated_at: 2}],
+      ])
+    })
+
+    it.each([
+      ['content', {content: 'edited [[X]]'}],
+      ['properties', {properties_json: '{"a":1}'}],
+    ])('ship with an edit to %s', (_name, edit) => {
+      expect(payloads({references_json: REFS, updated_at: 2}, {...edit, updated_at: 3})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: '[]', updated_at: 1}],
+        ['patch', {...edit, references_json: REFS, updated_at: 3}],
+      ])
+    })
+  })
+
   it('emits a pure PUT as a single create op (insert-or-skip semantics on the server)', () => {
     const operations = __compactBlockCrudEntriesForTest([
       put(1, 'block-a', {
