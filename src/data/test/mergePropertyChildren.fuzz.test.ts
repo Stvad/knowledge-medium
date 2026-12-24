@@ -499,6 +499,25 @@ describe('merging blocks whose properties are child rows', () => {
     }, {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}))
   }, 20_000)
 
+  it('does not bring back a list member a source\'s rows no longer have', async () => {
+    await guard.run(1, async () => {
+      const repo = await openRepo()
+      const [target, source] = BLOCKS
+      await repo.tx(async tx => {
+        const keys = keysBetween(null, null, 2)
+        await tx.create({id: target, workspaceId: WS, parentId: null, orderKey: keys[0], content: target})
+        await tx.create({id: source, workspaceId: WS, parentId: null, orderKey: keys[1], content: source})
+        await tx.setProperty(target, repo.propertySchemas.get('tags')!, ['b'])
+        await tx.setProperty(source, repo.propertySchemas.get('tags')!, ['a'])
+      }, SCOPE)
+      // Another device's delete of the row, before this one reprojected the cell.
+      await sharedDb.db.execute(
+        `UPDATE blocks SET properties_json = json_set(properties_json, '$.tags', json('["a","c"]')) WHERE id = ?`, [source])
+      await repo.mutate.merge({intoId: target, fromId: source, contentStrategy: 'concat'})
+      expect(cellOf(await snapshot(), target, 'tags')).toEqual(['b', 'a'])
+    })
+  }, 20_000)
+
   it('loses no value, row or note, and undoes exactly', async () => {
     const coverage: Coverage = {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}
     await fc.assert(
