@@ -59,7 +59,7 @@ it.each([
   ['candidates', SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0', WS]],
   ['field candidates', SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0']],
   ['attribute candidates', SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL, [SOURCE_IDS, WS, 'groupWith', 't-0']],
-  ['type candidates', SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL, [SOURCE_IDS, WS, WS, WS]],
+  ['type candidates', SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL, [SOURCE_IDS, WS, WS]],
 ])('seeks the edges of the %s by source, with and without stats', async (_, sql, params) => {
   expect(await planner.plan(sql, params)).toSatisfy(seeksEdgesBySource)
   expect(await stalePlanner.plan(sql, params)).toSatisfy(seeksEdgesBySource)

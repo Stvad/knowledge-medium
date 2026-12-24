@@ -18,6 +18,10 @@
  *                               walk ancestor chains)
  *   - `typedBlocks.refsOf`    — a known block's outgoing reference set
  *                               changed (for aggregate context queries)
+ *   - `typedBlocks.typesOf`   — a known block's type set changed, or the
+ *                               block entered or left the live set with
+ *                               types (for queries that read the types of
+ *                               the blocks they show)
  *   - `typedBlocks.label`     — content or alias changed for a known
  *                               block used as a display label
  *
@@ -60,6 +64,7 @@ import {
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
   TYPED_BLOCKS_TYPE_CHANNEL,
   TYPED_BLOCKS_TIMESTAMP_CHANNEL,
+  TYPED_BLOCKS_TYPES_OF_CHANNEL,
   typedBlocksTimestampKey,
   kernelAliasesKey,
   kernelContentKey,
@@ -71,6 +76,7 @@ import {
   typedBlocksRefsOfKey,
   typedBlocksStructureKey,
   typedBlocksTypeKey,
+  typedBlocksTypesOfKey,
 } from '@/data/invalidation.js'
 
 const SEP = '\u0000'
@@ -120,16 +126,19 @@ export const encodedEqual = (a: unknown, b: unknown): boolean => {
 
 type Emit = (channel: string, key: string) => void
 
-const emitTypeChannel = (
+/** `type` joined or left the block's type set: by type, and by block. */
+const emitTypeChannels = (
   emit: Emit,
   emitted: Set<string>,
   workspaceId: string,
   type: string,
+  blockId: string | undefined,
 ): void => {
   const key = typedBlocksTypeKey(workspaceId, type)
   if (emitted.has(key)) return
   emitted.add(key)
   emit(TYPED_BLOCKS_TYPE_CHANNEL, key)
+  if (blockId) emit(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(workspaceId, blockId))
 }
 
 const emitPropertyChannel = (
@@ -286,7 +295,7 @@ export const emitKernelInvalidations = (
     if (!workspaceId) return
     emit(TYPED_BLOCKS_LIVE_CHANNEL, typedBlocksLiveKey(workspaceId))
     for (const t of decodeTypes(side.properties)) {
-      emitTypeChannel(emit, emittedTypes, workspaceId, t)
+      emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
     }
     if (side.properties) {
       for (const name of Object.keys(side.properties)) {
@@ -349,10 +358,10 @@ export const emitKernelInvalidations = (
     const beforeTypeSet = new Set(beforeTypes)
     const afterTypeSet = new Set(afterTypes)
     for (const t of beforeTypes) {
-      if (!afterTypeSet.has(t)) emitTypeChannel(emit, emittedTypes, workspaceId, t)
+      if (!afterTypeSet.has(t)) emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
     }
     for (const t of afterTypes) {
-      if (!beforeTypeSet.has(t)) emitTypeChannel(emit, emittedTypes, workspaceId, t)
+      if (!beforeTypeSet.has(t)) emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
     }
   }
 
