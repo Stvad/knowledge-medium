@@ -1,1 +1,0 @@
-export{NS as richPasteDecisionContribution}from"../../../chunks/app-blq4IJ05.js";

@@ -1,1 +1,0 @@
-export{bbt as CHANGE_SCOPE_POLICIES,xbt as ChangeScope,Sbt as UI_STATE_SCOPES,Cbt as isChangeScope,wbt as isUiStateScope,Tbt as policyForScope,Ebt as scopeAllowedInReadOnly,Dbt as scopeIsUndoable,Obt as scopePoliciesEquivalent,kbt as scopeUploadsToServer,Abt as sourceForScope}from"../../../chunks/app-blq4IJ05.js";
