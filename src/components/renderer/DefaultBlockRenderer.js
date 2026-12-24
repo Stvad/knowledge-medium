@@ -1,1 +1,1 @@
-export{jH as BlockFrame,MH as BulletDot,NH as DefaultBlockLayout,PH as DefaultBlockRenderer}from"../../../chunks/app-BwOvAU7K.js";
+export{jH as BlockFrame,MH as BulletDot,NH as DefaultBlockLayout,PH as DefaultBlockRenderer}from"../../../chunks/app-Db97RVwo.js";

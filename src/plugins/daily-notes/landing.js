@@ -1,1 +1,1 @@
-export{UM as todayDailyNoteLanding}from"../../../chunks/app-BwOvAU7K.js";
+export{UM as todayDailyNoteLanding}from"../../../chunks/app-Db97RVwo.js";

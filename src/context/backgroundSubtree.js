@@ -1,1 +1,1 @@
-export{BX as BackgroundSubtreeContext,VX as BackgroundSubtreeProvider,HX as useIsBackgroundSubtree}from"../../chunks/app-BwOvAU7K.js";
+export{BX as BackgroundSubtreeContext,VX as BackgroundSubtreeProvider,HX as useIsBackgroundSubtree}from"../../chunks/app-Db97RVwo.js";

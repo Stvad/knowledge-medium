@@ -1,1 +1,1 @@
-export{tgt as DerivedIdNamespaceUnavailableError,ngt as derivedIdNamespaceInTx,rgt as resolveDerivedIdNamespace}from"../../chunks/app-BwOvAU7K.js";
+export{tgt as DerivedIdNamespaceUnavailableError,ngt as derivedIdNamespaceInTx,rgt as resolveDerivedIdNamespace}from"../../chunks/app-Db97RVwo.js";

@@ -1,1 +1,1 @@
-export{XT as useIsReadOnly}from"../../chunks/app-BwOvAU7K.js";
+export{XT as useIsReadOnly}from"../../chunks/app-Db97RVwo.js";

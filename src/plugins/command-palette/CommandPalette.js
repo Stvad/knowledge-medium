@@ -1,1 +1,1 @@
-export{uI as CommandPalette}from"../../../chunks/app-BwOvAU7K.js";
+export{uI as CommandPalette}from"../../../chunks/app-Db97RVwo.js";
