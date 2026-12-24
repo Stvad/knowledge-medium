@@ -8,6 +8,7 @@ import { ChangeScope, propertyValue, type BlockData, type Tx } from '@/data/api'
 import { hasBlockType } from '@/data/properties'
 import { parseExactReferenceBlockContent, referenceBlockContentForLabel } from '@/data/referenceBlock'
 import type { Repo } from '@/data/repo'
+import { derivedBlockId } from '@/data/derivedIds'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { createTypedChild, getOrCreateTypedChild } from '@/data/typedRecords'
 import {
@@ -27,6 +28,12 @@ const LINE_NAMESPACE: DerivedIdNamespaceKind = {
   label: 'km/recurring-event-line-ns/v1',
   plaintextNamespace: 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71',
 }
+
+/** The line `key` got in an encrypted workspace before ids were keyed, or before
+ *  the workspace was encrypted. Read only: a line there was written once already,
+ *  wherever it is now. */
+const lineWithPublicId = (tx: Tx, key: string): Promise<BlockData | null> =>
+  tx.get(derivedBlockId({namespace: LINE_NAMESPACE.plaintextNamespace, key}))
 
 const lineNamespace = (repo: Repo, tx: Tx, event: BlockData): Promise<string> =>
   derivedIdNamespaceInTx(tx, repo.user.id, event.workspaceId, LINE_NAMESPACE)
@@ -70,9 +77,12 @@ const lineSpec = (parentId: string, type: string, day: string) => ({
 /** Null when the line exists somewhere already: deleted, or dragged elsewhere. */
 const writeOccurrence = async (repo: Repo, tx: Tx, event: BlockData, day: string): Promise<string | null> => {
   const spec = lineSpec(event.id, OCCURRENCE_TYPE, day)
+  const key = `${event.workspaceId}|${event.id}|${day}`
+  const old = await lineWithPublicId(tx, key)
+  if (old && writtenDay(old) === day) return null
   const outcome = await getOrCreateTypedChild(repo, tx, {
     ...spec,
-    identity: {namespace: await lineNamespace(repo, tx, event), key: `${event.workspaceId}|${event.id}|${day}`},
+    identity: {namespace: await lineNamespace(repo, tx, event), key},
     adoptable: () => false,
   })
   if (outcome.status === 'created') return outcome.id
@@ -115,11 +125,12 @@ const ensureReminder = async (
   const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
   if (!reminder) {
     if (day <= today) return
-    if ((await tx.deletedChildrenOf(occurrenceId)).some(line => writtenDay(line) !== undefined)) return
-    // One per occurrence line, for good: a dragged-away one still holds the id.
+    // One per occurrence line, for good: a deleted or dragged-away one still holds the id.
+    const key = `${occurrenceId}|reminder`
+    if (await lineWithPublicId(tx, key)) return
     await getOrCreateTypedChild(repo, tx, {
       ...lineSpec(occurrenceId, TODO_TYPE, planned > today ? planned : today),
-      identity: {namespace: await lineNamespace(repo, tx, event), key: `${occurrenceId}|reminder`},
+      identity: {namespace: await lineNamespace(repo, tx, event), key},
       adoptable: () => false,
     })
     return

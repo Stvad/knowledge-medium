@@ -427,25 +427,36 @@ describe('in an encrypted workspace', () => {
     expect((await only(line.id)).id).not.toBe(uuidv5(`${line.id}|reminder`, PUBLIC_NS))
   })
 
-  // Lines written before ids were keyed, or before the workspace was encrypted.
-  it('does not bring back a deleted reminder that has a public id', async () => {
+  /** A line written before ids were keyed, or before the workspace was encrypted. */
+  const addPublicIdLine = (parentId: string, type: string, day: string, key: string) =>
+    write(tx => getOrCreateTypedChild(repo, tx, {
+      parentId,
+      content: `[[${day}]]`,
+      types: [type],
+      properties: [propertyValue(writtenDayProp, new Date(day))],
+      identity: {namespace: PUBLIC_NS, key},
+      adoptable: () => false,
+    }))
+
+  it.each([
+    ['deleted', (id: string) => remove(id)],
+    ['dragged away', (id: string) => moveTo(id, PAGE)],
+  ])('does not write a %s reminder again when it has a public id', async (_, dismiss) => {
     const event = await makeEvent('yearly on Mar 12')
     await reconcileEvent(repo, event, DAY)
     const occurrence = (await only(event)).id
-    const old = await write(async tx => {
-      const {id} = await getOrCreateTypedChild(repo, tx, {
-        parentId: occurrence,
-        content: '[[February 26th, 2027]]',
-        types: [TODO_TYPE],
-        properties: [propertyValue(writtenDayProp, new Date('2027-02-26'))],
-        identity: {namespace: PUBLIC_NS, key: `${occurrence}|reminder`},
-        adoptable: () => false,
-      })
-      return id
-    })
-    await remove(old)
+    const {id} = await addPublicIdLine(occurrence, TODO_TYPE, '2027-02-26', `${occurrence}|reminder`)
+    await dismiss(id)
     await setNotice(event, 14)
     await reconcileEvent(repo, event, DAY)
     expect(await outline(event)).toEqual(['[[March 12th, 2027]]'])
+  })
+
+  it('does not write a dragged-away occurrence again when it has a public id', async () => {
+    const event = await makeEvent('yearly on Mar 12')
+    const {id} = await addPublicIdLine(event, OCCURRENCE_TYPE, '2027-03-12', `${WS}|${event}|2027-03-12`)
+    await moveTo(id, PAGE)
+    await reconcileEvent(repo, event, DAY)
+    expect(await outline(event)).toEqual([])
   })
 })

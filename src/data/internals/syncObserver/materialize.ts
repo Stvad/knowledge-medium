@@ -70,7 +70,8 @@ const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'reference
 /** `json('')` raises 'malformed JSON'; `json(<the text>)` would instead rewrite
  *  JSON5 and store it. Without this check only some triggers raise, and none do
  *  for a tombstone in a bulk window; once stored, such a row fails the write of
- *  every row whose trigger reads it. */
+ *  every row whose trigger reads it. Accepted: a tombstone an earlier build
+ *  stored that way still fails its own delete. */
 const CHECKED_VALUES = COLUMN_NAMES
   .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(''))` : name)
   .join(', ')
