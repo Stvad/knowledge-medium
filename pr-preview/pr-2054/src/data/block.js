@@ -1,0 +1,1 @@
+export{brt as Block,xrt as requireLoadedBlock}from"../../chunks/app-Cavsu2S4.js";

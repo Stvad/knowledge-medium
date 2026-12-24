@@ -1,0 +1,1 @@
+export{Obt as CHANGE_SCOPE_POLICIES,kbt as ChangeScope,Abt as UI_STATE_SCOPES,jbt as isChangeScope,Mbt as isUiStateScope,Nbt as policyForScope,Pbt as scopeAllowedInReadOnly,Fbt as scopeIsUndoable,Ibt as scopePoliciesEquivalent,Lbt as scopeUploadsToServer,Rbt as sourceForScope}from"../../../chunks/app-Cavsu2S4.js";

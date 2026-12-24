@@ -1,0 +1,1 @@
+export{tI as COMMAND_PALETTE_ACTION_ID,nI as COMMAND_PALETTE_CONTEXT,rI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,iI as commandPaletteActionContext}from"../../../chunks/app-Cavsu2S4.js";

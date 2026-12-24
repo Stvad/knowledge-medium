@@ -1,0 +1,1 @@
+export{G$ as REFERENCES_TARGET_INVALIDATION_CHANNEL,K$ as referencesInvalidationRule}from"../../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{dpt as deviceSurface,fpt as getClientId,ppt as getDeviceLabel,mpt as isClientIdPersistent,hpt as resetClientIdCache}from"../../chunks/app-Cavsu2S4.js";

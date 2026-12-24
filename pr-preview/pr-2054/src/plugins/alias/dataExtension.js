@@ -1,0 +1,1 @@
+export{P5 as aliasDataExtension}from"../../../chunks/app-Cavsu2S4.js";

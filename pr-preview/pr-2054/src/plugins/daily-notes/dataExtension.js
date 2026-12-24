@@ -1,0 +1,1 @@
+export{S2 as dailyNotesDataExtension}from"../../../chunks/app-Cavsu2S4.js";

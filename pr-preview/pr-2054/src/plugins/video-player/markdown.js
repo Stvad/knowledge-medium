@@ -1,0 +1,1 @@
+export{Uw as videoPlayerMarkdownExtension}from"../../../chunks/app-Cavsu2S4.js";

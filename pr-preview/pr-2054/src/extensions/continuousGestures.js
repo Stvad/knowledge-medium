@@ -1,0 +1,1 @@
+export{sH as GESTURE_ACTIVE,cH as GESTURE_CANCEL,lH as GESTURE_IDLE,uH as NO_BLOCK_GESTURES_ATTRIBUTE,dH as TOUCH_HOLD_MS,fH as TOUCH_SLOP_PX,pH as allowsBlockGestures,mH as continuousGestureRecognizersFacet,hH as createBlockGestureController,gH as enabledTouchAction,_H as suppressNextClick,vH as unionTouchAction,yH as useContinuousGestures}from"../../chunks/app-Cavsu2S4.js";

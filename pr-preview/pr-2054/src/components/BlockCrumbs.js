@@ -1,0 +1,1 @@
+export{BA as BlockCrumbs}from"../../chunks/app-Cavsu2S4.js";

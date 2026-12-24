@@ -1,0 +1,1 @@
+export{z7 as LOCAL_DB_VFS_OVERRIDE_KEY,B7 as LocalDbVfsHandoffError,V7 as asLostWriteAheadSupport,H7 as handoffErrorUserId,U7 as isLocalDbVfsHandoffError,W7 as markDbOpenFailure,G7 as prepareLocalDbForVfs,K7 as readLocalDbFileSizes,q7 as readLocalDbVfsOverride,J7 as resolveLocalDbVfs,Y7 as supportsWriteAheadVfs,X7 as tagHandoffErrorUserId}from"../../chunks/app-Cavsu2S4.js";

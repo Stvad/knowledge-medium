@@ -1,0 +1,1 @@
+export{YX as floatingAnchorFromRect,XX as useAnchoredFloating}from"../../../chunks/app-Cavsu2S4.js";

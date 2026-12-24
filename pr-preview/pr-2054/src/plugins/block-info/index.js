@@ -1,0 +1,1 @@
+export{$y as blockInfoPlugin}from"../../../chunks/app-Cavsu2S4.js";

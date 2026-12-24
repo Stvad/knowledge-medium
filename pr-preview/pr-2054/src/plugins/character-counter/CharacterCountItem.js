@@ -1,0 +1,1 @@
+export{Jn as characterCountItemContribution}from"../../../chunks/app-Cavsu2S4.js";

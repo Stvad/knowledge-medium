@@ -1,0 +1,1 @@
+export{E$ as TABLE_SURFACE,D$ as gridDrawing,O$ as gridInScope,k$ as gridOfHost,A$ as isGridMounted,j$ as notesInScope,M$ as registerGrid,N$ as tableNotesScopeId,P$ as tableRenderScopeId}from"../../../chunks/app-Cavsu2S4.js";

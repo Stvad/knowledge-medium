@@ -1,0 +1,1 @@
+export{Zit as agree,Qit as pluralize}from"../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{KG as isFocalRender,qG as useIsFocalRender}from"../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{XZ as closePowerSyncDbIfOpen,ZZ as ensurePowerSyncReady,QZ as getActiveSyncResolver,$Z as getActiveUserId,eQ as getPowerSyncDb,tQ as isRemoteSyncActive,nQ as syncObserverDepsFor,rQ as syncResolverForUser,iQ as webDatabaseOptions}from"../../chunks/app-Cavsu2S4.js";

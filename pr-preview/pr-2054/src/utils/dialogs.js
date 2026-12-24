@@ -1,0 +1,1 @@
+export{UH as __resetDialogsForTests,WH as getDialogQueue,GH as isDialogOpenForWorkspace,KH as openDialog,qH as subscribeDialogs}from"../../chunks/app-Cavsu2S4.js";

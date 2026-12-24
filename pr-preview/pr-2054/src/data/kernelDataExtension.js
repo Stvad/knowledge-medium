@@ -1,0 +1,1 @@
+export{Crt as kernelDataExtension}from"../../chunks/app-Cavsu2S4.js";

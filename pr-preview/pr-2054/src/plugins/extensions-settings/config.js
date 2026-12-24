@@ -1,0 +1,1 @@
+export{Yg as extensionsOverridesPresetCore,Xg as extensionsOverridesProp,Zg as extensionsPrefsType,Qg as overridesCodec}from"../../../chunks/app-Cavsu2S4.js";

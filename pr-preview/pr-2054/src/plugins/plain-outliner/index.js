@@ -1,0 +1,1 @@
+export{VD as plainOutlinerPlugin}from"../../../chunks/app-Cavsu2S4.js";

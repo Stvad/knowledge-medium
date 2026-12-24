@@ -1,0 +1,1 @@
+export{Q3 as annotationMarginOpenProp,$3 as annotationMarginShareProp}from"../../../chunks/app-Cavsu2S4.js";

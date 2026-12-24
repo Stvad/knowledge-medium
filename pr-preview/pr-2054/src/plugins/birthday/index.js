@@ -1,0 +1,1 @@
+export{sr as birthdayPlugin}from"../../../chunks/app-Cavsu2S4.js";

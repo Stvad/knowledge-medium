@@ -1,0 +1,1 @@
+export{UK as AddPropertyForm}from"../../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{PY as isIOS,FY as isMacPlatform}from"../../chunks/app-Cavsu2S4.js";

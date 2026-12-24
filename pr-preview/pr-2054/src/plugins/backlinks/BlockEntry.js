@@ -1,0 +1,1 @@
+export{Ib as LazyBlockEntry}from"../../../chunks/app-Cavsu2S4.js";

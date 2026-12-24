@@ -1,0 +1,1 @@
+export{K0 as matchCharTrigger}from"../../chunks/app-Cavsu2S4.js";

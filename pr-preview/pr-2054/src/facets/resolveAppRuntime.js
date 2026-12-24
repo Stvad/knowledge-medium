@@ -1,0 +1,1 @@
+export{RR as resolveAppRuntime,zR as resolveAppRuntimeSync}from"../../chunks/app-Cavsu2S4.js";

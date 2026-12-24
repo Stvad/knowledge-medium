@@ -1,0 +1,1 @@
+export{_K as BlockProperties}from"../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{oZ as declarationOnlyDefinitionForName,sZ as declarationOnlyStatusText}from"../../../chunks/app-Cavsu2S4.js";

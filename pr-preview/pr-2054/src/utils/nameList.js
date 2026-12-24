@@ -1,0 +1,1 @@
+export{$it as NAMES_IN_A_SENTENCE,eat as describeNames,tat as firstFew}from"../../chunks/app-Cavsu2S4.js";

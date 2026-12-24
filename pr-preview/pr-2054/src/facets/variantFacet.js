@@ -1,0 +1,1 @@
+export{WG as defineVariant,GG as defineVariantFacet}from"../../chunks/app-Cavsu2S4.js";

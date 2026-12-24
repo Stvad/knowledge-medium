@@ -1,0 +1,1 @@
+export{Kmt as getOrCreatePropertiesPage,qmt as propertiesPageBlockId,Jmt as propertiesPageSpec}from"../../chunks/app-Cavsu2S4.js";

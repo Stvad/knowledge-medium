@@ -1,0 +1,1 @@
+export{J6 as CHAR_COUNTER_TYPE,$6 as RAW_CHARACTER_COUNT_PROFILE_ID,e8 as WORDS_COUNT_PROFILE_ID,Z6 as WORD_COUNTER_TYPE,ir as charCountDisplay,t8 as charExcludeProp,n8 as charLimitProp,r8 as charProfileProp,i8 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-Cavsu2S4.js";

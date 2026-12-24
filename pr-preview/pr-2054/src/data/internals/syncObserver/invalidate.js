@@ -1,0 +1,1 @@
+export{Qet as applySyncInvalidation}from"../../../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{EL as editorAutocompleteExtension}from"../../chunks/app-Cavsu2S4.js";

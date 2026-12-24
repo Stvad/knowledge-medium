@@ -1,0 +1,1 @@
+export{pR as appUpdate,mR as useAppUpdateAvailable}from"../chunks/app-Cavsu2S4.js";

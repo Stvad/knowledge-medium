@@ -1,0 +1,1 @@
+export{FD as usePromotableBreadcrumb}from"../../../chunks/app-Cavsu2S4.js";

@@ -1,0 +1,1 @@
+export{vo as tablesPlugin}from"../../../chunks/app-Cavsu2S4.js";

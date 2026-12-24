@@ -1,0 +1,1 @@
+export{fK as useIsMobile,pK as usePointerCoarse}from"../../chunks/app-Cavsu2S4.js";

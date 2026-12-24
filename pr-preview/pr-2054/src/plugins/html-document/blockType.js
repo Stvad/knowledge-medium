@@ -1,0 +1,1 @@
+export{R1 as htmlDocumentTypeSeed}from"../../../chunks/app-Cavsu2S4.js";

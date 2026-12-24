@@ -1,0 +1,1 @@
+export{dK as EmptyOutlinePrompt}from"../../chunks/app-Cavsu2S4.js";

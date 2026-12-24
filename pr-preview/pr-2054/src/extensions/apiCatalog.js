@@ -1,0 +1,1 @@
+export{qg as extensionApiCatalog,Jg as extensionApiRuntimeExports}from"../../chunks/app-Cavsu2S4.js";

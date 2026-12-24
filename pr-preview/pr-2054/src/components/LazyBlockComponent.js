@@ -1,0 +1,1 @@
+export{Gz as LazyBlockComponent}from"../../chunks/app-Cavsu2S4.js";

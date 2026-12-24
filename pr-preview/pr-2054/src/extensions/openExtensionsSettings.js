@@ -1,0 +1,1 @@
+export{_B as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,vB as openExtensionsSettings}from"../../chunks/app-Cavsu2S4.js";

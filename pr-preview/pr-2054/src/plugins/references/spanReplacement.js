@@ -1,0 +1,1 @@
+export{T1 as preferredSpanReplacement}from"../../../chunks/app-Cavsu2S4.js";

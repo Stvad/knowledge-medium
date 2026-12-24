@@ -1,0 +1,1 @@
+export{D3 as adoptTypedBlock,O3 as createTypedChild,agt as derivedBlockId,k3 as getOrCreateTypedChild}from"../../chunks/app-Cavsu2S4.js";

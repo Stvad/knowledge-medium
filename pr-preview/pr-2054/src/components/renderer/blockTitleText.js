@@ -1,0 +1,1 @@
+export{sG as BLOCK_TITLE_TEXT_CLASS,cG as useBlockTitleTextClass}from"../../../chunks/app-Cavsu2S4.js";

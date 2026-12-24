@@ -1,0 +1,1 @@
+export{wR as gestureBindingDescriptor,TR as matchesGestureEvent}from"../../chunks/app-Cavsu2S4.js";

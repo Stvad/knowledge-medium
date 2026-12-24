@@ -1,0 +1,1 @@
+export{fI as SwipeActionMenu}from"../../../chunks/app-Cavsu2S4.js";

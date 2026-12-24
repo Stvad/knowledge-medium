@@ -1,0 +1,1 @@
+export{pA as useMinuteClock}from"../../chunks/app-Cavsu2S4.js";

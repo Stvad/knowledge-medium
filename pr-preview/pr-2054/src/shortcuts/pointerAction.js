@@ -1,0 +1,1 @@
+export{ER as dispatchPointerAction,DR as setPointerActionDispatcher}from"../../chunks/app-Cavsu2S4.js";

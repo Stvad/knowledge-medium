@@ -1,0 +1,1 @@
+export{sF as HIGHLIGHT_CLASS,cF as MOVED_HIGHLIGHT_CLASS,lF as SUGGESTION_HIGHLIGHT_CLASS,uF as coveringStyle,dF as highlightClasses,fF as highlightField,pF as highlightRange,mF as highlightRanges,hF as threadHighlights,gF as threadHighlightsContribution}from"../../../chunks/app-Cavsu2S4.js";

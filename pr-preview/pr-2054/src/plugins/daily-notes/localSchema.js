@@ -1,0 +1,1 @@
+export{C2 as dailyNotesLocalSchema}from"../../../chunks/app-Cavsu2S4.js";

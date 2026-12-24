@@ -1,0 +1,1 @@
+export{Mpt as MIGRATIONS_PAGE_ALIAS,Npt as getOrCreateMigrationsPage,Ppt as migrationsPageBlockId,Fpt as migrationsPageSpec}from"../../chunks/app-Cavsu2S4.js";
