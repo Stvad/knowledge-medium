@@ -218,7 +218,8 @@ export const getOrCreateDailyNote = async (
   const live = await repo.load(shape.id)
   if (live) {
     checkNoteWorkspace(live, workspaceId)
-    if (noteIsReady(live, shape, journalBlockId(workspaceId))) return repo.block(shape.id)
+    // A viewer gets a live day as it is: one that yielded a name stays un-ready, and readying it writes.
+    if (noteIsReady(live, shape, journalBlockId(workspaceId)) || repo.isReadOnly) return repo.block(shape.id)
   }
   await getOrCreateJournalBlock(repo, workspaceId)
   const snapshot = repo.snapshotTypeRegistries()
@@ -256,10 +257,15 @@ export const dailyNoteIsoFromAliases = (
   aliases: readonly string[],
 ): string | null => aliases.find(isValidDateAlias) ?? null
 
-/** A canonical note can yield its ISO alias to another page. Its UTC anchor still identifies the day. */
-export const dailyNoteIsoFromRow = (row: Pick<BlockData, 'properties'> | null | undefined): string | null => {
+/** A canonical note can yield its ISO alias to another page. Its UTC anchor still identifies the day,
+ *  but only on the row that day's id names: `daily-note:date` is an ordinary field any block can adopt. */
+export const dailyNoteIsoFromRow = (
+  row: Pick<BlockData, 'id' | 'workspaceId' | 'properties'> | null | undefined,
+): string | null => {
   if (!row) return null
-  return safeDecodeRowProperty(row, dailyNoteDateProp)?.toISOString().slice(0, 10) ?? dailyNoteIsoFromAliases(getAliases(row))
+  const anchored = safeDecodeRowProperty(row, dailyNoteDateProp)?.toISOString().slice(0, 10)
+  if (anchored !== undefined && dailyNoteBlockId(row.workspaceId, anchored) === row.id) return anchored
+  return dailyNoteIsoFromAliases(getAliases(row))
 }
 
 /** Ensure a daily-note **target seat** block exists for ISO date `date`
