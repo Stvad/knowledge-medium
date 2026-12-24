@@ -10,13 +10,26 @@ import { parseExactReferenceBlockContent, referenceBlockContentForLabel } from '
 import type { Repo } from '@/data/repo'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { createTypedChild, getOrCreateTypedChild } from '@/data/typedRecords'
+import {
+  derivedIdNamespaceInTx,
+  resolveDerivedIdNamespace,
+  type DerivedIdNamespaceKind,
+} from '@/data/workspaceIdNamespace'
 import { addDaysIso, dailyNoteDateValue, dailyNoteTitle } from '@/plugins/daily-notes/dailyNotes.js'
 import { replaceSingleDateReferenceContent, singleDateReferenceMatch } from '@/plugins/daily-notes/referenceDateAdapter.js'
 import { statusProp, TODO_TYPE } from '@/plugins/todo/schema.js'
 import { nextOccurrence, parseRule, type RecurrenceRule } from './rule.ts'
 import { noticeDaysProp, OCCURRENCE_TYPE, RECURRING_EVENT_TYPE, ruleProp, writtenDayProp } from './schema.ts'
 
-const LINE_NS = 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71'
+/** Line ids are derived from the event's day, which an encrypted workspace must
+ *  not reveal: ids sync in the clear. */
+const LINE_NAMESPACE: DerivedIdNamespaceKind = {
+  label: 'km/recurring-event-line-ns/v1',
+  plaintextNamespace: 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71',
+}
+
+const lineNamespace = (repo: Repo, tx: Tx, event: BlockData): Promise<string> =>
+  derivedIdNamespaceInTx(tx, repo.user.id, event.workspaceId, LINE_NAMESPACE)
 
 /** Keeps a mistyped notice inside the days a daily note can have. */
 const MAX_NOTICE_DAYS = 3650
@@ -59,7 +72,7 @@ const writeOccurrence = async (repo: Repo, tx: Tx, event: BlockData, day: string
   const spec = lineSpec(event.id, OCCURRENCE_TYPE, day)
   const outcome = await getOrCreateTypedChild(repo, tx, {
     ...spec,
-    identity: {namespace: LINE_NS, key: `${event.workspaceId}|${event.id}|${day}`},
+    identity: {namespace: await lineNamespace(repo, tx, event), key: `${event.workspaceId}|${event.id}|${day}`},
     adoptable: () => false,
   })
   if (outcome.status === 'created') return outcome.id
@@ -102,10 +115,11 @@ const ensureReminder = async (
   const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
   if (!reminder) {
     if (day <= today) return
-    // One per occurrence line, for good: a deleted or dragged-away one still holds the id.
+    if ((await tx.deletedChildrenOf(occurrenceId)).some(line => writtenDay(line) !== undefined)) return
+    // One per occurrence line, for good: a dragged-away one still holds the id.
     await getOrCreateTypedChild(repo, tx, {
       ...lineSpec(occurrenceId, TODO_TYPE, planned > today ? planned : today),
-      identity: {namespace: LINE_NS, key: `${occurrenceId}|reminder`},
+      identity: {namespace: await lineNamespace(repo, tx, event), key: `${occurrenceId}|reminder`},
       adoptable: () => false,
     })
     return
@@ -116,8 +130,11 @@ const ensureReminder = async (
   await redate(tx, reminder, planned > today ? planned : written > today ? today : written)
 }
 
-export const reconcileEvent = (repo: Repo, eventId: string, today: string): Promise<void> =>
-  repo.tx(async tx => {
+export const reconcileEvent = async (repo: Repo, eventId: string, today: string): Promise<void> => {
+  const workspaceId = (await repo.load(eventId))?.workspaceId
+  if (workspaceId === undefined) return
+  await resolveDerivedIdNamespace(repo, workspaceId, LINE_NAMESPACE)
+  await repo.tx(async tx => {
     const event = await tx.get(eventId)
     if (!event || event.deleted || !hasBlockType(event, RECURRING_EVENT_TYPE)) return
     const rule = parseRule(safeDecodeRowProperty(event, ruleProp) ?? '')
@@ -126,3 +143,4 @@ export const reconcileEvent = (repo: Repo, eventId: string, today: string): Prom
     const occurrenceId = await ensureOccurrence(repo, tx, event, rule, day, today)
     if (occurrenceId) await ensureReminder(repo, tx, event, occurrenceId, day, today)
   }, {scope: ChangeScope.BlockDefault, description: 'write next occurrence', skipUndo: true})
+}
