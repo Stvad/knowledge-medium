@@ -183,7 +183,7 @@ const main = async () => {
     console.log(JSON.stringify({template: {unitRows: unit.length, sharedRows: shared.length, copies, rows: shared.length + clones.length, ghostsDropped, staled, ms: Math.round(performance.now() - t0)}}))
 
     const t1 = performance.now()
-    const repo = await receiveFirstSync(b.db, workspaceId, [shared, clones], {noted: !fullRescan})
+    const repo = await receiveFirstSync(b.db, workspaceId, [...shared, ...clones], {noted: !fullRescan})
     const blocks = (await b.db.get<{n: number}>('SELECT count(*) n FROM blocks')).n
     const unresolved = (await b.db.get<{n: number}>(
       "SELECT count(*) n FROM blocks WHERE reference_target_id IS NULL AND (content LIKE '[[%]]' OR content LIKE '((%))')")).n

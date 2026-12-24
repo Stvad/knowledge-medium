@@ -46,10 +46,6 @@ const KEPT_GRAPHS = 3
 
 export const BENCH_USER = {id: 'bench-user', name: 'Bench'}
 
-/** Copies of the template cloned and staged at once: all of a large graph's
- *  rows do not fit in memory together. */
-const COPIES_PER_BATCH = 10
-
 export interface GraphManifest extends Shared {
   workspaceId: string
   blocks: number
@@ -118,16 +114,16 @@ export const openFreshWorkspace = async (db: TestDb['db'], generators?: Generato
   return {repo, workspaceId}
 }
 
-/** Applies `batches` of rows as another device's first sync of the workspace does.
+/** Applies `rows` as another device's first sync of the workspace does.
  *  `noted` records it as one, as the app does before it starts: without that
  *  the open's reconcile rescans every row. */
 export const receiveFirstSync = async (
-  db: TestDb['db'], workspaceId: string, batches: Iterable<readonly StoredRow[]>, {generators, noted = true}: {generators?: Generators; noted?: boolean} = {},
+  db: TestDb['db'], workspaceId: string, rows: readonly StoredRow[], {generators, noted = true}: {generators?: Generators; noted?: boolean} = {},
 ): Promise<Repo> => {
   const seedRepo = openRepo(db, null, {generators})
   await ensureLocalPersonalWorkspace(seedRepo)
   await releaseRepo(seedRepo)
-  for (const rows of batches) await stageRows(db, rows)
+  await stageRows(db, rows)
   if (noted) await noteColdFirstSync(db, workspaceId)
   // Not the active workspace until every row is in: a Repo at once mints the
   // definitions it misses there, as many as it can before their own rows land.
@@ -181,14 +177,10 @@ export const buildGraph = async (blocks: number, into: string): Promise<void> =>
     const {unit, shared, calendar, manifest} = await buildTemplate(first.db, blocks, generators)
     const copies = Math.max(1, Math.round((blocks - shared.length) / unit.length))
     const shiftDays = dayShifter(calendar)
-    const cloned = (count: number, from: number) => cloneRows(unit, count,
-      (text, copy) => shiftDays(text, copy).replace(/Topic-(\d+)/g, `Topic-$1-${copy}`), from)
-    const batches = function* () {
-      yield shared
-      for (let from = 0; from < copies; from += COPIES_PER_BATCH) yield cloned(Math.min(COPIES_PER_BATCH, copies - from), from).rows
-    }
+    const {rows, idIn} = cloneRows(unit, copies,
+      (text, copy) => shiftDays(text, copy).replace(/Topic-(\d+)/g, `Topic-$1-${copy}`))
 
-    const repo = await receiveFirstSync(second.db, manifest.workspaceId, batches(), {generators})
+    const repo = await receiveFirstSync(second.db, manifest.workspaceId, [...shared, ...rows], {generators})
     await Promise.all(await openWorkspaceData(repo, manifest.workspaceId))
     await releaseRepo(repo)
     // Named here because a process that only copied its schema has not recorded
@@ -200,7 +192,6 @@ export const buildGraph = async (blocks: number, into: string): Promise<void> =>
     await second.db.close()
     // Not copied: a large graph would need twice its size on disk.
     renameSync(join(second.dir, 'test.db'), join(into, 'test.db'))
-    const {idIn} = cloned(0, 0)
     writeFileSync(join(into, 'manifest.json'), JSON.stringify({
       ...manifest, blocks: count.n, page: idIn(0, manifest.page), pageChild: idIn(0, manifest.pageChild),
     } satisfies GraphManifest))
