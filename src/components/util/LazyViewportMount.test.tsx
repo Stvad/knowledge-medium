@@ -121,7 +121,10 @@ describe('LazyViewportMount', () => {
       const view = renderLazy(cacheKey)
       await act(async () => { TestIntersectionObserver.instances.at(-1)?.trigger(true) })
       expect(screen.getByTestId('child')).toBeInTheDocument()
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 100, HEIGHT))
+      // As a browser does, no box for an element already out of the document.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.isConnected ? new DOMRect(0, top, 100, HEIGHT) : new DOMRect()
+      })
       view.unmount()
       vi.restoreAllMocks()
     }
