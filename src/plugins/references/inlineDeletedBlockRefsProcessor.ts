@@ -45,7 +45,7 @@ import {
   sameTxReferenceTargetLookups,
 } from '@/data/internals/referenceTargetProcessor'
 import { isPropertyFieldRow, isPropertyValueRow } from '@/data/propertyChildren'
-import { inlineBlockRefs } from './referenceParser.ts'
+import { extractBlockRefIds, inlineBlockRefs, parseBlockRefs } from './referenceParser.ts'
 import { hasSourceContent, takesTextEdit } from '@/data/blockTypes'
 
 export const INLINE_DELETED_BLOCK_REFERENCES_PROCESSOR =
@@ -69,10 +69,19 @@ export const SELECT_LIVE_REFERENCE_SOURCE_IDS_SQL = `
 const isContentBlockRefTo = (ref: BlockReference, deletedId: string): boolean =>
   ref.id === deletedId && ref.alias === deletedId && ref.sourceField === undefined
 
+/** The blocks `text` cites, in the order to inline them. Inlining a labelled
+ *  mark leaves its label, so what a label cites comes after the marks. */
+const citedIds = (text: string): string[] => [
+  ...extractBlockRefIds(text),
+  ...parseBlockRefs(text).flatMap(mark => mark.label ? extractBlockRefIds(mark.label) : []),
+]
+
 /** The text to splice in for refs to `id`: its own content with refs to
  *  the OTHER blocks deleted in this tx already inlined, so the result holds
- *  no `((alsoDeleted))` marks. Memoized; a ref cycle among deleted blocks
- *  short-circuits to raw content (the `stack` guard) rather than looping. */
+ *  no `((alsoDeleted))` marks. Follows only the refs a content has: recursing
+ *  over every deleted block nests one frame per block and overflows on a large
+ *  page. Memoized; a ref cycle among deleted blocks short-circuits to raw
+ *  content (the `stack` guard) rather than looping. */
 const resolveInlineContent = (
   id: string,
   deletedContent: ReadonlyMap<string, string>,
@@ -85,8 +94,8 @@ const resolveInlineContent = (
   if (stack.has(id)) return raw
   stack.add(id)
   let resolved = raw
-  for (const otherId of deletedContent.keys()) {
-    if (otherId === id) continue
+  for (const otherId of citedIds(raw)) {
+    if (otherId === id || !deletedContent.has(otherId)) continue
     resolved = inlineBlockRefs(
       resolved,
       otherId,

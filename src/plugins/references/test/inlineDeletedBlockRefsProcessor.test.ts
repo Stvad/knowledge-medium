@@ -8,7 +8,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ChangeScope, codecs, defineProperty, normalizeReferences, type BlockData } from '@/data/api'
+import { ChangeScope, CORE_BLOCK_DELETED_EVENT, codecs, defineProperty, normalizeReferences, type BlockData } from '@/data/api'
 import { deleteBlock } from '@/data/mutators'
 import { Repo } from '@/data/repo'
 import { projectedPropertyDefinitionsFacet } from '@/data/facets'
@@ -276,6 +276,59 @@ describe('references.inlineDeletedBlockReferences', () => {
 
     expect(env.read('x')!.content).toBe('see parent refs child body')
     expect(env.read('x')!.references).toEqual([])
+  })
+
+  describe('references among the blocks of one deleted page', () => {
+    /** Deletes a page holding `contents` and returns what each live block quoting
+     *  one of them now reads. Keys name blocks, `<key>` in a text cites one.
+     *  `alsoDeleted` more blocks are announced as deleted in the same tx. */
+    const quotesAfterDeleting = async (
+      contents: Record<string, string>, quoted: readonly string[], alsoDeleted = 0,
+    ): Promise<string[]> => {
+      const idOf = new Map(Object.keys(contents).map((key, n) => [key, `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`]))
+      const cite = (text: string) => text.replace(/<(\w)>/g, (_, key: string) => `((${idOf.get(key)}))`)
+      await env.repo.tx(async tx => {
+        await tx.create({id: 'page', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'page'})
+        await tx.createMany(Object.entries(contents).map(([key, text], n) =>
+          ({id: idOf.get(key)!, workspaceId: WS, parentId: 'page', orderKey: `a${n}`, content: cite(text)})))
+        for (const key of quoted) {
+          const id = idOf.get(key)!
+          await tx.create({
+            id: `quotes-${key}`, workspaceId: WS, parentId: null, orderKey: `b${key}`,
+            content: `((${id}))`, references: [{id, alias: id}],
+          })
+        }
+      }, {scope: ChangeScope.BlockDefault})
+      await env.repo.awaitProcessors()
+
+      await env.repo.tx(async tx => {
+        await tx.run(deleteBlock, {id: 'page'})
+        for (let n = 0; n < alsoDeleted; n++) {
+          tx.emitEvent(CORE_BLOCK_DELETED_EVENT, {workspaceId: WS, blockId: `deleted-${n}`})
+        }
+      }, {scope: ChangeScope.BlockDefault})
+
+      const keyOf = new Map([...idOf].map(([key, id]) => [id, key]))
+      return quoted.map(key => env.read(`quotes-${key}`)!.content.replace(/\(\(([\w-]+)\)\)/g, (_, id: string) => `<${keyOf.get(id) ?? 'live'}>`))
+    }
+
+    it.each([
+      ['a chain citing later blocks', {a: 'A <b>', b: 'B <c>', c: 'C <d>', d: 'D'}, ['A B C D', 'B C D', 'C D', 'D']],
+      ['a chain citing earlier blocks', {a: 'A', b: 'B <a>', c: 'C <b>', d: 'D <c>'}, ['A', 'B A', 'C B A', 'D C B A']],
+      ['a label that cites another block', {a: 'A', b: 'B', c: 'C [see <a>](<b>)', d: 'D <c>'}, ['A', 'B', 'C see A', 'D C see A']],
+      ['a block that also cites a live one', {a: `A <b> ((${OTHER}))`, b: 'B'}, ['A B <live>', 'B']],
+      ['a block citing itself', {a: 'A <a>'}, ['A <a>']],
+      ['two blocks citing each other', {a: 'A <b>', b: 'B <a>'}, ['A B <a>', 'B A B <a>']],
+      ['a ring of three', {a: 'A <b>', b: 'B <c>', c: 'C <a>'}, ['A B C <a>', 'B C <a>', 'C A B C <a>']],
+      ['a chain into a cycle', {a: 'A <b>', b: 'B <c>', c: 'C <b>'}, ['A B C <b>', 'B C <b>', 'C B C <b>']],
+    ])('%s', async (_name, contents, expected) => {
+      expect(await quotesAfterDeleting(contents, Object.keys(contents))).toEqual(expected)
+    })
+
+    it('a page of 6,000 blocks, one of them quoted from outside through a chain into a cycle', async () => {
+      const contents = {a: 'A <b>', b: 'B <c>', c: 'C <b>', d: 'D <e>', e: 'E'}
+      expect(await quotesAfterDeleting(contents, ['a'], 6000)).toEqual(['A B C B <c>'])
+    }, 30_000)
   })
 
   it('inlines an empty deleted block to empty text (the ref resolves to nothing)', async () => {
