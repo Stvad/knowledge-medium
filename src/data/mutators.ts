@@ -476,10 +476,32 @@ export interface MoveTarget {
   position: InsertPosition
 }
 
+/** `ids` without repeats and without any block inside another of them, as `tx`
+ *  sees the tree. */
+const rootsAmong = async (tx: Tx, ids: readonly string[]): Promise<string[]> => {
+  const picked = new Set(ids)
+  const roots: string[] = []
+  // Blocks known to be inside none of `picked`, so siblings share one walk.
+  const outside = new Set<string>()
+  for (const id of picked) {
+    const path = new Set([id])
+    let above = (await tx.get(id))?.parentId ?? null
+    // `path` stops the walk on a corrupt parent cycle.
+    while (above !== null && !picked.has(above) && !outside.has(above) && !path.has(above)) {
+      path.add(above)
+      above = (await tx.get(above))?.parentId ?? null
+    }
+    if (above !== null && above !== id && picked.has(above)) continue
+    roots.push(id)
+    for (const each of path) outside.add(each)
+  }
+  return roots
+}
+
 /**
- * Move `ids` to `target` inside `tx`, keeping their order. `ids` must be
- * roots: none may be a descendant of another, or it is pulled out of its
- * ancestor. Every user-facing move (the move command, drag-and-drop, a cut
+ * Move `ids` to `target` inside `tx`, keeping their order, and return the ones
+ * moved: a block inside another of them goes along with it, still under its own
+ * parent. Every user-facing move (the move command, drag-and-drop, a cut
  * completed by paste) lands through here, inside the caller's one tx.
  *
  * The run's order keys come from one read of the destination's children. A
@@ -490,16 +512,18 @@ export const moveBlocksInTx = async (
   tx: Tx,
   ids: readonly string[],
   {parentId, position}: MoveTarget,
-): Promise<void> => {
-  if (ids.length === 0) return
-  const first = await requireBlock(tx, ids[0])
+): Promise<string[]> => {
+  const roots = await rootsAmong(tx, ids)
+  if (roots.length === 0) return roots
+  const first = await requireBlock(tx, roots[0])
   const firstStays = 'siblingId' in position && position.siblingId === first.id && first.parentId === parentId
-  const moving = firstStays ? ids.slice(1) : ids
-  if (moving.length === 0) return
+  const moving = firstStays ? roots.slice(1) : roots
+  if (moving.length === 0) return roots
   const keys = await orderKeysForInsert(
     tx, parentId, first.workspaceId, firstStays ? {kind: 'after', siblingId: first.id} : position, moving.length, moving,
   )
   for (const [n, id] of moving.entries()) await tx.move(id, {parentId, orderKey: keys[n]})
+  return roots
 }
 
 // ──── setOrderKey (direct) ────

@@ -1,12 +1,11 @@
 // @vitest-environment node
 /**
  * Core `moveBlocksTo` behavior: one transaction of `core.move` calls
- * (all-or-nothing, one undo entry), descendant pruning (defence in
- * depth — see the module doc on `moveBlocksTo`), and the cycle backstop
- * for a destination inside the movers' own subtree.
+ * (all-or-nothing, one undo entry), a block moved with its ancestor, and
+ * the cycle backstop for a destination inside the movers' own subtree.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CycleError, ChangeScope } from '@/data/api'
 import { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -101,6 +100,57 @@ describe('moveBlocksTo', () => {
     expect(result).toEqual({ movedIds: ['a'] })
     expect(await childIds('dest')).toEqual(['a'])
     expect(await parentOf('b')).toBe('a')
+  })
+
+  it.each([
+    ['ancestor first', ['a', 'b', 'c']],
+    ['descendant first', ['c', 'b', 'a']],
+  ])('keeps a block nested that was just moved under another in the set (%s)', async (_, ids) => {
+    await seed('dest', null)
+    for (const id of ['a', 'between', 'b', 'c']) await seed(id, null)
+    // The cache still shows b and c at the root, as after a write from elsewhere.
+    await sharedDb.db.execute(`UPDATE blocks SET parent_id = 'a' WHERE id = 'between'`)
+    await sharedDb.db.execute(`UPDATE blocks SET parent_id = 'between' WHERE id IN ('b', 'c')`)
+    expect(repo.block('b').peek()!.parentId).toBeNull()
+
+    expect(await moveBlocksTo(repo, ids, INTO_DEST)).toEqual({ movedIds: ['a'] })
+
+    expect(await childIds('dest')).toEqual(['a'])
+    expect(await childIds('between')).toEqual(['b', 'c'])
+  })
+
+  it.each([
+    ['in one', 'x'],
+    ['under one', 'y'],
+  ])('moves a block %s out of a corrupt parent cycle', async (_, id) => {
+    await seed('dest', null)
+    await seed('x', null)
+    await seed('loop', 'x')
+    await seed('y', 'x')
+    await sharedDb.db.execute(`UPDATE blocks SET parent_id = 'loop' WHERE id = 'x'`)
+
+    expect(await moveBlocksTo(repo, [id], INTO_DEST)).toEqual({ movedIds: [id] })
+    expect(await parentOf(id)).toBe('dest')
+  })
+
+  it('reads the ancestors siblings share once', async () => {
+    await seed('dest', null)
+    await seed('top', null)
+    await seed('src', 'top')
+    for (const id of ['c1', 'c2', 'c3']) await seed(id, 'src')
+
+    await repo.tx(async tx => {
+      const get = vi.spyOn(tx, 'get')
+      await moveBlocksInTx(tx, ['c1', 'c2', 'c3'], INTO_DEST)
+      expect(get.mock.calls.filter(([id]) => id === 'top')).toHaveLength(1)
+    }, {scope: ChangeScope.BlockDefault})
+  })
+
+  it('moves a block named twice once', async () => {
+    await seed('dest', null)
+    await seed('a', null)
+    expect(await moveBlocksTo(repo, ['a', 'a'], INTO_DEST)).toEqual({ movedIds: ['a'] })
+    expect(await childIds('dest')).toEqual(['a'])
   })
 
   it('one undo entry reverts the whole batch', async () => {
@@ -200,10 +250,8 @@ describe('moveBlocksTo', () => {
     expect(depths()).toEqual({ undo: 0, redo: 0 })
   })
 
-  // The ordering rule (see the module doc). `last` / `before` survive a
-  // naive same-position-every-iteration loop; `first` / `after` do not —
-  // they stack up backwards. All four are pinned so nobody "simplifies"
-  // the chaining away and only notices on two of them.
+  // All four: placing the blocks one by one at the same position keeps the
+  // order for `last` / `before` and reverses it for `first` / `after`.
   describe('preserves input order for every position kind', () => {
     beforeEach(async () => {
       await seed('dest', null)
@@ -315,7 +363,10 @@ describe('moveBlocksTo', () => {
 
   it('is a no-op for an empty selection', async () => {
     await seed('dest', null)
-    const result = await moveBlocksTo(repo, [], INTO_DEST)
-    expect(result).toEqual({ movedIds: [] })
+    await repo.block('dest').set(isCollapsedProp, true)
+    repo.undoManager.clear()
+
+    expect(await moveBlocksTo(repo, [], INTO_DEST)).toEqual({ movedIds: [] })
+    expect(depths()).toEqual({ undo: 0, redo: 0 })
   })
 })

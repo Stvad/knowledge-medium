@@ -693,10 +693,6 @@ export async function pasteArmedCut(
       if (liveSet.has(target.id) || await isInsideAny(tx, target.id, liveSet)) {
         return {kind: 'refused', message: "Can't paste cut blocks inside themselves"}
       }
-      const roots: string[] = []
-      for (const id of live) {
-        if (!await isInsideAny(tx, id, liveSet)) roots.push(id)
-      }
 
       const destination = await cutDestination(tx, target, {position, placement, surface})
       for (const boundaryId of new Set([cut.foreignRootId, surface.occurrence?.foreignRootId])) {
@@ -705,14 +701,14 @@ export async function pasteArmedCut(
         if (parentId === null || !await tx.isDescendantOf(parentId, boundaryId)) {
           return CUT_OUTSIDE_RESULT
         }
-        for (const id of roots) {
+        for (const id of live) {
           if (!await tx.isDescendantOf(id, boundaryId)) return CUT_OUTSIDE_RESULT
         }
       }
-      await moveBlocksInTx(tx, roots, destination.move)
+      const rootIds = await moveBlocksInTx(tx, live, destination.move)
       if (destination.move.parentId === target.id) await revealChildren(tx, target.id)
       if (destination.replacesTarget) await tx.run(deleteBlock, {id: target.id})
-      return {kind: 'moved', rootIds: roots, missing: cut.rootIds.length - live.length}
+      return {kind: 'moved', rootIds, missing: cut.rootIds.length - live.length}
     }, {scope: ChangeScope.BlockDefault, description: 'paste cut blocks'})
   } catch (error) {
     // DOM paste handlers `void` this after `preventDefault`, so a throw would
