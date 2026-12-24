@@ -23,6 +23,7 @@ import {
   inlineBlockRefs,
   rewriteBlockRefs,
 } from '../referenceParser'
+import { mustPartFromDisplay } from './spliceOracle'
 
 /** Mixed-case UUID — the parser matches case-insensitively and
  *  normalizes ids to lowercase. */
@@ -229,14 +230,16 @@ describe('wikilink parsing', () => {
 
   it('rewriteWikilinks inserts replacement literally (no $-backreference pitfall)', () => {
     // Bracket-free filler means the only wikilinks in the document are the
-    // ones we place, so the expected output is a pure textual splice.
+    // ones we place, so the expected output is a pure textual splice, save
+    // that `[[a b]]([[a b]])` must not become one markdown link.
     const filler = fc.string({maxLength: 12}).map(s => s.replace(/[[\]]/g, '.'))
     const alias = fc.string({minLength: 1, maxLength: 8}).map(s => s.replace(/[[\]]/g, '.'))
     const replacement = fc.oneof(fc.constantFrom('$&', '$1', '$$', "$'", '$`'), saladArb)
     fc.assert(
       fc.property(filler, filler, filler, alias, replacement, (pre, mid, post, a, r) => {
         const content = `${pre}[[${a}]]${mid}[[${a}]]${post}`
-        expect(rewriteWikilinks(content, a, r)).toBe(`${pre}${r}${mid}${r}${post}`)
+        const parted = mustPartFromDisplay({before: `${pre}[[${a}]]${mid}`, alias: a, after: post, text: r})
+        expect(rewriteWikilinks(content, a, r)).toBe(`${pre}${r}${parted ? ' (' : mid}${r}${post}`)
       }),
       fuzzParams(150),
     )
