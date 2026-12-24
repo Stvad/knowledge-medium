@@ -1,1 +1,1 @@
-export{ngt as isChildBackedPropertiesWorkspace}from"../chunks/app-Bn4aMu2l.js";
+export{fgt as isChildBackedPropertiesWorkspace}from"../chunks/app-CrVX9Rzx.js";

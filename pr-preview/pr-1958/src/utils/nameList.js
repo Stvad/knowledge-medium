@@ -1,1 +1,1 @@
-export{Qit as NAMES_IN_A_SENTENCE,$it as describeNames,eat as firstFew}from"../../chunks/app-Bn4aMu2l.js";
+export{tat as NAMES_IN_A_SENTENCE,nat as describeNames,rat as firstFew}from"../../chunks/app-CrVX9Rzx.js";

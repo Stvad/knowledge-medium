@@ -1,1 +1,1 @@
-export{wet as ProjectorRuntime}from"../../chunks/app-Bn4aMu2l.js";
+export{Det as ProjectorRuntime}from"../../chunks/app-CrVX9Rzx.js";

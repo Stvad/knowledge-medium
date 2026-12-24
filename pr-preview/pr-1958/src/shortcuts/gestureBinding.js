@@ -1,1 +1,1 @@
-export{NR as gestureBindingDescriptor,PR as matchesGestureEvent}from"../../chunks/app-Bn4aMu2l.js";
+export{NR as gestureBindingDescriptor,PR as matchesGestureEvent}from"../../chunks/app-CrVX9Rzx.js";
