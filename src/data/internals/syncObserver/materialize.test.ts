@@ -527,7 +527,7 @@ describe('materializeStagingRows — quarantine (undecryptable)', () => {
   })
 })
 
-describe('materializeStagingRows — quarantine (JSON the index triggers cannot read)', () => {
+describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () => {
   const copyDeps = { getMaterializability: constMat('copy'), getCek: noKey }
 
   /** Stage `d` with `json` in its properties column, as a direct writer can. */
@@ -558,6 +558,24 @@ describe('materializeStagingRows — quarantine (JSON the index triggers cannot 
     expect((await allBlocks()).map(row => row.id)).toEqual(['a', 'z'])
     expect(await needsApply('bad')).toBe(1)
     expect(await needsApply('a')).toBe(0)
+  })
+
+  it.each([
+    ['properties', '{', '[]'],
+    ['references', '{}', '['],
+  ])('refuses a tombstone with unreadable %s in a bulk window, where no trigger reads it', async (_, properties, references) => {
+    const tombstone = blockData({ id: 'bad', deleted: true })
+    await stageRow(tombstone, stagingCiphertextParams(tombstone, {
+      content: 'x', properties_json: properties, references_json: references,
+    }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['bad'], removed: [] }, copyDeps, { bulkLoadWorkspaceIds: ['ws-plain'] },
+    )
+    warn.mockRestore()
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(await allBlocks()).toEqual([])
   })
 
   it('keeps the local version, and reports the flag it raises on an already-settled row', async () => {

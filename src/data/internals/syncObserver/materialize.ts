@@ -65,6 +65,14 @@ export type { GetMaterializability, Materializability } from '@/sync/transform.j
 
 const COLUMN_NAMES = BLOCK_STORAGE_COLUMNS.map(column => column.name)
 const PLACEHOLDERS = COLUMN_NAMES.map(() => '?').join(', ')
+/** Columns whose text SQLite reads as JSON, in triggers on this row and on others. */
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'references_json'])
+/** `json()` raises 'malformed JSON' on text SQLite cannot read. Without it only
+ *  some triggers raise, and none do for a tombstone in a bulk window; once
+ *  stored, such a row fails the write of every row whose trigger reads it. */
+const CHECKED_VALUES = COLUMN_NAMES
+  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(${name}))` : name)
+  .join(', ')
 const UPDATE_ASSIGNMENTS = COLUMN_NAMES
   .filter(name => name !== 'id')
   .map(name => `${name} = excluded.${name}`)
@@ -77,20 +85,24 @@ const UPDATE_ASSIGNMENTS = COLUMN_NAMES
 // reaches this write always differs from the local row.
 const ROWS_PER_UPSERT = Math.floor(MAX_IDS_PER_IN_CLAUSE / COLUMN_NAMES.length)
 const upsertBlocksSql = (count: number): string => `
+  WITH arrived(${COLUMN_NAMES.join(', ')}) AS (
+    VALUES ${Array.from({length: count}, () => `(${PLACEHOLDERS})`).join(', ')}
+  )
   INSERT INTO blocks (${COLUMN_NAMES.join(', ')})
-  VALUES ${Array.from({length: count}, () => `(${PLACEHOLDERS})`).join(', ')}
+  SELECT ${CHECKED_VALUES} FROM arrived
+  WHERE true -- else ON CONFLICT parses as a join constraint
   ON CONFLICT(id) DO UPDATE SET ${UPDATE_ASSIGNMENTS}
 `
 
-/** Upsert `rows`, returning the ids the index triggers could not read.
+/** Upsert `rows`, returning the ids of those whose JSON SQLite cannot read.
  *
  *  The server stores the JSON columns as opaque text, so any writer of a shared
- *  workspace can sync JSON the triggers' `json_each` raises on. One such row must
- *  not fail the window: the drain queue is shared by every workspace.
+ *  workspace can sync JSON that SQLite raises on. One such row must not fail the
+ *  window: the drain queue is shared by every workspace.
  *
- *  The triggers are the judge, not a check in front of them: SQLite also refuses
- *  JSON that `JSON.parse` accepts (deep nesting, a non-JSON string where an
- *  object belongs). Every other error propagates, so a full disk or a closed
+ *  SQLite is the judge, in {@link CHECKED_VALUES} and in the index triggers, since
+ *  it refuses JSON that `JSON.parse` accepts (deep nesting, a non-JSON string
+ *  where a reference object belongs). Every other error propagates, so a full disk or a closed
  *  connection retries the window rather than setting rows aside. A failed
  *  statement undoes itself and leaves the transaction open. */
 const upsertReadableRows = async (
@@ -217,7 +229,7 @@ export interface MaterializeOutcome {
    *  exactly the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
-   *  well-formed-but-invalid), or whose JSON the index triggers cannot read
+   *  well-formed-but-invalid), or whose JSON SQLite cannot read
    *  ({@link upsertReadableRows}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
