@@ -246,7 +246,7 @@ const referenceReflects = (staged: BlockRow, local: BlockRow | undefined): boole
 const asReflectsLocal = (local: BlockRow | null | undefined): BlockRow | undefined =>
   local ?? undefined
 
-describe('localHoldsStagedRow', () => {
+describe('localHoldsStagedRow', { timeout: fuzzTestTimeout() }, () => {
   it('agrees exactly with a every-compared-column-equal reference', () => {
     fc.assert(
       fc.property(rowPairArb, ({ local, staged }) => {
@@ -280,7 +280,7 @@ describe('localHoldsStagedRow', () => {
   })
 })
 
-describe('blocksAlreadyReflects', () => {
+describe('blocksAlreadyReflects', { timeout: fuzzTestTimeout() }, () => {
   it('agrees exactly with a reference written from the clear/sealed/vouch/tombstone contract', () => {
     fc.assert(
       fc.property(rowPairArb, ({ local, staged }) => {
