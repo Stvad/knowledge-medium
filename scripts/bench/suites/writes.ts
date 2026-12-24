@@ -28,7 +28,8 @@ import {deleteBlocksThroughUi} from '@/utils/deleteBlockThroughUi.js'
 import {insertPanelRow} from '@/utils/panelLayoutProjection.js'
 import {panelRenderScopeId} from '@/utils/renderScope.js'
 import type {MeasureOptions} from '../core/measure.js'
-import {BENCH_USER, createPage, withRepo} from '../fixture/graph.js'
+import {createPage} from '../fixture/content.js'
+import {BENCH_USER, withRepo} from '../fixture/graph.js'
 import type {Suite} from '../core/suite.js'
 
 const WIDE = 500
