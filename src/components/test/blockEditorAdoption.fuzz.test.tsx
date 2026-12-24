@@ -4,9 +4,9 @@
  * See `src/test/fuzz.ts` for tiers and `docs/fuzzing.md` for conventions.
  *
  * One case mounts the real editor and mixes typing (often back to an earlier
- * text), the debounce firing, an explicit flush, writes to the block from
- * elsewhere, and a held write lock that keeps saves and their echoes in flight
- * while typing goes on.
+ * text), the debounce firing, an explicit flush, the editor being replaced by a
+ * new one, writes to the block from elsewhere, and a held write lock that keeps
+ * saves and their echoes in flight while typing goes on.
  *
  * The oracle knows only what the user typed and what was written elsewhere.
  * Writes take the lock in the order they are issued
@@ -44,7 +44,7 @@ type Op =
   /** Type `insert`, let it start saving, and delete it again; `retype` then
    *  puts it back, so the unsaved text equals the one being saved. */
   | {kind: 'mistype'; at: number; insert: string; retype: boolean}
-  | {kind: 'pause'} | {kind: 'flush'} | {kind: 'toggleLock'} | {kind: 'land'}
+  | {kind: 'pause'} | {kind: 'flush'} | {kind: 'remount'} | {kind: 'toggleLock'} | {kind: 'land'}
   /** `back` null writes a text never seen before. */
   | {kind: 'elsewhere'; back: number | null}
 
@@ -59,6 +59,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   })},
   {weight: 2, arbitrary: fc.constant({kind: 'pause' as const})},
   {weight: 2, arbitrary: fc.constant({kind: 'flush' as const})},
+  {weight: 2, arbitrary: fc.constant({kind: 'remount' as const})},
   {weight: 2, arbitrary: fc.constant({kind: 'toggleLock' as const})},
   {weight: 2, arbitrary: fc.constant({kind: 'land' as const})},
   {weight: 3, arbitrary: fc.record({
@@ -125,6 +126,8 @@ const reached = {
   adopted: 0,
   /** Written elsewhere while the editor held text it had not saved. */
   overwrittenByTyping: 0,
+  /** Replaced the editor while a save of its typing had not landed. */
+  remountedUnsaved: 0,
   /** Undo changed the text under the mounted editor. */
   undone: 0,
 }
@@ -146,8 +149,8 @@ describe('fuzz: a block editor and its stored row', () => {
   const runCase = async ({ops, lateSaves, end}: CaseInput): Promise<void> => {
     await resetTestDb(sharedDb.db)
     const editor = await mountEditor(sharedDb.db, INITIAL)
-    const {repo, view} = editor
-    const live = () => view.state.doc.toString()
+    const {repo} = editor
+    const live = () => editor.view.state.doc.toString()
     const model = new Model()
     if (lateSaves) {
       const block = repo.block(BLOCK)
@@ -167,7 +170,7 @@ describe('fuzz: a block editor and its stored row', () => {
       model.flush()
     }
     const save = () => {
-      act(() => { flushEditorContent(view) })
+      act(() => { flushEditorContent(editor.view) })
       model.flush()
     }
     const land = () => act(async () => { await editor.fence() })
@@ -180,7 +183,7 @@ describe('fuzz: a block editor and its stored row', () => {
       const before = live()
       const after = before.slice(0, from) + insert + before.slice(to)
       if (after === before) return
-      act(() => { view.dispatch({changes: {from, to, insert}}) })
+      act(() => { editor.view.dispatch({changes: {from, to, insert}}) })
       if (after === editor.stored() && !model.unflushed && model.issued.at(-1)?.by === 'user') reached.revertOverSave++
       model.type(after)
     }
@@ -211,6 +214,11 @@ describe('fuzz: a block editor and its stored row', () => {
             break
           case 'flush':
             save()
+            break
+          case 'remount':
+            act(() => { editor.remount() })
+            model.flush()
+            if (model.issued.at(-1)?.by === 'user' && model.typed !== editor.stored()) reached.remountedUnsaved++
             break
           case 'toggleLock':
             if (lock) await unlock()

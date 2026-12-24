@@ -60,6 +60,26 @@ describe('what a mounted editor adopts from the store', () => {
     expect(view.state.doc.toString()).toBe('elsewhere')
   })
 
+  it.each([['the editor that typed', false], ['the editor that replaced it', true]])(
+    'shows a write from elsewhere that landed before %s heard of the save', async (_name, replaced) => {
+      const editor = await mountEditor(sharedDb.db, 'first')
+      const block = editor.repo.block(BLOCK)
+      const setContent = block.setContent.bind(block)
+      vi.spyOn(block, 'setContent').mockImplementation(async content => {
+        await setContent(content)
+        await editor.fence()
+      })
+      act(() => {
+        editor.view.dispatch({changes: {from: 5, insert: ' x'}})
+        flushEditorContent(editor.view)
+      })
+      if (replaced) act(() => editor.remount())
+      await act(() => editor.writeElsewhere('elsewhere'))
+      await act(editor.fence)
+      await vi.waitFor(() => expect(editor.view.state.doc.toString()).toBe('elsewhere'))
+      expect(editor.stored()).toBe('elsewhere')
+    })
+
   it('leaves text a paste shows ahead of its own write', async () => {
     const {view, writeElsewhere} = await mountEditor(sharedDb.db, 'first')
     act(() => view.dispatch({
