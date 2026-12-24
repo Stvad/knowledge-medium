@@ -1,1 +1,1 @@
-export{jO as createEncryptedWorkspace}from"../../../../chunks/app-BvLzbFEE.js";
+export{jO as createEncryptedWorkspace}from"../../../../chunks/app-CI1lW-xV.js";

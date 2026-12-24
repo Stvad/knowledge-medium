@@ -1,1 +1,1 @@
-export{jh as DraftEditor}from"../../chunks/app-BvLzbFEE.js";
+export{jh as DraftEditor}from"../../chunks/app-CI1lW-xV.js";

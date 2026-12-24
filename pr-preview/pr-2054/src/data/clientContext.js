@@ -1,1 +1,1 @@
-export{Det as ClientContext}from"../../chunks/app-BvLzbFEE.js";
+export{Pet as ClientContext}from"../../chunks/app-CI1lW-xV.js";

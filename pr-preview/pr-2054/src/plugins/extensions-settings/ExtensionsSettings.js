@@ -1,1 +1,1 @@
-export{Yr as ExtensionsSettings}from"../../../chunks/app-BvLzbFEE.js";
+export{Yr as ExtensionsSettings}from"../../../chunks/app-CI1lW-xV.js";

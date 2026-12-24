@@ -1,1 +1,1 @@
-export{UI as OptionSelect,WI as SelectPropertyEditor}from"../../../chunks/app-BvLzbFEE.js";
+export{WI as OptionSelect,GI as SelectPropertyEditor}from"../../../chunks/app-CI1lW-xV.js";

@@ -1,1 +1,1 @@
-export{HD as blockEditingContentRenderer}from"../../../chunks/app-BvLzbFEE.js";
+export{HD as blockEditingContentRenderer}from"../../../chunks/app-CI1lW-xV.js";

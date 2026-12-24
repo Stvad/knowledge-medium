@@ -1,1 +1,1 @@
-export{nI as COMMAND_PALETTE_ACTION_ID,rI as COMMAND_PALETTE_CONTEXT,iI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,aI as commandPaletteActionContext}from"../../../chunks/app-BvLzbFEE.js";
+export{rI as COMMAND_PALETTE_ACTION_ID,iI as COMMAND_PALETTE_CONTEXT,aI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,oI as commandPaletteActionContext}from"../../../chunks/app-CI1lW-xV.js";
