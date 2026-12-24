@@ -1,1 +1,1 @@
-export{TF as SOURCE_SPANS_ATTRIBUTE,EF as THREAD_HIGHLIGHTS_INPUT,DF as remarkAnnotationMarks,OF as renderedSourceKey,kF as threadMarksMarkdownExtension}from"../../../chunks/app-HpUlVmg8.js";
+export{EF as SOURCE_SPANS_ATTRIBUTE,DF as THREAD_HIGHLIGHTS_INPUT,OF as remarkAnnotationMarks,kF as renderedSourceKey,AF as threadMarksMarkdownExtension}from"../../../chunks/app-BO2kKgyl.js";

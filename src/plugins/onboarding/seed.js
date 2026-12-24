@@ -1,1 +1,1 @@
-export{FN as seedTutorial}from"../../../chunks/app-HpUlVmg8.js";
+export{IN as seedTutorial}from"../../../chunks/app-BO2kKgyl.js";

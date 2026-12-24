@@ -1,1 +1,1 @@
-export{git as Block,_it as requireLoadedBlock}from"../../chunks/app-HpUlVmg8.js";
+export{_it as Block,vit as requireLoadedBlock}from"../../chunks/app-BO2kKgyl.js";

@@ -1,1 +1,1 @@
-export{_4 as dailyNotesPrefsType,v4 as dateLineTagsProp,y4 as recordTagsProp}from"../../../chunks/app-HpUlVmg8.js";
+export{v4 as dailyNotesPrefsType,y4 as dateLineTagsProp,b4 as recordTagsProp}from"../../../chunks/app-BO2kKgyl.js";

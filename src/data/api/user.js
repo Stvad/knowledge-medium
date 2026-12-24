@@ -1,1 +1,1 @@
-export{Vbt as SYSTEM_AUTHOR_PREFIX,Hbt as isSystemAuthor,Ubt as systemAuthor}from"../../../chunks/app-HpUlVmg8.js";
+export{Hbt as SYSTEM_AUTHOR_PREFIX,Ubt as isSystemAuthor,Wbt as systemAuthor}from"../../../chunks/app-BO2kKgyl.js";

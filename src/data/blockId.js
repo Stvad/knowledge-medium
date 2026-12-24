@@ -1,1 +1,1 @@
-export{Wpt as InvalidBlockIdError,Gpt as assertCanonicalBlockId}from"../../chunks/app-HpUlVmg8.js";
+export{Gpt as InvalidBlockIdError,Kpt as assertCanonicalBlockId}from"../../chunks/app-BO2kKgyl.js";

@@ -1,1 +1,1 @@
-export{gb as updateIndicatorPlugin}from"../../../chunks/app-HpUlVmg8.js";
+export{gb as updateIndicatorPlugin}from"../../../chunks/app-BO2kKgyl.js";

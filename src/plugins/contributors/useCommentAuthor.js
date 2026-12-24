@@ -1,1 +1,1 @@
-export{lg as useCommentAuthor}from"../../../chunks/app-HpUlVmg8.js";
+export{lg as useCommentAuthor}from"../../../chunks/app-BO2kKgyl.js";
