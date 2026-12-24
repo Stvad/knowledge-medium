@@ -33,6 +33,7 @@ const dailyNoteIsoFromBlockId = async (
 
 export const srsBlockDateAdapter: BlockDateAdapter = {
   id: 'srs-rescheduling.next-review-date',
+  dueProperty: srsNextReviewDateProp.name,
   canHandle: (block: Block) => {
     const data = block.peek()
     if (!data) return false

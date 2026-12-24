@@ -1,19 +1,23 @@
 import {
   definitionSeedsFacet,
   localSchemaFacet,
+  queriesFacet,
   refTargetValuePropertiesFacet,
   systemPagesFacet,
   typeSeedsFacet,
   valuePresetCoresFacet,
 } from '@/data/facets'
+import { pluginPrefsExtension } from '@/data/pluginStateExtensions.js'
 import type { AppExtension } from '@/facets/facet.js'
 import { faithfulWikilinkReplacement } from '@/plugins/references/referenceParser'
 import { hasBlockType } from '@/data/properties'
 import { referenceBlockContentForId } from '@/data/referenceBlock'
 import type { ScalarPresetConversion, AnyValuePresetCore } from '@/data/api'
 import { dailyNoteTitle, getOrCreateDailyNoteInTx, isValidDateAlias, journalPageSpec } from './dailyNotes.ts'
+import { schedulableBacklinksQuery } from './datedItemsQuery.ts'
 import { appendDerivedAliasClaims } from '@/data/aliasClaim'
 import { dailyNotesLocalSchema } from './localSchema.ts'
+import { dailyNotesPrefsType, dateLineTagsProp, recordTagsProp } from './prefs.ts'
 import { DAILY_NOTE_TYPE, dailyNoteDateProp, dailyNoteType, dayValuePresetCore, isDayReferenceSchema } from './schema.ts'
 
 const convertDateToDay: ScalarPresetConversion = {
@@ -66,4 +70,8 @@ export const dailyNotesDataExtension: AppExtension = [
     {targetType: DAILY_NOTE_TYPE, property: dailyNoteDateProp.name},
     {source: 'daily-notes'},
   ),
+  queriesFacet.of(schedulableBacklinksQuery, {source: 'daily-notes'}),
+  definitionSeedsFacet.of(recordTagsProp, {source: 'daily-notes'}),
+  definitionSeedsFacet.of(dateLineTagsProp, {source: 'daily-notes'}),
+  ...pluginPrefsExtension(dailyNotesPrefsType, 'daily-notes'),
 ]
