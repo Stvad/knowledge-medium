@@ -266,7 +266,11 @@ describe('the columns an update writes', () => {
        VALUES ('twin', ?, 'd0', '', '{"alias":["Name"]}', '[]', 1, 1, 'peer', 'peer')`, [WS])
     await repo.tx(tx => tx.update('twin', {content: 'edited here'}), SCOPE)
     expect((await h.db.get<{content: string}>(`SELECT content FROM blocks WHERE id = 'twin'`)).content).toBe('edited here')
-    await expect(repo.tx(tx => tx.update('twin', {properties: {alias: ['Name', 'Second']}}), SCOPE)).rejects.toThrow()
+    // A name the row already holds is not a new claim, so a free one beside it commits.
+    await repo.tx(tx => tx.update('twin', {properties: {alias: ['Name', 'Second']}}), SCOPE)
+    expect((await h.db.getAll<{alias: string}>(
+      `SELECT alias FROM block_aliases WHERE block_id = 'twin' ORDER BY alias`,
+    )).map(row => row.alias)).toEqual(['Name', 'Second'])
   })
 
   it('keeps the edit time of a row stored without one, which is read from its `updated_at`', async () => {
