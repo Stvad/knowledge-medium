@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment jsdom
 /**
  * Fuzz suite for the walker's vertical movement over random layouts: columns
  * of stacked panels, nested block shells behind arbitrary wrapper chrome,
@@ -7,6 +7,9 @@
  * The expectation is the generator's own record of what it emitted, in the
  * order it emitted it. A panel move reaches the adjacent panel of the stack
  * and no further, so an adjacent panel with no row of its own is an edge.
+ *
+ * jsdom, not happy-dom: happy-dom runs out of memory over a deep run's many
+ * rebuilt documents.
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
