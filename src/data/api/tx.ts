@@ -95,9 +95,9 @@ export interface Tx {
   /** Read extension-owned data under this write lock. Use the Tx primitives for writes. */
   readonly readDb: SameTxReadDb
 
-  /** Read with read-your-own-writes. Runs inside `db.writeTransaction`,
-   *  so SQL natively sees writes already issued by this tx. Returns null
-   *  for missing rows. */
+  /** Read with read-your-own-writes; null for a missing row. A row this tx has
+   *  already read or written is answered without a query. The object is the
+   *  caller's own: changing it changes no later read. */
   get(id: string): Promise<BlockData | null>
 
   /** Sync read: tx-private snapshots map first (own writes in this tx),

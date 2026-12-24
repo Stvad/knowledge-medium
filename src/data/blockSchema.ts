@@ -539,6 +539,14 @@ export const blockToRowParams = (blockData: BlockData): BlockRowParams => [
   blockData.isFieldForm ? 1 : null,
 ]
 
+/** The live `blocks` row that stores `block`, by column name. */
+export const blockToRow = (block: BlockData): BlockRow => {
+  const params = blockToRowParams(block)
+  return Object.fromEntries(
+    BLOCKS_TABLE_COLUMN_NAMES.map((name, index) => [name, params[index]]),
+  ) as unknown as BlockRow
+}
+
 /** Positional params for the `blocks_synced` staging put (and any other
  *  storage-columns-only bind): `blockToRowParams` minus the trailing
  *  local-only columns — staging mirrors the server row shape and never

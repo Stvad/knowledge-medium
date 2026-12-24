@@ -352,6 +352,22 @@ const planPastePlacement = async (
   return {blocksToCreate, finalParentId, orderKeysByParsedId}
 }
 
+/** Create a plan's blocks as one batch. A parsed block follows its parent in
+ *  the list, the order `createMany` requires. */
+const createPlannedBlocks = (
+  tx: Tx,
+  target: BlockData,
+  {blocksToCreate, finalParentId, orderKeysByParsedId}: PastePlacementPlan,
+  contentOf: (block: ParsedBlock) => string,
+): Promise<string[]> =>
+  tx.createMany(blocksToCreate.map(block => ({
+    id: block.id,
+    workspaceId: target.workspaceId,
+    parentId: finalParentId(block),
+    orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
+    content: contentOf(block),
+  })))
+
 /** `pasted` is clipboard text to parse as markdown, or a block tree a paste
  *  decision already built. */
 export const planEditModeMultilinePaste = (
@@ -478,20 +494,10 @@ async function pasteParsedBlocks(
       blockByRootId.set(absorbedRoot.id, repo.block(target.id))
     }
 
-    const {blocksToCreate, finalParentId, orderKeysByParsedId} = await planPastePlacement(
-      tx, target, parsed, absorbedRoot?.id, destination,
-    )
-
-    for (const block of blocksToCreate) {
-      const parentId = finalParentId(block)
-      const id = await tx.create({
-        id: block.id,
-        workspaceId: target.workspaceId,
-        parentId,
-        orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
-        content: block.content,
-      })
-      if (!block.parentId) blockByRootId.set(block.id, repo.block(id))
+    const plan = await planPastePlacement(tx, target, parsed, absorbedRoot?.id, destination)
+    await createPlannedBlocks(tx, target, plan, block => block.content)
+    for (const block of plan.blocksToCreate) {
+      if (!block.parentId) blockByRootId.set(block.id, repo.block(block.id))
     }
 
     rootBlocks.push(...parsedRoots.flatMap(root => blockByRootId.get(root.id) ?? []))
@@ -537,26 +543,19 @@ export async function pasteEditModeMultilineText(
     await tx.update(target.id, {content: plan.targetContent})
     rootBlocks.push(repo.block(target.id))
 
-    const {blocksToCreate, finalParentId, orderKeysByParsedId} = await planPastePlacement(
+    const placement = await planPastePlacement(
       tx, target, plan.parsed, plan.absorbedRoot.id, destination,
     )
 
-    const lastCreatedBlock = blocksToCreate.at(-1)
-    for (const block of blocksToCreate) {
-      const parentId = finalParentId(block)
-      const isFocusBlock = block.id === lastCreatedBlock?.id
-      const id = await tx.create({
-        id: block.id,
-        workspaceId: target.workspaceId,
-        parentId,
-        orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
-        content: isFocusBlock ? `${block.content}${plan.suffix}` : block.content,
-      })
-      if (!block.parentId) rootBlocks.push(repo.block(id))
-      if (isFocusBlock) {
-        focusBlock = repo.block(id)
-        focusOffset = block.content.length
-      }
+    const lastCreatedBlock = placement.blocksToCreate.at(-1)
+    await createPlannedBlocks(tx, target, placement, block =>
+      block === lastCreatedBlock ? `${block.content}${plan.suffix}` : block.content)
+    for (const block of placement.blocksToCreate) {
+      if (!block.parentId) rootBlocks.push(repo.block(block.id))
+    }
+    if (lastCreatedBlock) {
+      focusBlock = repo.block(lastCreatedBlock.id)
+      focusOffset = lastCreatedBlock.content.length
     }
   }, {scope: ChangeScope.BlockDefault, description: 'paste multiline text at editor selection'})
 
