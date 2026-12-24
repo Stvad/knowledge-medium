@@ -239,12 +239,11 @@ const heldCount = (type: TypeSpec, rows: readonly (readonly Entry[])[]): number 
   return Array.isArray(cell) && SHAPES[type.preset].list ? cell.length : cell === undefined || cell === null ? 0 : 1
 }
 
-// KNOWN ISSUE (fuzz): a re-type can replace a value with ANOTHER row's.
-// `valuesLostBy` compares how many values the cell holds, not which, so a row
-// the old type did not show makes up for one the edit takes away: text `x`
-// beside a conflicting `42` -> number 42; a number property's blank row above
-// `42` -> text ``; a list's unreadable `prose` before its member `"x"` -> text
-// `prose`. A case stops before such an edit.
+/** Whether the edit would replace a value with ANOTHER row's: text `x` beside a
+ *  conflicting `42` -> number 42; a number property's blank row above `42` ->
+ *  text ``; a list's unreadable `prose` before its member `"x"` -> text `prose`.
+ *  The cell holds as many values as before, but not the one it held, so it is
+ *  refused like any other loss. */
 const hidesLossBehindPeer = (from: TypeSpec, to: TypeSpec, rows: Rows): boolean => {
   const outcome = predict(from, to, rows)
   const images = imagesOf(to, rows)
@@ -474,12 +473,11 @@ const runCase = async (spec: CaseSpec, coverage: Coverage): Promise<void> => {
       const nextName = rename ? NAMES.find(other => other !== name)! : name
       const unchanged = to.preset === type.preset && (to.preset !== 'enum' || to.options === type.options)
       if (unchanged && !rename) continue
-      if (!unchanged && [...models.values()].some(rows => hidesLossBehindPeer(type, to, rows))) break
       const before = await snapshot()
       const outcomes = new Map([...models].filter(([, rows]) => rows.length > 0)
         .map(([id, rows]) => [id, unchanged
           ? {refused: false as const, cell: cellFor(type, rows)}
-          : predict(type, to, rows)]))
+          : hidesLossBehindPeer(type, to, rows) ? {refused: true as const} : predict(type, to, rows)]))
       const refused = [...outcomes.values()].some(outcome => outcome.refused)
       const label = `${type.preset}/${type.options} -> ${to.preset}/${to.options}${rename ? ' renamed' : ''}`
       let rejection: unknown = null
@@ -591,6 +589,9 @@ const CANARIES: Array<[string, 'accepted' | 'refused', CaseSpec]> = [
   ['keeps a member repeated in one field row', 'accepted', fixed(type('string-list'), type('list'), ['42', '42'])],
   ['makes room for one member only', 'refused', fixed(type('string-list'), type('string'), ['42', '42'])],
   ['removes a choice still in use', 'refused', fixed(type('enum'), type('enum', 1), ['42'])],
+  ['shows a conflicting row instead of the value', 'refused', fixed(type('string'), type('number'), ['x', '42'])],
+  ['shows the blank row above a number', 'refused', fixed(type('number'), type('string'), ['', '42'])],
+  ['shows an unread row instead of the member', 'refused', fixed(type('list'), type('string'), ['prose', '"x"'])],
   ['removes a choice not in use', 'accepted', fixed(type('enum'), type('enum', 1), ['x'])],
 ]
 
