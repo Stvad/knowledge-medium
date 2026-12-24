@@ -56,9 +56,12 @@ const LinkMenu = ({blockId, workspaceId}: LinkTarget) => {
   )
 }
 
+/** The left-out handlers are the link menu's own. */
+type BlockLinkProps = Omit<ComponentProps<'a'>, 'onFocus' | 'onContextMenu'> & LinkTarget
+
 /** Touch holds belong to the content gesture recognizers, so of the menu's
  * triggers a link takes only the ones a mouse or a keyboard makes. */
-export function BlockLink({blockId, workspaceId, ...props}: ComponentProps<'a'> & LinkTarget) {
+export function BlockLink({blockId, workspaceId, ...props}: BlockLinkProps) {
   const {triggerProps: {onContextMenu, onFocus}, menu} = useDeferredContextMenu(
     <LinkMenu blockId={blockId} workspaceId={workspaceId}/>,
   )
