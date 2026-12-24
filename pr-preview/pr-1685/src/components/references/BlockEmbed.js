@@ -1,0 +1,1 @@
+export{iL as BlockEmbed}from"../../../chunks/app-BYryXSHN.js";

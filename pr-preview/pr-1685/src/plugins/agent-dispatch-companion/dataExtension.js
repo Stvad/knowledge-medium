@@ -1,0 +1,1 @@
+export{v7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-BYryXSHN.js";

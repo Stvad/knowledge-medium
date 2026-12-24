@@ -1,0 +1,1 @@
+export{BW as BlockReadText}from"../../../chunks/app-BYryXSHN.js";

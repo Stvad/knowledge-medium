@@ -1,0 +1,1 @@
+export{dI as COMMAND_PALETTE_ACTION_ID,fI as COMMAND_PALETTE_CONTEXT,pI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,mI as commandPaletteActionContext}from"../../../chunks/app-BYryXSHN.js";

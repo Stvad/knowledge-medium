@@ -1,0 +1,1 @@
+export{vx as referencesMarkdownExtension}from"../../../../chunks/app-BYryXSHN.js";

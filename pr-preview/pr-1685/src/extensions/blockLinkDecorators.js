@@ -1,0 +1,1 @@
+export{FM as blockLinkDecoratorsFacet}from"../../chunks/app-BYryXSHN.js";

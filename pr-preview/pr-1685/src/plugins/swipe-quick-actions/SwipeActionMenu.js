@@ -1,0 +1,1 @@
+export{SI as SwipeActionMenu}from"../../../chunks/app-BYryXSHN.js";

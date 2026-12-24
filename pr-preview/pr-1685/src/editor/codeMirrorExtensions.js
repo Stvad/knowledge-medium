@@ -1,0 +1,1 @@
+export{D2 as codeMirrorExtensionsFacet}from"../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{FC as runSingleOwner}from"../../../chunks/app-BYryXSHN.js";

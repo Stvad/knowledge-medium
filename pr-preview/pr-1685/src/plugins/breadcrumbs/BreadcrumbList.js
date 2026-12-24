@@ -1,0 +1,1 @@
+export{VD as BreadcrumbList}from"../../../chunks/app-BYryXSHN.js";

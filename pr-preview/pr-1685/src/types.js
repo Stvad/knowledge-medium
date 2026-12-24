@@ -1,0 +1,1 @@
+export{dgt as isChildBackedPropertiesWorkspace}from"../chunks/app-BYryXSHN.js";

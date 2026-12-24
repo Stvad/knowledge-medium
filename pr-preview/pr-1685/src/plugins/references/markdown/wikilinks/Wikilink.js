@@ -1,0 +1,1 @@
+export{xx as Wikilink}from"../../../../../chunks/app-BYryXSHN.js";

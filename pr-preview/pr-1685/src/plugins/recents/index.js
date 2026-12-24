@@ -1,0 +1,1 @@
+export{_A as OPEN_RECENTS_ACTION_ID,iA as openRecentsAction,aA as recentsHeaderItem,oA as recentsPlugin}from"../../../chunks/app-BYryXSHN.js";

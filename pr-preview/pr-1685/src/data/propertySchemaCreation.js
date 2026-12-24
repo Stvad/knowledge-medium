@@ -1,0 +1,1 @@
+export{DZ as adoptOrCreatePropertySchema}from"../../chunks/app-BYryXSHN.js";

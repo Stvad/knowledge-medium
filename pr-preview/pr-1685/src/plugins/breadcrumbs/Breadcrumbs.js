@@ -1,0 +1,1 @@
+export{BD as Breadcrumbs}from"../../../chunks/app-BYryXSHN.js";

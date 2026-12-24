@@ -1,0 +1,1 @@
+export{FS as richPasteDecisionContribution}from"../../../chunks/app-BYryXSHN.js";

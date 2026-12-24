@@ -1,0 +1,1 @@
+export{sbt as definePostCommitProcessor}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{ID as usePromotableBreadcrumb}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{BL as ExtensionPromptSurface,VL as extensionPromptsExtension}from"../../../chunks/app-BYryXSHN.js";

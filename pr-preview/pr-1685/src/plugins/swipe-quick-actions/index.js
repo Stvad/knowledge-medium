@@ -1,0 +1,1 @@
+export{CI as SWIPE_QUICK_ACTIONS_GESTURE_ID,UI as SWIPE_RIGHT_BLOCK_ACTION_ID,SI as SwipeActionMenu,GI as quickActionItemsFacet,_I as swipeQuickActionsPlugin}from"../../../chunks/app-BYryXSHN.js";

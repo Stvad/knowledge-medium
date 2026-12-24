@@ -1,0 +1,1 @@
+export{YO as BINARY_ENVELOPE_MAGIC,XO as BINARY_ENVELOPE_MIN_BYTES,ZO as BINARY_ENVELOPE_OVERHEAD_BYTES,QO as BINARY_MAGIC_BYTES,$O as decodeBinaryEnvelope,ek as encodeBinaryEnvelope,tk as hasBinaryEnvelopeMagic}from"../../../chunks/app-BYryXSHN.js";

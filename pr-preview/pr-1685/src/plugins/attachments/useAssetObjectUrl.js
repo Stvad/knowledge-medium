@@ -1,0 +1,1 @@
+export{BC as useAssetObjectUrl}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{bx as wikilinkMarkdownExtension}from"../../../../../chunks/app-BYryXSHN.js";

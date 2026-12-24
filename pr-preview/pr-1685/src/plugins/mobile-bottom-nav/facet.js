@@ -1,0 +1,1 @@
+export{jD as mobileBottomNavItemsFacet}from"../../../chunks/app-BYryXSHN.js";

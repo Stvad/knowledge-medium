@@ -1,0 +1,1 @@
+export{qx as BLOCK_HOLD_GESTURE,Jx as BLOCK_HOLD_RECOGNIZER_ID,Yx as blockHoldRecognizer}from"../../../chunks/app-BYryXSHN.js";

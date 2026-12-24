@@ -1,0 +1,1 @@
+export{r0 as htmlDocumentTypeSeed}from"../../../chunks/app-BYryXSHN.js";

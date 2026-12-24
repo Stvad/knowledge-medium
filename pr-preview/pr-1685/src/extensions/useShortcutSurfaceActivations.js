@@ -1,0 +1,1 @@
+export{QU as useShortcutSurfaceActivations}from"../../chunks/app-BYryXSHN.js";

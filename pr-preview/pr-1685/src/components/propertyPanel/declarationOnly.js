@@ -1,0 +1,1 @@
+export{SZ as declarationOnlyDefinitionForName,CZ as declarationOnlyStatusText}from"../../../chunks/app-BYryXSHN.js";

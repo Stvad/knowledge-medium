@@ -1,0 +1,1 @@
+export{vX as withMoveTransition}from"../../chunks/app-BYryXSHN.js";

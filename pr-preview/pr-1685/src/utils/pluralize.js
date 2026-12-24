@@ -1,0 +1,1 @@
+export{Qit as agree,$it as pluralize}from"../../chunks/app-BYryXSHN.js";

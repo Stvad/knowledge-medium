@@ -1,0 +1,1 @@
+export{PS as richPastePlugin}from"../../../chunks/app-BYryXSHN.js";

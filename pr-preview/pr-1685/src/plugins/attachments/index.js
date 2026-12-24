@@ -1,0 +1,1 @@
+export{RS as attachmentsPlugin}from"../../../chunks/app-BYryXSHN.js";

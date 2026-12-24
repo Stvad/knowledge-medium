@@ -1,0 +1,1 @@
+export{$et as applySyncInvalidation}from"../../../../chunks/app-BYryXSHN.js";

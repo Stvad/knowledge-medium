@@ -1,0 +1,1 @@
+export{T6 as contributorsDataExtension}from"../../../chunks/app-BYryXSHN.js";

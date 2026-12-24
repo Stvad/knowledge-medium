@@ -1,0 +1,1 @@
+export{UD as blockEditingContentRenderer}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{gb as inlineBacklinkCountsExtension}from"../../../../chunks/app-BYryXSHN.js";

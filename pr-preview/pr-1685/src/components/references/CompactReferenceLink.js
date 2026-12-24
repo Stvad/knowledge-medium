@@ -1,0 +1,1 @@
+export{jM as CompactReferenceLink}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{EL as BlockPasteShellDecorator,DL as blockPasteShellDecorator}from"../../chunks/app-BYryXSHN.js";

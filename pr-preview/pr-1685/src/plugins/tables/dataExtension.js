@@ -1,0 +1,1 @@
+export{S$ as tablesDataExtension}from"../../../chunks/app-BYryXSHN.js";

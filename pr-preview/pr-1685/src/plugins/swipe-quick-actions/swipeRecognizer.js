@@ -1,0 +1,1 @@
+export{CI as SWIPE_QUICK_ACTIONS_GESTURE_ID,wI as SWIPE_TRIGGER_PX,TI as swipeRecognizer}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{DK as EmptyOutlinePrompt}from"../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{wrt as kernelDataExtension}from"../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{pet as FacetBridge}from"../../chunks/app-BYryXSHN.js";

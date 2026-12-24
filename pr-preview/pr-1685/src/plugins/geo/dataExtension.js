@@ -1,0 +1,1 @@
+export{j0 as geoDataExtension}from"../../../chunks/app-BYryXSHN.js";

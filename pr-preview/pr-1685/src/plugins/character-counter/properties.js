@@ -1,0 +1,1 @@
+export{e8 as RAW_CHARACTER_COUNT_PROFILE_ID,t8 as WORDS_COUNT_PROFILE_ID,n8 as charExcludeProp,r8 as charLimitProp,i8 as charProfileProp,a8 as charScopeProp}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{V2 as dailyNotesDataExtension}from"../../../chunks/app-BYryXSHN.js";

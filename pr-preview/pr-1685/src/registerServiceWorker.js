@@ -1,0 +1,1 @@
+export{SR as checkForAppUpdate,CR as registerServiceWorker}from"../chunks/app-BYryXSHN.js";

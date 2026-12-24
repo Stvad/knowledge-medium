@@ -1,0 +1,1 @@
+export{K6 as characterCounterDataExtension}from"../../../chunks/app-BYryXSHN.js";

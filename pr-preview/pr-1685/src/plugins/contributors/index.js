@@ -1,0 +1,1 @@
+export{Bh as contributorsPlugin}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{SG as BLOCK_TITLE_TEXT_CLASS,CG as useBlockTitleTextClass}from"../../../chunks/app-BYryXSHN.js";

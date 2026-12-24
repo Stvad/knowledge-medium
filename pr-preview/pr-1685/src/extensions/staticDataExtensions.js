@@ -1,0 +1,1 @@
+export{s$ as staticDataExtensions}from"../../chunks/app-BYryXSHN.js";

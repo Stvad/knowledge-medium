@@ -1,0 +1,1 @@
+export{NK as BlockProperties}from"../../chunks/app-BYryXSHN.js";

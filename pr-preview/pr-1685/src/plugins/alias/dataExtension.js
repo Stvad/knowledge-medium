@@ -1,0 +1,1 @@
+export{F5 as aliasDataExtension}from"../../../chunks/app-BYryXSHN.js";

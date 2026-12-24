@@ -1,0 +1,1 @@
+export{zD as getBreadcrumbContentPreview}from"../../../chunks/app-BYryXSHN.js";

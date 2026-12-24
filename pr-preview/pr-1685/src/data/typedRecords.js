@@ -1,0 +1,1 @@
+export{k3 as adoptTypedBlock,A3 as createTypedChild,mgt as derivedBlockId,j3 as getOrCreateTypedChild}from"../../chunks/app-BYryXSHN.js";

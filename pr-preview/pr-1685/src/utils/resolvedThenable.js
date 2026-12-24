@@ -1,0 +1,1 @@
+export{p5 as resolvedThenable,m5 as stampFulfilled}from"../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{XY as isIOS,ZY as isMacPlatform}from"../../chunks/app-BYryXSHN.js";

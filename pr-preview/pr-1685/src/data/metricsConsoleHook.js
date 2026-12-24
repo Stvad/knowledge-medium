@@ -1,0 +1,1 @@
+export{nV as ensureMetricsConsoleHook}from"../../chunks/app-BYryXSHN.js";

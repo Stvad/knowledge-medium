@@ -1,0 +1,1 @@
+export{wR as appUpdate,TR as useAppUpdateAvailable}from"../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{V1 as preferredSpanReplacement}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{_Z as propertyShapeLabel}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{JF as useCommandPaletteActions}from"../../../chunks/app-BYryXSHN.js";

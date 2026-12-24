@@ -1,0 +1,1 @@
+export{YW as ExtensionRenderBoundary}from"../../chunks/app-BYryXSHN.js";

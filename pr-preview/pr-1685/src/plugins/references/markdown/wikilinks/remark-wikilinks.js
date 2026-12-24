@@ -1,0 +1,1 @@
+export{Sx as remarkWikilinks}from"../../../../../chunks/app-BYryXSHN.js";

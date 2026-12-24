@@ -1,0 +1,1 @@
+export{$L as confirmExtensionApproval}from"../../chunks/app-BYryXSHN.js";

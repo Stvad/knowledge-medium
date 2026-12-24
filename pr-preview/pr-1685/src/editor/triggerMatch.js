@@ -1,0 +1,1 @@
+export{d2 as matchCharTrigger}from"../../chunks/app-BYryXSHN.js";

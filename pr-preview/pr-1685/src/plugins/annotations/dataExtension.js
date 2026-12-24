@@ -1,0 +1,1 @@
+export{g4 as annotationsDataExtension}from"../../../chunks/app-BYryXSHN.js";

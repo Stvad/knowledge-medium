@@ -1,0 +1,1 @@
+export{Uw as videoPlayerPlugin}from"../../../chunks/app-BYryXSHN.js";

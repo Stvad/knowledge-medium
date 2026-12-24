@@ -1,0 +1,1 @@
+export{vj as Label}from"../../../chunks/app-BYryXSHN.js";

@@ -1,0 +1,1 @@
+export{tht as getOrCreatePropertiesPage,nht as propertiesPageBlockId,rht as propertiesPageSpec}from"../../chunks/app-BYryXSHN.js";

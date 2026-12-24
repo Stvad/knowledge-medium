@@ -1,0 +1,1 @@
+export{GU as BlockEditor}from"../../chunks/app-BYryXSHN.js";

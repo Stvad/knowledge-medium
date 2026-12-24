@@ -1,0 +1,1 @@
+export{L_ as authorIdOf}from"../../../chunks/app-BYryXSHN.js";

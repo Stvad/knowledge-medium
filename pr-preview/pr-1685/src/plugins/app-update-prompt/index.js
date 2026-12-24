@@ -1,0 +1,1 @@
+export{pR as appUpdatePromptExtension}from"../../../chunks/app-BYryXSHN.js";

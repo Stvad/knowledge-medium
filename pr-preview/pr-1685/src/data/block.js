@@ -1,0 +1,1 @@
+export{xrt as Block,Srt as requireLoadedBlock}from"../../chunks/app-BYryXSHN.js";

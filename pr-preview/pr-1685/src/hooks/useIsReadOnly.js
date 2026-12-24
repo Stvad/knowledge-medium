@@ -1,0 +1,1 @@
+export{ET as useIsReadOnly}from"../../chunks/app-BYryXSHN.js";

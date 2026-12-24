@@ -1,0 +1,1 @@
+export{ZT as COLEMAK_KEYBINDINGS_PLUGIN_ID,QT as colemakKeybindingsPlugin,$T as colemakMovementKeybindingOverrides}from"../../../chunks/app-BYryXSHN.js";

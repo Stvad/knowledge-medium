@@ -1,0 +1,1 @@
+export{iq as typePropertyGroups}from"../../chunks/app-BYryXSHN.js";

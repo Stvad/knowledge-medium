@@ -1,0 +1,1 @@
+export{wx as EmbedComponent,Tx as referenceTargetOf}from"../../../../chunks/app-BYryXSHN.js";
