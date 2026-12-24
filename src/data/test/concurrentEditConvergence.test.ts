@@ -499,30 +499,57 @@ describe('two devices creating one deterministic id', () => {
   const referencedIds = (json: unknown): string[] =>
     (JSON.parse(json as string) as Array<{ id: string }>).map(ref => ref.id).sort()
 
-  it('a late create leaves the references of the row that already exists', async () => {
-    const { a, b, server } = await setup([referencesDataExtension])
-    await mint(a)
-    await a.repo.tx(async tx => {
-      await tx.update(SHARED, { content: `((${FIRST})) ((${ADDED}))` })
-    }, { scope: ChangeScope.BlockDefault })
-    await a.repo.awaitProcessors()
-    await upload(a, server)
+  /** `first` creates the block and adds a link; `late` creates it too, before
+   *  receiving that row. */
+  const collide = async (first: Device, late: Device, server: FakeSyncServer) => {
+    await mint(first)
+    await edit(first, `((${FIRST})) ((${ADDED}))`)
+    await upload(first, server)
     expect(referencedIds(serverRow(server, SHARED)?.references_json)).toEqual([FIRST, ADDED])
 
-    // B has not received A's row yet.
-    await mint(b)
-    const minted = await b.db.get<{ references_json: string }>(
-      'SELECT references_json FROM blocks WHERE id = ?', [SHARED])
-    expect(referencedIds(minted.references_json), 'B derived from its own copy').toEqual([FIRST])
-    await quiesce([a, b], server)
+    await mint(late)
+    expect(late.cache.getSnapshot(SHARED)?.references.map(ref => ref.id), 'derived from its own copy')
+      .toEqual([FIRST])
+  }
 
-    for (const row of [
-      serverRow(server, SHARED),
-      ...await Promise.all([a, b].map(device =>
-        device.db.get<Record<string, unknown>>('SELECT content, references_json FROM blocks WHERE id = ?', [SHARED]))),
-    ]) {
-      expect(row?.content).toBe(`((${FIRST})) ((${ADDED}))`)
-      expect(referencedIds(row?.references_json)).toEqual([FIRST, ADDED])
+  const edit = async (device: Device, content: string) => {
+    await device.repo.tx(async tx => {
+      await tx.update(SHARED, { content })
+    }, { scope: ChangeScope.BlockDefault })
+    await device.repo.awaitProcessors()
+  }
+
+  const expectEverywhere = async (
+    devices: readonly Device[], server: FakeSyncServer, content: string, ids: string[],
+  ) => {
+    const rows = [serverRow(server, SHARED), ...await Promise.all(devices.map(device =>
+      device.db.get<Record<string, unknown>>(
+        'SELECT content, references_json FROM blocks WHERE id = ?', [SHARED])))]
+    for (const row of rows) {
+      expect(row?.content).toBe(content)
+      expect(referencedIds(row?.references_json)).toEqual(ids)
     }
+    for (const device of devices) expect(device.cache.getSnapshot(SHARED)?.content).toBe(content)
+  }
+
+  // Device A's clock leads B's, so the pair covers a late create stamped both
+  // below and above the row it collides with.
+  it.each([['behind', 'a', 'b'], ['ahead', 'b', 'a']] as const)(
+    'a late create with its clock %s leaves the existing row as it is, and shows it',
+    async (_clock, first, late) => {
+      const { server, ...devices } = await setup([referencesDataExtension])
+      const both = [devices.a, devices.b]
+      await collide(devices[first], devices[late], server)
+      await quiesce(both, server)
+      await expectEverywhere(both, server, `((${FIRST})) ((${ADDED}))`, [FIRST, ADDED])
+    })
+
+  it('an edit made on the late copy lands with the references of its content', async () => {
+    const { a, b, server } = await setup([referencesDataExtension])
+    await collide(a, b, server)
+    // Same links, so the parse writes no references of its own.
+    await edit(b, `((${FIRST})) note`)
+    await quiesce([a, b], server)
+    await expectEverywhere([a, b], server, `((${FIRST})) note`, [FIRST])
   })
 })

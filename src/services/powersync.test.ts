@@ -166,51 +166,40 @@ describe('PowerSync upload compaction', () => {
     ])
   })
 
-  it('folds a references-only patch from a later tx into the create it derives from', () => {
-    const operations = __compactBlockCrudEntriesForTest([
-      put(1, 'block-a', {workspace_id: 'ws', content: '[[X]]', references_json: '[]', updated_at: 1}, 1),
-      patch(2, 'block-a', {
-        workspace_id: 'ws', references_json: '[{"id":"x","alias":"X"}]', updated_at: 2, base_updated_at: 1,
-      }, 2),
-    ])
+  describe('references written after the create, in a later transaction', () => {
+    const REFS = '[{"id":"x","alias":"X"}]'
+    const payloads = (...later: Record<string, unknown>[]) =>
+      __compactBlockCrudEntriesForTest([
+        put(1, 'block-a', {content: '[[X]]', references_json: '[]', updated_at: 1}, 1),
+        ...later.map((data, i) => patch(i + 2, 'block-a', data, i + 2)),
+      ]).map(op => [op.kind, 'payload' in op ? op.payload : null])
 
-    expect(operations).toEqual([{
-      kind: 'create',
-      id: 'block-a',
-      order: 0,
-      payload: {
-        id: 'block-a', workspace_id: 'ws', content: '[[X]]',
-        references_json: '[{"id":"x","alias":"X"}]', updated_at: 2,
-      },
-    }])
-  })
+    it('go into the create, and the patch keeps its stamps', () => {
+      expect(payloads({references_json: REFS, updated_at: 2, base_updated_at: 1})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: REFS, updated_at: 1}],
+        ['patch', {updated_at: 2, base_updated_at: 1}],
+      ])
+    })
 
-  it('ships references with the edit they derive from when one follows the create', () => {
-    const operations = __compactBlockCrudEntriesForTest([
-      put(1, 'block-a', {workspace_id: 'ws', content: 'A', references_json: '[]', updated_at: 1}, 1),
-      patch(2, 'block-a', {content: '[[X]]', user_updated_at: 2, updated_at: 2, base_updated_at: 1}, 2),
-      patch(3, 'block-a', {references_json: '[{"id":"x","alias":"X"}]', updated_at: 3, base_updated_at: 2}, 3),
-    ])
+    it('go into the create when the patch also moves the block', () => {
+      expect(payloads(
+        {order_key: 'a1', updated_at: 2, base_updated_at: 1},
+        {references_json: REFS, updated_at: 3, base_updated_at: 2},
+      )).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: REFS, updated_at: 1}],
+        ['patch', {order_key: 'a1', updated_at: 3, base_updated_at: 1}],
+      ])
+    })
 
-    expect(operations.map(op => [op.kind, 'payload' in op ? op.payload : null])).toEqual([
-      ['create', {id: 'block-a', workspace_id: 'ws', content: 'A', references_json: '[]', updated_at: 1}],
-      ['patch', {
-        content: '[[X]]', references_json: '[{"id":"x","alias":"X"}]',
-        user_updated_at: 2, updated_at: 3, base_updated_at: 1,
-      }],
-    ])
-  })
-
-  it.each([
-    ['references written with an edited column', {references_json: '[]', properties_json: '{"a":1}', updated_at: 2}],
-    ['a patch without references', {updated_at: 2}],
-  ])('keeps %s apart from an earlier tx\'s create', (_name, data) => {
-    const operations = __compactBlockCrudEntriesForTest([
-      put(1, 'block-a', {workspace_id: 'ws', content: 'A', updated_at: 1}, 1),
-      patch(2, 'block-a', data, 2),
-    ])
-
-    expect(operations.map(op => op.kind)).toEqual(['create', 'patch'])
+    it.each([
+      ['content', {content: 'edited [[X]]'}],
+      ['properties', {properties_json: '{"a":1}'}],
+    ])('ship with an edit to %s', (_name, edit) => {
+      expect(payloads({references_json: REFS, updated_at: 2}, {...edit, updated_at: 3})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: '[]', updated_at: 1}],
+        ['patch', {...edit, references_json: REFS, updated_at: 3}],
+      ])
+    })
   })
 
   it('emits a pure PUT as a single create op (insert-or-skip semantics on the server)', () => {
