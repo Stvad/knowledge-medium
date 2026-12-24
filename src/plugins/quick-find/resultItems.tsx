@@ -35,7 +35,7 @@ export interface ResultRowContext {
  *  later batched query, and a line that appears when they do would shove
  *  every row below it. But reserving is only worth its 16px where
  *  something can actually arrive — and for a root block nothing can:
- *  `manyAncestors` walks parents, so a block with no parent resolves to
+ *  `core.ancestors` walks parents, so a block with no parent resolves to
  *  an empty chain by construction, not by chance. Those rows were
  *  holding a blank line forever, which reads as a failed load rather
  *  than as "this block has no path".

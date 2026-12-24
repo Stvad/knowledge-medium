@@ -872,53 +872,6 @@ export const ancestorsQuery = defineQuery<{id: string}, AncestorsResult>({
   },
 })
 
-interface ManyAncestorsEntry {
-  startId: string
-  ancestors: BlockData[]
-}
-
-const manyAncestorsResultSchema: Schema<ManyAncestorsEntry[]> = {
-  parse: (input) => input as ManyAncestorsEntry[],
-}
-
-/** Batched ancestor walk. Returns one entry per input id, in input
- *  order, with the leaf-to-root chain (depth-ascending) — same
- *  ordering as the single-id `core.ancestors` query.
- *
- *  For a caller that wants ONE settled answer for a fixed id set, and
- *  is not a reactive surface: this handle is keyed by the whole id
- *  list, so any change to the set mints a cold one. A surface whose id
- *  set moves wants `core.ancestors` per id instead — the walks coalesce
- *  into the same single statement, and the ids that stay resolve from
- *  their own handles.
- *
- *  Empty entries are returned for ids whose row doesn't exist or is
- *  soft-deleted, so consumers can map 1:1 over the input list without
- *  nullable lookups. */
-export const manyAncestorsQuery = defineQuery<
-  {ids: readonly string[]},
-  ManyAncestorsEntry[]
->({
-  name: 'core.manyAncestors',
-  argsSchema: z.object({ids: z.array(z.string()).readonly()}),
-  resultSchema: manyAncestorsResultSchema,
-  resolve: async ({ids}, ctx) => {
-    if (ids.length === 0) return []
-    for (const id of ids) ctx.depend({kind: 'row', id})
-
-    // Started in one tick so the batcher answers them with one
-    // statement. Each chain is hydrated in its own call, which is what
-    // keeps hydrate-order depth-ascending per chain rather than
-    // interleaving them.
-    const walks = await Promise.all(ids.map(id => ancestorWalk(ctx.db, id)))
-    for (const walk of walks) dependOnUnreachableParent(ctx, walk)
-    return ids.map((startId, index) => ({
-      startId,
-      ancestors: ctx.hydrateBlocks(asBlockRows(walks[index].chain)),
-    }))
-  },
-})
-
 /** The registry half of the visible-children predicate
  *  ({@link RecognitionParams}): the `property-schema` blocks the REGISTRY
  *  cannot parse, which `block_types` still tags, and the seed-definition ids it
@@ -1693,8 +1646,7 @@ export const recentBlocksQuery = defineQuery<
 
 export interface RecentActivityEntry {
   block: BlockData
-  /** Leaf-to-root chain, block itself excluded — the shape
-   *  `core.manyAncestors` returns. */
+  /** Leaf-to-root chain, block itself excluded, as in `core.ancestors`. */
   ancestors: BlockData[]
 }
 
@@ -1787,12 +1739,11 @@ export const recentUserBlocksQuery = defineQuery<
  *  what an activity feed needs to fold an edited tree back into one entry
  *  and to name the page an edit happened on.
  *
- *  One query rather than `recentBlocks` + `manyAncestors` because the
- *  chains must correspond to the rows. Two handles resolve independently
- *  and the ancestor handle is re-keyed by the id set, so every change to
- *  the rows re-opens a window where the chains are missing — during which
- *  a consumer either paints every row as rootless (wrong groups, then a
- *  reflow) or blanks the feed. Resolving both here makes that window
+ *  One query rather than `recentBlocks` + an `ancestors` per row because
+ *  the chains must correspond to the rows. The handles resolve
+ *  independently, so every row that enters re-opens a window where its
+ *  chain is missing — during which a consumer either paints it as
+ *  rootless (a wrong group, then a reflow) or blanks the feed. Resolving both here makes that window
  *  structurally impossible, and it costs one round trip less.
  *
  *  What "user-authored" excludes is `SELECT_RECENT_USER_BLOCKS_SQL`'s
@@ -1818,13 +1769,13 @@ export const recentActivityQuery = defineQuery<
     const walks = await Promise.all(
       blocks.map(block => ancestorWalk(ctx.db, block.id)),
     )
-    // No `dependOnUnreachableParent` here, unlike the two other ancestor
-    // queries: a parent becoming reachable is a liveness or workspace
-    // change, which fires `kernel.content` for the workspace — the
-    // channel this query already rides. Declared, it pinned nothing.
+    // No `dependOnUnreachableParent` here, unlike `core.ancestors`: a
+    // parent becoming reachable is a liveness or workspace change, which
+    // fires `kernel.content` for the workspace — the channel this query
+    // already rides.
     return blocks.map((block, index) => {
       // One call per chain so hydrate order stays depth-ascending within
-      // it, as `core.manyAncestors` does.
+      // it.
       const ancestors = ctx.hydrateBlocks(
         asBlockRows(walks[index].chain), {declareRowDeps: false},
       )
@@ -2211,7 +2162,6 @@ export const findExtensionBlocksQuery = defineQuery<{workspaceId: string}, Block
 export const KERNEL_QUERIES: ReadonlyArray<AnyQuery> = [
   subtreeQuery,
   ancestorsQuery,
-  manyAncestorsQuery,
   childrenQuery,
   propertyRowsQuery,
   childIdsQuery,
@@ -2244,7 +2194,6 @@ declare module '@/data/api' {
   interface QueryRegistry {
     'core.subtree': typeof subtreeQuery
     'core.ancestors': typeof ancestorsQuery
-    'core.manyAncestors': typeof manyAncestorsQuery
     'core.children': typeof childrenQuery
     'core.propertyRows': typeof propertyRowsQuery
     'core.childIds': typeof childIdsQuery

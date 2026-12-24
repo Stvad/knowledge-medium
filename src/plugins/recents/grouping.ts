@@ -14,8 +14,8 @@
  *   2. what is left folds into the PAGE it lives under, per session — so
  *      scattered edits on one page read as one visit to that page.
  *
- *  Pure: `rows` and the ancestor chains come from `core.recentBlocks` +
- *  `core.manyAncestors`, and nothing here reads the repo.
+ *  Pure: `rows` and the ancestor chains come from `core.recentActivity`,
+ *  and nothing here reads the repo.
  */
 
 import type { BlockData } from '@/data/api'
@@ -60,9 +60,9 @@ interface Tree {
 }
 
 /** Fold recent edits into activity entries. `rows` must be newest-first
- *  (as `core.recentBlocks` returns them); `ancestorsById` maps each row's
+ *  (as `core.recentActivity` returns them); `ancestorsById` maps each row's
  *  id to its leaf-to-root chain with the row itself excluded (as
- *  `core.manyAncestors` returns them). Rows with no chain entry are
+ *  `core.recentActivity` returns them). Rows with no chain entry are
  *  treated as having no ancestors — they simply stand alone. */
 export const groupRecentActivity = (
   rows: readonly BlockData[],
@@ -78,7 +78,7 @@ export const groupRecentActivity = (
   }
 
   /** The row's chain, truncated at the first ancestor from another
-   *  workspace. `core.manyAncestors` walks `parent_id` with no workspace
+   *  workspace. The ancestor walk follows `parent_id` with no workspace
    *  predicate, and a cross-workspace parent edge IS reachable — the
    *  workspace-invariant trigger is skipped for sync-applied writes — so
    *  an unfiltered chain can hand a foreign page to the folds below and
