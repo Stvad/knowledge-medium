@@ -28,7 +28,7 @@ export function boundPresses(
 export function hintLetters(presses: readonly BoundPress[]): string {
   const bindings = presses.map(({press: [, , key], canShareLetter}) => ({
     canShareLetter,
-    key: typeof key === 'string' ? key.toLowerCase() : new RegExp(key.source, 'i'),
+    key: typeof key === 'string' ? key.toLowerCase() : key,
   }))
   const unused: string[] = []
   const modifiedOnly: string[] = []
