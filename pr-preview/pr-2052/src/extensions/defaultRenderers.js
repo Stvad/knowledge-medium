@@ -1,1 +1,0 @@
-export{kB as defaultRegistry,AB as defaultRendererContributions,jB as defaultRenderersExtension}from"../../chunks/app-Uqe7iz_1.js";

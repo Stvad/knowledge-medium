@@ -1,1 +1,0 @@
-export{xE as COLEMAK_KEYBINDINGS_PLUGIN_ID,SE as colemakKeybindingsPlugin,CE as colemakMovementKeybindingOverrides}from"../../../chunks/app-Uqe7iz_1.js";

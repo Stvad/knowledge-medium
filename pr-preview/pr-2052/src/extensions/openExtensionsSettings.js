@@ -1,1 +1,0 @@
-export{WB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,GB as openExtensionsSettings}from"../../chunks/app-Uqe7iz_1.js";

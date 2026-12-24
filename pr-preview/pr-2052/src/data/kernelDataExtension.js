@@ -1,1 +1,0 @@
-export{yit as kernelDataExtension}from"../../chunks/app-Uqe7iz_1.js";

@@ -1,1 +1,0 @@
-export{s_ as extensionApiCatalog,c_ as extensionApiRuntimeExports}from"../../chunks/app-Uqe7iz_1.js";

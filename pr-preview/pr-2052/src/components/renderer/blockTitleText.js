@@ -1,1 +1,0 @@
-export{IG as BLOCK_TITLE_TEXT_CLASS,LG as useBlockTitleTextClass}from"../../../chunks/app-Uqe7iz_1.js";

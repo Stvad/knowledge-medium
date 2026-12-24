@@ -1,1 +1,0 @@
-export{Sz as extensionDisplayName,Cz as extensionName,wz as shownExtensionSource,Tz as userExtensionShellToggle,Ez as userExtensionToggle}from"../../chunks/app-Uqe7iz_1.js";

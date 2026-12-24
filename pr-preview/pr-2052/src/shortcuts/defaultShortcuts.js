@@ -1,1 +1,0 @@
-export{tV as CLOSE_CURRENT_PANEL_ACTION_ID,nV as CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID,rV as EDIT_MODE_CM_ACTION_PREFIX,iV as OPEN_PREFERENCES_ACTION_ID,aV as RELOAD_IN_SAFE_MODE_ACTION_ID,oV as TOGGLE_MAXIMIZE_PANEL_ACTION_ID,sV as defaultActionContextsExtension,cV as defaultActionsExtension,lV as getDefaultActionGroups,uV as getDefaultActions}from"../../chunks/app-Uqe7iz_1.js";
