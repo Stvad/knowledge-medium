@@ -30,6 +30,7 @@ import { ConfirmBulkDeleteDialog } from '@/components/ConfirmBulkDeleteDialog.js
 import { withEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { resolveDeletionRefusal } from '@/extensions/core.js'
 import { openDialog } from '@/utils/dialogs.js'
+import { pluralize } from '@/utils/pluralize.js'
 import { showInfo } from '@/utils/toast.js'
 import { withMoveTransition } from '@/utils/viewTransition.js'
 
@@ -88,11 +89,9 @@ export async function deleteAtOccurrenceThroughUi(
  *  can narrow it and retry — a partial delete is not something they can undo by
  *  re-selecting.
  *
- *  All-or-nothing describes the GUARDS, not the writes. The deletes are N
- *  independent transactions, so a tx-layer refusal on block K (a read-only
- *  workspace, a seeded definition somewhere in its subtree) still leaves
- *  1..K-1 tombstoned. Making that atomic is the same open item as
- *  `applyToAllBlocksInSelection`'s "one tx so undo collapses the batch" todo.
+ *  The write is one transaction: one undo brings the whole set back, however
+ *  large, and a tx-layer refusal on any block (a read-only workspace, a seeded
+ *  definition somewhere in its subtree) deletes none of them.
  *
  *  The multi-select `Delete` passes its whole selection here directly. */
 export const deleteBlocksThroughUi = async (
@@ -106,13 +105,11 @@ export const deleteBlocksThroughUi = async (
   // and the write repeats itself.
   const targets = [...new Map(blocks.map(block => [block.id, block])).values()]
   if (!await confirmTargets(targets, beforeWrite)) return false
-  const write = async (): Promise<void> => {
-    // Leaf-first so each removal can't disturb the next. Owned here, with the
-    // ancestor-first order `countBlocksRemovedBy` wants, so callers pass one
-    // list in outline order and neither ordering can be got wrong at a site.
-    // eslint-disable-next-line no-restricted-syntax -- this IS the guarded choke point
-    for (const block of targets.toReversed()) await block.delete()
-  }
+  const [first] = targets
+  if (!first) return true
+  const write = (): Promise<void> => first.repo.tx(async tx => {
+    for (const {id} of targets) await tx.run(deleteBlock, {id})
+  }, {scope: ChangeScope.BlockDefault, description: `delete ${pluralize(targets.length, 'block')}`})
   await (animate ? withMoveTransition(write) : write())
   return true
 }
