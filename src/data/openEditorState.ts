@@ -1,12 +1,13 @@
 /** What a block editor holds that the database does not have yet, kept per tab
  *  so an editor that is remounted (its row moved to another parent) carries on
- *  where the outgoing one stopped.
+ *  where the outgoing one stopped, and the request that brings DOM focus back.
  *
  *  Both the text and the caret are stored on a debounce, so the stored values
- *  lag the keys. None of this is written anywhere. */
+ *  lag the keys. */
 
 import type { Block } from './block'
 import type { EditorSelectionState } from './properties'
+import { CallbackSet } from '@/utils/callbackSet'
 
 const unsavedText = new WeakMap<Block, string>()
 
@@ -46,3 +47,20 @@ export const recordLiveEditorCaret = (uiStateBlock: Block, caret: EditorSelectio
 export const dropLiveEditorCaret = (uiStateBlock: Block): void => {
   liveCarets.delete(uiStateBlock)
 }
+
+const focusRequests = new WeakMap<Block, number>()
+const focusRequestListeners = new CallbackSet('editor-focus-request')
+
+/** Give DOM focus to the editor of the block being edited on `uiStateBlock`'s
+ *  surface. An editor that mounts takes focus by itself; this is for one that
+ *  is already mounted and may have lost it. */
+export const requestEditorFocus = (uiStateBlock: Block): void => {
+  focusRequests.set(uiStateBlock, editorFocusRequests(uiStateBlock) + 1)
+  focusRequestListeners.notify()
+}
+
+/** How many requests `uiStateBlock` has had: a snapshot that changes with each. */
+export const editorFocusRequests = (uiStateBlock: Block): number => focusRequests.get(uiStateBlock) ?? 0
+
+export const subscribeEditorFocusRequests = (listener: () => void): (() => void) =>
+  focusRequestListeners.add(listener)

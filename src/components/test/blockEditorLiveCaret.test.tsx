@@ -216,4 +216,18 @@ describe('an open editor against what is stored of it', () => {
     await vi.waitFor(() => editorIn('panel'))
     expect(caret()).toBe(1)
   })
+
+  it('a focus request reaches only the panel it names when two show the same row', async () => {
+    await mount(PANELS)
+    for (const id of [...PANELS, 'panel']) {
+      await requestFocus(id)
+      expect(PANELS.filter(panel => editorIn(panel).hasFocus)).toEqual([id])
+    }
+  })
+
+  it('a focus request writes nothing', async () => {
+    const tx = vi.spyOn(repo, 'tx')
+    requestEditorFocus(repo.block('panel'))
+    expect(tx).not.toHaveBeenCalled()
+  })
 })

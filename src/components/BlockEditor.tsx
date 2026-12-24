@@ -2,24 +2,25 @@ import CodeMirror, { ReactCodeMirrorRef, ReactCodeMirrorProps } from '@uiw/react
 import { Block } from '../data/block'
 import {
   editorSelection,
-  editorFocusRequestProp,
   exitEditModeForBlock,
   storeEditorSelectionIfFocused,
   type EditorSelectionState,
 } from '@/data/properties.js'
 import {
+  editorFocusRequests,
   holdUnsavedEditorText,
   liveEditorCaret,
   recordLiveEditorCaret,
   releaseUnsavedEditorText,
   saveEditorText,
+  subscribeEditorFocusRequests,
   unsavedEditorText,
 } from '@/data/openEditorState.js'
-import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, type Ref } from 'react'
+import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, useSyncExternalStore, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
 import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords } from '@/utils/codemirror.js'
-import { useContentRevision, usePropertyValue } from '@/hooks/block.js'
+import { useContentRevision } from '@/hooks/block.js'
 import { shouldExitEditModeAfterBlur } from '@/utils/dom.js'
 import { EditorView, tooltips } from '@codemirror/view'
 import { EditorSelection, type Extension } from '@codemirror/state'
@@ -70,7 +71,10 @@ export const BlockEditor = ({
   // batching after a stale-but-published snapshot).
   const lastAdoptedUpdatedAt = useRef(blockEditData?.updatedAt ?? 0)
   const uiStateBlock = useUIStateBlock()
-  const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
+  const focusRequestId = useSyncExternalStore(
+    subscribeEditorFocusRequests,
+    useCallback(() => editorFocusRequests(uiStateBlock), [uiStateBlock]),
+  )
 
   // useRef-wrapped debounce is the per-component-instance idiom; its
   // body runs on debounce-fire (not during render), so the ref writes
