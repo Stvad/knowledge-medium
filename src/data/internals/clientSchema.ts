@@ -1068,10 +1068,12 @@ const uiStateFieldRowSql = (rowRef: string): string =>
  *  row from the index.
  *
  *  Read from the derived `is_field_form` / `reference_target_id` columns as they
- *  stand when the row is written. Accepted: a row that changes neither content
- *  nor deletion keeps its membership when those columns are stamped later (a
- *  sync arrival stamps after it inserts) or when its definition's scope
- *  changes; re-indexing on a stamp would undo the bulk load's deferred build. */
+ *  stand when the row is written. A transaction that changes them on a field row
+ *  re-indexes it (`TxImpl.updateRow`). Accepted: a row that changes neither
+ *  content nor deletion keeps its membership when a sync arrival stamps those
+ *  columns after inserting it, when its parent becomes or stops being such a
+ *  field row, or when its definition's scope changes; re-indexing on every
+ *  stamp would undo the bulk load's deferred build. */
 const uiStatePropertyRowSql = (rowRef: string): string => `(
     ${uiStateFieldRowSql(rowRef)}
     OR EXISTS (SELECT 1 FROM blocks field WHERE field.id = ${rowRef}.parent_id AND ${uiStateFieldRowSql('field')})

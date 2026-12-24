@@ -212,6 +212,7 @@ describe('the columns an update writes', () => {
     ['content', {content: 'other words'}, ['search'], ['content']],
     ['references', {references: [{id: 'c1', alias: 'child 1'}]}, ['references'], ['references_json']],
     ['properties', {properties: {alias: ['Other'], types: ['page']}}, ['alias', 'types'], ['properties_json']],
+    ['the target of a plain block reference', {referenceTargetId: 'c1'}, [], []],
     // Named in the patch but equal to what is stored: only the content is a change.
     ['content beside unchanged fields', {
       content: 'other words', references: [{id: 'c0', alias: 'child 0'}],

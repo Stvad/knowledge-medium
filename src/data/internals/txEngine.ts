@@ -737,8 +737,8 @@ export class TxImpl implements Tx {
   /** Change the stored row from `before`, as the caller read it, to `after`,
    *  and answer the row as it is stored now. The one UPDATE of `blocks` here.
    *
-   *  It names the columns that differ, and no other: the side indexes' triggers
-   *  fire on the columns a statement NAMES, equal values included.
+   *  It names the columns that differ, and otherwise none: the side indexes'
+   *  triggers fire on the columns a statement NAMES, equal values included.
    *
    *  What is recorded is those columns over the row as stored just before the
    *  statement, not `after` whole: when two writes overlap (`Promise.all`),
@@ -750,8 +750,13 @@ export class TxImpl implements Tx {
     const changed = MUTABLE_FIELDS.filter(field => from[MUTABLE_COLUMNS[field]] !== to[MUTABLE_COLUMNS[field]])
     if (changed.length === 0) return before
     const columns = changed.map(field => MUTABLE_COLUMNS[field])
+    // The search trigger fires on `content` and reads from these two columns
+    // whether a field row belongs in the index.
+    const movesInSearch = (before.isFieldForm || after.isFieldForm)
+      && (changed.includes('isFieldForm') || changed.includes('referenceTargetId'))
+    const reindex = movesInSearch && !changed.includes('content') ? ', content = content' : ''
     await this.ctx.txDb.execute(
-      `UPDATE blocks SET ${columns.map(column => `${column} = ?`).join(', ')} WHERE id = ?`,
+      `UPDATE blocks SET ${columns.map(column => `${column} = ?`).join(', ')}${reindex} WHERE id = ?`,
       [...columns.map(column => to[column]), id],
     )
     this.pinWorkspace(before.workspaceId)
