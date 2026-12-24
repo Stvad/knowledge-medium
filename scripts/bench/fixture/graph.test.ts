@@ -21,7 +21,7 @@ const build = async (): Promise<{manifest: GraphManifest; db: Database.Database;
   return {manifest: readManifest(dir), db, hash: createHash('sha256').update(JSON.stringify(rows)).digest('hex')}
 }
 
-const checkShape = (db: Database.Database, {workspaceId, blocks, days, upcoming, page, hubLarge}: GraphManifest): void => {
+const checkShape = (db: Database.Database, {workspaceId, blocks, days, upcoming, page, hubLarge, agent}: GraphManifest): void => {
   const ids = (sql: string, ...params: unknown[]) => db.prepare<unknown[], string>(sql).pluck().all(...params)
   const linkedFrom = (id: string) => new Set(ids('SELECT source_id FROM block_references WHERE target_id = ?', id)).size
 
@@ -57,6 +57,8 @@ const checkShape = (db: Database.Database, {workspaceId, blocks, days, upcoming,
   expect(elsewhere.length).toBeGreaterThan(20)
   expect(elsewhere).not.toContain(page)
   expect(elsewhere).not.toContain(days.at(-1)![1])
+  expect(linkedFrom(agent)).toBeGreaterThan(400)
+  expect(elsewhere).not.toContain(agent)
 }
 
 // About 10 s a build on an idle machine.

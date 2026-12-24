@@ -6,9 +6,10 @@
  *  blocks, a middle tier that falls off as 1/k, and a tail of pages with a few.
  *  About a third of the blocks are property rows, and as many are their values.
  *
- *  Suites find rows here by their text (`Topic-7-0`, `Topic-0-0 note 4`), and
- *  count on these: `Topic-3` and `Topic-7` are written by the user and name
- *  neither `Topic-0` nor the last day; so are the first notes of every page. */
+ *  Suites find rows here by their text (`Topic-0-0 note 4%`), and edit those of
+ *  `Topic-3` and `Topic-7` as rows no open page shows or links to: neither may
+ *  name `Topic-0` or the last day, nor be the agent's, whose rows cost more to
+ *  edit. */
 
 import {ChangeScope, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
@@ -69,22 +70,19 @@ const makeTodo = async (repo: Repo, tx: Tx, id: string, status: 'open' | 'done')
   await tx.setProperty(id, statusProp, status)
 }
 
-/** Makes `id` a card reviewed on `reviewed` and due on `due`. */
+/** Makes `id` a card reviewed three times, last on `reviewed`, and due on `due`. */
 const makeCard = async (repo: Repo, id: string, reviewed: Day, due: Day): Promise<void> => {
-  const reviews = 1 + Date.parse(due[0]) / 86_400_000 % 7
   await applySrsReschedulePlan(repo.block(id), {
     signal: SrsSignal.GOOD, grade: 4, workspaceId: repo.activeWorkspaceId!,
-    previousInterval: 2, newInterval: reviews * 5, newFactor: 2.5,
-    previousReviewCount: reviews - 1, nextReviewCount: reviews, history: [],
+    previousInterval: 6, newInterval: 15, newFactor: 2.5, previousReviewCount: 2, nextReviewCount: 3, history: [],
     reviewedIso: reviewed[0], nextReviewIso: due[0], nextReviewDate: dailyNoteDateValue(due[0]),
   })
 }
 
-/** A thread on `targetId` with these comments, and its id. */
-const discuss = async (repo: Repo, targetId: string, [comment, ...replies]: string[], quote?: string): Promise<string> => {
+/** A thread on `targetId` with these comments. */
+const discuss = async (repo: Repo, targetId: string, [comment, ...replies]: string[], quote?: string): Promise<void> => {
   const {threadId} = await addComment(repo, {targetId, comment, quote})
   for (const content of replies) await repo.mutate.createChild({parentId: threadId, content})
-  return threadId
 }
 
 /** `back` days before the last day of the journal. */
@@ -209,7 +207,7 @@ const writeUnitPages = (repo: Repo) => repo.tx(async tx => {
   return pages
 }, BLOCKS)
 
-/** A quarter of the pages, none of which a suite writes to by name. */
+/** A quarter of the pages. */
 const byAgent = (unit: number): boolean => unit >= 20 && unit < 30
 
 const unitText = (calendar: Calendar, unit: number, n: number): string => {
