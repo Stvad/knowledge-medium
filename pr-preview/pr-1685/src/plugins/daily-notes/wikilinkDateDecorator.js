@@ -1,1 +1,0 @@
-export{vN as dailyDateWikilinkDecorator}from"../../../chunks/app-BzmoMuYr.js";

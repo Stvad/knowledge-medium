@@ -1,1 +1,0 @@
-export{GQ as htmlDocumentDataExtension}from"../../../chunks/app-BzmoMuYr.js";

@@ -1,1 +1,0 @@
-export{FS as wikilinkMarkdownExtension}from"../../../../../chunks/app-BzmoMuYr.js";

@@ -1,1 +1,0 @@
-export{MR as extensionDisplayName,NR as extensionName,PR as userExtensionShellToggle,FR as userExtensionToggle}from"../../chunks/app-BzmoMuYr.js";

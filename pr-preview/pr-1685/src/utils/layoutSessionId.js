@@ -1,1 +1,0 @@
-export{mut as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,hut as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,gut as __resetLayoutSessionIdForTesting,_ut as getLayoutSessionId,vut as isInstalledAppDisplayMode,yut as readOrCreateLayoutSessionId}from"../../chunks/app-BzmoMuYr.js";

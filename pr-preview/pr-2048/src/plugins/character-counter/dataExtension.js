@@ -1,1 +1,0 @@
-export{N6 as characterCounterDataExtension}from"../../../chunks/app-C5N__lHK.js";

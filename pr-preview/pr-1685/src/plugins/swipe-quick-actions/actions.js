@@ -1,1 +1,0 @@
-export{YF as DEFAULT_QUICK_ACTION_ITEMS,XF as SWIPE_RIGHT_BLOCK_ACTION_ID,ZF as isQuickActionItem,QF as quickActionItemsFacet}from"../../../chunks/app-BzmoMuYr.js";

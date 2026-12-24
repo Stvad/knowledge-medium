@@ -1,1 +1,0 @@
-export{SP as EXTENSIONS_PAGE_TITLE,CP as TUTORIAL_DEFAULT_TITLE,wP as TUTORIAL_VIM_TITLE,IE as onboardingPlugin,xP as seedTutorial}from"../../../chunks/app-BzmoMuYr.js";

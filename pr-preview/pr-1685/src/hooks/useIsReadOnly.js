@@ -1,1 +1,0 @@
-export{SC as useIsReadOnly}from"../../chunks/app-BzmoMuYr.js";

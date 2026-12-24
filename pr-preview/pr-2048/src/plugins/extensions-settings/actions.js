@@ -1,1 +1,0 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-C5N__lHK.js";

@@ -1,1 +1,0 @@
-export{T4 as RAW_CHARACTER_COUNT_PROFILE_ID,E4 as WORDS_COUNT_PROFILE_ID,D4 as charLimitProp,O4 as charProfileProp,k4 as charScopeProp}from"../../../chunks/app-BzmoMuYr.js";

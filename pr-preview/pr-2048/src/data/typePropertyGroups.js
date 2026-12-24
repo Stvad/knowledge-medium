@@ -1,1 +1,0 @@
-export{JK as typePropertyGroups}from"../../chunks/app-C5N__lHK.js";

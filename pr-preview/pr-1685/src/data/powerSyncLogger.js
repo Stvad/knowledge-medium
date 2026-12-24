@@ -1,1 +1,0 @@
-export{C8 as powerSyncLogger}from"../../chunks/app-BzmoMuYr.js";

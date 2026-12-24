@@ -1,1 +1,0 @@
-export{BC as BlockSearchPicker}from"../../chunks/app-BzmoMuYr.js";

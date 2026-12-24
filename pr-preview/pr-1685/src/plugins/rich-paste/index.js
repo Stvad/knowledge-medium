@@ -1,1 +1,0 @@
-export{ZC as richPastePlugin}from"../../../chunks/app-BzmoMuYr.js";

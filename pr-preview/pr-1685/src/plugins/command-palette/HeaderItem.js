@@ -1,1 +1,0 @@
-export{vF as CommandPaletteHeaderItem}from"../../../chunks/app-BzmoMuYr.js";

@@ -1,1 +1,0 @@
-export{y4 as characterCounterDataExtension}from"../../../chunks/app-BzmoMuYr.js";

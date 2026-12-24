@@ -1,1 +1,0 @@
-export{QC as richPasteDecisionContribution}from"../../../chunks/app-BzmoMuYr.js";

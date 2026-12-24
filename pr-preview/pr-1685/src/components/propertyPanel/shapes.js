@@ -1,1 +1,0 @@
-export{TY as propertyShapeLabel}from"../../../chunks/app-BzmoMuYr.js";

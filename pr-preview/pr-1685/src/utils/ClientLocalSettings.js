@@ -1,1 +1,0 @@
-export{SR as ClientLocalSettings,CR as clientLocalSettings}from"../../chunks/app-BzmoMuYr.js";

@@ -1,1 +1,0 @@
-export{$P as COMMAND_PALETTE_ACTION_ID,eF as COMMAND_PALETTE_CONTEXT,tF as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,nF as commandPaletteActionContext}from"../../../chunks/app-BzmoMuYr.js";

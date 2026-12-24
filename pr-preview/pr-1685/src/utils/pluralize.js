@@ -1,1 +1,0 @@
-export{snt as agree,cnt as pluralize}from"../../chunks/app-BzmoMuYr.js";

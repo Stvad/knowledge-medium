@@ -1,1 +1,0 @@
-export{$2 as contributorsDataExtension}from"../../../chunks/app-BzmoMuYr.js";

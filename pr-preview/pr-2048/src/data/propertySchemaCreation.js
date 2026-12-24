@@ -1,1 +1,0 @@
-export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-C5N__lHK.js";

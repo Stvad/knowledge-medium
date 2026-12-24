@@ -1,1 +1,0 @@
-export{Iz as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,Lz as openExtensionsSettings}from"../../chunks/app-BzmoMuYr.js";

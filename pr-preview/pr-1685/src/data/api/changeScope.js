@@ -1,1 +1,0 @@
-export{C_t as CHANGE_SCOPE_POLICIES,w_t as ChangeScope,T_t as isChangeScope,E_t as policyForScope,D_t as scopeAllowedInReadOnly,O_t as scopeIsUndoable,k_t as scopePoliciesEquivalent,A_t as scopeUploadsToServer,j_t as sourceForScope}from"../../../chunks/app-BzmoMuYr.js";

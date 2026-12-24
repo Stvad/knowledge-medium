@@ -1,1 +1,0 @@
-export{IS as Wikilink}from"../../../../../chunks/app-BzmoMuYr.js";

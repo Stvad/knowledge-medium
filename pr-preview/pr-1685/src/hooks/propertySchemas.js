@@ -1,1 +1,0 @@
-export{xY as usePropertySchemas}from"../../chunks/app-BzmoMuYr.js";

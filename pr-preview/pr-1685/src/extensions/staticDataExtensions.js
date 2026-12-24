@@ -1,1 +1,0 @@
-export{oZ as staticDataExtensions}from"../../chunks/app-BzmoMuYr.js";

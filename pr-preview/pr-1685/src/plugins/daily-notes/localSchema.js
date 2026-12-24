@@ -1,1 +1,0 @@
-export{A1 as dailyNotesLocalSchema}from"../../../chunks/app-BzmoMuYr.js";

@@ -1,1 +1,0 @@
-export{VL as appUpdatePromptExtension}from"../../../chunks/app-BzmoMuYr.js";

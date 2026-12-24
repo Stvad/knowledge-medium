@@ -1,1 +1,0 @@
-export{gx as referencesMarkdownExtension}from"../../../../chunks/app-C5N__lHK.js";

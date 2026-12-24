@@ -1,1 +1,0 @@
-export{L_ as authorIdOf}from"../../../chunks/app-C5N__lHK.js";

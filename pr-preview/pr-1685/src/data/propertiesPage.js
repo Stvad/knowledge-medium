@@ -1,1 +1,0 @@
-export{Gdt as getOrCreatePropertiesPage,Kdt as propertiesPageBlockId,qdt as propertiesPageSpec}from"../../chunks/app-BzmoMuYr.js";

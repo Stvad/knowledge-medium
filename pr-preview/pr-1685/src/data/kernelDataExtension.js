@@ -1,1 +1,0 @@
-export{Pet as kernelDataExtension}from"../../chunks/app-BzmoMuYr.js";

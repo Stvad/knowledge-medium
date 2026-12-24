@@ -1,1 +1,0 @@
-export{MB as GESTURE_ACTIVE,NB as GESTURE_CANCEL,PB as GESTURE_IDLE,FB as NO_BLOCK_GESTURES_ATTRIBUTE,IB as TOUCH_HOLD_MS,LB as TOUCH_SLOP_PX,RB as allowsBlockGestures,zB as continuousGestureRecognizersFacet,BB as createBlockGestureController,VB as enabledTouchAction,HB as suppressNextClick,UB as unionTouchAction,WB as useContinuousGestures}from"../../chunks/app-BzmoMuYr.js";
