@@ -1,1 +1,1 @@
-export{Sx as EmbedComponent,Cx as referenceTargetOf}from"../../../../chunks/app-BSMF1HqK.js";
+export{Sx as EmbedComponent,Cx as referenceTargetOf}from"../../../../chunks/app-CJaCOgQY.js";

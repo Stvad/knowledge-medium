@@ -1,1 +1,1 @@
-export{wet as formatBytes}from"../../chunks/app-BSMF1HqK.js";
+export{Det as formatBytes}from"../../chunks/app-CJaCOgQY.js";

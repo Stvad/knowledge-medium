@@ -1,1 +1,1 @@
-export{cZ as propertyShapeLabel}from"../../../chunks/app-BSMF1HqK.js";
+export{uZ as propertyShapeLabel}from"../../../chunks/app-CJaCOgQY.js";
