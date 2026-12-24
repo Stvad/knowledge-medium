@@ -16,7 +16,9 @@ const SYNC_RETRY_MS = 15_000
 const job = cadencedIdleJob({firstDelayMs: FIRST_RUN_MS, repeatDelayMs: REPEAT_MS, label: 'recurring-events'})
 
 /** One run over a workspace's events, skipping those `settled` already has at
- *  their present rule, notice and day. Resolves to the delay before the next
+ *  their present rule, notice and day. Changes to an event's lines don't count:
+ *  accepted, so one that needs writing again waits for the next day or reload.
+ *  Resolves to the delay before the next
  *  run when it isn't the usual one. */
 export const reconcileWorkspace = async (
   repo: Repo, workspaceId: string, today: string, settled: Map<string, string>, signal?: AbortSignal,
@@ -24,7 +26,11 @@ export const reconcileWorkspace = async (
   if (repo.isReadOnly) return
   // A device that is behind may hold an old rule, and would write its day.
   const gap = await repo.workspaceViewGap(workspaceId)
-  if (gap) return gap.transient ? SYNC_RETRY_MS : undefined
+  if (gap?.transient) return SYNC_RETRY_MS
+  if (gap) {
+    console.warn(`[recurring-events] not writing occurrences: ${gap.reason}`)
+    return
+  }
 
   for (const event of await repo.queryBlocks({workspaceId, types: [RECURRING_EVENT_TYPE]})) {
     if (signal?.aborted) return
@@ -49,9 +55,14 @@ export const recurringEventsEffect: AppEffect = {
     const controller = new AbortController()
     const settled = new Map<string, string>()
     const loop = job.start(() => reconcileWorkspace(repo, workspaceId, todayIso(), settled, controller.signal))
+    let delivered = false
     const unsubscribe = repo.subscribeBlocks(
       {workspaceId, types: [RECURRING_EVENT_TYPE]},
-      () => loop.rearmIn(AFTER_CHANGE_MS),
+      () => {
+        // The first delivery is the events as they were, which the first run covers.
+        if (delivered) loop.rearmIn(AFTER_CHANGE_MS)
+        delivered = true
+      },
     )
     return () => {
       controller.abort()

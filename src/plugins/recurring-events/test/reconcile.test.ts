@@ -106,6 +106,25 @@ describe.each(['cells', 'children'] as const)('with properties stored as %s', pr
       expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '  ☐ [[March 9th, 2027]]'])
     })
 
+    it('takes a notice longer than any calendar as already begun', async () => {
+      const event = await makeEvent('yearly on Mar 12', 1e9)
+      await reconcileEvent(repo, event, DAY)
+      expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '  ☐ [[January 10th, 2027]]'])
+    })
+
+    it('writes no row when nothing changed', async () => {
+      const event = await makeEvent('yearly on Mar 12', 14)
+      await reconcileEvent(repo, event, DAY)
+      // Rows this pass wrote, leaving out the links indexed after it.
+      const rows = async () => (await repo.db.get<{n: number}>(
+        `SELECT COUNT(*) AS n FROM row_events
+         WHERE tx_id IN (SELECT tx_id FROM command_events WHERE description = 'write next occurrence')`)).n
+      const before = await rows()
+      expect(before).toBeGreaterThan(0)
+      await reconcileEvent(repo, event, DAY)
+      expect(await rows()).toEqual(before)
+    })
+
     it('writes no reminder on the day itself', async () => {
       const event = await makeEvent('yearly on Mar 12', 14)
       await reconcileEvent(repo, event, '2027-03-12')
@@ -269,6 +288,18 @@ describe.each(['cells', 'children'] as const)('with properties stored as %s', pr
       await setNotice(event, 30)
       await reconcileEvent(repo, event, '2027-03-01')
       expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '  ☐ [[March 1st, 2027]]'])
+    })
+
+    it('finds the reminder below a note', async () => {
+      const event = await makeEvent('yearly on Mar 12', 14)
+      await reconcileEvent(repo, event, DAY)
+      const line = await only(event)
+      await write(tx => createTypedChild(repo, tx, {
+        parentId: line.id, content: 'book a table', types: [], position: {kind: 'first'},
+      }))
+      await setNotice(event, 7)
+      await reconcileEvent(repo, event, DAY)
+      expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '  book a table', '  ☐ [[March 5th, 2027]]'])
     })
 
     it('adds a reminder when the notice is set later, and keeps it when cleared', async () => {

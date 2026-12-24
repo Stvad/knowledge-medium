@@ -75,14 +75,15 @@ The pass waits until the device has caught up with sync, so it doesn't act on an
 Accepted limits:
 
 - Only the next occurrence exists, so notes further ahead show nothing.
-- A weekly event leaves about 52 small blocks a year. Occurrences that pass while no device has the app open are not written.
+- A weekly event leaves about 52 small blocks a year. Occurrences that pass while no device has the app open and online are not written.
 - A reminder can't start earlier than the previous occurrence, because that is when its line is written.
+- A signed-in device that is offline writes nothing until it reconnects. One holding downloaded rows it couldn't verify writes nothing until they are repaired, and logs why.
 - Undoing the creation of an event leaves the lines the app wrote under it. They still link their days until deleted.
 - A line re-dated after a rule change and then dragged out of the event is written again.
 
 ## Telling an event from a task
 
-An occurrence happens on its day and is never due then; its reminder is a task and becomes overdue until dealt with. A view that lists overdue items has to skip the type `recurring-event:occurrence`, as it does for `event-calendar:event`.
+An occurrence happens on its day and is never due then; its reminder is a task and becomes overdue until dealt with. A view that lists overdue items has to skip the type `recurring-event:occurrence`; nothing declares that yet.
 
 ## What belongs here
 

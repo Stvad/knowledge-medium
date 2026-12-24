@@ -29,6 +29,7 @@ describe('nextOccurrence', () => {
     // Months count from the start, so a clamped month doesn't shorten the rest.
     ['every 1 month from 2027-01-31', '2027-02-01', '2027-02-28'],
     ['every 1 month from 2027-01-31', '2027-03-01', '2027-03-31'],
+    ['every 2 months from 2027-06-15', '2027-01-01', '2027-06-15'],
     ['every 2 years from 2024-02-29', '2024-03-01', '2026-02-28'],
   ])('%s, from %s: %s', (rule, from, expected) => {
     expect(next(rule, from)).toBe(expected)
@@ -53,7 +54,8 @@ describe('parseRule', () => {
   it.each([
     '', 'yearly', 'yearly on Mar', 'yearly on Feb 30', 'yearly on Ma 12', 'monthly on 0', 'monthly on 32',
     'weekly on Someday', 'every 0 weeks from 2026-03-02', 'every 6 weeks', 'every 6 weeks from 2026-02-30',
-    'yearly on Mar 12 and Apr 3',
+    'yearly on Mar 12 and Apr 3', 'yearly on Mar 0', 'monthly on 1 and 15', 'weekly on Wed or Thu',
+    'not yearly on Mar 12', 'not monthly on 1', 'not weekly on Wed', 'not every 2 days from 2026-03-02',
   ])('refuses %j', text => {
     expect(parseRule(text)).toBeNull()
   })

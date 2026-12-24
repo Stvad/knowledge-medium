@@ -18,6 +18,9 @@ import { noticeDaysProp, OCCURRENCE_TYPE, RECURRING_EVENT_TYPE, ruleProp, writte
 
 const LINE_NS = 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71'
 
+/** Keeps a mistyped notice inside the days a daily note can have. */
+const MAX_NOTICE_DAYS = 3650
+
 const writtenDay = (line: BlockData): string | undefined =>
   safeDecodeRowProperty(line, writtenDayProp)?.toISOString().slice(0, 10)
 
@@ -94,7 +97,7 @@ const ensureReminder = async (
 ): Promise<void> => {
   const notice = safeDecodeRowProperty(event, noticeDaysProp)
   if (notice === undefined || !Number.isInteger(notice) || notice <= 0) return
-  const planned = addDaysIso(day, -notice)
+  const planned = addDaysIso(day, -Math.min(notice, MAX_NOTICE_DAYS))
 
   const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
   if (!reminder) {
