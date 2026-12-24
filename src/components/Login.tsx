@@ -236,7 +236,11 @@ function SupabaseLogin({children, onContinueLocally}: SupabaseLoginProps) {
     const signOut = async () => {
       const {error: err} = await client.auth.signOut()
       if (err) {
-        console.error('Sign-out failed', err)
+        // The default (all devices) sign-out keeps the stored session when the
+        // server cannot be reached, so the reload below would sign back in.
+        // 'local' drops it either way, and reports the same error.
+        console.error('Sign-out everywhere failed; signing out on this device only', err)
+        await client.auth.signOut({scope: 'local'})
       }
       // We DON'T wipe the local PowerSync database. Per-user databases
       // (see src/data/repoInstance.ts) mean this user's local SQLite is
