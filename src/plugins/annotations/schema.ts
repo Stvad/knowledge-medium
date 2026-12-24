@@ -88,6 +88,7 @@ export const annotationStatusProp = seedProperty<ThreadStatus>({
   ]},
   defaultValue: 'open',
   changeScope: ChangeScope.BlockDefault,
+  hideInOutline: true,
 })
 
 /** An edit suggestion's new text for the quote; `threadSuggestionOf` says

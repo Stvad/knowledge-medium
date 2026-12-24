@@ -10,7 +10,7 @@
  *
  * `new-daily-block` and `share` drop the user into a freshly-created
  * block on today's daily note (the share-target variant pre-fills
- * it with the shared payload); we delegate to
+ * it with the shared payload, once the user confirms it); we delegate to
  * `appendTodayDailyBlockInStack` so the UX matches Ctrl+Shift+N
  * exactly. `open-picker` and `quick-find` run the same registered
  * actions the keyboard / header affordances do, by id via
@@ -33,12 +33,17 @@ import type { Block } from '@/data/block'
 import type { Repo } from '@/data/repo'
 import {
   appendTodayDailyBlockInStack,
+  canAppendTodayDailyBlock,
   OPEN_DAILY_NOTE_PICKER_ACTION_ID,
 } from '@/plugins/daily-notes'
 import { QUICK_FIND_ACTION_ID } from '@/plugins/quick-find'
 import { runActionById } from '@/shortcuts/runAction.js'
 
 const INTENT_PARAMS = ['intent', 'title', 'text', 'url'] as const
+
+/** Asks the user whether to add shared content to today's note. Any website can
+ *  navigate to the share URL, so landing on it is not consent. */
+export type ConfirmSharedContent = (content: string) => Promise<boolean>
 
 let consumed = false
 
@@ -105,6 +110,7 @@ export const formatSharedContent = (
 export const consumeAppIntent = async (
   repo: Repo,
   layoutSessionBlock: Block,
+  confirmSharedContent: ConfirmSharedContent,
 ): Promise<void> => {
   if (consumed) return
   if (typeof window === 'undefined') return
@@ -131,9 +137,8 @@ export const consumeAppIntent = async (
   // silently drop the shared payload with no way to recover.
   consumed = true
 
-  // UI-only intents — fire-and-forget window events that the
-  // matching app mounts listen for. No data to lose, so we strip
-  // the URL params unconditionally.
+  // UI-only intents run their registered action. No data to lose,
+  // so we strip the URL params unconditionally.
   if (isOpenPicker) {
     runAppIntentAction(OPEN_DAILY_NOTE_PICKER_ACTION_ID)
     stripIntentParams()
@@ -145,11 +150,15 @@ export const consumeAppIntent = async (
     return
   }
 
-  const dispatched = isShare
-    ? await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {
-      content: formatSharedContent(title, text, sharedUrl),
-    })
-    : await appendTodayDailyBlockInStack(repo, layoutSessionBlock)
+  const content = isShare ? formatSharedContent(title, text, sharedUrl) : undefined
+  // Asked only when the write can happen; otherwise the dispatch below no-ops and
+  // leaves the params for a retry.
+  if (content !== undefined && canAppendTodayDailyBlock(repo) && !await confirmSharedContent(content)) {
+    stripIntentParams()
+    return
+  }
+
+  const dispatched = await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {content})
 
   // Only strip on a successful dispatch. On no-op, leave the
   // params so a reload (which resets `consumed`) can retry once

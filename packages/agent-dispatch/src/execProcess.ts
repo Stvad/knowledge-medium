@@ -6,6 +6,7 @@
  * *shapes* differ) — this only owns the process plumbing they share.
  */
 import { spawn as nodeSpawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 
 export type SpawnImpl = typeof nodeSpawn
@@ -87,7 +88,16 @@ export const runJsonlProcess = async (options: RunJsonlProcessOptions): Promise<
   }
 
   const exitCode = await new Promise<number | null>((resolve, reject) => {
-    child.on('error', reject)
+    // Node reports a missing cwd as `spawn <bin> ENOENT`, like a missing
+    // binary. A binary off PATH is a transient the engine defers; a missing
+    // cwd is a config error that never recovers, so it is named here.
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' && options.cwd && !existsSync(options.cwd)) {
+        reject(new Error(`working directory does not exist: ${options.cwd}`, {cause: error}))
+        return
+      }
+      reject(error)
+    })
     child.on('close', code => resolve(code))
   }).finally(() => {
     clearTimeout(timer)

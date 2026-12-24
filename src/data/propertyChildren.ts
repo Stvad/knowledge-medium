@@ -128,7 +128,16 @@ export const isFieldValueChild = (
   data: Pick<BlockData, 'isFieldForm'>,
 ): boolean => data.isFieldForm !== true
 
-/** A field row's value set — `childrenOf` narrowed by `isFieldValueChild`.
+/** Does `content` carry the field-form marker — the bit DERIVE will stamp?
+ *  Inside an open tx the column lags a same-tx create or content edit until
+ *  DERIVE runs, which is after MATERIALIZE and after every eager write. */
+const contentIsFieldForm = (content: string): boolean =>
+  parseExactReferenceBlockContent(content)?.fieldForm === true
+
+/** A field row's value set — `childrenOf` narrowed by `isFieldValueChild`,
+ *  minus any child whose content is already field form: a nested `::` row
+ *  created earlier in the same tx has no bit yet, and must not be selected as
+ *  a value and overwritten or folded away.
  *
  *  One helper for both writers on purpose: `tx.setProperty`'s eager
  *  dual-write and the deferred materialize processor each select this set
@@ -139,7 +148,8 @@ export const fieldValueChildren = async (
   tx: Pick<Tx, 'childrenOf'>,
   fieldRowId: string,
 ): Promise<BlockData[]> =>
-  (await tx.childrenOf(fieldRowId, undefined)).filter(isFieldValueChild)
+  (await tx.childrenOf(fieldRowId, undefined))
+    .filter(child => isFieldValueChild(child) && !contentIsFieldForm(child.content))
 
 
 /** Field-row content: the §7 marked field form — the `::` marker + an exact
@@ -170,8 +180,8 @@ const booleanFromContent = (content: string): boolean => {
 const jsonFromContent = (content: string): unknown => {
   try {
     return JSON.parse(content)
-  } catch (err) {
-    throw new CodecError('JSON content', err)
+  } catch {
+    throw new CodecError('JSON content', content)
   }
 }
 
@@ -594,7 +604,8 @@ const contentToEncodedValue = (
 /** A value row that names its target (`[[name]]`) and has no target derived on
  *  this device yet. Its member is UNKNOWN here, not absent: the decoder refuses
  *  it only because the stamp that would answer it has not run, and another
- *  device may have projected it into the cell. */
+ *  device may have projected it into the cell. A `::[[name]]` FIELD row awaiting
+ *  its target is not a field row yet, so its values are outside this. */
 export const awaitsReferenceTarget = (
   schema: AnyPropertySchema,
   row: ValueChildContent,

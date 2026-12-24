@@ -21,6 +21,7 @@ import {
   agentAttemptsProp,
   agentCancelProp,
   agentErrorProp,
+  agentRetryAfterProp,
   agentRetryAtProp,
   agentStatusProp,
   agentUpdatedAtProp,
@@ -53,6 +54,7 @@ const REQUEUE_CLEARED_PROPS = [
   // a re-queue can't hand a leftover flag to the fresh run).
   agentCancelProp,
   agentRetryAtProp,
+  agentRetryAfterProp,
   agentWatcherProp,
   agentWatcherKindProp,
 ] as const

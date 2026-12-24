@@ -50,6 +50,8 @@ interface TableState {
   unmatched: ReadonlySet<string>
   /** The rows drawn. */
   rows: ReadonlySet<string>
+  /** The hosts whose grids are being drawn here: this one and those around it. */
+  hosts: ReadonlySet<string>
 }
 
 /** Set on the grid's root from the columns' widths; header and rows read them. */
@@ -176,6 +178,11 @@ const Cell = ({row, index, sticky, isContent, children}: {
   const {controller} = useContext(TableContext)!
   const click = (event: MouseEvent<HTMLDivElement>) => {
     if (!isOwnEvent(event)) return
+    // A warning icon acts on click but is not a cell control: without this, keys keep going to the old row.
+    if (event.target instanceof Element && event.target.closest('[data-invalid-property-value]')) {
+      controller.focusCell(row.id, index, false)
+      return
+    }
     // Controls, links and editors keep their click; so does the row's own
     // text, which edits in place.
     if (isContent || isInteractive(event.target) || inOwnList(event.target, event.currentTarget)) {
@@ -525,8 +532,10 @@ const TableBody = ({
     return () => observer.disconnect()
   }, [])
   const contentColumn = columns.findIndex(column => column.fieldId === null)
-  const table = useMemo<TableState>(() => ({controller, hasQuery: query !== null, columns, schemas, contentColumn, unmatched, rows: rowSet}),
-    [controller, query, columns, schemas, contentColumn, unmatched, rowSet])
+  const hostsAround = useContext(TableContext)?.hosts
+  const hosts = useMemo(() => new Set([...hostsAround ?? [], host.id]), [hostsAround, host.id])
+  const table = useMemo<TableState>(() => ({controller, hasQuery: query !== null, columns, schemas, contentColumn, unmatched, rows: rowSet, hosts}),
+    [controller, query, columns, schemas, contentColumn, unmatched, rowSet, hosts])
   const onSort = useCallback((next: ViewSort | undefined) => {
     void writeSort(repo, viewId, next).catch(error => console.error('[tables] sort failed', error))
   }, [repo, viewId])
@@ -585,10 +594,19 @@ const TableRow = ({id, renderScopeId}: {id: string; renderScopeId: string}) => {
   )
 }
 
+const InsideItself = () => <p data-table-inside-itself="true" className="py-1 text-sm text-muted-foreground">
+  Rows not repeated here: this table is inside one of its own rows.
+</p>
+
+/** A row can hold its own table (the query selects a block around it, directly
+ *  or through another table or an embed); there it draws a note, not a second
+ *  grid. Not `BlockRefAncestorsProvider`: an embed OF the table lists the
+ *  table's id there, so the table would refuse to draw in its own embed. */
 const TableHostLayout: BlockLayout = ({block, Header, Shell, Controls, Content, Properties, BelowContent, Footer}) => {
   const workspaceId = useWorkspaceId(block)
   const parentRenderScopeId = useBlockContext().renderScopeId ?? ''
   const renderScopeId = tableRenderScopeId(parentRenderScopeId, block.id)
+  const insideItself = useContext(TableContext)?.hosts.has(block.id) === true
   return (
     <BlockFrame block={block} Header={Header} Shell={Shell} Controls={Controls}>
       <div className="block-body min-w-0 grow">
@@ -598,7 +616,7 @@ const TableHostLayout: BlockLayout = ({block, Header, Shell, Controls, Content, 
         {/* The grid stands where the children would, so it collapses with them. */}
         <CollapsibleContent>
           <QueryFields host={block}/>
-          {workspaceId && <TableGrid key={renderScopeId} host={block} renderScopeId={renderScopeId}
+          {insideItself ? <InsideItself/> : workspaceId && <TableGrid key={renderScopeId} host={block} renderScopeId={renderScopeId}
             parentRenderScopeId={parentRenderScopeId} workspaceId={workspaceId}/>}
         </CollapsibleContent>
         <Footer/>

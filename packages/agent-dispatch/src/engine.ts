@@ -15,7 +15,8 @@ import { formatRunUsage, THINKING_ACTIVITY, type AgentRunOptions, type AgentRunR
 import { resumeOptionsForRun } from './resumeCommand.js'
 import type { QueryRow } from './queryDiff.js'
 import type { StateStore } from './state.js'
-import { decidePending, diffQueryRows, findThreadSession, hasFreshRunningClaim, isMention, isTerminalTask, MAX_ATTEMPTS, MAX_CURSOR_IDS, retryRequestedAt, taskAttempts } from './watchers.js'
+import { classifyRunFailure, classifyThrown, retryBackoffMs, type RunFailureClass } from './runFailure.js'
+import { decidePending, deferredUntil, diffQueryRows, findThreadSession, hasFreshRunningClaim, isMention, isTerminalTask, MAX_ATTEMPTS, MAX_CURSOR_IDS, retryRequestedAt, taskAttempts } from './watchers.js'
 import { DEFAULT_MENTION_CHANNEL_PROMPT, renderMentionPrompt, renderQueryPrompt, renderRowTaskPrompt } from './prompt.js'
 import { loadThreadContext } from './threadContext.js'
 import { diffMemory, renderMemoryChanges, type MemoryEntry } from './memory.js'
@@ -45,6 +46,20 @@ const rowTaskAction = (block: BlockView, watcher: QueryWatcher, createdSinceMs: 
 }
 
 const postsReply = (task: BlockTask) => task.kind === 'mention' || task.watcher.reply
+
+/** Whether a run produced anything a retry would repeat: tokens, or a graph
+ *  write a tool call made. A session id is not proof; the runner emits it
+ *  before any model call. Accepted gap: claude's non-streaming fallback has
+ *  no acceptance event, so a drop after it was accepted is replayed once. */
+const createRunWatch = () => {
+  let responded = false
+  return {
+    observe: (event: RunEvent) => {
+      if (event.kind === 'text' || event.kind === 'activity' || event.kind === 'model-output') responded = true
+    },
+    get modelResponded(): boolean { return responded },
+  }
+}
 
 export interface ChannelEvent {
   content: string
@@ -126,7 +141,9 @@ const logPreview = (content: string | null | undefined): string => {
  *  fast; retrying is safe because the reconcile is keyed (reconcileReply). */
 const DELIVER_RETRY_DELAYS_MS = [200, 500, 1000] as const
 const THINKING_DEBOUNCE_MS = 3_000
-const STREAM_REPLY_INTERVAL_MS = 1_500
+/** The shortest gap between two streamed reply writes: each is an app
+ *  transaction and a synced row, so text arriving faster is coalesced. */
+export const STREAM_REPLY_INTERVAL_MS = 400
 
 /** agent:session values are executor-scoped: codex thread ids are stored
  *  as `codex:<id>`, claude session ids bare (anything stored before
@@ -198,6 +215,40 @@ export const createEngine = (deps: EngineDeps) => {
    *  trigger-loop the cap exists to stop. Seeded from disk on first tick. */
   let launchTimes: number[] = []
   let launchTimesLoaded = false
+
+  /** Per-lane pause after an infrastructure failure, so an outage does not
+   *  chew the queue one doomed run per task. A lane is one executor, or
+   *  'channel'. In memory: each task's `agent:retry-after` is the durable
+   *  half. Accepted: when a pause lapses up to maxConcurrent runs may start
+   *  into a lasting outage, and a run launched before the outage can lift a
+   *  pause by succeeding; either costs a few spawns, no tokens. */
+  const pauses = new Map<string, {until: number, failures: number}>()
+
+  const laneOf = (watcher: Watcher): string =>
+    watcher.delivery === 'channel' ? 'channel' : watcher.runner.executor
+
+  const lanePaused = (lane: string): boolean => now() < (pauses.get(lane)?.until ?? 0)
+
+  /** Pause the lane; returns when it reopens. Failures landing while it is
+   *  already paused are the same outage and do not lengthen it. */
+  const pauseLane = (lane: string, failure: RunFailureClass, sourceLabel: string): number => {
+    const pause = pauses.get(lane)
+    if (pause && now() < pause.until) return pause.until
+    const failures = (pause?.failures ?? 0) + 1
+    const backoff = retryBackoffMs(failures)
+    pauses.set(lane, {until: now() + backoff, failures})
+    log(`[${sourceLabel}] ${failure.label} — pausing new ${lane} runs for ${Math.round(backoff / 1000)}s`)
+    return now() + backoff
+  }
+
+  const resumeLane = (lane: string) => { pauses.delete(lane) }
+
+  /** What a failure says about its lane: a retryable one pauses it, and only
+   *  a run that reached the model proves it healthy. */
+  const noteLaneFailure = (lane: string, failure: RunFailureClass, reachedModel: boolean, sourceLabel: string) => {
+    if (failure.retryable) pauseLane(lane, failure, sourceLabel)
+    else if (reachedModel) resumeLane(lane)
+  }
 
   // Excluded so one --resume follow-up doesn't consume two of
   // maxConcurrent's slots.
@@ -308,7 +359,10 @@ export const createEngine = (deps: EngineDeps) => {
       return {pending: false, reason: 'ineligible-row'} as const
     }
     if (source.properties?.[PROPS.cancel] && (status === 'running' || status === 'queued')) {
-      if (task.watcher.delivery === 'spawn') return {pending: false, reason: 'cancelled'} as const
+      // A deferred task has nothing running, so its Stop parks it for either
+      // delivery. Accepted: a deferred mention whose link was removed is out of
+      // the scan, so its Stop waits until the link comes back.
+      if (task.watcher.delivery === 'spawn' || deferredUntil(source) > 0) return {pending: false, reason: 'cancelled'} as const
       if (status === 'running') return {pending: false, reason: 'clear-cancel'} as const
     }
     return decidePending({
@@ -326,7 +380,8 @@ export const createEngine = (deps: EngineDeps) => {
     if (!fresh || pendingDecision(task, fresh).reason !== expected) return
     const reason = expected === 'cancelled' ? 'cancelled'
       : `gave up after ${MAX_ATTEMPTS} attempts (runs kept crashing or the channel session never closed the task)`
-    await graph.setTaskProps(sourceId, {status: 'error', watcherKind: watcher.kind, error: reason, cancel: null, activity: null, nowMs: now()})
+    // A pending Retry is superseded too: a Stop on a deferral is the later gesture.
+    await graph.setTaskProps(sourceId, {status: 'error', watcherKind: watcher.kind, error: reason, cancel: null, activity: null, retryAfter: null, retryAt: 0, nowMs: now()})
     if (postsReply(task)) await replies.reconcileReplyTree(sourceId, `⚠️ agent-dispatch: ${reason}.`, {
       replyKey: `park:${sourceId}:${randomUUID()}`, shape: 'block', final: true,
     }).catch(() => {})
@@ -422,15 +477,22 @@ export const createEngine = (deps: EngineDeps) => {
     const {watcher, id: sourceId} = task
     const streamReply = task.kind === 'mention' && task.watcher.streamReply
     const {runner} = watcher
+    const lane = laneOf(watcher)
     // Pre-claim exits spawned nothing, so each one, a failed read included,
-    // gives the launch slot back.
+    // gives the launch slot back. An unreachable bridge pauses the lane, or
+    // the still-pending task would retry it every tick.
     const pending = await readPendingTask(task)
       .catch(error => {
         refundLaunch(launchStamp)
+        noteLaneFailure(lane, classifyThrown(errorMessage(error)), false, watcher.name)
         throw error
       })
     if (!pending) return refundLaunch(launchStamp)
     const {block, decision, ancestorBlocks} = pending
+    const priorSession = block.properties?.[PROPS.session]
+    // Approximate, accepted: a deferral whose CLI never ran also counts (parks early; Retry
+    // undoes it), and a restart mid-run forgets it (one extra refused prompt in the session).
+    const wasDeferred = deferredUntil(block) > 0
     const acceptedRetry = retryRequestedAt(block) > 0 ? {retryAt: 0, cancel: null} : {}
 
     // Resolve the thread session BEFORE claiming so two follow-ups in
@@ -471,6 +533,10 @@ export const createEngine = (deps: EngineDeps) => {
     // *terminal props write* — which lands AFTER a good reply — can't
     // re-enter the reply write and clobber the answer.
     let terminalReplyDelivered = false
+    // A throw before runTask returns is "we never got to try"; after it, a
+    // billed answer failed to land, and a rerun would bill it again.
+    let runAttempted = false
+    const watch = createRunWatch()
     const attempt = taskAttempts(block) + 1
     // Ask Agent can reset a mention's attempt count while its earlier reply keys remain.
     const replyKey = task.kind === 'row' ? `row-reply:${sourceId}:${attempt}` : `reply:${sourceId}:${attempt}:${randomUUID()}`
@@ -507,6 +573,34 @@ export const createEngine = (deps: EngineDeps) => {
       }
     }
 
+    /** Put the task back in the queue instead of parking it: hand the attempt
+     *  and the spend slot back, pause the lane, and take down this run's
+     *  placeholder reply (the next run posts under a fresh key; the chip
+     *  shows the deferral). The session the failed run opened never answered,
+     *  so the block's earlier one is put back ('' when it had none). If the
+     *  write never lands, the task stays `running` for the stale sweep. */
+    const deferForRetry = async (failure: RunFailureClass, detail: string) => {
+      const retryAfter = pauseLane(lane, failure, watcher.name)
+      refundLaunch(launchStamp)
+      if (streamReply) {
+        await reconcileReply('', {final: true, shape: 'block'})
+          .catch(error => log(`[${watcher.name}] could not remove the placeholder reply for ${sourceId}: ${errorMessage(error)}`))
+      }
+      await writeWithRetry('status', () => graph.setTaskProps(sourceId, {
+        status: 'queued',
+        error: `${failure.label} — waiting to retry (${detail})`,
+        // Attempts cap a task that keeps crashing, not an outage.
+        attempts: attempt - 1,
+        session: typeof priorSession === 'string' ? priorSession : '',
+        activity: null,
+        retryAfter,
+        nowMs: now(),
+      })).then(
+        () => log(`[${watcher.name}] DEFERRED ${sourceId}: ${failure.label} (${detail})`),
+        error => log(`[${watcher.name}] deferral for ${sourceId} did not land (${errorMessage(error)}) — leaving it for the stale sweep`),
+      )
+    }
+
     let claimed = false
     let runSucceeded = false
     const failureProps = () => !runSucceeded && task.kind === 'row' && attempt < MAX_ATTEMPTS && !abortController.signal.aborted
@@ -515,7 +609,9 @@ export const createEngine = (deps: EngineDeps) => {
       const claimStamp = now()
       log(`[${watcher.name}] claiming ${sourceId} ${logPreview(block.content)} (${decision.reason}, attempt ${attempt})`)
       await graph.setTaskProps(sourceId, {
-        status: 'running', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, attempts: attempt, activity: null, error: null, nowMs: claimStamp,
+        status: 'running', watcher: watcher.name, watcherKind: watcher.kind, executor: runner.executor, attempts: attempt, activity: null, error: null,
+        // Any Retry is spent by this run, including one that landed after the read above.
+        retryAfter: null, retryAt: 0, nowMs: claimStamp,
         ...acceptedRetry,
       })
 
@@ -565,6 +661,7 @@ export const createEngine = (deps: EngineDeps) => {
           content: prompt,
           meta: {watcher: watcher.name, block_id: sourceId, attempt: String(attempt)},
         })
+        resumeLane(lane)
         log(`[${watcher.name}] delivered ${sourceId} to the ambient channel session (attempt ${attempt})`)
         return
       }
@@ -597,6 +694,20 @@ export const createEngine = (deps: EngineDeps) => {
       let thinkingTimer: ReturnType<typeof setTimeout> | undefined
       const cancelThinking = () => clearTimeout(thinkingTimer)
       let streamReplyTimer: ReturnType<typeof setTimeout> | undefined
+      let lastStreamFlushAt = Number.NEGATIVE_INFINITY
+      let writtenStreamText: string | null = null
+      // Reads the text when the write RUNS, not when it was queued, so a
+      // slow write is followed by the latest text rather than a backlog.
+      const flushStreamedText = () => {
+        streamReplyTimer = undefined
+        lastStreamFlushAt = now()
+        queueWrite(async () => {
+          const text = lastStreamedText
+          if (!text || text === writtenStreamText) return
+          await reconcileReply(text)
+          writtenStreamText = text
+        })
+      }
       let firstTextAt: number | null = null
       let sessionRecorded = false
       const resumeOptionsForSession = (sessionId: string | null) =>
@@ -604,6 +715,7 @@ export const createEngine = (deps: EngineDeps) => {
           ? resumeOptionsForRun(runOptionsFor(watcher, prompt, sessionId, undefined, abortController.signal))
           : null
       const onEvent = (event: RunEvent) => {
+        watch.observe(event)
         if (event.kind === 'activity') {
           if (seenSteps.has(event.stepId)) return
           seenSteps.add(event.stepId)
@@ -627,12 +739,12 @@ export const createEngine = (deps: EngineDeps) => {
           if (!streamReply) return
           lastStreamedText = event.text
           if (streamReplyTimer !== undefined) return
-          // Flush even if the runner goes quiet while a tool is running.
-          streamReplyTimer = setTimeout(() => {
-            streamReplyTimer = undefined
-            const text = lastStreamedText
-            queueWrite(() => reconcileReply(text))
-          }, STREAM_REPLY_INTERVAL_MS)
+          // The first text is written at once; later text at most every
+          // interval, and the timer flushes even if the runner goes quiet
+          // while a tool runs.
+          const wait = lastStreamFlushAt + STREAM_REPLY_INTERVAL_MS - now()
+          if (wait <= 0) flushStreamedText()
+          else streamReplyTimer = setTimeout(flushStreamedText, wait)
         } else if (event.kind === 'session') {
           // Persist the session id the moment it arrives (the runner emits
           // it on the first init line), NOT only at the terminal write —
@@ -670,7 +782,9 @@ export const createEngine = (deps: EngineDeps) => {
         cancelThinking()
         clearTimeout(streamReplyTimer)
       }
+      runAttempted = true
       await writes // ordering guarantee: no progress write races the final one below
+      const failure = result.ok || abortController.signal.aborted ? null : classifyRunFailure(result)
       const latency = () => latencyNote({claimedAt: claimStamp, verifiedAt, preparedAt, memoryMs, startedAt, firstTextAt, endedAt: now()})
       // On every terminal reply, a failed or cancelled run's too: it may have
       // written its memory before it ended.
@@ -697,7 +811,12 @@ export const createEngine = (deps: EngineDeps) => {
           cancel: null,
           nowMs: now(),
         }))
+        resumeLane(lane)
         log(`[${watcher.name}] done ${sourceId}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
+      // A resumed session records each attempt's prompt even when the API
+      // refuses it, so a resumed run defers once and parks if it fails again.
+      } else if (failure?.retryable && !watch.modelResponded && !(session && wasDeferred)) {
+        await deferForRetry(failure, truncate(result.failureText.trim() || result.stderr.trim() || `exit ${result.exitCode}`, 200))
       } else {
         // A user Stop aborts the run — signal.aborted distinguishes it from
         // a timeout/crash so the task parks `error: cancelled` (deliberate,
@@ -707,7 +826,7 @@ export const createEngine = (deps: EngineDeps) => {
           ? 'cancelled'
           : result.timedOut
             ? `timed out after ${Math.round(runner.timeoutMs / 1000)}s`
-            : `exit ${result.exitCode}: ${truncate(result.stderr.trim() || result.resultText.trim() || 'no output')}`
+            : `exit ${result.exitCode}: ${truncate(result.stderr.trim() || result.failureText.trim() || 'no output')}`
         const failureNote = cancelled
           ? '⏹️ agent-dispatch run cancelled'
           : `⚠️ agent-dispatch run failed — ${reason}`
@@ -729,6 +848,9 @@ export const createEngine = (deps: EngineDeps) => {
           activity: null,
           nowMs: now(),
         }))
+        // A run that reached the model and then lost its transport is not
+        // replayed, but its lane still pauses.
+        if (failure) noteLaneFailure(lane, failure, watch.modelResponded, watcher.name)
         log(`[${watcher.name}] ${cancelled ? 'CANCELLED' : 'FAILED'} ${sourceId}: ${reason}${result.sessionId ? ` (session ${result.sessionId})` : ''}${usageNote(result)}${latency()}`)
       }
     } catch (error) {
@@ -737,10 +859,19 @@ export const createEngine = (deps: EngineDeps) => {
         throw error
       }
       const reason = abortController.signal.aborted ? 'cancelled' : truncate(errorMessage(error))
-      const infraNote = `⚠️ agent-dispatch infrastructure error — ${reason}`
+      // A throw before the run (executor off PATH, bridge down, channel
+      // listener not up) is the same "we couldn't try" a classified result is.
+      const startupFailure = runAttempted || abortController.signal.aborted || watch.modelResponded
+        ? null
+        : classifyThrown(reason)
       // Drain any queued progress writes first — a streamed-text write
-      // landing after the note would silently replace it.
+      // landing after the note (or the deferral) would silently replace it.
       await writes.catch(() => {})
+      if (startupFailure?.retryable) {
+        await deferForRetry(startupFailure, reason)
+        throw error
+      }
+      const infraNote = `⚠️ agent-dispatch infrastructure error — ${reason}`
       // Only post the infra note if no terminal reply landed yet: when the
       // error came from the *props* write that follows a delivered answer,
       // reconciling again would overwrite that answer, so leave the reply
@@ -784,6 +915,8 @@ export const createEngine = (deps: EngineDeps) => {
       }
       if (!preview.pending) continue
       if (capacityLeft() <= 0) return
+      // A Retry runs the task through a paused lane.
+      if (lanePaused(laneOf(watcher)) && retryRequestedAt(view) <= 0) continue
       if (!spendBudgetLeft()) {
         log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${task.id}`)
         return
@@ -847,7 +980,7 @@ export const createEngine = (deps: EngineDeps) => {
     const fresh = await currentTaskBlock(task)
     if (!fresh || rowTaskAction(fresh, task.watcher, task.baselineMs) !== 'release' || hasFreshRunningClaim(fresh, now())) return false
     await graph.setTaskProps(task.id, {
-      status: 'queued', watcher: '', attempts: 0, activity: null, error: null, cancel: null, nowMs: now(),
+      status: 'queued', watcher: '', attempts: 0, activity: null, error: null, cancel: null, retryAfter: null, nowMs: now(),
     })
     log(`[${task.watcher.name}] released ${task.id} for its requested mention`)
     return true
@@ -920,6 +1053,9 @@ export const createEngine = (deps: EngineDeps) => {
     }
     if (diff.newRows.length === 0) return
     if (capacityLeft() <= 0) return
+    // Hold the rows while the lane is paused: the cursor stays put.
+    const lane = laneOf(watcher)
+    if (lanePaused(lane)) return
     if (!spendBudgetLeft()) {
       log(`[${watcher.name}] runsPerHour budget (${config.runsPerHour}) exhausted — deferring ${diff.newRows.length} new row(s)`)
       return
@@ -939,7 +1075,11 @@ export const createEngine = (deps: EngineDeps) => {
       // only AFTER delivery succeeds — a failed POST bills nothing, and
       // counting it would let a down listener drain the hourly budget and
       // defer the rows even once it is back up.
-      await deliverToChannel({content: prompt, meta: {watcher: watcher.name}})
+      await deliverToChannel({content: prompt, meta: {watcher: watcher.name}}).catch(error => {
+        noteLaneFailure(lane, classifyThrown(truncate(errorMessage(error))), false, watcher.name)
+        throw error
+      })
+      resumeLane(lane)
       recordLaunch()
       await state.setCursor(watcher.name, diff.seenIds)
       log(`[${watcher.name}] delivered ${batch.length} new row(s) to the ambient channel session`)
@@ -949,25 +1089,51 @@ export const createEngine = (deps: EngineDeps) => {
     // Spawn mode: claim-at-cursor BEFORE the run so a persistently
     // failing (billed) prompt can't re-fire every tick.
     await state.setCursor(watcher.name, diff.seenIds)
-    recordLaunch()
+    const launchStamp = recordLaunch()
     log(`[${watcher.name}] firing for ${batch.length} new row(s)${overflow > 0 ? ` (+${overflow} truncated)` : ''}`)
     launch(key, async () => {
+      // Nothing ran, so put the rows back: the cursor advanced before the run
+      // and there is no block state to sweep. Single-flight (`running`), so
+      // no other tick moves the cursor meanwhile.
+      const deferRows = async (failure: RunFailureClass) => {
+        refundLaunch(launchStamp)
+        pauseLane(lane, failure, watcher.name)
+        await state.setCursor(watcher.name, prev)
+          .then(() => log(`[${watcher.name}] DEFERRED ${batch.length} row(s): ${failure.label} — cursor rolled back`))
+          .catch(error => log(`[${watcher.name}] ${failure.label}, but the cursor rollback FAILED (${errorMessage(error)}) — ${batch.length} row(s) will not re-fire`))
+      }
+
       // Query runs aren't threaded, so there is no block to persist the
       // session id to — logging it as it streams is the only record, and
       // the only way to inspect a run while it is live.
       let loggedSession: string | null = null
-      const result = await runTask(runOptionsFor(watcher, prompt, undefined, event => {
-        if (event.kind === 'session' && !loggedSession) {
-          loggedSession = event.sessionId
-          log(`[${watcher.name}] session ${event.sessionId}`)
-        }
-      }))
+      const watch = createRunWatch()
+      let result: AgentRunResult
+      try {
+        result = await runTask(runOptionsFor(watcher, prompt, undefined, event => {
+          watch.observe(event)
+          if (event.kind === 'session' && !loggedSession) {
+            loggedSession = event.sessionId
+            log(`[${watcher.name}] session ${event.sessionId}`)
+          }
+        }))
+      } catch (error) {
+        // An unrecognised throw leaves the cursor advanced, so a prompt that
+        // crashes the runner every time cannot re-fire forever.
+        const failure = classifyThrown(truncate(errorMessage(error)))
+        if (failure.retryable && !watch.modelResponded) await deferRows(failure)
+        throw error
+      }
       const session = result.sessionId ?? loggedSession
       if (result.ok) {
+        resumeLane(lane)
         log(`[${watcher.name}] done${session ? ` (session ${session})` : ''}${usageNote(result)}: ${truncate(result.resultText.trim(), 200)}`)
-      } else {
-        log(`[${watcher.name}] FAILED${session ? ` (session ${session})` : ''}${usageNote(result)}: exit ${result.exitCode} ${truncate(result.stderr.trim())}`)
+        return
       }
+      const failure = classifyRunFailure(result)
+      if (failure.retryable && !watch.modelResponded) return deferRows(failure)
+      noteLaneFailure(lane, failure, watch.modelResponded, watcher.name)
+      log(`[${watcher.name}] FAILED${session ? ` (session ${session})` : ''}${usageNote(result)}: exit ${result.exitCode} ${truncate(result.stderr.trim() || result.failureText.trim())}`)
     })
   }
 

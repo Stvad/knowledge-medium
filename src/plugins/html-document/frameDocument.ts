@@ -2,9 +2,9 @@
  * What an `html-document` block runs in. A block's source is written by any
  * workspace member and renders in every member's client, so what crosses this
  * boundary is the protocol below and nothing else: out of the document, a clamped
- * height and the reader's selection, both read as untrusted; into it, where to
- * highlight, and only while its scripts are held, since a running document could
- * read that. `test/boundary.browser.test.ts` pins what holds and, under "what a
+ * height and the reader's selection, both read as untrusted; into it, requests
+ * to measure or clear the selection, and highlights only while scripts are held
+ * since a running document could read those. `test/boundary.browser.test.ts` pins what holds and, under "what a
  * document can still do", what doesn't. The second list is why scripts don't
  * always run: see `useDocumentScripts.ts`.
  *
@@ -55,10 +55,13 @@ export const framePolicy = (reporterNonce: string | null): string => [
 ].join('; ')
 
 export const MIN_FRAME_HEIGHT = 24
+/** Until the document first reports. */
+export const INITIAL_FRAME_HEIGHT = 150
 /** Past this a document scrolls inside its box. */
 export const MAX_FRAME_HEIGHT = 4000
 
 export const HEIGHT_MESSAGE_TYPE = 'km:html-document:height'
+export const MEASURE_HEIGHT_MESSAGE_TYPE = 'km:html-document:measure-height'
 /** The document has parsed, so its text is there to highlight. */
 export const READY_MESSAGE_TYPE = 'km:html-document:ready'
 export const SELECTION_MESSAGE_TYPE = 'km:html-document:selection'
@@ -156,13 +159,26 @@ export const FRAME_SCRIPT = `(function () {
   var createRange = proto.createRange
   var body = function () { return bodyOf.call(document) }
 
+  // A frame sized to the document shows no scrollbar until the document outgrows
+  // the clamp, and the document is measured without one. Narrowed by a bar, a
+  // document whose height follows its width can outgrow the frame sized to it,
+  // and the bar would never go away. Past the clamp the frame scrolls, so the
+  // sheet is off; it is switched on to measure, or a document could not come
+  // back under the clamp. Its overflow is left alone: content its height leaves
+  // out, or too wide for the frame, still scrolls, without a bar.
+  var unscrolled = document.createElement('style')
+  unscrolled.textContent = ':root{scrollbar-width:none!important}'
+  document.head.appendChild(unscrolled)
+
   var last = -1
   var report = function () {
     var root = body()
+    unscrolled.disabled = false
     var height = Math.max(
       rootOf.call(document).getBoundingClientRect().height,
       root ? root.scrollHeight : 0
     )
+    unscrolled.disabled = height > ${MAX_FRAME_HEIGHT}
     if (height === last) return
     last = height
     post({type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)}, height: height})
@@ -290,6 +306,10 @@ export const FRAME_SCRIPT = `(function () {
   addEventListener('message', function (event) {
     var data = event.data
     if (event.source !== app || !data || typeof data !== 'object') return
+    if (data.type === ${JSON.stringify(MEASURE_HEIGHT_MESSAGE_TYPE)}) {
+      last = -1
+      report()
+    }
     if (data.type === ${JSON.stringify(MARKS_MESSAGE_TYPE)} && Array.isArray(data.marks)) draw(data)
     if (data.type === ${JSON.stringify(CLEAR_SELECTION_MESSAGE_TYPE)}) {
       var selection = getSelection.call(document)

@@ -269,6 +269,35 @@ describe('target resolution', () => {
     expect(bare).toEqual({...literal, created: false})
   })
 
+  it('refuses a bare non-UUID id where a name or date is accepted, so a row synced after the read cannot redirect a ref', async () => {
+    await repo.tx(async tx => {
+      await tx.create({id: LONE, workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Inbox'})
+      await tx.setProperty(LONE, aliasesProp, ['Inbox'])
+    }, {scope: ChangeScope.BlockDefault})
+    const today = (await resolveAgentTarget(repo, 'today', 'test')).id
+    expect(await run({type: 'view-outline', ref: 'Inbox'})).toContain(`^${LONE}`)
+
+    // Ids that spell a page name, a date, and a page the agent has yet to create.
+    const planted = ['Inbox', 'today', 'Projects']
+    await seed(planted.map(id => ({id, content: 'planted'})))
+
+    for (const target of planted) {
+      await expect(run({type: 'append-markdown', target, markdown: '- x'}))
+        .rejects.toThrow(`"${target}" is a block's id but not a UUID`)
+    }
+    await expect(run({type: 'view-outline', ref: 'Inbox'})).rejects.toThrow(/Pass \(\(Inbox\)\) for that block/)
+    for (const id of [LONE, today, ...planted]) expect(await liveChildren(id)).toEqual([])
+
+    // The id as the views print it, and an odd id written as one, still reach their blocks.
+    for (const target of [`^${LONE}`, LONE, '((Inbox))']) {
+      await run({type: 'append-markdown', target, markdown: `- via ${target}`})
+    }
+    expect((await liveChildren(LONE)).map(row => row.content)).toEqual([`via ^${LONE}`, `via ${LONE}`])
+    expect((await liveChildren('Inbox')).map(row => row.content)).toEqual(['via ((Inbox))'])
+    // An id field takes only an id, so there is nothing to confuse it with.
+    expect(await resolveBlockId(repo, 'today', 'test')).toBe('today')
+  })
+
   it('refuses to create from a bare name — that takes [[Name]]', async () => {
     await expect(resolveAgentTarget(repo, 'Inbox', 'test'))
       .rejects.toThrow(/pass \[\[Inbox\]\]/)

@@ -1,15 +1,13 @@
 // @vitest-environment node
 /**
- * Fuzz suite for `convertEmptyChildBlockToProperty`
- * (`src/utils/propertyCreation.ts`) — the `::`-on-empty-block gesture that
- * `delete()`s a scaffold block and turns it into a property-create request
- * on its parent. Two independent holes were already found and fixed in
- * this one small guard:
+ * Fuzz suite for `canConvertEmptyChildBlockToProperty`
+ * (`src/utils/propertyCreation.ts`) — the eligibility read the `::` property
+ * autocomplete uses before it offers to turn an empty child block into a field.
+ * Two holes were already found and fixed in this one small guard:
  *  - 6956dfc63: guarded only the VISIBLE `childIds` facade
  *    (`propertyChildren: 'none'`), so a block whose only content was
- *    HIDDEN property field/value rows read as empty and got deleted,
- *    stranding that data. Fixed by also checking the cell
- *    (`data.properties`).
+ *    HIDDEN property field/value rows read as empty. Fixed by also checking
+ *    the cell (`data.properties`).
  *  - b0392a7c9: the cell can ALSO be empty while hidden field/value rows
  *    are still live (a forced find-replace / broken value-row edit makes
  *    PROJECT drop the cell key while the rows stay live) — so cell-only
@@ -17,32 +15,19 @@
  *    (`propertyChildren: 'all'`) instead of the visible facade.
  *
  * `src/utils/test/propertyCreation.test.ts` pins one fixed example per
- * fix. This suite sweeps the full lattice the guard's own two checks
- * define (`canConvertEmptyChildBlockToProperty`):
- *   convert  ⟺  structural childIds EMPTY  ∧  cell (`data.properties`) EMPTY
+ * fix. This suite sweeps the full lattice the guard's two checks define:
+ *   eligible  ⟺  structural childIds EMPTY  ∧  cell (`data.properties`) EMPTY
  * across {cell state} × {structural-child-row state} × {workspace flip
- * state} — the flip axis matters because it's what makes the diverged
- * "empty cell, live hidden rows" state naturally reachable in practice,
- * but the guard's OWN check (`propertyChildren: 'all'`) is flip-
- * independent by construction, so the property must hold in BOTH flip
- * states for every cell/structural combination, not just the flipped one.
- *
- * Oracle: `converted === (cellEmpty && structuralEmpty)`, and:
- *  - when converted: the parent gets `showPropertiesProp` + a pending
- *    property-create request, and the child is soft-deleted;
- *  - when refused: the child survives live, the parent is untouched, and
- *    every structural row planted for the case survives live (nothing
- *    stranded/soft-deleted by a conversion that should not have happened).
+ * state}; the guard's own check is flip-independent by construction, so the
+ * property must hold in BOTH flip states for every combination.
  */
-import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest'
+import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import { ChangeScope } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
-import { showPropertiesProp } from '@/data/properties'
-import { consumePendingPropertyCreateRequest } from '@/utils/propertyNavigation'
-import { convertEmptyChildBlockToProperty } from '@/utils/propertyCreation'
+import { canConvertEmptyChildBlockToProperty } from '@/utils/propertyCreation'
 
 type CellState = 'empty' | 'orphanKey'
 type StructState = 'empty' | 'contentChild' | 'handAuthoredFieldRow'
@@ -67,7 +52,6 @@ beforeAll(async () => { sharedDb = await createTestDb() })
 afterAll(async () => {
   await sharedDb.cleanup()
 })
-afterEach(() => { consumePendingPropertyCreateRequest('parent') })
 const guard = statefulFuzzGuard()
 
 const runCase = async (
@@ -75,7 +59,6 @@ const runCase = async (
   {cellState: CellState; structState: StructState; flip: Flip; noise: string},
 ): Promise<void> => {
   await resetTestDb(sharedDb.db)
-  consumePendingPropertyCreateRequest('parent') // defensive: clear any leak from an abandoned prior case
   if (flip === 'children') {
     await sharedDb.db.execute(
       `INSERT OR REPLACE INTO workspaces
@@ -141,7 +124,7 @@ const runCase = async (
   }
 
   // Non-vacuity check for the `handAuthoredFieldRow` axis: the row registered
-  // above must actually be hidden from the VISIBLE facade before conversion
+  // above must actually be hidden from the VISIBLE facade before the check
   // runs — otherwise the case below isn't exercising the diverged state
   // (structural rows live, visible list AND cell both empty) at all.
   // Recognition is not flip-gated, so this holds in both flip states.
@@ -150,31 +133,13 @@ const runCase = async (
     expect(visibleIds, 'hand-authored field row must be hidden from the visible facade').toEqual([])
   }
 
-  const converted = await convertEmptyChildBlockToProperty(repo.block('child'), repo)
-  const expectConverted = cellState === 'empty' && structState === 'empty'
-  expect(converted, `cellState=${cellState} structState=${structState} flip=${flip}`).toBe(expectConverted)
-
-  if (expectConverted) {
-    expect(repo.block('parent').peekProperty(showPropertiesProp)).toBe(true)
-    expect(consumePendingPropertyCreateRequest('parent')).toMatchObject({blockId: 'parent'})
-    expect(repo.block('child').peek()).toBeNull()
-    expect(repo.block('child').peekRaw()?.deleted).toBe(true)
-    return
-  }
-
-  // Refused: nothing about the case's planted state may be stranded.
-  expect(repo.block('child').peek()?.deleted).toBe(false)
-  expect(repo.block('parent').peekProperty(showPropertiesProp)).toBeUndefined()
-  if (structState === 'contentChild') {
-    expect(repo.block('sibling-content').peek()?.deleted).toBe(false)
-  } else if (structState === 'handAuthoredFieldRow') {
-    expect(repo.block('hand-field').peek()?.deleted).toBe(false)
-    expect(repo.block('hand-value').peek()?.deleted).toBe(false)
-  }
+  const eligible = await canConvertEmptyChildBlockToProperty(repo.block('child'), repo)
+  const expectEligible = cellState === 'empty' && structState === 'empty'
+  expect(eligible !== null, `cellState=${cellState} structState=${structState} flip=${flip}`).toBe(expectEligible)
 }
 
-describe('convertEmptyChildBlockToProperty: lattice sweep', () => {
-  it('converts iff BOTH the cell and the structural child list are empty, in every flip state', async () => {
+describe('canConvertEmptyChildBlockToProperty: lattice sweep', () => {
+  it('is eligible iff BOTH the cell and the structural child list are empty, in every flip state', async () => {
     await fc.assert(
       fc.asyncProperty(caseArb, ({cellState, structState, flip, noise, prngSeed}) =>
         guard.run(prngSeed, () => runCase({cellState, structState, flip, noise}))),

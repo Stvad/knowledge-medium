@@ -1,18 +1,17 @@
 import {describe, expect, it} from 'vitest'
 import type {BlockResolveContext} from '@/extensions/blockInteraction.js'
+import {COMMENT_CARD_KEY, inCard} from './commentCard'
 import {quotedInFooterContribution} from './quotedIn'
 import {nestedReadSelectionMenuContribution} from './readSelectionUi'
 import {THREAD_TYPE} from './schema'
 import {activateThread, deactivateThread, takeMarginReveal} from './uiStore'
 import type {ThreadSummary} from './summaries'
 import {
-  COMMENT_CARD_KEY,
   commentActionsContribution,
   commentContextMenuItem,
   commentPillContribution,
   commentSurfaceContribution,
   commentsBelowContentContribution,
-  inCard,
   pillClick,
   threadsUnderComment,
 } from './ui'

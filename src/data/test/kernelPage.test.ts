@@ -206,7 +206,7 @@ describe('getOrCreateKernelPage', () => {
       // repair need not release its own name to commit.
       expect(page.peekProperty(aliasesProp)).toEqual(['Foo', 'My Foo'])
       expect(page.peekProperty(typesProp)).toEqual([PAGE_TYPE, FOO_PAGE_TYPE])
-      expect(env.repo.block('remote-foo-claimant').peekProperty(aliasesProp)).toEqual(['Foo'])
+      expect((await env.repo.load('remote-foo-claimant'))?.properties[aliasesProp.name]).toEqual(['Foo'])
       const remainingFooClaimants = await sharedDb.db.get<{count: number}>(
         'SELECT COUNT(*) AS count FROM block_aliases WHERE workspace_id = ? AND alias = ?',
         [WS, 'Foo'],

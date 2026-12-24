@@ -2,13 +2,13 @@ import type { Repo } from '@/data/repo'
 import { AGENT_VIEW_DEFAULTS } from '@knowledge-medium/agent-cli/protocol'
 import { BACKLINKS_COUNT_FOR_BLOCK_QUERY } from '@/plugins/backlinks/inline-counts/countQuery.js'
 import { loadCrumbs, visibleChildCounts } from './context.ts'
-import { createPropertyRenderer, type PropertyLine } from './properties.ts'
+import { createPropertyRenderer, type PropertyLine, type TargetPropertiesParam } from './properties.ts'
 import { boundDisplayId, idMark } from './displayIds.ts'
 import { crumbLine, joinDisplayLines, loadRoot, plural } from './shared.ts'
 import { charBoundary, formatCount } from './text.ts'
 import { NO_REFS, refLines, REFS_LEGEND, resolveRowRefs, type ExpandRefsParam, type RowRefs } from './refs.ts'
 
-export interface BlockViewParams extends ExpandRefsParam {
+export interface BlockViewParams extends ExpandRefsParam, TargetPropertiesParam {
   ref: string
   maxChars?: number
   contentOffset?: number
@@ -62,7 +62,7 @@ export const buildBlockView = async (
   const end = boundary > contentOffset ? boundary : Math.min(block.content.length, contentOffset + 2)
 
   const [renderer, refs, crumbs, childCounts, backlinkCount] = await Promise.all([
-    createPropertyRenderer(repo, [block], 'full'),
+    createPropertyRenderer(repo, workspaceId, [block], 'full', params),
     resolveRowRefs(repo, workspaceId, [block], params, BLOCK_REFS),
     loadCrumbs(repo, [block.id], block.workspaceId),
     visibleChildCounts(repo, [block.id], workspaceId),

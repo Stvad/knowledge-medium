@@ -24,6 +24,8 @@ it('batches reference stamps and alias reads within the bind limit, preserving S
   // Referrers precede their targets; resolution must see the whole window.
   for (const row of records) await h.stageRow(row)
   const {repo, cache} = createTestRepo({db: h.env.db, startSyncObserver: true})
+  // Sync writes only rows a reader holds or watches; watch the ones asserted below.
+  for (let i = 0; i < 520; i++) cache.subscribe(`ref-${i}`, () => {})
   const statements: {sql: string; binds: number}[] = []
   const rawWrite = h.env.db.writeTransaction.bind(h.env.db)
   // A Transaction is a class instance: a spread would drop its methods.
@@ -81,6 +83,8 @@ it('uses the same workspace-scoped oldest claimant and id tie-break as ordinary 
   ]
   for (const row of records) await h.stageRow(row)
   const {repo, cache} = createTestRepo({db: h.env.db, startSyncObserver: true})
+  // Sync writes only rows a reader holds or watches; watch the ones asserted below.
+  for (const id of ['ref', 'other-ref', 'unresolved']) cache.subscribe(id, () => {})
   await repo.flushSyncObserver()
   expect(cache.getSnapshot('ref')?.referenceTargetId).toBe('a-oldest')
   expect(cache.getSnapshot('other-ref')?.referenceTargetId).toBe('other-workspace')
@@ -114,6 +118,8 @@ it('rolls back a partially failing stamp batch before isolating its bad row', as
     WHEN NEW.id = 'bad' BEGIN SELECT RAISE(FAIL, 'poison stamp'); END`)
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {repo, cache} = createTestRepo({db: h.env.db, startSyncObserver: true})
+  // Sync writes only rows a reader holds or watches; watch the ones asserted below.
+  for (const id of ['bad', 'z-good']) cache.subscribe(id, () => {})
   try {
     await repo.flushSyncObserver()
     const rows = await h.env.db.getAll<{id: string; reference_target_id: string | null; is_field_form: number | null}>(

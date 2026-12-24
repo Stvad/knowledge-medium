@@ -18,7 +18,9 @@ import {
 import {
   parseReferences,
   rewriteBlockRefs,
-  rewriteWikilinks,
+  isStrandedAlias,
+  rewriteWikilinksMulti,
+  wikilinkRewriteTo,
   type SpanReplacement,
 } from './referenceParser.ts'
 import { preferredSpanReplacement } from './spanReplacement.ts'
@@ -161,17 +163,17 @@ const rewriteRefValue = (
   raw: unknown,
   fromId: string,
   intoId: string,
-): {value: unknown; changed: boolean} => {
+): {value: unknown; renamed: unknown; changed: boolean} => {
   if (typeof raw === 'string') {
     return projectedIdOf(raw) === fromId
-      ? {value: intoId, changed: true}
-      : {value: raw, changed: false}
+      ? {value: intoId, renamed: intoId, changed: true}
+      : {value: raw, renamed: raw, changed: false}
   }
   if (Array.isArray(raw)) {
     let changed = false
     const mapped = raw.map(el =>
       projectedIdOf(el) === fromId ? (changed = true, intoId) : el)
-    if (!changed) return {value: raw, changed: false}
+    if (!changed) return {value: raw, renamed: raw, changed: false}
     let seenInto = false
     const deduped = mapped.filter(el => {
       if (projectedIdOf(el) === intoId) {
@@ -180,9 +182,9 @@ const rewriteRefValue = (
       }
       return true
     })
-    return {value: deduped, changed: true}
+    return {value: deduped, renamed: mapped, changed: true}
   }
-  return {value: raw, changed: false}
+  return {value: raw, renamed: raw, changed: false}
 }
 
 const retargetReferenceContent = (
@@ -194,13 +196,9 @@ const retargetReferenceContent = (
   let next = rewriteBlockRefs(content, fromId, intoId)
   for (const [fromAlias, replacement] of aliasReplacements) {
     if (replacement === null) continue
-    next = rewriteWikilinks(next, fromAlias, replacement.text, {
-      skipEmbeds: replacement.toTargetId !== null,
-      // Pinned only: lets the splice widen over a `[display]([[alias]])`
-      // wrapper rather than turning it into a plain markdown link (see
-      // `linkFormWrapperAround`).
-      pinnedTargetId: replacement.toTargetId ?? undefined,
-    })
+    next = rewriteWikilinksMulti(next, new Map([[fromAlias, wikilinkRewriteTo(
+      replacement.text, replacement.toTargetId !== null, {label: replacement.refAlias, targetId: intoId},
+    )]]))
   }
   return next
 }
@@ -226,6 +224,7 @@ const retargetSource = async (
   // contract, and a non-ref/undecodable value never projected this ref
   // in the first place (pre-existing incoherence isn't ours to mutate).
   const nextProperties = {...current.properties}
+  const renamedProperties = {...current.properties}
   let propertiesChanged = false
   // Eligibility for the value+entry rewrite: schema present and ref-typed.
   // The field's DECLARED scope is deliberately IGNORED. A merge must not
@@ -269,10 +268,11 @@ const retargetSource = async (
   }
   for (const field of retargetableFields) {
     if (!(field in nextProperties)) continue
-    const {value, changed} = rewriteRefValue(
+    const {value, renamed, changed} = rewriteRefValue(
       nextProperties[field], event.fromId, event.intoId)
     if (changed) {
       nextProperties[field] = value
+      renamedProperties[field] = renamed
       propertiesChanged = true
     }
   }
@@ -285,25 +285,24 @@ const retargetSource = async (
       event.intoId,
       aliasReplacements,
     )
-  // Aliases this merge MEANT to rewrite whose span is still standing in
-  // the rewritten content. Two ways in, one treatment:
+  // Aliases this merge MEANT to rewrite whose edge the rewritten content does
+  // not support. Three ways in, one treatment:
   //   - the replacement could not be rendered at all (`null`), so the span
   //     still reads `[[alias]]`;
   //   - the replacement is the PINNED form, which deliberately steps over
   //     `![[alias]]` page embeds (splicing it under a leading `!` yields a
-  //     markdown image — see `rewriteWikilinks`), so the embed survives.
-  // Either way `normalizeReferences` gives every occurrence of one alias a
+  //     markdown image — see `rewriteWikilinks`), so the embed survives;
+  //   - every span was pinned because the new name would have misread there.
+  // In each case `normalizeReferences` gives every occurrence of one alias a
   // SINGLE entry, and no single entry can describe both a span pinned to
   // `intoId` and a surviving embed that now late-binds to a fresh seat.
-  // Retargeting it announces a backlink the content does not support;
-  // retaining it alongside the retargeted one (which this used to do)
-  // announces both, one of them onto the tombstoned merge source. Drop it
-  // and let the re-parse own the rebind — dropping the entry is itself
+  // Drop it and let the re-parse own the rebind — dropping the entry is itself
   // what schedules that re-parse.
   const remaining = new Set(parseReferences(nextContent).map(mark => mark.alias))
-  const strandedAliases = new Set(
-    [...aliasReplacements.keys()].filter(alias => remaining.has(alias)),
-  )
+  const strandedAliases = new Set([...aliasReplacements]
+    .filter(([alias, replacement]) => isStrandedAlias(
+      remaining, alias, replacement?.toTargetId === null ? replacement.refAlias : null))
+    .map(([alias]) => alias))
   const nextReferences = retargetReferences(
     current.references, event.fromId, event.intoId,
     aliasReplacements, strandedAliases, retargetableFields,
@@ -327,13 +326,18 @@ const retargetSource = async (
     patch.references = nextReferences
   }
   if (Object.keys(patch).length > 0) await tx.update(current.id, patch, {skipMetadata: true})
-  return propertiesChanged ? {id: current.id, properties: nextProperties} : null
+  return propertiesChanged
+    ? {id: current.id, renamed: renamedProperties, properties: nextProperties}
+    : null
 }
 
 /** A source's rewritten properties bag, written only once every source's
  *  content is (see `retargetMergedBlockReferences`). */
 interface RetargetedBag {
   readonly id: string
+  /** Every member naming the source renamed, multiplicity kept. */
+  readonly renamed: Record<string, unknown>
+  /** `renamed` with the copies the rename made equal dropped. */
   readonly properties: Record<string, unknown>
 }
 
@@ -369,7 +373,12 @@ const retargetMergedBlockReferences = async (
   // block referenced BY a seed definition would abort at the commit-time seed
   // guard (assertNoSeedDefinitionWrites). Unreachable today: canonical bags
   // carry no ref-typed fields.
-  for (const {id, properties} of bags) {
+  //
+  // The rename and the dedupe are two writes because a list write removes only
+  // members of the bag it replaces: renamed in one step, the source's copies
+  // match no member row, and the copy the dedupe drops would be kept.
+  for (const {id, renamed, properties} of bags) {
+    await ctx.tx.update(id, {properties: renamed}, {skipMetadata: true})
     await ctx.tx.update(id, {properties}, {skipMetadata: true})
   }
 }

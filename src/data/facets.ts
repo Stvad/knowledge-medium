@@ -9,6 +9,7 @@ import type { ResolvedPropertySchema } from '@/data/api/propertySchema'
 import type {
   AnyMutator,
   AnyPostCommitProcessor,
+  AnyPropertySchema,
   AnyPropertySeedDeclaration,
   AnyPropertyEditorOverride,
   AnyQuery,
@@ -479,6 +480,34 @@ export const contentReferencePrefillFor = (
 }
 
 /**
+ * Re-derives the whole `references` column of the named blocks with the
+ * References plugin's parse, so the column has one writer rule. Core's
+ * ref-typed property backfill (`Repo.reprojectRefTypedProperties`) only finds
+ * rows whose stored column lacks a property projection and hands them here;
+ * writing the column itself would give it a second rule that the parse, which
+ * watches `references`, rewrites in a transaction of its own. No contributor
+ * (References off) means the backfill does not run. First contributor wins.
+ */
+export interface ReferencesRederive {
+  id: string
+  rederive: (request: {
+    repo: Repo
+    workspaceId: string
+    blockIds: readonly string[]
+    /** The registry the caller decided against; the parse derives with it. */
+    propertySchemas: ReadonlyMap<string, AnyPropertySchema>
+  }) => Promise<void>
+}
+
+const isReferencesRederive = (value: unknown): value is ReferencesRederive =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.rederive === 'function'
+
+export const referencesRederiveFacet = defineFacet<ReferencesRederive, readonly ReferencesRederive[]>({
+  id: 'data.referencesRederive',
+  validate: isReferencesRederive,
+})
+
+/**
  * An owner-installed kernel page. The shared spec defines its deterministic
  * identity, bootstrap creation and UI deletion refusal. Register lazy pages too:
  * protection follows the owner even before the page's first use.
@@ -506,17 +535,21 @@ export const systemPagesFacet = defineFacet<SystemPage, readonly SystemPage[]>({
   validate: isSystemPage,
 })
 
-/** The property used to compare references to a block type. Contributed by
- *  the target type's plugin, so user-defined references get the same comparison
- *  without per-property registration. Lookup is by target type, with the last
- *  contribution winning on collision. */
-export interface RefTargetComparableProperty {
+/** The property holding the value a block of this type stands for — a daily
+ *  note's day. A ref to such a block is compared through it (queries, filters,
+ *  sort) AND read as it (the agent views' `refs[].value`), so contribute only a
+ *  property that IS the block's value, never a mere sort key. Contributed by the
+ *  target type's plugin, so user-defined references get it without per-property
+ *  registration. Lookup is by target type, with the last contribution winning on
+ *  collision. Writes do not read it: accepting a calendar expression for a day
+ *  ref is the agent runtime's own rule. */
+export interface RefTargetValueProperty {
   readonly targetType: string
   /** Name of a registered `PropertySchema` on the target block type. */
   readonly property: string
 }
 
-export const refTargetComparablePropertiesFacet = keyedMapFacet<RefTargetComparableProperty>('data.refTargetComparableProperties', d => d.targetType)
+export const refTargetValuePropertiesFacet = keyedMapFacet<RefTargetValueProperty>('data.refTargetValueProperties', d => d.targetType)
 
 export const invalidationRulesFacet = defineFacet<InvalidationRule, readonly InvalidationRule[]>({
   id: 'data.invalidationRules',

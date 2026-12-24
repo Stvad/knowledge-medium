@@ -1,6 +1,7 @@
 import {ChangeScope} from '@/data/api'
+import {keybindingOverridesFacet} from '@/shortcuts/keybindingOverrides.js'
 import {orderKeysForInsert} from '@/data/mutators'
-import {topLevelBlockIdProp} from '@/data/properties'
+import {isCollapsedProp, topLevelBlockIdProp} from '@/data/properties'
 import {userPageBlockId} from '@/data/stateBlocks'
 import {captureMediaFromFiles} from '@/plugins/attachments/assetUpload'
 import {createContributor, ensureHumanContributor} from '@/plugins/contributors/profiles'
@@ -8,8 +9,9 @@ import {attributionCreatorsProp, contributorPictureProp} from '@/plugins/contrib
 import {applyTheme} from '@/plugins/theme-toggle/theme'
 import {DEFAULT_THEME_ID_DARK, DEFAULT_THEME_ID_LIGHT} from '@/themeBootDefaults'
 import {captureAnchor} from '../anchor'
+import {COMMENT_MOVE_CONTEXT, RETARGET_COMMENT_ACTION_ID} from '../commentMoveActions'
 import {annotationMarginOpenProp} from '../marginSchema'
-import {createThread, setThreadStatus} from '../threads'
+import {createThread, moveToOwnThread, setThreadStatus} from '../threads'
 
 const ROW_COUNT = 72
 const COMMENT_GROUP_ROW = 3
@@ -70,6 +72,7 @@ export async function seedMarginFixture() {
     const {threadId, commentId} = await createThread(repo, {targetId: id, anchor, comment}).catch(cause => {
       throw new Error(`Could not attach a fixture comment to outline row ${index + 1}. ${String(cause)}`, {cause})
     })
+    if (!commentId) throw new Error(`The fixture thread on outline row ${index + 1} has no comment`)
     return {threadId, targetId: id, commentId}
   }
 
@@ -77,7 +80,7 @@ export async function seedMarginFixture() {
   const displaced = await threadAt(COMMENT_GROUP_ROW, 'Second card in a dense group.', 'alpha')
   await threadAt(COMMENT_GROUP_ROW, 'Third card in a dense group.', 'beta')
   const closed = await threadAt(COMMENT_GROUP_ROW, 'A closed discussion on the same source.', 'gamma')
-  const reply = await repo.mutate.createChild({parentId: closed.commentId!, content: 'Reply to the closed discussion.'})
+  const reply = await repo.mutate.createChild({parentId: closed.commentId, content: 'Reply to the closed discussion.'})
   await repo.mutate.createChild({parentId: reply, content: DEEP_REPLY_TEXT})
   await setThreadStatus(repo, closed.threadId, 'resolved')
   await threadAt(COMMENT_GROUP_ROW + 1, 'Comment on the next outline row.')
@@ -109,6 +112,24 @@ export async function seedAuthorStamps(parentId: string) {
     parentId: peerReply, content: 'A follow-up from automation.',
   })
   return {peerId, agentId: agent.id, selfId: userPageBlockId(workspaceId, repo.user.id)}
+}
+
+export async function moveFixtureCommentUnderCollapsedBlock(commentId: string, parentId: string) {
+  const repo = window.__omniliner?.repo
+  if (!repo) throw new Error('The local workspace has no repository')
+  const targetId = await repo.mutate.createChild({parentId, content: 'Hidden comment target'})
+  await repo.block(parentId).set(isCollapsedProp, true)
+  const threadId = await moveToOwnThread(repo, {commentId, targetId})
+  return {targetId, threadId}
+}
+
+export function setRetargetShortcut() {
+  window.__omniliner?.repo?.facetRuntime?.setRuntimeContributions(keybindingOverridesFacet, 'margin-test', [{
+    actionId: RETARGET_COMMENT_ACTION_ID,
+    context: COMMENT_MOVE_CONTEXT,
+    binding: {keys: 'Control+F9'},
+    source: 'margin-test',
+  }])
 }
 
 export async function setFixtureAuthorPicture(profileId: string, present: boolean) {

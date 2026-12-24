@@ -8,19 +8,11 @@ import {storedPropertyValue} from '@/data/rowProperty'
 import {deleteSubtreeAnnouncedInTx} from '@/data/subtreeDelete'
 import {hasLoneSurrogate} from '@/utils/string'
 import {jsonValuesEqual} from './jsonCanonical'
+import {PropertyEditRefusedError} from './propertyEditRefusal'
 import {
   collapseDuplicateValueChild, createValueChild, freshSlots, hasPendingCellProjection, matchMemberValueChildren,
   projectFieldRowValues, reconcileFieldValueChildren, requestCellProjection, upsertFieldRow,
 } from './propertyChildrenProcessor'
-
-export type PropertyEditRefusalReason = 'read-only' | 'resolve-in-outline' | 'would-change-stored-value' | 'invalid-text'
-
-export class PropertyEditRefusedError extends Error {
-  constructor(readonly reason: PropertyEditRefusalReason, message: string) {
-    super(message)
-    this.name = 'PropertyEditRefusedError'
-  }
-}
 
 /** Whether these edits accept the property's resolved definition. The writes also check the owner,
  *  its workspace and the transaction scope. */
@@ -263,7 +255,11 @@ export const writePropertyText = async (tx: Tx, ownerId: string, fieldId: string
   }
 
   const field = await foldFields(tx, rows, plan?.duplicates)
-  if (paste.kind === 'typed') return tx.setProperty(ownerId, schema, paste.decoded)
+  if (paste.kind === 'typed') {
+    // The plan read the rows; the cell write removes only what the cell held.
+    for (const row of plan!.removed) await deleteSubtreeAnnouncedInTx(tx, row.id)
+    return tx.setProperty(ownerId, schema, paste.decoded)
+  }
   const target = scalarValueRow(schema, rows.values)
   if (target) await tx.update(target.id, {content: text})
   else await appendValue(tx, field, schema, text)

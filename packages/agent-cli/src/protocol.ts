@@ -663,6 +663,16 @@ export const AGENT_VIEW_DEFAULTS = {
   commentsLimit: 20,
 } as const
 
+/** Each named target property is one more column per referenced row. */
+const MAX_VIEW_TARGET_PROPERTIES = 10
+
+/** Checked again by the app, which a `kmagent raw` call reaches unvalidated. */
+export const viewTargetPropertiesField = z.array(z.string().min(1)).max(MAX_VIEW_TARGET_PROPERTIES).optional().describe(
+  'With format json: properties to read off each ref\'s target, e.g. daily-note:date or a project\'s status, hidden '
+  + 'ones included. They appear as refs[].properties beside the id, each as a display string like a property line\'s '
+  + 'value; a property the target does not hold is absent',
+)
+
 const viewRefField = z.string().describe(
   'The block: its id, a page name '
   + '(or [[Page name]]), or a date for its daily note (today, yesterday, 2026-06-18).',
@@ -680,6 +690,7 @@ const viewFields = {
     + "target's text, and subtree expands embeds (!((id)), ![[Page]]) into rows carrying the embedded "
     + 'blocks\' own ids. false prints content only',
   ),
+  targetProperties: viewTargetPropertiesField,
   ...formatField,
 }
 

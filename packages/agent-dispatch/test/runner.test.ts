@@ -216,7 +216,7 @@ describe('createStreamJsonParser', () => {
 
   it('full happy path: init -> tool_use activity -> text deltas cumulative -> result', () => {
     const events: RunEvent[] = []
-    const parser = createStreamJsonParser(event => events.push(event))
+    const parser = createStreamJsonParser(event => { if (event.kind !== 'model-output') events.push(event) })
 
     parser.feed(line({type: 'system', subtype: 'init', session_id: 'sess-1'}))
     parser.feed(line({
@@ -248,6 +248,42 @@ describe('createStreamJsonParser', () => {
     expect(events).toEqual([]) // nothing yet — line isn't terminated
     parser.feed(full.slice(splitAt))
     expect(events).toEqual([{kind: 'session', sessionId: 'sess-mid'}])
+  })
+
+  it.each(['server_tool_use', 'thinking', 'redacted_thinking'])('reports a %s block as model output', type => {
+    // Server-side tools and extended thinking can produce no text at all. A
+    // run that used one and then lost its connection still reached the model,
+    // and the engine must not replay it as if nothing had happened.
+    const events: RunEvent[] = []
+    const parser = createStreamJsonParser(event => events.push(event))
+
+    parser.feed(line({type: 'system', subtype: 'init', session_id: 'sess-1'}))
+    parser.feed(line({type: 'stream_event', event: {type: 'content_block_start', content_block: {type}}}))
+
+    expect(events).toContainEqual({kind: 'model-output'})
+  })
+
+  it('reports no model output for the assistant line the CLI writes about an API failure', () => {
+    // The shape claude 2.1 emits for a rejected login or an unreachable API.
+    const events: RunEvent[] = []
+    const parser = createStreamJsonParser(event => events.push(event))
+
+    parser.feed(line({type: 'system', subtype: 'init', session_id: 'sess-1'}))
+    parser.feed(line({
+      type: 'assistant', error: 'authentication_failed', is_api_error_message: true, api_error_status: 401,
+      message: {model: '<synthetic>', content: [{type: 'text', text: 'Invalid API key · Fix external API key'}]},
+    }))
+    parser.feed(line({type: 'result', is_error: true, result: 'Invalid API key · Fix external API key', session_id: 'sess-1'}))
+
+    expect(events).toEqual([{kind: 'session', sessionId: 'sess-1'}])
+    expect(parser.finish()).toMatchObject({isError: true, resultText: 'Invalid API key · Fix external API key'})
+  })
+
+  it('reports model output once the API accepts the request', () => {
+    const events: RunEvent[] = []
+    const parser = createStreamJsonParser(event => events.push(event))
+    parser.feed(line({type: 'stream_event', event: {type: 'message_start', message: {}}}))
+    expect(events).toEqual([{kind: 'model-output'}])
   })
 
   it('skips garbage and unknown lines without throwing', () => {
@@ -294,7 +330,7 @@ describe('createStreamJsonParser', () => {
 
   it('an assistant complete-text message resets/dedupes the partial-delta accumulator', () => {
     const events: RunEvent[] = []
-    const parser = createStreamJsonParser(event => events.push(event))
+    const parser = createStreamJsonParser(event => { if (event.kind !== 'model-output') events.push(event) })
 
     parser.feed(line({type: 'stream_event', event: {type: 'message_start'}}))
     parser.feed(line({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text: 'Partial'}}}))
@@ -586,7 +622,23 @@ describe('runClaude', () => {
       streamResult({type: 'result', result: 'refused', session_id: null, is_error: true}),
     ))
     expect(result.ok).toBe(false)
-    expect(result.resultText).toBe('refused')
+    // A failed envelope's text is claude's error, never an answer.
+    expect(result.failureText).toBe('refused')
+    expect(result.resultText).toBe('')
+  })
+
+  it("never reads a success line's answer as the failure on a run that then exits non-zero", async () => {
+    const result = await runClaude(baseOptions, fakeClaude(
+      streamResult({type: 'result', result: 'You hit the rate limit in step 2', session_id: 's1', is_error: false}) + '; process.exit(1)',
+    ))
+    expect(result).toMatchObject({ok: false, failureText: ''})
+  })
+
+  it('states the API status of a failed run in failureText', async () => {
+    const result = await runClaude(baseOptions, fakeClaude(
+      streamResult({type: 'result', result: 'Request rejected', session_id: null, is_error: true, api_error_status: 429}),
+    ))
+    expect(result.failureText).toBe('Request rejected (status 429)')
   })
 
   it('kills runs that exceed the timeout', async () => {
@@ -678,7 +730,7 @@ describe('runClaude', () => {
       streamResult({type: 'result', result: 'final answer', session_id: 'sess-e2e', is_error: false}),
     ].join('; ')
 
-    const result = await runClaude({...baseOptions, mcpConfig: {path: 'dispatch.json', serverNames: ['km']}, onEvent: event => events.push(event)}, fakeProcess(script))
+    const result = await runClaude({...baseOptions, mcpConfig: {path: 'dispatch.json', serverNames: ['km']}, onEvent: event => { if (event.kind !== 'model-output') events.push(event) }}, fakeProcess(script))
 
     expect(result).toMatchObject({ok: true, resultText: 'final answer', sessionId: 'sess-e2e'})
     expect(events).toEqual([

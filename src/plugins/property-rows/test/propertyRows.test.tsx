@@ -307,8 +307,13 @@ const writeInEditor = (view: EditorView, text: string) => {
 }
 
 describe('the property display mode', () => {
-  it('hides every property row by default, as the outline did before rows', async () => {
+  it('shows the non-hidden rows by default', async () => {
     mount()
+    await waitFor(() => expect(shownRows()).toEqual(['rows:status']))
+  })
+
+  it('shows no property row when set to none', async () => {
+    mount({workspace: 'none'})
     await outlineSettled()
     expect(shownRows()).toEqual([])
   })
@@ -1194,7 +1199,7 @@ describe('a scalar whose first value child its codec cannot read', () => {
     const row = blockRow(marker)
     expect(row).toHaveAttribute('data-block-id', id)
     expect(within(row).getByText('Late arrival')).toBeInTheDocument()
-    expect(within(row).queryByLabelText('Invalid property value')).toBeNull()
+    expect(within(row).queryByLabelText(/^Invalid property value/)).toBeNull()
     await act(() => focusBlock(repo.block(PANEL), id, {edit: true}))
     expect((await editorFor(id)).state.doc.toString()).toBe('[[Late arrival]]')
   })
@@ -1213,6 +1218,8 @@ describe('a scalar whose first value child its codec cannot read', () => {
     await waitFor(() => expect(document.querySelector('[data-block-id="unreadable"]')).not.toBeNull())
     const marker = document.querySelector<HTMLElement>('[data-block-id="unreadable"] [data-invalid-property-value="true"]')
     expect(marker?.title).toMatch(/finite number content/)
+    // A code-owned definition is read-only, so changing its type is no way out.
+    expect(marker?.title).not.toContain('change its type')
     expect(blockRow(await screen.findByText('call Bob about this'))).toHaveAttribute('data-block-id', 'unreadable')
     const valueId = blockRow(await screen.findByText('5')).dataset.blockId!
     await act(() => focusBlock(repo.block(PANEL), valueId, {edit: true}))
@@ -1223,6 +1230,17 @@ describe('a scalar whose first value child its codec cannot read', () => {
     expect((await repo.load(valueId))?.content).toBe('7')
     const unreadable = await sharedDb.db.get<{content: string}>("SELECT content FROM blocks WHERE id = 'unreadable'")
     expect(unreadable.content).toBe('call Bob about this')
+  })
+
+  it('offers a type change where the property is the user’s own', async () => {
+    await getOrCreatePropertiesPage(repo, WS)
+    const score = await repo.userSchemas.addSchema({name: 'test:score', presetId: 'number'})
+    await repo.block(OWNER).set(score, 5)
+    await insertSyncedValue('unreadable', (await fieldRow(score.name)).id, 'A0', 'about five')
+    mount({workspace: 'non-hidden'})
+    const marker = await screen.findByRole('button', {name: /^Invalid property value/})
+    expect(marker.title).toBe('“test:score” has the type Number: expected finite number content, got string ("about five"). '
+      + 'Correct the text, or open the property and change its type.')
   })
 
   it.each([

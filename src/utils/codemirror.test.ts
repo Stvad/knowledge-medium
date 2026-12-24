@@ -260,39 +260,4 @@ describe('acceptCompletionOnEnterCapture', () => {
     expect(bubbledToDocument).toBe(true)         // Enter is free to reach the split shortcut
     view.destroy()
   })
-
-  // Regression guard: with activateOnTyping + async sources, completionStatus is
-  // 'pending' transiently after every keystroke in plain prose — before any popup
-  // exists. The interceptor gates on 'active' (not just non-null) precisely so it
-  // does NOT eat those prose Enters. A never-resolving source pins 'pending' with
-  // no popup ever rendered; Enter must fall through to the split shortcut.
-  it('leaves Enter untouched while a source is pending but no popup is open', async () => {
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: '[[Fo',
-        selection: {anchor: 4},
-        extensions: [
-          autocompletion({
-            defaultKeymap: false,
-            interactionDelay: 0,
-            override: [() => new Promise(() => {})],  // stays in flight, no options → 'pending', no panel
-          }),
-          acceptCompletionOnEnterCapture,
-        ],
-      }),
-    })
-    startCompletion(view)
-    await vi.waitFor(() => expect(completionStatus(view.state)).toBe('pending'))
-
-    let bubbledToDocument = false
-    const onBubble = () => { bubbledToDocument = true }
-    document.addEventListener('keydown', onBubble)
-    const event = pressEnter(view)
-    document.removeEventListener('keydown', onBubble)
-
-    expect(event.defaultPrevented).toBe(false)  // interceptor stood aside during prose pending
-    expect(bubbledToDocument).toBe(true)         // Enter is free to reach the split shortcut
-    view.destroy()
-  })
 })

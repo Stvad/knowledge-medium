@@ -23,53 +23,18 @@
  * `triggerMatch.test.ts` already pins the "nearest trigger wins" example
  * cases; this suite's differential is the bracket-span half.
  *
- * `matchCharTrigger` claims to implement that wikilink half via
- * `isInsideUnclosedWikilink` (triggerMatch.ts) and the blockref
- * half via a same-shape regex the docblock says "mirrors
- * blockrefAutocomplete's own matcher exactly"
- * (triggerMatch.ts). Property B below checks that claim against
- * the ACTUAL sibling regexes rather than trusting the docblock:
- *   - `backlinkCompletionSource`'s open-bracket match,
- *     src/utils/backlinkAutocomplete.ts:56: `/\[\[([^\]]*?)$/` against
- *     `beforeCursor = lineText.slice(0, linePos)`.
- *   - `blockrefCompletionSource`'s open-paren match,
- *     src/utils/blockrefAutocomplete.ts:38: `/\(\(([^)]*?)$/`, same
- *     shape.
- * Both regexes are anchored at `$` (end of `beforeCursor`), so when they
- * match, the span they claim is `[match.index, pos)` — the sibling
- * source considers every position in that span part of an unclosed
- * bracket sequence it owns.
+ * The oracle spells "unclosed" as its own regexes, not `openReferenceAt`,
+ * which `matchCharTrigger` itself calls.
  *
- * ──── FIXED: found by this suite, hand-confirmed against the real
- * module before writing this file (see scratch notes) ────
- *
- * `text = ']] [[ #tag'`, `pos = 10`, `trigger = '#'`:
- * `matchCharTrigger` used to return `{from: 6, query: 'tag'}`, but
- * `beforeCursor.match(/\[\[([^\]]*?)$/)` matches at index 3 (the second
- * `[[`), claiming span `[3, 10)` — which contains `from = 6`. Root
- * cause: `isInsideUnclosedWikilink` (triggerMatch.ts, pre-fix)
- * counted `[[` and `]]` occurrences as a flat pair-count (`opens >
- * closes`) rather than tracking whether the LAST bracket pair before
- * `triggerPos` is an unmatched open. The leading, unmatched `]]` there
- * incremented `closes` and cancelled out the LATER, also-unmatched
- * `[[` in the count, so `opens (1) > closes (1)` was false even though
- * position 6 sits inside a genuinely-unclosed `[[` span. This was a
- * real product bug (the module's own stated invariant,
- * triggerMatch.ts, disagreed with the code). Fixed in
- * `triggerMatch.ts` by rewriting `isInsideUnclosedWikilink` to the
- * anchored regex `/\[\[[^\]]*$/` (mirroring the sibling wikilink
- * matcher exactly, instead of pair-counting). The counterexample above
- * is mixed into the generator below (`knownLeadCaseArb`) with nonzero
- * weight, so the fixed smoke seed deterministically re-runs it on every
- * invocation — this suite now doubles as the regression pin for that
- * bug, not just the suite that found it.
+ * `knownLeadCaseArb` pins the shape this suite once caught: in `]] [[ #tag`,
+ * counting `[[` against `]]` lets the stray `]]` cancel the unclosed `[[`.
  *
  * ──── Generators ────
  *
  * Text is drawn from a small alphabet biased toward the exact
- * structural characters both `matchCharTrigger` and the sibling regexes
+ * structural characters both `matchCharTrigger` and the oracle
  * key off (`[`, `]`, `(`, `)`, `#`, `@`, space, tab, plus a couple of
- * plain letters) so bracket-salad shapes like the KNOWN LEAD case are
+ * plain letters) so bracket-salad shapes like the known case are
  * common, not needles in a haystack of prose. The known counterexample
  * itself is mixed in directly (small weight) so the fixed smoke seed
  * reliably explores it without relying on a random draw to land on it.
@@ -96,7 +61,7 @@ const randomCaseArb: fc.Arbitrary<Case> = randomTextArb.chain(text =>
   fc.record({text: fc.constant(text), pos: fc.integer({min: 0, max: text.length})}),
 )
 
-/** The hand-confirmed KNOWN LEAD counterexample (see docblock above),
+/** The known counterexample (see docblock above),
  *  mixed into the generator with nonzero weight so the fixed smoke seed
  *  reliably reaches it rather than depending on a random draw. */
 const knownLeadCaseArb: fc.Arbitrary<Case> = fc.constant({text: ']] [[ #tag', pos: 10})
@@ -133,36 +98,14 @@ describe('matchCharTrigger', () => {
     )
   }, fuzzTestTimeout())
 
-  it('a match never falls inside a span backlinkAutocomplete or blockrefAutocomplete claims as an unclosed bracket sequence (triggerMatch.ts ownership invariant, differentialed against backlinkAutocomplete.ts:56 and blockrefAutocomplete.ts:38)', () => {
+  it('a match never starts inside a reference the `[[` and `((` sources own (triggerMatch.ts ownership invariant)', () => {
     fc.assert(
       fc.property(caseArb, sourceArb, ({text, pos}, {match}) => {
         const result = match(text, pos)
         if (result === null) return
-
-        // Both completion sources compute this exact slice from their
-        // CodeMirror line/pos before matching
-        // (backlinkAutocomplete.ts:52, blockrefAutocomplete.ts:32).
-        const beforeCursor = text.slice(0, pos)
-
-        // backlinkAutocomplete.ts:56 — matches iff `beforeCursor` ends
-        // in an unclosed `[[...`; when it does, span `[index, pos)` is
-        // wikilink-owned.
-        const backlinkMatch = beforeCursor.match(/\[\[([^\]]*?)$/)
-        if (backlinkMatch) {
-          const spanStart = backlinkMatch.index!
-          const insideBacklinkSpan = result.from >= spanStart && result.from < pos
-          expect(insideBacklinkSpan).toBe(false)
-        }
-
-        // blockrefAutocomplete.ts:38 — matches iff `beforeCursor` ends
-        // in an unclosed `((...`; when it does, span `[index, pos)` is
-        // blockref-owned.
-        const blockrefMatch = beforeCursor.match(/\(\(([^)]*?)$/)
-        if (blockrefMatch) {
-          const spanStart = blockrefMatch.index!
-          const insideBlockrefSpan = result.from >= spanStart && result.from < pos
-          expect(insideBlockrefSpan).toBe(false)
-        }
+        const before = text.slice(0, result.from)
+        expect(before).not.toMatch(/\[\[[^\]]*$/)
+        expect(before).not.toMatch(/\(\([^)]*$/)
       }),
       fuzzParams(300),
     )

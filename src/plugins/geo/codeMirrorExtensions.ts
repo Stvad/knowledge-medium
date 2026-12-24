@@ -234,7 +234,12 @@ const buildPlaceCompletionSource = ({repo, block}: CodeMirrorExtensionContext): 
     if (!workspaceId) return null
 
     if (candidate.source === 'local') {
-      return {kind: 'insert', name: candidate.insertText}
+      // A block tagged as a place by hand has no page name, and `[[its text]]`
+      // would create an empty page beside it.
+      const claimant = await repo.query.aliasLookup({workspaceId, alias: candidate.insertText}).load()
+      return claimant?.id === candidate.id
+        ? {kind: 'insert', name: candidate.insertText}
+        : {kind: 'insert-block', id: candidate.id}
     }
 
     if (candidate.source === 'google') {

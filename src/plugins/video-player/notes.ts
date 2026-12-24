@@ -5,6 +5,7 @@ import {
   topLevelBlockIdProp,
 } from '@/data/properties.js'
 import { panelRenderScopeId } from '@/utils/renderScope'
+import { startFirstLine } from '@/utils/startFirstLine'
 import { goBackInPanel, navigateInPanel, panelHistory } from '@/utils/panelHistory'
 import { prepareExclusiveMaximize } from '@/utils/panelLayoutProjection'
 import { isMobileViewport } from '@/utils/viewport'
@@ -44,28 +45,7 @@ export const focusVideoNote = async (
     return noteId
   }
 
-  return ensureEditableVideoNoteChild(videoBlock, uiStateBlock, renderScopeId)
-}
-
-export const ensureEditableVideoNoteChild = async (
-  videoBlock: Block,
-  uiStateBlock: Block,
-  renderScopeId?: string,
-): Promise<string | null> => {
-  if (videoBlock.repo.isReadOnly) return null
-
-  const childIds = await videoBlock.repo.query.childIds({id: videoBlock.id, propertyChildren: 'none'}).load()
-  if (childIds.length > 0) return null
-
-  const newId = await videoBlock.repo.mutate.createChild({
-    parentId: videoBlock.id,
-    position: {kind: 'first'},
-  }) as string
-
-  if (!newId) return null
-
-  await focusVideoNoteChild(newId, uiStateBlock, renderScopeId)
-  return newId
+  return startFirstLine(videoBlock, uiStateBlock, renderScopeId)
 }
 
 /** Enter the video-notes view: put the PANE into the mode AND maximize it.
@@ -92,8 +72,7 @@ export const ensureEditableVideoNoteChild = async (
  *  session's rows.
  *
  *  The gesture also seeds the first note child (gesture-side only — the
- *  RENDERER never writes; its empty-state affordance calls
- *  `ensureEditableVideoNoteChild` on activation instead).
+ *  RENDERER never writes; `EmptyOutlinePrompt` offers the first note instead).
  *
  *  `uiStateBlock` is the panel row in panel contexts (`getUIStateBlock`);
  *  on a non-panel surface there is no pane to put into the mode → no-op. */
@@ -111,7 +90,7 @@ export const enterVideoNotesView = async (
     // and a pane that is already maximized needs no write to stay that way.
     ...(claimedMaximize ? {maximized: true} : {}),
   })
-  await ensureEditableVideoNoteChild(
+  await startFirstLine(
     videoBlock,
     uiStateBlock,
     // The pane now renders the video top-level — focus the note in the

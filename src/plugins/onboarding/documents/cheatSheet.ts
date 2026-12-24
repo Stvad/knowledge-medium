@@ -1,15 +1,15 @@
-// The Tutorial's closing cheat sheet: an `html-document` block whose tabs are
+// The handbook's cheat sheets: an `html-document` block whose tabs are
 // radio buttons, so it switches with no script and renders without the
 // "Run scripts" prompt. Rows use the outline's own notation — `chord` spans
 // become key caps — and the same accuracy invariant as `../keys.ts`.
 
-import type { TutorialVariant } from '../outline'
+export type KeymapVariant = 'default' | 'vim'
 
 type Row = readonly [action: string, keys: string]
 interface Tab { title: string; rows: readonly Row[] }
 
 const sharedNavigate: readonly Row[] = [
-  ['Command palette: every action, searchable', '`Cmd+K`'],
+  ['Command palette: search what you can do here', '`Cmd+K`'],
   ['Find or create a page or block', '`Cmd+P`'],
   ['Find and replace', '`Cmd+Shift+F`'],
   ['Shortcuts & gestures (Help)', '`?` or `Cmd+/`'],
@@ -35,7 +35,7 @@ const sharedComments: readonly Row[] = [
   ['More, on rendered text', 'right-click the selection'],
 ]
 
-const tabs: Record<TutorialVariant, readonly Tab[]> = {
+const tabs: Record<KeymapVariant, readonly Tab[]> = {
   default: [
     {title: 'Write', rows: [
       ['Edit a block', 'click its text'],
@@ -46,6 +46,7 @@ const tabs: Record<TutorialVariant, readonly Tab[]> = {
       ['Link the selected text (editing)', '`Cmd+Shift+L`'],
       ['Tag with a type', 'type `#`'],
       ['Cycle a todo (editing)', '`Cmd+Enter`'],
+      ['Add a property, in an empty nested block', 'type `::`'],
       ['Undo / redo', '`Cmd+Z` / `Cmd+Shift+Z`'],
     ]},
     {title: 'Move', rows: [
@@ -95,6 +96,7 @@ const tabs: Record<TutorialVariant, readonly Tab[]> = {
     ]},
     {title: 'Navigate', rows: [
       ['Panel to the left / right', '`h` / `l`'],
+      ['Follow a link in the block', '`f`, then its letter'],
       ...sharedNavigate,
     ]},
     {title: 'Panels', rows: [
@@ -151,7 +153,9 @@ const tabCss = (count: number): string =>
     `#tab-${i}:checked ~ table.tab-${i} { display: table; }`,
   ).join('\n')
 
-export const cheatSheetDocument = (variant: TutorialVariant): string => {
+export const cheatSheetTabs = (variant: KeymapVariant): readonly Tab[] => tabs[variant]
+
+export const cheatSheetDocument = (variant: KeymapVariant): string => {
   const variantTabs = tabs[variant]
   const inputs = variantTabs.map((_, i) =>
     `<input type="radio" name="tab" id="tab-${i}"${i === 0 ? ' checked' : ''}>`).join('')

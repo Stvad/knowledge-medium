@@ -5,7 +5,7 @@ import { AGENT_VIEW_DEFAULTS } from '@knowledge-medium/agent-cli/protocol'
 import { loadBlocks, loadCrumbs, visibleChildCounts, visibleChildrenLevel } from './context.ts'
 import { expandsRefs, loadEmbedTargets, NO_REFS, refLines, REFS_LEGEND, resolveRowRefs, type ExpandRefsParam } from './refs.ts'
 import { idMark } from './displayIds.ts'
-import { createPropertyRenderer, type PropertyDetail } from './properties.ts'
+import { createPropertyRenderer, type PropertyDetail, type TargetPropertiesParam } from './properties.ts'
 import {
   clampInt,
   CUT_LEGEND,
@@ -20,7 +20,7 @@ import {
 } from './shared.ts'
 import { formatCount } from './text.ts'
 
-export interface OutlineParams extends ExpandRefsParam {
+export interface OutlineParams extends ExpandRefsParam, TargetPropertiesParam {
   ref: string
   depth?: number
   limit?: number
@@ -220,7 +220,7 @@ export const buildOutlineView = async (
   // then drops is counted by `budgetDropped` instead.
   const embedsOf = (id: string) => (id === root.id ? rootEmbeds : nodes.get(id)?.embeds) ?? []
   const [renderer, refs] = await Promise.all([
-    createPropertyRenderer(repo, blocks, detail),
+    createPropertyRenderer(repo, workspaceId, blocks, detail, params),
     resolveRowRefs(repo, workspaceId, blocks.map(block => ({...block, skip: new Set(embedsOf(block.id))})), params),
   ])
 

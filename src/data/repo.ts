@@ -36,7 +36,6 @@ import {
   ProcessorRejection,
   QueryNotRegisteredError,
   derivedRefKey,
-  reconcileDerived,
 } from '@/data/api'
 import {
   latestRefProjectionSchema,
@@ -53,8 +52,7 @@ import { runTx, type PowerSyncDb, type RunTxParams, type TxLockHooks } from './i
 import { STRANDED_CLAIM_RECOVERY } from './internals/graphBackfillClaim'
 import { countConsumingParents } from './internals/propertyDefinitionChangeProcessor'
 import { onSyncSettled } from './internals/firstSync'
-import { devAssertionsEnabled } from './internals/devAssertions'
-import type { BlockCache } from '@/data/blockCache'
+import type { BlockCache, ReadFence } from '@/data/blockCache'
 import {
   BLOCKS_TABLE_COLUMN_NAMES,
   REFERENCE_TARGET_REDERIVE_CANDIDATES_SQL,
@@ -67,6 +65,7 @@ import { kernelDataExtension } from './kernelDataExtension'
 import {
   contentReferencePrefillFor,
   contentReferencePrefillsFacet,
+  referencesRederiveFacet,
   systemPagesFacet,
   type WorkspaceBackfill,
   type BackfillCompletionClaim,
@@ -123,6 +122,7 @@ import { parseExactReferenceBlockContent } from './referenceBlock'
 import {referenceTargetLookupsVia} from './internals/referenceTargetLookups'
 import type { BlockIdPolicy } from './blockId'
 import {
+  reprojectOwnersAfterReplay,
   reprojectOwnersForRowStates,
   PROPERTY_VALUES_RESOLVED_EVENT,
   type ProjectableRow,
@@ -863,10 +863,10 @@ export class Repo {
   /** Per-query-name resolve timings. The dispatcher records each
    *  `loader(ctx)` invocation here keyed by the query's full name. */
   readonly queryMetrics = new QueryMetrics()
-  /** Counters for `reprojectRefTypedProperties`. Each call to the
-   *  reprojection path increments these — useful when investigating
-   *  bootstrap-time write-tx amplification triggered by user/plugin
-   *  schema changes. Surfaced through `repo.metrics().reprojection`. */
+  /** Counters for `reprojectRefTypedProperties`, surfaced through
+   *  `repo.metrics().reprojection`. `blocksUpdated` counts rows handed to the
+   *  references parse that no longer lack a projection afterwards; `msTotal`
+   *  includes that parse. */
   private readonly reprojectionMetrics = {
     calls: 0,
     schemasReprojected: 0,
@@ -1002,13 +1002,14 @@ export class Repo {
    *  cleanly with the QueryCtx plumbing in `dispatchQuery`. */
   private hydrateRows(
     rows: ReadonlyArray<BlockRow>,
+    fence: ReadFence,
     opts: {ctx?: ResolveContext; declareRowDeps?: boolean} = {},
   ): BlockData[] {
     const {ctx, declareRowDeps = Boolean(ctx)} = opts
     const out: BlockData[] = []
     for (const r of rows) {
       const data = parseBlockRow(r)
-      this.cache.applyIfNewer(data, 'hydrate')
+      fence.hydrate(data)
       if (ctx && declareRowDeps) ctx.depend({kind: 'row', id: data.id})
       out.push(data)
     }
@@ -1107,17 +1108,6 @@ export class Repo {
   get typesPageId(): string | null {
     if (!this.client.activeWorkspaceId) return null
     return typesPageBlockId(this.client.activeWorkspaceId)
-  }
-
-  /** Run `CHILDREN_SQL` for `parentId` and hydrate every row into the
-   *  per-row cache. Shared by the `repo.load(id, {children: true})`
-   *  opts path, `repo.children(id)` handle, and the hydrating variant
-   *  of `repo.childIds(id)`. Collection-level reactivity is owned by
-   *  the `LoaderHandle` returned from `repo.children` / `repo.childIds`
-   *  — `BlockCache` doesn't track per-parent "loaded" state. */
-  private async hydrateChildren(parentId: string, ctx?: ResolveContext): Promise<BlockData[]> {
-    const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [parentId])
-    return this.hydrateRows(rows, {ctx})
   }
 
   /** Typed-dispatch sugar. `repo.mutate.indent({id})` opens a 1-mutator
@@ -1466,8 +1456,9 @@ export class Repo {
    *      `notifiesSupersededInBatch`).
    *    - `blockCache` — write/notify activity
    *      (`setSnapshotCalls`, `setSnapshotDedupHits/Misses`,
-   *      `applyIfNewerSyncCalls`/`Rejected` for row_events-tail
-   *      arrivals, `applyIfNewerHydrateCalls`/`Rejected` for
+   *      `applyIfNewerSyncCalls`/`Rejected` for sync arrivals the
+   *      cache holds or watches, `syncArrivalsUncached` for the ones
+   *      it left out, `applyIfNewerHydrateCalls`/`Rejected` for
    *      kernel-query `hydrateRows` + `repo.load` re-reads,
    *      `notifies`).
    *    - `queries` — per-query-name resolve timings keyed by full
@@ -1547,9 +1538,9 @@ export class Repo {
     dbContention: ReturnType<DbMetrics['contention']['snapshot']>
     /** High-water mark across all `repo.tx` calls since the last reset.
      *  Pairs with `db.writeTransaction.maxMs` to attribute outliers to a
-     *  concrete description (e.g. 'reproject ref-typed properties after
-     *  schema swap'). `description: null` means the slowest tx so far
-     *  was opened without a description. */
+     *  concrete description (e.g. 'processor: references.parseReferences').
+     *  `description: null` means the slowest tx so far was opened without a
+     *  description. */
     slowestTx: Readonly<{description: string | null; ms: number}>
     /** Bounded list of recent (description, ms) entries — the most
      *  recent `TX_LOG_CAPACITY` writeTransactions across the Repo's
@@ -1691,33 +1682,41 @@ export class Repo {
     id: string,
     opts?: { children?: boolean; ancestors?: boolean; descendants?: boolean | number },
   ): Promise<BlockData | null> {
-    const row = await this.db.getOptional<BlockRow>(
-      'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
-    )
-    if (row === null) {
-      this.cache.markMissing(id)
-      return null
-    }
-    const data = parseBlockRow(row)
-    this.cache.applyIfNewer(data, 'hydrate')
-
-    if (opts?.children) await this.hydrateChildren(id)
-
-    if (opts?.ancestors) {
-      const {chain} = await ancestorWalk(this.db, id)
-      for (const r of chain) this.cache.applyIfNewer(parseBlockRow(r), 'hydrate')
-    }
-
-    if (opts?.descendants) {
-      const subtreeRows = await this.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
-      const maxDepth = typeof opts.descendants === 'number' ? opts.descendants : Infinity
-      for (const r of subtreeRows) {
-        if (r.depth > maxDepth) continue
-        this.cache.applyIfNewer(parseBlockRow(r), 'hydrate')
+    const fence = this.cache.openReadFence()
+    try {
+      const row = await this.db.getOptional<BlockRow>(
+        'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
+      )
+      if (row === null) {
+        fence.markMissing(id)
+        return null
       }
-    }
+      const data = parseBlockRow(row)
+      fence.hydrate(data)
 
-    return data
+      if (opts?.children) {
+        const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [id])
+        this.hydrateRows(rows, fence)
+      }
+
+      if (opts?.ancestors) {
+        const {chain} = await ancestorWalk(this.db, id)
+        for (const r of chain) fence.hydrate(parseBlockRow(r))
+      }
+
+      if (opts?.descendants) {
+        const subtreeRows = await this.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
+        const maxDepth = typeof opts.descendants === 'number' ? opts.descendants : Infinity
+        for (const r of subtreeRows) {
+          if (r.depth > maxDepth) continue
+          fence.hydrate(parseBlockRow(r))
+        }
+      }
+
+      return data
+    } finally {
+      fence.close()
+    }
   }
 
   /** Async existence check — cache-first, falls back to a single SQL
@@ -2247,6 +2246,15 @@ export class Repo {
   }
 
   private requestedWrites = 0
+  /** A holder, not a number: transaction facades are `Object.create(repo)`,
+   *  and an increment through one must reach the count every facade reads. */
+  private readonly writeRequestCount = {value: 0}
+
+  /** How many transactions this repo has been asked for, ever. Two readings
+   *  that match mean no transaction was requested in between. */
+  get writesRequested(): number {
+    return this.writeRequestCount.value
+  }
 
   /** A write on this repo's database has been requested and has not settled:
    *  a repo transaction from the moment it is asked for (it waits for
@@ -2279,6 +2287,7 @@ export class Repo {
     internal: RunAndDispatchInternals = {},
   ) {
     this.requestedWrites++
+    this.writeRequestCount.value++
     try {
       return await this._runAndDispatchInner(fn, opts, internal)
     } finally {
@@ -2412,7 +2421,7 @@ export class Repo {
     }
     // Track the slowest tx by description so cold-start metrics can
     // attribute writeTransaction outliers to a concrete site (e.g.
-    // 'reproject ref-typed properties after schema swap', mutator names).
+    // processor txs, mutator names).
     // Cheaper than recording every tx; only the high-water mark wins.
     const txMs = performance.now() - txT0
     const description = result.description ?? null
@@ -2558,6 +2567,7 @@ export class Repo {
         const snap = replaying.snapshots.get(id)!
         return direction === 'before' ? snap.after : snap.before
       }
+      const resolvedSince = await txImpl.replayRowsResolvedSince(pending.map(([id]) => [id, fromOf(id)] as const))
       const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
       while (pending.length > 0) {
         const deferred: typeof pending = []
@@ -2589,6 +2599,7 @@ export class Repo {
       // verbatim — past the properties flip those children are the truth, so
       // the yielded names leave them too.
       for (const [id, names] of yielded) await txImpl.releasePropertyMembers(id, aliasesProp.name, names)
+      await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()
     }, {scope, description: action}, {isReplay: true, lockHooks: {
       beforeCommit: () => {
@@ -2940,9 +2951,14 @@ export class Repo {
     // its marker unset) so it re-runs when that workspace is next opened
     // (`scheduleWorkspaceRefBackfill` on bootstrap). This mirrors the
     // seed-materialization access gate. A switch DURING the scan is still handled
-    // by the per-block frozen-snapshot fallback below and by `repo.tx`'s readiness
-    // gate, which cancels a tx parked across an active-workspace flip.
+    // by the scheduled-snapshot fallback below and by the tx engine's
+    // writable-workspace guard, which refuses the parse's write to a workspace
+    // that is no longer active (the pass then logs and leaves markers unset).
     if (this.client.activeWorkspaceId !== workspaceId) return
+    // With References off nothing derives the column, so there is nothing to
+    // hand rows to: skip, markers unset, and the next open retries.
+    const rederive = this.facetRuntime?.read(referencesRederiveFacet)[0]
+    if (rederive === undefined) return
     const t0 = performance.now()
     let blocksUpdated = 0
     let scanScheduled = false
@@ -2951,7 +2967,7 @@ export class Repo {
       // map only while still on this scan's workspace, else the scheduled
       // snapshot, so a cross-workspace switch can't decide ref-ness for the
       // captured workspace's blocks). Used only to tell "absent everywhere"
-      // from a present redefine in the gate below. The per-block projection
+      // from a present redefine in the gate below. The lacking-check
       // later takes a *fresh* `liveSchemas` snapshot (after the SELECT), so it
       // still reconciles against a redefine that lands while the scan is in
       // flight (see the `does not let an older … reprojection re-add` test).
@@ -2971,15 +2987,14 @@ export class Repo {
       //    every non-essential off at once. Stripping on absence is what
       //    silently deleted ~10k `next-review-date` backlinks fleet-wide when
       //    SRS was toggled off.
-      //  - PRESENT but non-ref ⇒ scanned, but reprojection is ADD-ONLY (see the
-      //    per-block loop), so this is a no-op: there is nothing new to project.
-      //    A real ref→non-ref redefine's now-stale derived refs are swept lazily
-      //    by the references processor on each block's next write, not here.
-      // Reprojection therefore never strips derived refs. Removal is always
-      // value-driven (the per-block processor recomputes a field when its value
-      // changes) or an explicit delete — never a side-effect of a schema going
-      // absent or non-ref. Far cheaper than the mass silent delete that an
-      // eager strip risked.
+      //  - PRESENT but non-ref ⇒ scanned, but it projects nothing, so no row is
+      //    handed on for it. A real ref→non-ref redefine's now-stale derived
+      //    refs are swept lazily by the references processor on each block's
+      //    next write, not here.
+      // A schema going absent or non-ref therefore never triggers a rewrite:
+      // only a row lacking a reference a present ref schema projects is handed
+      // to the parse, which retains absent-schema refs. Far cheaper than the
+      // mass silent delete that an eager strip risked.
       const markers = await this.reprojectionMarkers.load()
       const namesToScan: string[] = []
       let skippedByMarker = 0
@@ -3015,26 +3030,16 @@ export class Repo {
         [workspaceId, ...namesToScan],
       )
       this.reprojectionMetrics.rowsScanned += rows.length
-      // Note: we do NOT bail when `this._propertySchemas !== propertySchemas`.
-      // On cold start `AppRuntimeProvider` calls `setFacetRuntime` twice
-      // (kernel+static, then async with dynamic extensions); a same-context
-      // reload calls it once (only the async swap — the sync base commit is
-      // gated to cold starts). On cold start that follow-up setFacetRuntime
-      // lands while reprojection-1 is mid-SELECT, so bailing here meant
-      // reprojection-1 never wrote markers and the same 1.4 s scan repeated
-      // on every reload; on a single-swap reload there's no racing follow-up
-      // to bail against anyway. Dynamic extensions are additive
-      // (no codec redefinitions), so reprojection-1's snapshot is still
-      // correct against the current state; per-block tx.get reads live
-      // references and the JSON.stringify diff skips writes when nothing
-      // changed. If a real codec redefinition ever races a reprojection,
-      // the rebuild step's follow-up reprojection corrects it.
-      // Even when `rows.length === 0` we still want to record the
-      // markers below so the next cold start short-circuits — for many
-      // plugin-contributed ref schemas there's simply no legacy data,
-      // and we should stamp them as "caught up" the first time.
+      // Not bailing when `this._propertySchemas !== propertySchemas` is
+      // deliberate: a cold start's second `setFacetRuntime` (dynamic
+      // extensions) lands mid-SELECT, and bailing would leave the markers
+      // unwritten so every reload rescans. Dynamic extensions are additive,
+      // so the scheduled snapshot stays valid; a real codec redefinition
+      // racing this pass is corrected by the rebuild step's own follow-up
+      // reprojection. Markers are recorded even for zero rows, so the next
+      // open short-circuits.
 
-      // Fresh live snapshot for the per-block projection — re-read here (after
+      // Fresh live snapshot for the lacking-check — re-read here (after
       // the SELECT) rather than reusing `liveSchemasAtGate`, so a redefine that
       // landed while the scan was in flight is reconciled. Project against the
       // live registry only while still on the scan's workspace; after a
@@ -3045,80 +3050,55 @@ export class Repo {
         ? this._propertySchemas
         : propertySchemas
 
-      const blocksByWorkspace = new Map<string, BlockData[]>()
-      for (const row of rows) {
-        const block = parseBlockRow(row)
-        const blocks = blocksByWorkspace.get(block.workspaceId) ?? []
-        blocks.push(block)
-        blocksByWorkspace.set(block.workspaceId, blocks)
+      // The live registry plus each scanned name's REF schema, so the parse
+      // below derives with exactly the map this decision used
+      // (`latestRefProjectionSchema` may keep a scheduled schema the live
+      // registry no longer has). Only ref schemas are overlaid: a scheduled
+      // non-ref schema for a name the live registry lacks would make the parse
+      // read that name as present, and drop its refs instead of retaining them.
+      const projectionSchemas = new Map(liveSchemas)
+      for (const name of namesToScan) {
+        const schema = latestRefProjectionSchema(propertySchemas, liveSchemas, name)
+        if (refCodecKind(schema) !== undefined) projectionSchemas.set(name, schema!)
       }
-
-      for (const blocks of blocksByWorkspace.values()) {
-        await this.tx(async tx => {
-          for (const block of blocks) {
-            const liveBlock = await tx.get(block.id)
-            if (liveBlock === null || liveBlock.deleted) continue
-            // Add-only / retain-on-source contract
-            // (docs/contracts/derived-data-add-only.md): reprojection NEVER
-            // strips. It fires on a schema change while block *values* are
-            // static, so recompute can only ADD — a still-ref field projects
-            // exactly its existing refs (no-op), a newly-ref field gains refs,
-            // and a now-non-ref / absent field keeps its existing refs
-            // (projection adds nothing). `reconcileDerived`'s default retain-all
-            // enforces that: all removal is lazy and value-driven — the
-            // per-block references processor recomputes a field on the next
-            // write to its value — never a side effect of a schema going absent
-            // (plugin toggled off, ?safeMode) or non-ref here.
-            const projected = namesToScan.flatMap(name =>
-              projectedRefsForField(
-                liveBlock,
-                latestRefProjectionSchema(propertySchemas, liveSchemas, name),
-                name,
-              )
-            )
-            const reconciled = reconcileDerived({
-              prior: liveBlock.references,
-              recomputed: projected,
-              keyOf: derivedRefKey,
-            })
-            if (devAssertionsEnabled()) {
-              // L2 dev/test-only assertion (off in prod): reprojection
-              // must be ADD-ONLY — prior ⊆ reconciled. A dropped ref here is the
-              // mass-strip regression; fail it in CI, never on a
-              // user's write. (The length-equality skip below also assumes this
-              // superset, so this guards that optimization too.)
-              const nextKeys = new Set(reconciled.map(derivedRefKey))
-              for (const ref of liveBlock.references) {
-                if (!nextKeys.has(derivedRefKey(ref))) {
-                  throw new Error(
-                    `[reprojection] add-only violated: block ${liveBlock.id} dropped ref ${ref.sourceField ?? ''}/${ref.id}`,
-                  )
-                }
-              }
-            }
-            // Retain-all add-only ⇒ reconciled ⊇ prior, so an equal length means
-            // nothing new was projected. Skip the no-op write (avoids re-firing
-            // the field-watcher / write amplification).
-            if (reconciled.length === liveBlock.references.length) continue
-            await tx.update(liveBlock.id, {references: reconciled}, {skipMetadata: true})
-            blocksUpdated += 1
-          }
-        }, {
-          scope: ChangeScope.References,
-          description: 'reproject ref-typed properties after schema swap',
-        })
+      // Only rows whose stored column LACKS a projected reference are handed
+      // on; the parse decides the column's whole value, so this pass never
+      // writes it with a rule of its own.
+      const lacksProjection = (row: BlockRow): boolean => {
+        const block = parseBlockRow(row)
+        const stored = new Set(block.references.map(derivedRefKey))
+        return namesToScan.some(name =>
+          projectedRefsForField(block, projectionSchemas.get(name), name)
+            .some(ref => !stored.has(derivedRefKey(ref))))
+      }
+      const lacking = rows.filter(lacksProjection).map(row => row.id)
+      if (lacking.length > 0) {
+        await rederive.rederive({repo: this, workspaceId, blockIds: lacking, propertySchemas: projectionSchemas})
+        // The markers below claim these rows are done, and the parse can leave
+        // one as it was (its stale-plan guard skips a row that moved after the
+        // read; a failing chunk rolls back). Re-check the rows themselves.
+        const after = await this.db.getAll<BlockRow>(
+          `SELECT ${buildQualifiedBlockColumnsSql('b')} FROM json_each(?) j
+             JOIN blocks b ON b.id = j.value WHERE b.deleted = 0`,
+          [JSON.stringify(lacking)],
+        )
+        const stillLacking = after.filter(lacksProjection).length
+        blocksUpdated = lacking.length - stillLacking
+        if (stillLacking > 0) {
+          console.warn(
+            `[reprojection] ${stillLacking} row(s) in workspace ${workspaceId} still lack a `
+            + 'ref-typed property reference; markers left unset so the next open retries',
+          )
+          return
+        }
       }
 
       // Record markers for names that are now ref-typed; clear markers
       // for names that have transitioned to non-ref (cleanup case) so a
-      // future re-add as ref triggers a fresh scan. Doing this after
-      // the per-workspace tx loop means a partial failure leaves some
-      // names un-marked → next start retries them, which is the
-      // conservative behavior we want.
+      // future re-add as ref triggers a fresh scan. After the rederive, so a
+      // pass that throws leaves its names un-marked and the next open retries.
       for (const name of namesToScan) {
-        const schema = latestRefProjectionSchema(propertySchemas, liveSchemas, name)
-        const kind = refCodecKind(schema)
-        if (kind === undefined) {
+        if (refCodecKind(projectionSchemas.get(name)) === undefined) {
           await this.reprojectionMarkers.clear(reprojectionMarkerKey(workspaceId, name))
         } else {
           await this.reprojectionMarkers.set(reprojectionMarkerKey(workspaceId, name))
@@ -4653,19 +4633,8 @@ export class Repo {
       })
       if (snapshots.size === 0) continue
       // Explicit fan-out (docs/properties-as-blocks-migration.html §11 implementation note): `updated_at` is
-      // deliberately unchanged, so the cache's `applyIfNewer` LWW gate would
-      // reject the repair and row-version-driven invalidation sees nothing.
-      // Refresh already-cached snapshots directly (never populate cold rows)
-      // and notify handles. NEVER regress a newer cached row: in the sync
-      // ack-to-echo window the cache can legitimately be AHEAD of disk, and
-      // the LWW gate this bypasses exists precisely to protect that — only
-      // replace a snapshot the stamped disk row is at least as new as.
-      for (const {after} of snapshots.values()) {
-        const cached = this.cache.getSnapshot(after.id)
-        if (cached !== undefined && cached.updatedAt <= after.updatedAt) {
-          this.cache.setSnapshot(after)
-        }
-      }
+      // deliberately unchanged, so row-version-driven invalidation sees nothing.
+      for (const {after} of snapshots.values()) this.cache.applyRepair(after)
       this.handleStore.invalidate(
         snapshotsToChangeNotification(snapshots, this.invalidationRules),
       )
@@ -5153,18 +5122,20 @@ export class Repo {
     dataSink: ResolveContext,
     registry: ReadonlyMap<string, AnyQuery>,
     depth: number,
+    fence: ReadFence,
   ): QueryCtx {
     return {
       db: this.db,
       repo: this,
       hydrateBlocks: (rows, opts) => this.hydrateRows(
         rows as unknown as ReadonlyArray<BlockRow>,
+        fence,
         {ctx: dataSink, declareRowDeps: opts?.declareRowDeps ?? true},
       ),
       depend: (dep) => dataSink.depend(dep),
       run: ((name: string, args: unknown, opts?: {deps?: 'inherit' | 'none'}) =>
         this.runSubquery(
-          name, args, dataSink, registry, opts?.deps ?? 'inherit', depth,
+          name, args, dataSink, registry, opts?.deps ?? 'inherit', depth, fence,
         )) as QueryCtx['run'],
     }
   }
@@ -5186,6 +5157,7 @@ export class Repo {
     registry: ReadonlyMap<string, AnyQuery>,
     deps: 'inherit' | 'none',
     parentDepth: number,
+    fence: ReadFence,
   ): Promise<unknown> {
     const depth = parentDepth + 1
     if (depth > MAX_QUERY_COMPOSITION_DEPTH) {
@@ -5199,7 +5171,7 @@ export class Repo {
     const childDataSink: ResolveContext = deps === 'none' ? {depend: () => {}} : parentDataSink
     const validated = q.argsSchema.parse(args) as never
     const raw = await q.resolve(
-      validated, this.makeQueryCtx(childDataSink, registry, depth),
+      validated, this.makeQueryCtx(childDataSink, registry, depth, fence),
     )
     return q.resultSchema.parse(raw)
   }
@@ -5255,8 +5227,9 @@ export class Repo {
           // only those samples mean the same thing twice.
           const poolWindow = this.dbMetrics.contention.openWindow()
           const t0 = performance.now()
+          const fence = this.cache.openReadFence()
           try {
-            const raw = await q.resolve(validated, this.makeQueryCtx(ctx, registry, 0))
+            const raw = await q.resolve(validated, this.makeQueryCtx(ctx, registry, 0, fence))
             // Result-schema parse at the boundary — symmetry with argsSchema
             // and the documented contract (Query.resultSchema is required).
             // For loose kernel schemas (`z.array(z.unknown())`) this is a
@@ -5265,6 +5238,7 @@ export class Repo {
             // handle's subscribers + Suspense throwers.
             return q.resultSchema.parse(raw)
           } finally {
+            fence.close()
             this.queryMetrics.record(
               fullName,
               performance.now() - t0,

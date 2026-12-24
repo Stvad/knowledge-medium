@@ -114,7 +114,7 @@ describe('createCodexJsonlParser', () => {
 
   it('preserves MCP server labels and fallback tool names for active items', () => {
     const events: RunEvent[] = []
-    const parser = createCodexJsonlParser(event => events.push(event))
+    const parser = createCodexJsonlParser(event => { if (event.kind !== 'model-output') events.push(event) })
     const fields = [
       {tool: 'mcp__km__comments'},
       {server: '', tool: 'mcp__km__comments'},
@@ -134,7 +134,7 @@ describe('createCodexJsonlParser', () => {
 
   it('does not start completed tool items and ignores invalid step ids', () => {
     const events: RunEvent[] = []
-    const parser = createCodexJsonlParser(event => events.push(event))
+    const parser = createCodexJsonlParser(event => { if (event.kind !== 'model-output') events.push(event) })
     for (const id of [undefined, '', 42]) {
       parser.feed(line({type: 'item.started', item: {id, type: 'mcp_tool_call', server: 'km', tool: 'comments'}}))
       parser.feed(line({type: 'item.updated', item: {id, type: 'command_execution'}}))
@@ -148,7 +148,7 @@ describe('createCodexJsonlParser', () => {
 
   it('preserves step ids across repeated reports and emits completion for each completed item', () => {
     const events: RunEvent[] = []
-    const parser = createCodexJsonlParser(event => events.push(event))
+    const parser = createCodexJsonlParser(event => { if (event.kind !== 'model-output') events.push(event) })
     for (const id of ['tool-1', 'tool-2']) {
       const item = {id, type: 'mcp_tool_call', server: 'km', tool: 'comments'}
       for (const type of ['item.started', 'item.updated', 'item.completed']) {
@@ -223,7 +223,7 @@ describe('createCodexJsonlParser', () => {
 
   it('starts only known tool items while active, ignores reasoning, and ends completed tools', () => {
     const events: RunEvent[] = []
-    const parser = createCodexJsonlParser(event => events.push(event))
+    const parser = createCodexJsonlParser(event => { if (event.kind !== 'model-output') events.push(event) })
 
     expect(() => {
       parser.feed(line({type: 'thread.started', thread_id: 't1'}))
@@ -251,6 +251,34 @@ describe('createCodexJsonlParser', () => {
       {kind: 'text', text: 'done'},
     ])
     expect(parser.finish()).toMatchObject({resultText: 'done', sawTurnCompleted: true, failed: false})
+  })
+
+  it('reports model output once for work the chip does not show (reasoning, a plan)', () => {
+    const events: RunEvent[] = []
+    const parser = createCodexJsonlParser(event => events.push(event))
+    parser.feed(line({type: 'item.completed', item: {id: 'r-1', type: 'reasoning', text: 'thinking'}}))
+    parser.feed(line({type: 'item.completed', item: {id: 'p-1', type: 'todo_list', items: []}}))
+    parser.feed(line({type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'warning'}}))
+    expect(events).toEqual([{kind: 'model-output'}])
+  })
+
+  it('reports no model output for an error item alone', () => {
+    const events: RunEvent[] = []
+    const parser = createCodexJsonlParser(event => events.push(event))
+    parser.feed(line({type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'Model metadata for `x` not found'}}))
+    expect(events).toEqual([])
+  })
+
+  // Verbatim from codex 0.177 on a response cut off after it started streaming.
+  it.each([
+    ['an error line', {type: 'error', message: 'Reconnecting... 1/5 (stream disconnected before completion: idle timeout waiting for SSE)'}],
+    ['turn.failed', {type: 'turn.failed', error: {message: 'stream disconnected before completion: Incomplete response returned, reason: content_filter'}}],
+    ['an error item', {type: 'item.completed', item: {id: 'e-1', type: 'error', message: 'stream disconnected before completion: idle timeout waiting for SSE'}}],
+  ])('reports model output for a stream that broke off after it was accepted (%s)', (_name, event) => {
+    const events: RunEvent[] = []
+    const parser = createCodexJsonlParser(event => events.push(event))
+    parser.feed(line(event))
+    expect(events).toEqual([{kind: 'model-output'}])
   })
 
   it('resume re-emits thread.started with the SAME thread id (session continuity)', () => {

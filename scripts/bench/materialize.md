@@ -345,3 +345,94 @@ Node also serves misses from the OS page cache): 1,200,000 owed rows build in
 23.1–23.3 s, in 50,000-row transactions (one transaction took 28.7 s under the
 same load). Chromium took about twice Node's time at 150k, so a 1.2M build there
 is likely nearer a minute; that figure is reasoned, not measured.
+
+## Page reads per row: the cache-bound drain by statement
+
+Wall time on a laptop SSD understates a cache-bound drain and moves with machine
+load (the runs above shared the machine at load averages of 8–45). A device whose
+database outgrows its page cache is bound by page I/O, so
+`materialize-page-reads.ts` counts it:
+
+```sh
+pnpm exec vite-node --config vitest.config.ts scripts/bench/materialize-page-reads.ts -- \
+  --records 150000 --cache-kb 32000 --window 20000 --bulk-load
+```
+
+It runs the production materializer over the fixture above (scattered ids), as
+the observer's queue drain does: windows read from `blocks_synced_changes` by
+seq, consumed after each window, then the deferred search-index build. The
+schema is production's (`initializeClientDatabase`). The database is
+`node:sqlite` with a writer and a reader connection on one file in rollback-journal
+mode, which is Chromium's setup: its write-ahead VFS opens a writer plus one
+reader and refuses WAL files, keeping its own log under SQLite. Other browsers
+run one connection with the whole cache, which the probe does not model. A small
+extension (`page-reads/cachestat.c`, compiled on first use with the system C
+compiler) reads `sqlite3_db_status`'s cache-miss and cache-write counters around
+every statement, triggers included. Counts are exact and the same on every run
+of the same code, so two variants compare by their counts, whatever else the
+machine is doing.
+
+The cache is scaled with the fixture: production gives about 1.2M rows 256 MB,
+so 150k rows get 32 MB and 600k get 128 MB, split evenly as production splits
+it. The finished file is about ten times the cache. Flags are listed in the file
+header.
+
+How these counts relate to #1771's device figure of about 35 reads and 12 writes
+per row: that figure counted read syscalls, not pager misses; it was taken
+before the bulk hold, its 20k windows and the deferred search index; its file
+held about 3.8 KB per row (oplog and `row_events` included) against the
+fixture's 2.1 KB; and about 6% of it was cached against 10% here. The staging
+and block b-trees per row are close to the device's (`blocks_synced` 535 against
+550 bytes).
+
+Not modeled: PowerSync's download writing the staging table on the same writer
+while the drain runs, the oplog's pages, the UI's live queries on the reader,
+journal and log I/O (a write here is a database page), and a disk whose reads
+are slow. The fixture's references point at the previous row, so alias lookups
+find hot pages; and its parents repeat for eleven consecutive rows and its
+timestamps rise with arrival, so `idx_blocks_parent_order` and
+`idx_blocks_workspace_recent` are cheaper here than on a real workspace, and
+the upsert's share below is a lower bound.
+
+### Measured, 2026-12-02 (encrypted rows, 20k bulk windows)
+
+Pages per materialized row: reads (cache misses) and writes (spills and
+commits). `master` is the code before the staging-rowid change.
+
+| Rows / cache | Variant | Reads (writer + reader) | Writes | Page I/O |
+| --- | --- | ---: | ---: | ---: |
+| 150k / 32 MB | `master` | 4.95 (4.66 + 0.29) | 2.33 | 7.28 |
+| 150k / 32 MB | staging by rowid in the write tx | 3.59 (3.30 + 0.29) | 2.22 | 5.81 |
+| 600k / 128 MB | `master` | 5.48 (4.78 + 0.70) | 2.78 | 8.26 |
+| 600k / 128 MB | staging by rowid in the write tx | 3.97 (3.27 + 0.70) | 2.78 | 6.75 |
+| 600k / 128 MB | the same, `nonempty_properties` and `workspace_recent` built after the pass (#1945) | 3.13 (2.43 + 0.70) | 1.86 | 4.99 |
+| 600k / 128 MB | the same, 3/4 of the same 128 MB to the writer (#1946) | 2.62 (1.80 + 0.83) | 2.26 | 4.88 |
+
+Where `master` reads at 600k, per row: the `blocks` upsert 1.51 (and 1.15
+writes); the `needs_apply` UPDATE 1.07; the staging reads by id 0.51 on each
+connection; the deferred search-index build 0.81, mostly FTS5's own segment
+merges; the change-queue delete 0.33 (and 0.31 writes), which dropping
+`idx_blocks_synced_changes_id_op` takes to almost nothing; the derived-column
+stamps 0.32. That the upsert's cost is index maintenance on keys a random id
+scatters is reasoned (the ledger is per statement, not per b-tree), backed by
+dropping one index at a time at 150k, which moved the upsert most for
+`idx_blocks_workspace_nonempty_properties`.
+
+What changed and why it reads less:
+
+- The `needs_apply` UPDATE ran after the upserts, by id. The window's staging
+  pages had been read moments before, but the upserts' index writes evicted
+  them, so each row's flag cost a page read again. It now runs before the
+  upserts, by the rowids just read: 1.07 → under 0.01.
+- The in-transaction staging re-read probed `blocks_synced`'s id index once per
+  row. It now reads by the rowids Phase 1 saw: a window's rows arrived together,
+  so they sit on a few contiguous table pages. 0.51 → 0.14.
+
+The reader connection starts every read transaction with an empty cache while
+anything else commits: SQLite discards a connection's whole page cache when
+another connection has changed the file, whatever it changed (measured with the
+same extension, native SQLite, in both rollback and WAL modes; that Chromium's
+VFS behaves the same is reasoned from SQLite's pager, not measured). During a
+drain the writer commits every window, so the reader's half of the budget holds
+about one window's reads and nothing across windows. Moving budget to the
+writer saves the most reads of the two levers; in total page I/O they are even.

@@ -1,6 +1,6 @@
 {
   "name": "@knowledge-medium/agent-cli",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "CLI, local HTTP bridge, and graph MCP server for driving the Knowledge Medium app from local agents.",
   "keywords": [
     "cli",
@@ -59,15 +59,15 @@
     "prepublishOnly": "npm run build:clean && npm run build"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@babel/parser": "^8.1.0",
-    "@babel/types": "^8.1.0",
+    "@babel/parser": "^8.1.5",
+    "@babel/types": "^8.1.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@scure/base": "^2.4.0",
-    "cac": "^7.1.0",
+    "cac": "^7.1.1",
     "zod": "^4.6.7"
   }
 }
