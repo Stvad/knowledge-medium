@@ -27,7 +27,7 @@ import { kernelDataExtension } from '@/data/kernelDataExtension'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard, isSmokeTier } from '@/test/fuzz'
 import { executeCommand } from '../commands'
 import { agentRuntimeDataExtension } from '../dataExtension'
 import { agentSubtreeKeyProp } from '../schema'
@@ -287,6 +287,6 @@ describe('fuzz: reconcile-markdown-subtree', () => {
         guard.run(seed, () => runCase(input))),
       fuzzParams(40),
     )
-    if (!process.env.FUZZ_PATH) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
+    if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
 })

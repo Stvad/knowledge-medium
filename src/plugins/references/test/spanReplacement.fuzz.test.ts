@@ -13,8 +13,12 @@
  * 1. The splice replaces the link and nothing else. The expected text is built
  *    from the generator's own prefix and suffix, with the `[display](…)`
  *    wrapper found by a pattern over them.
- * 2. In ANY surrounding text the new span reads back as the entry the caller
- *    stores, and no other link or block ref changes. Read by the index's
+ * 2. In the surrounding text the new span reads back as the entry the caller
+ *    stores, and no other link or block ref changes. Two shapes are left out:
+ *    brackets around the span that pair differently with the new name's
+ *    ({@link bracketsReadTheSame}; that the link itself still names its page
+ *    there has a property of its own), and a pin after an unclosed `[`, which
+ *    the index reads into its label ({@link opensLabelBefore}). Read by the index's
  *    parsers from the finished text and compared with their reading of the
  *    text before; the ladder only ever parses its span alone.
  * 3. A link the reader could see is still one after the rewrite, naming the
@@ -31,7 +35,7 @@ import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { remarkBlockrefs } from '../markdown/blockrefs/remark-blockrefs'
 import { remarkWikilinks } from '../markdown/wikilinks/remark-wikilinks'
 import {
@@ -235,7 +239,7 @@ describe('span replacement, spliced', () => {
       }),
       fuzzParams(2000),
     )
-    if (process.env.FUZZ_PATH) return
+    if (!isSmokeTier()) return
     expect([...reached].sort()).toEqual(['left alone', 'pinned', 'pinned over a wrapper', 'renamed'])
   }, fuzzTestTimeout())
 
@@ -440,7 +444,7 @@ describe('span replacement ladder', () => {
       }),
       fuzzParams(1500),
     )
-    if (process.env.FUZZ_PATH) return
+    if (!isSmokeTier()) return
     expect(refusedCase).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 

@@ -29,7 +29,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.ts'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard, isSmokeTier } from '@/test/fuzz'
 import { backlinksDataExtension } from '../dataExtension.ts'
 import { backlinkEdgeExclusionsFacet, edgePredicate } from '../edgeExclusions.ts'
 import { BacklinkSourceBatcher } from '../sourceBatch.ts'
@@ -332,6 +332,6 @@ describe('fuzz: mounted backlinks', () => {
         guard.run(seed, () => runCase(ops))),
       fuzzParams(16),
     )
-    if (!process.env.FUZZ_PATH) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
+    if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
 })

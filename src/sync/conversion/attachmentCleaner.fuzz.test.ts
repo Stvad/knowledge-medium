@@ -28,7 +28,7 @@
 import { createHash, createHmac, hkdfSync } from 'node:crypto'
 import fc from 'fast-check'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { assetBytesAad } from '../crypto/aad.js'
 import { BINARY_ENVELOPE_MAGIC, BINARY_ENVELOPE_OVERHEAD_BYTES } from '../crypto/binaryEnvelope.js'
 import { openBytes, sealBytes } from '../crypto/byteAead.js'
@@ -700,10 +700,7 @@ describe('cleanAttachments (property)', () => {
       }),
       fuzzParams(300),
     )
-    // Non-vacuity, over the fixed smoke sample only: a replay or a short random
-    // run may miss a shape by chance.
-    const {FUZZ_RUNS, FUZZ_TIME_MS, FUZZ_SEED, FUZZ_PATH} = process.env
-    if (FUZZ_RUNS || FUZZ_TIME_MS || FUZZ_SEED || FUZZ_PATH) return
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(reached)) expect(count, `never reached: ${shape}`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

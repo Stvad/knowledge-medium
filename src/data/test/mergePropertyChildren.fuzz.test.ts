@@ -36,7 +36,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard, isSmokeTier } from '@/test/fuzz'
 import { ChangeScope, codecs, defineProperty, type AnyPropertySchema, type Tx } from '@/data/api'
 import { foldBlocksInTx, type ContentStrategy } from '@/data/blockMerge'
 import { projectedPropertyDefinitionsFacet } from '@/data/facets'
@@ -499,6 +499,20 @@ describe('merging blocks whose properties are child rows', () => {
     }, {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}))
   }, 20_000)
 
+  it('keeps the members two sources each hold in their cell alone', async () => {
+    const holding = {prop: 'tags' as const, arrival: null, notes: [false]}
+    await guard.run(1, () => runCase({
+      sources: 3, nested: [false, false, false], visible: [0, 0, 0, 0],
+      strategy: 'concat', drive: 'fold', prngSeed: 1,
+      holdings: [
+        {...holding, block: 0, route: 'set', members: [1]},
+        {...holding, block: 1, route: 'cell', members: [0]},
+        {...holding, block: 2, route: 'cell', members: [5]},
+        {...holding, block: 3, route: 'set', members: [2]},
+      ],
+    }, {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}))
+  }, 20_000)
+
   it('does not bring back a list member a source\'s rows no longer have', async () => {
     await guard.run(1, async () => {
       const repo = await openRepo()
@@ -524,7 +538,7 @@ describe('merging blocks whose properties are child rows', () => {
       fc.asyncProperty(caseArb, spec => guard.run(spec.prngSeed, () => runCase(spec, coverage))),
       fuzzParams(25),
     )
-    if (process.env.FUZZ_PATH) return
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(coverage)) expect(count, `${shape} reached`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

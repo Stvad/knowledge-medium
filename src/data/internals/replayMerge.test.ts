@@ -194,6 +194,11 @@ describe('replayConflicts', () => {
     )).toBe(false)
   })
 
+  it('is true when the entry changed only a part\'s references and the write since its value', () => {
+    const named = (content: string, id: string) => row({content, references: [{id, alias: 'n'}]})
+    expect(replayConflicts(named('[[n]] typed since', 'y'), named('[[n]]', 'y'), named('[[n]]', 'x'))).toBe(true)
+  })
+
   it('is true when the entry and the write since both changed only a part\'s references', () => {
     const resolvedTo = (id: string) => row({content: '[[n]]', references: [{id, alias: 'n'}]})
     expect(replayConflicts(resolvedTo('z'), resolvedTo('y'), resolvedTo('x'))).toBe(true)

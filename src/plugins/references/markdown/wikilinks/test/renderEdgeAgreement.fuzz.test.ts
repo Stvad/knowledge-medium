@@ -33,7 +33,7 @@ import { visit } from 'unist-util-visit'
 import type { Block } from '@/data/block'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { markdownExtensionsFacet } from '@/markdown/extensions'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { referencesPlugin } from '../../../index'
 import { parseBlockRefs, parseReferences } from '../../../referenceParser'
 
@@ -166,8 +166,7 @@ describe('rendered references are indexed references', () => {
       }),
       fuzzParams(3000),
     )
-    // A replay runs one case, so it reaches few of the shapes.
-    if (process.env.FUZZ_PATH) return
+    if (!isSmokeTier()) return
     expect([...reached].sort()).toEqual([
       'alias rejoined across HTML', 'alias rejoined across an autolink', 'blockembed', 'blockref',
       'blockref with label', 'nested alias', 'pageembed', 'wikilink', 'wikilink with display',

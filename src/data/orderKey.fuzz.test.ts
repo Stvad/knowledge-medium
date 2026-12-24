@@ -18,7 +18,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout, withPinnedRandom } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, withPinnedRandom, isSmokeTier } from '@/test/fuzz'
 import { CREATE_BLOCKS_TABLE_SQL } from '@/data/blockSchema'
 import { CHILDREN_IDS_SQL } from '@/data/internals/treeQueries'
 import { keyBetween, siblingPrecedes, unlistedIndexAmong } from './orderKey'
@@ -108,6 +108,7 @@ describe('sibling order (fuzz)', () => {
         }
       }
     }), fuzzParams(300))
+    if (!isSmokeTier()) return
     expect(seen.tied).toBeGreaterThan(0)
     expect(seen.upperCase).toBeGreaterThan(0)
   }, fuzzTestTimeout())

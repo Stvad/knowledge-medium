@@ -17,7 +17,7 @@ import {describe, expect, it} from 'vitest'
 import type {BlockData} from '@/data/api'
 import {PAGE_TYPE} from '@/data/blockTypes'
 import {getBlockTypes, typesProp} from '@/data/properties'
-import {fuzzParams, fuzzTestTimeout} from '@/test/fuzz'
+import {fuzzParams, fuzzTestTimeout, isSmokeTier} from '@/test/fuzz'
 import {groupRecentActivity, recentGroupKey, type RecentActivityGroup} from './grouping'
 
 const MINUTE = 60 * 1000
@@ -175,6 +175,7 @@ describe('groupRecentActivity', () => {
       }),
       fuzzParams(500),
     )
+    if (!isSmokeTier()) return
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

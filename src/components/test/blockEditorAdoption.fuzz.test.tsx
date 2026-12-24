@@ -29,7 +29,7 @@ import { ChangeScope } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
 import { flushEditorContent } from '@/editor/contentFlush'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard, isSmokeTier } from '@/test/fuzz'
 import { BLOCK, ignoreSelectionChange, mountEditor, TYPED_WRITE, USER } from './blockEditorHarness'
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => USER}))
@@ -280,6 +280,6 @@ describe('fuzz: a block editor and its stored row', () => {
       fc.asyncProperty(caseArb, input => guard.run(1, () => runCase(input))),
       fuzzParams(30),
     )
-    if (!process.env.FUZZ_PATH) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
+    if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
 })

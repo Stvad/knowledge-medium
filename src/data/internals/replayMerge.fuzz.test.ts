@@ -16,7 +16,9 @@
  * What undo must do then follows from the picks alone, so the oracles never
  * diff two rows:
  *
- *  - some part was changed by both <=> `replayConflicts`;
+ *  - some part was changed by both <=> `replayConflicts`, unless the entry
+ *    changed the part's value and the later write only what is derived from it
+ *    ({@link competes}): that write settles the entry's own;
  *  - otherwise every part the entry changed ends at `to`'s value and every
  *    other part at `current`'s (`replayTarget`). A part taken from the wrong
  *    row is a silent revert of somebody's write.
@@ -26,7 +28,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { makeBlockData } from '@/data/test/factories'
 import type { BlockData, BlockReference } from '@/data/api'
 import { replayConflicts, replayTarget } from './replayMerge'
@@ -70,6 +72,8 @@ const KEY_POOL = [
 interface ContentSpec {
   writer: Writer
   how: 'typing' | 'retarget' | 'target' | 'refs'
+  /** What the write since does. */
+  sinceHow: ContentSpec['how']
   baseRefs: number
   freshRefs: number
 }
@@ -79,6 +83,7 @@ interface KeySpec {
   writer: Writer
   inSide: boolean
   how: 'value' | 'remove' | 'refs'
+  sinceHow: KeySpec['how']
   shape: 'scalar' | 'object' | 'list' | 'null' | 'empty'
   baseRefs: number
   freshRefs: number
@@ -95,34 +100,53 @@ interface Case {
   reorderKeys: boolean
 }
 
+const DERIVED_ONLY: ReadonlySet<ContentSpec['how'] | KeySpec['how']> = new Set(['target', 'refs'] as const)
+
+/** Whether two writes to one part are a conflict. */
+const competes = ({writer, how, sinceHow}: Pick<ContentSpec | KeySpec, 'writer' | 'how' | 'sinceHow'>): boolean =>
+  writer === 'both' && (DERIVED_ONLY.has(how) || !DERIVED_ONLY.has(sinceHow))
+
+/** The spec with the write since only settling what the entry's value names. */
+const settledSince = <T extends ContentSpec | KeySpec>(spec: T, value: T['how']): T => competes(spec)
+  ? {...spec, how: DERIVED_ONLY.has(spec.how) ? value : spec.how, sinceHow: 'refs'}
+  : spec
+
 const writersArb = (overlap: boolean): fc.Arbitrary<Writer> => overlap
   ? fc.constantFrom<Writer>('nobody', 'entry', 'since', 'both')
   : fc.constantFrom<Writer>('nobody', 'entry', 'since')
 
 const caseArb = (overlap: boolean): fc.Arbitrary<Case> => {
   const writer = writersArb(overlap)
+  const partWriter = writersArb(true)
+  const contentHow = fc.constantFrom<ContentSpec['how']>('typing', 'retarget', 'target', 'refs')
+  const keyHow = fc.constantFrom<KeySpec['how']>('value', 'remove', 'refs')
   const refCount = fc.nat({max: 2})
   return fc.record({
     content: fc.record({
-      writer, how: fc.constantFrom<ContentSpec['how']>('typing', 'retarget', 'target', 'refs'), baseRefs: refCount, freshRefs: refCount,
-    }),
+      writer: partWriter, how: contentHow, sinceHow: contentHow, baseRefs: refCount, freshRefs: refCount,
+    }).map(spec => overlap ? spec : settledSince(spec, 'typing')),
     position: fc.record({
       writer, how: fc.constantFrom<PositionSpec['how']>('reparent', 'reorder', 'both'), atRoot: fc.boolean(),
     }),
     deleted: fc.record({writer, inSide: fc.boolean()}),
     keys: fc.uniqueArray(fc.record({
       key: fc.constantFrom(...KEY_POOL),
-      writer,
+      writer: partWriter,
       inSide: fc.boolean(),
-      how: fc.constantFrom<KeySpec['how']>('value', 'remove', 'refs'),
+      how: keyHow,
+      sinceHow: keyHow,
       shape: fc.constantFrom<KeySpec['shape']>('scalar', 'object', 'list', 'null', 'empty'),
       baseRefs: refCount,
       freshRefs: refCount,
-    }), {selector: spec => spec.key, maxLength: 5}),
+    }).map(asWritten).map(spec => overlap ? spec : settledSince(spec, 'value')), {selector: spec => spec.key, maxLength: 5}),
     created: fc.boolean(),
     reorderKeys: fc.boolean(),
   }).map(spec => spec.created ? asCreatedRow(spec, overlap) : spec)
 }
+
+/** A key both write is in the row by the time of the later write, and a write to
+ *  a key the row lacks sets its value whatever it was meant to do. */
+const asWritten = (spec: KeySpec): KeySpec => spec.writer === 'both' ? {...spec, inSide: true} : spec
 
 /** A create's redo changes one part, the tombstone; a write since overlaps it
  *  only by reviving the row. */
@@ -153,7 +177,7 @@ const contentPart = (spec: ContentSpec, row: RowName): ContentPart => {
     content: 'text side', referenceTargetId: 'target-side', isFieldForm: false, refs: freshRefs('side', spec.baseRefs),
   }
   if (!wrote(spec.writer, row)) return base
-  switch (spec.how) {
+  switch (row === 'current' ? spec.sinceHow : spec.how) {
     // Text that names the same blocks as before.
     case 'typing': return {...base, content: `text ${row}`, isFieldForm: true}
     case 'retarget': return {
@@ -194,10 +218,11 @@ const keyPart = (spec: KeySpec, row: RowName): KeyPart => {
     ? {value: keyValue(spec.shape, 'side'), refs: freshRefs('side', spec.baseRefs, spec.key)}
     : null
   if (!wrote(spec.writer, row)) return base
-  if (base === null || spec.how === 'value') {
+  const how = row === 'current' ? spec.sinceHow : spec.how
+  if (base === null || how === 'value') {
     return {value: keyValue(spec.shape, row), refs: freshRefs(row, spec.freshRefs, spec.key)}
   }
-  if (spec.how === 'remove') return null
+  if (how === 'remove') return null
   return {value: base.value, refs: freshRefs(row, spec.freshRefs + 1, spec.key)}
 }
 
@@ -248,12 +273,15 @@ const rowsOf = (spec: Case): Rows => ({
 const writersOf = (spec: Case): Writer[] =>
   [spec.content.writer, spec.position.writer, spec.deleted.writer, ...spec.keys.map(key => key.writer)]
 
+const conflicts = (spec: Case): boolean =>
+  spec.position.writer === 'both' || spec.deleted.writer === 'both' || competes(spec.content) || spec.keys.some(competes)
+
 /** What the replay should leave: the entry's parts from `to`, the rest from
  *  `current`. */
 const expectedRow = (spec: Case): BlockData => {
   const to = partsOf(spec, 'to')
   const current = partsOf(spec, 'current')
-  const pick = (writer: Writer): RowParts => writer === 'entry' ? to : current
+  const pick = (writer: Writer): RowParts => writer === 'entry' || writer === 'both' ? to : current
   return assemble({
     content: pick(spec.content.writer).content,
     position: pick(spec.position.writer).position,
@@ -273,15 +301,17 @@ const stored = (row: BlockData): Record<string, unknown> => ({
 
 describe('replayMerge (fuzz)', () => {
   it('reports a conflict exactly when one part was written both by the entry and since', () => {
-    const seen = {conflict: 0, disjoint: 0}
+    const seen = {conflict: 0, disjoint: 0, settled: 0}
     fc.assert(fc.property(caseArb(true), spec => {
       const {from, to, current} = rowsOf(spec)
-      const conflict = writersOf(spec).includes('both')
-      seen[conflict ? 'conflict' : 'disjoint']++
+      const conflict = conflicts(spec)
+      seen[conflict ? 'conflict' : writersOf(spec).includes('both') ? 'settled' : 'disjoint']++
       expect(replayConflicts(current, from, to)).toBe(conflict)
     }), fuzzParams(1000))
+    if (!isSmokeTier()) return
     expect(seen.conflict).toBeGreaterThan(0)
     expect(seen.disjoint).toBeGreaterThan(0)
+    expect(seen.settled).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 
   it('restores every part the entry changed and keeps every part written since', () => {
@@ -298,12 +328,13 @@ describe('replayMerge (fuzz)', () => {
       // state: a replay that edits them corrupts the next undo or redo.
       expect(JSON.stringify([from, to, current])).toBe(inputs)
     }), fuzzParams(1500))
+    if (!isSmokeTier()) return
     expect(merged).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 
   it('restores the far side byte for byte when nothing touched the row since', () => {
     fc.assert(fc.property(caseArb(false), spec => {
-      const settle = (writer: Writer): Writer => writer === 'since' ? 'nobody' : writer
+      const settle = (writer: Writer): Writer => writer === 'since' ? 'nobody' : writer === 'both' ? 'entry' : writer
       const untouched: Case = {
         ...spec,
         content: {...spec.content, writer: settle(spec.content.writer)},

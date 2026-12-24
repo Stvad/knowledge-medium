@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { codePointUnitArb, utf16UnitArb } from '@/test/arbitraries/utf16'
 import { MemoryBundleFolder } from '../test/memoryBundleFolder.js'
 import { scanPart, writeJsonlPart } from './bundleParts.js'
@@ -99,10 +99,7 @@ describe('.jsonl parts (property)', () => {
       }),
       fuzzParams(300),
     )
-    // Non-vacuity, over the fixed smoke sample only: a replay or a short random
-    // run may miss a shape by chance.
-    const {FUZZ_RUNS, FUZZ_TIME_MS, FUZZ_SEED, FUZZ_PATH} = process.env
-    if (FUZZ_RUNS || FUZZ_TIME_MS || FUZZ_SEED || FUZZ_PATH) return
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(reached)) expect(count, `never reached: ${shape}`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 

@@ -15,7 +15,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { verticalNeighbor } from '@/plugins/spatial-navigation/walker.js'
 import { PANEL_LANE_ATTRIBUTE } from '@/utils/panelLanes.js'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 
 interface NodeSpec {
   kind: 'row' | 'wrapper' | 'lane'
@@ -162,6 +162,7 @@ describe('verticalNeighbor', () => {
       }),
       fuzzParams(500),
     )
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(reached)) {
       expect(count, `never reached: ${shape}`).toBeGreaterThan(0)
     }

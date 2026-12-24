@@ -38,7 +38,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard, isSmokeTier } from '@/test/fuzz'
 import { ChangeScope, defineProperty, ProcessorRejection, type AnyPropertySchema } from '@/data/api'
 import { memberCodecOf, type AnyCodec } from '@/data/api/codecs'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes'
@@ -608,7 +608,7 @@ describe('re-typing a property definition', () => {
       fc.asyncProperty(caseArb, spec => guard.run(spec.prngSeed, () => runCase(spec, coverage))),
       fuzzParams(35),
     )
-    if (process.env.FUZZ_PATH) return
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(coverage)) expect(count, `${shape} reached`).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

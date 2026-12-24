@@ -949,7 +949,9 @@ six new ones. Each of these is fixed with a pinned test:
    the generator doesn't meet.
 8. A generated "mode" flag that turns out to toggle nothing costs you
    half your cases and looks fully covered — add a **non-vacuity canary**
-   asserting the flag actually changes observable behaviour. Concretely
+   asserting the flag actually changes observable behaviour. Check a "this
+   shape was reached" canary only when `isSmokeTier()` (`@/test/fuzz`): a
+   replay runs one case, so it would stay red after the fix. Concretely
    for React suites: `<StrictMode>` only double-invokes effects when it
    is at the RENDER ROOT (React 19 gates it on the root's strict flag),
    so returning it from inside a component renders the subtree normally

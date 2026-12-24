@@ -16,7 +16,7 @@
  */
 import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
-import {fuzzParams, fuzzTestTimeout} from '@/test/fuzz'
+import {fuzzParams, fuzzTestTimeout, isSmokeTier} from '@/test/fuzz'
 import {utf16UnitArb} from '@/test/arbitraries/utf16'
 import {
   collectAliasesFromPropertyValues,
@@ -153,6 +153,7 @@ describe('roam page-token lists', () => {
       }),
       fuzzParams(300),
     )
+    if (!isSmokeTier()) return
     for (const count of Object.values(seen)) expect(count).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 
@@ -213,6 +214,7 @@ describe('roam page-token lists', () => {
       }),
       fuzzParams(200),
     )
+    if (!isSmokeTier()) return
     expect(linked).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 
@@ -229,6 +231,7 @@ describe('roam page-token lists', () => {
       }),
       fuzzParams(200),
     )
+    if (!isSmokeTier()) return
     expect(hashed).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })
@@ -273,6 +276,7 @@ describe('normalizeRoamPropertyValue', () => {
       }),
       fuzzParams(300),
     )
+    if (!isSmokeTier()) return
     expect(nested).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 

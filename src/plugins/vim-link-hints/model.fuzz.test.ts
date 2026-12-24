@@ -11,7 +11,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { matchKeybindingPress, parseKeybinding } from 'tinykeys'
 import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types.js'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { boundPresses, hintLabels, hintLetters } from './model.ts'
 
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz'.split('')
@@ -103,6 +103,7 @@ describe('hintLetters', () => {
       }),
       fuzzParams(300),
     )
+    if (!isSmokeTier()) return
     for (const [shape, count] of Object.entries(reached)) {
       expect(count, `never reached: ${shape}`).toBeGreaterThan(0)
     }

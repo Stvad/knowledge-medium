@@ -13,7 +13,7 @@
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { findSlot, projectDrop, type DropRow, type Slot, type SlotRows } from './projection.ts'
 
 // ──── findSlot vs a linear scan ────
@@ -304,6 +304,7 @@ describe('a drop applied to the outline', () => {
       }),
       fuzzParams(3000),
     )
+    if (!isSmokeTier()) return
     for (const [shapeName, count] of Object.entries(reached)) {
       expect(count, `never reached: ${shapeName}`).toBeGreaterThan(0)
     }
