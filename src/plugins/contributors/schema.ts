@@ -27,6 +27,12 @@ export const contributorKindOf = (row: Pick<BlockData, 'properties'> | null | un
   return contributorKindProp.codec.decode(row?.properties[contributorKindProp.name] ?? 'agent')
 }
 
+/** For showing or sorting only: a stored kind that doesn't decode reads as the
+ *  default, where `contributorKindOf` refuses. */
+export const contributorKindForDisplay = (row: Pick<BlockData, 'properties'>): ContributorKind => {
+  try { return contributorKindOf(row) } catch { return 'agent' }
+}
+
 export const contributorRoleProp = seedProperty({
   seedKey: 'system:contributors/property/contributor-role',
   revision: 1,

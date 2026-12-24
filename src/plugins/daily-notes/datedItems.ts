@@ -15,17 +15,22 @@ export const eventTypesFacet = defineFacet<string, readonly string[]>({
   validate: (value): value is string => typeof value === 'string' && value !== '',
 })
 
+export const DATED_ITEM_KINDS = ['card', 'date', 'reminder', 'mention'] as const
+
 /** - `card`: due that day through a property a `BlockDateAdapter` moves.
  *  - `date`: a line holding only a date, which defers its parent.
- *  - `mention`: everything else — records, events, dates in a sentence. */
-export type DatedItemKind = 'card' | 'date' | 'mention'
+ *  - `reminder`: a note naming one day, written before that day and not by an
+ *    agent. Mostly tasks, but plans and past events too, so it is for showing:
+ *    a heuristic is not enough to rewrite the date in someone's sentence.
+ *  - `mention`: everything else — records, events, date ranges. */
+export type DatedItemKind = typeof DATED_ITEM_KINDS[number]
 
-export const isSchedulable = (kind: DatedItemKind | undefined): boolean =>
+export const isSchedulable = (kind: DatedItemKind): boolean =>
   kind === 'card' || kind === 'date'
 
 /** Tags by name, compared case-insensitively; `[[name]]` is read as `name`. */
 export interface DatedItemTags {
-  /** Mark the lines directly under them as records. */
+  /** Mark a line, and the lines directly under it, as records. */
   record: ReadonlySet<string>
   /** May sit beside the date on a line that still holds only a date. */
   dateLine: ReadonlySet<string>
@@ -64,6 +69,8 @@ export interface DatedItem {
   parentContent: string | null
   /** Moving its date moves the property that ties it to the day. */
   isDue: boolean
+  /** Linked to the day through any other property. */
+  isPropertyLinked: boolean
   /** Linked to the day in its text, and moving its date rewrites that text. */
   isTextDate: boolean
   /** Has one of `eventTypesFacet`'s types. */
@@ -72,6 +79,8 @@ export interface DatedItem {
   isPropertyValue: boolean
   /** Local day the block was written, YYYY-MM-DD; null when unknown. */
   createdDay: string | null
+  /** Created by an agent, whose notes are written about days, not to do then. */
+  byAgent: boolean
   /** Has lines of its own underneath. */
   hasNotes: boolean
 }
@@ -94,6 +103,9 @@ export const classifyDatedItem = (item: DatedItem, tags: DatedItemTags): DatedIt
     return day && item.isTextDate && item.createdDay && item.createdDay < day && !item.hasNotes ? 'date' : 'mention'
   }
   // Only the direct parent counts: a task further down in a log is still a task.
-  if (hasTag(parent, tags.record)) return 'mention'
-  return day && item.isTextDate ? 'date' : 'mention'
+  if (hasTag(parent, tags.record) || hasTag(item.content, tags.record)) return 'mention'
+  if (day && item.isTextDate) return 'date'
+  const named = singleDateReferenceMatch(item.content)?.iso
+  const isAhead = named && item.createdDay && item.createdDay < named
+  return isAhead && !item.byAgent && !item.isPropertyLinked ? 'reminder' : 'mention'
 }

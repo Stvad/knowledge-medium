@@ -4,7 +4,8 @@ import { classifyDatedItem, tagSet, type DatedItem } from '../datedItems.ts'
 
 const tags = {record: tagSet(['Log']), dateLine: tagSet(['i'])}
 const kindOf = (content: string, over: Partial<DatedItem> = {}) => classifyDatedItem({
-  content, parentContent: 'do a thing', isDue: false, isTextDate: true, isEvent: false, isPropertyValue: false, createdDay: null, hasNotes: false, ...over,
+  content, parentContent: 'do a thing', isDue: false, isTextDate: true, isEvent: false, isPropertyValue: false,
+  isPropertyLinked: false, byAgent: false, createdDay: null, hasNotes: false, ...over,
 }, tags)
 
 describe('classifyDatedItem', () => {
@@ -48,6 +49,22 @@ describe('classifyDatedItem', () => {
     for (const parentContent of ['log in to the bank', 'update the strength log', '[[log/ideas]] sort these', '[[logging]] setup']) {
       expect(kindOf('[[November 2nd, 2026]]', {parentContent}), parentContent).toBe('date')
     }
+  })
+
+  it('calls a note written before the one day it names a reminder', () => {
+    const note = (content: string, createdDay: string | null, over: Partial<DatedItem> = {}) =>
+      kindOf(content, {createdDay, ...over})
+    expect(note('follow up [[December 2nd, 2026]]', '2026-09-14')).toBe('reminder')
+    expect(note('update the strength log [[2026-12-02]]', '2026-09-14')).toBe('reminder')
+    // Written on or after the day, or who knows when.
+    expect(note('lungs clear [[December 2nd, 2026]]', '2026-12-02')).toBe('mention')
+    expect(note('follow up [[December 2nd, 2026]]', null)).toBe('mention')
+    expect(note('[[December 2nd, 2026]] - [[December 9th, 2026]]', '2026-09-14')).toBe('mention')
+    expect(note('booked for [[December 2nd, 2026]]', '2026-09-14', {byAgent: true})).toBe('mention')
+    expect(note('show [[December 2nd, 2026]]', '2026-09-14', {isEvent: true})).toBe('mention')
+    expect(note('festival [[December 2nd, 2026]]', '2026-09-14', {isPropertyLinked: true})).toBe('mention')
+    expect(note('show [[December 2nd, 2026]] [[log]]', '2026-09-14')).toBe('mention')
+    expect(note('do it [[December 2nd, 2026]]', '2026-09-14', {parentContent: 'visits [[log]]'})).toBe('mention')
   })
 
   it('tells the next check from past entries under a record heading', () => {

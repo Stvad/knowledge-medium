@@ -73,8 +73,7 @@ export const spreadBlockDatesAction: typeof pair.blocks = {
 }
 export const SPREAD_BLOCK_DATES_BLOCKS_ACTION_ID = pair.blocks.id
 
-/** Narrowed to cards and date lines: from a group header the user has not
- *  looked at each block, and spreading one rewrites the date in its text. */
+/** Narrowed to what `isSchedulable` allows (`datedItems.ts` says why). */
 export const spreadBlockDatesGroupHeaderEntry: GroupedBacklinksGroupHeaderAction = {
   actionId: pair.blocks.id,
   actsOn: schedulableBacklinks,

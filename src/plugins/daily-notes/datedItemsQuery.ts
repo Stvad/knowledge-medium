@@ -4,6 +4,8 @@ import type {} from '@/data/internals/kernelQueries'
 import type { BlockRow } from '@/data/blockSchema'
 import { hasBlockType } from '@/data/properties'
 import { pluginPrefsBlockUnder, preferencesRootId, readPluginPref } from '@/data/stateBlocks'
+import { safeDecodeRowProperty } from '@/data/rowProperty'
+import { attributionCreatorsProp, contributorKindForDisplay } from '@/plugins/contributors/schema.js'
 import type { FacetRuntime } from '@/facets/facet.js'
 import type { GroupHeaderActionScope } from '@/plugins/grouped-backlinks/facet.js'
 import { backlinkSourceIds } from '@/plugins/backlinks/sourceBatch.js'
@@ -42,21 +44,25 @@ const readRows = async (ctx: QueryCtx, ids: readonly string[]): Promise<Readonly
   return new Map(ctx.hydrateBlocks(rows as unknown as Record<string, unknown>[], {declareRowDeps: false}).map(row => [row.id, row]))
 }
 
+/** Pinned to the source's own links: without statistics the planner reads every
+ *  link of the workspace once per source. */
+export const SELECT_LINKS_SQL = `
+  WITH targets(id) AS (SELECT value FROM json_each(?))
+  SELECT DISTINCT r.source_id AS id, r.source_field AS field
+    FROM json_each(?) s
+    CROSS JOIN block_references r INDEXED BY sqlite_autoindex_block_references_1 ON r.source_id = s.value
+   WHERE r.workspace_id = ?
+     AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
+       SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
+`
+
 /** How each source links the target days: the properties it does so through,
  *  and `''` for its text. Seen from a page that is not a day, any target
  *  counts: a card is due whenever it is due. */
 const readLinks = async (
   ctx: QueryCtx, workspaceId: string, targetIds: readonly string[], sourceIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly string[]>> => {
-  const rows = await ctx.db.getAll<{id: string; field: string}>(`
-    WITH targets(id) AS (SELECT value FROM json_each(?))
-    SELECT DISTINCT r.source_id AS id, r.source_field AS field
-      FROM json_each(?) s
-      CROSS JOIN block_references r ON r.source_id = s.value
-     WHERE r.workspace_id = ?
-       AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
-         SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
-  `, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
+  const rows = await ctx.db.getAll<{id: string; field: string}>(SELECT_LINKS_SQL, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
   const links = new Map<string, string[]>()
   for (const {id, field} of rows) links.set(id, [...links.get(id) ?? [], field])
   return links
@@ -74,8 +80,9 @@ export interface DatedItemsArgs {
   eventTypes: string[]
 }
 
-/** The kind of every backlink of `targetIds`. */
-const datedItemKinds = async (
+/** What each backlink of `targetIds` is, newest first. Runs inside a query, whose
+ *  handle takes the dependencies. */
+export const datedItemKinds = async (
   ctx: QueryCtx, {workspaceId, targetIds, eventTypes}: DatedItemsArgs,
 ): Promise<ReadonlyMap<string, DatedItemKind>> => {
   // Asked for in one tick, the per-target reads run as a single statement.
@@ -88,11 +95,20 @@ const datedItemKinds = async (
     readRows(ctx, sourceIds),
     readLinks(ctx, workspaceId, targetIds, sourceIds),
   ])
-  const parents = await readRows(ctx, [...new Set([...rows.values()].flatMap(row => row.parentId ?? []))])
+  const creatorsOf = (row: BlockData) => safeDecodeRowProperty(row, attributionCreatorsProp)
+  const [parents, creators] = await Promise.all([
+    readRows(ctx, [...new Set([...rows.values()].flatMap(row => row.parentId ?? []))]),
+    readRows(ctx, [...new Set([...rows.values()].flatMap(creatorsOf))]),
+  ])
+  const isAgent = (id: string) => {
+    const profile = creators.get(id)
+    return profile !== undefined && contributorKindForDisplay(profile) === 'agent'
+  }
   const runtime = ctx.repo.facetRuntime
 
   const kinds = new Map<string, DatedItemKind>()
-  for (const [id, row] of rows) {
+  const newestFirst = [...rows].sort(([a, x], [b, y]) => y.createdAt - x.createdAt || (a < b ? -1 : 1))
+  for (const [id, row] of newestFirst) {
     const parent = row.parentId ? parents.get(row.parentId) : undefined
     const linkedThrough = links.get(id) ?? []
     // The adapter a bulk gesture would write through, so a kind never promises
@@ -103,9 +119,11 @@ const datedItemKinds = async (
       ...text,
       isDue: dueProperty !== undefined && dueProperty !== null && linkedThrough.includes(dueProperty),
       isTextDate: !dueProperty && linkedThrough.includes(''),
+      isPropertyLinked: linkedThrough.some(field => field !== ''),
       isEvent: eventTypes.some(type => hasBlockType(row, type)),
       isPropertyValue: parent?.isFieldForm === true,
       createdDay: row.createdAt > 0 ? todayIso(new Date(row.createdAt)) : null,
+      byAgent: creatorsOf(row).some(isAgent),
       hasNotes: kindDependsOnNotes(text, tags) && await hasNotes(ctx, id),
     }, tags))
   }

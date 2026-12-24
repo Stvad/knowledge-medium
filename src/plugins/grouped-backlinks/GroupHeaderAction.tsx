@@ -10,26 +10,19 @@ import { getEffectiveActions } from '@/shortcuts/effectiveActions.js'
 import {
   ActionContextTypes,
   type ActionConfig,
-  type ActionIcon,
   type MultiSelectModeDependencies,
 } from '@/shortcuts/types.js'
 import type { GroupedBacklinksGroupHeaderAction, GroupHeaderActionScope, NarrowedTriggerDetail } from './facet.ts'
 
 interface GroupHeaderActionButtonProps {
-  actionId: string
+  entry: GroupedBacklinksGroupHeaderAction
   /** Blocks to pass as `selectedBlocks` to the resolved action. */
   sourceBlocks: readonly Block[]
   /** Size of the group `sourceBlocks` was narrowed from. Shown beside the icon
    *  when the action skips some of it. */
   groupSize?: number
-  /** Falls back to the action's `icon` when omitted. */
-  icon?: ActionIcon
-  /** Falls back to the action's `description` when omitted. */
-  label?: string
-  /** Merged into the CustomEvent `detail` passed to the handler.
-   *  Lets one action serve multiple buttons by carrying which
-   *  variant the user picked. */
-  triggerDetail?: Record<string, unknown>
+  /** The live list it was narrowed by. */
+  allowed?: Handle<readonly string[]>
 }
 
 /** Renders a single grouped-backlinks header button that invokes a
@@ -41,13 +34,11 @@ interface GroupHeaderActionButtonProps {
  *  registered, or its `isVisible` predicate rejects the synthesized
  *  deps, the button renders nothing — same affordance-hiding
  *  contract as the command palette. */
-export const GroupHeaderActionButton = ({
-  actionId,
+const GroupHeaderActionButton = ({
+  entry: {actionId, icon: iconOverride, label: labelOverride, triggerDetail},
   sourceBlocks,
   groupSize = sourceBlocks.length,
-  icon: iconOverride,
-  label: labelOverride,
-  triggerDetail,
+  allowed,
 }: GroupHeaderActionButtonProps) => {
   const runtime = useAppRuntime()
   const uiStateBlock = useUIStateBlock()
@@ -83,7 +74,7 @@ export const GroupHeaderActionButton = ({
   const handleClick = (event: MouseEvent<HTMLButtonElement>): void => {
     event.stopPropagation()
     const trigger = new CustomEvent(`group-header:${actionId}`, {
-      detail: triggerDetail,
+      detail: allowed ? {...triggerDetail, allowed} satisfies NarrowedTriggerDetail : triggerDetail,
     })
     // Route through the supplied-deps dispatch (resolveDeps validation +
     // canDispatch gate + error logging) rather than invoking the handler
@@ -123,7 +114,7 @@ export const GroupHeaderAction = ({entry, sourceBlocks, scope}: GroupHeaderActio
   const allowed = useMemo(() => entry.actsOn?.(scope, runtime), [entry, scope, runtime])
   return allowed
     ? <NarrowedGroupHeaderAction entry={entry} sourceBlocks={sourceBlocks} allowed={allowed}/>
-    : <EntryButton entry={entry} sourceBlocks={sourceBlocks}/>
+    : <GroupHeaderActionButton entry={entry} sourceBlocks={sourceBlocks}/>
 }
 
 const NarrowedGroupHeaderAction = ({entry, sourceBlocks, allowed}: {
@@ -139,21 +130,7 @@ const NarrowedGroupHeaderAction = ({entry, sourceBlocks, allowed}: {
     [memberIds, sourceBlocks],
   )
   if (members.length === 0) return null
-  return <EntryButton entry={entry} sourceBlocks={members} groupSize={sourceBlocks.length} allowed={allowed}/>
+  return (
+    <GroupHeaderActionButton entry={entry} sourceBlocks={members} groupSize={sourceBlocks.length} allowed={allowed}/>
+  )
 }
-
-const EntryButton = ({entry, sourceBlocks, groupSize, allowed}: {
-  entry: GroupedBacklinksGroupHeaderAction
-  sourceBlocks: readonly Block[]
-  groupSize?: number
-  allowed?: Handle<readonly string[]>
-}) => (
-  <GroupHeaderActionButton
-    actionId={entry.actionId}
-    sourceBlocks={sourceBlocks}
-    groupSize={groupSize}
-    icon={entry.icon}
-    label={entry.label}
-    triggerDetail={allowed ? {...entry.triggerDetail, allowed} satisfies NarrowedTriggerDetail : entry.triggerDetail}
-  />
-)
