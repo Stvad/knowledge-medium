@@ -172,11 +172,6 @@ const isOwnEvent = (event: {target: EventTarget; currentTarget: EventTarget}) =>
 
 const isPlainKey = (event: KeyboardEvent) => !event.metaKey && !event.ctrlKey && !event.altKey
 
-/** A cell contains what its rows draw past it. Completions of an editor must
- *  still escape, and the editing block is either the cell's own row (the
- *  content column, an ancestor) or a value row inside the cell. */
-const CELL_CLIP_CLASS = 'overflow-clip in-data-[editing=true]:overflow-visible has-[[data-editing=true]]:overflow-visible'
-
 const Cell = ({row, index, sticky, isContent, children}: {
   row: Block; index: number; sticky: boolean; isContent: boolean; children: ReactNode
 }) => {
@@ -225,7 +220,7 @@ const Cell = ({row, index, sticky, isContent, children}: {
   return (
     <div
       data-table-col={index}
-      className={`min-w-0 ${CELL_CLIP_CLASS} border-r border-border px-2 py-0.5 ${sticky ? 'sticky left-[var(--tables-gutter)] z-[1] bg-background' : ''}`}
+      className={`min-w-0 border-r border-border px-2 py-0.5 ${sticky ? 'sticky left-[var(--tables-gutter)] z-[1] bg-background' : ''}`}
       onClickCapture={click}
       onFocus={focus}
       onBlur={blur}

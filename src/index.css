@@ -497,8 +497,8 @@
     transition: background-color 150ms ease;
   }
 
-  /* No horizontal clip on a row or anything inside one: whatever hosts the
-     rows clips, above them (`rowHostClip.ts`, which says why). */
+  /* No one-axis clip (`overflow-x: clip`) on a row or anything inside one:
+     the pane clips once, above its rows (`PanelRenderer`, which says why). */
   .block-body {
     @apply flex-1;
     min-width: 0; /* Prevents flex items from overflowing */
@@ -553,7 +553,7 @@
     /* Break a token only when it can't fit on its own line (long URLs,
        identifiers) — normal prose still wraps at spaces and is never
        split mid-word. Without this, an over-long word overflows the row
-       and is cut where the row's host clips, instead of wrapping. */
+       instead of wrapping. */
     overflow-wrap: break-word;
     word-break: normal;
   }
