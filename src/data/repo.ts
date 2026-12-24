@@ -138,6 +138,7 @@ import {
 import { UndoManager, type HistoryDrop, type UndoEntry } from './internals/undoManager'
 import { awaitWriteAheadHeadroom } from './writeAheadLog'
 import { replayApplicationOrder } from './internals/txSnapshots'
+import { yieldNamesHeldPastReplay } from './aliasClaim'
 import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
@@ -158,7 +159,7 @@ import {
   QUERY_VIRTUAL_FIELDS_KEY,
   type InvalidationRule,
 } from './invalidation'
-import { KERNEL_PROPERTY_SEEDS } from './properties'
+import { KERNEL_PROPERTY_SEEDS, aliasesProp } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
 import { releaseUntouchedAliasSeats } from './targets'
@@ -2554,10 +2555,14 @@ export class Repo {
       // previously-observed valid state, so every constraint-blocked row
       // eventually unblocks. A page created since can hold a name the entry
       // restores, and so can a row merged with a later write (field-level
-      // replay). A full pass with zero progress first drops what
-      // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
-      // rather than forcing it.
+      // replay). So a pass with zero progress first drops the holders
+      // `releaseUntouchedAliasSeats` may — the entry then keeps its names —
+      // and else yields the names a holder keeps past the replay
+      // (`yieldNamesHeldPastReplay`) instead of failing every cmd-Z; children
+      // stuck behind it on the parent check follow on the next pass. Nothing
+      // left to release or yield fails the gesture rather than forcing it.
       let pending = replayApplicationOrder(replaying.snapshots, direction)
+      const yielded = new Map<string, Set<string>>()
       const fromOf = (id: string): BlockData | null => {
         const snap = replaying.snapshots.get(id)!
         return direction === 'before' ? snap.after : snap.before
@@ -2581,14 +2586,24 @@ export class Repo {
         }
         // The replay restored its links first, so a page still linked here
         // belongs to somebody. A redo's own re-parse mints a released one again.
-        if (deferred.length === pending.length
-          && !await releaseUntouchedAliasSeats(tx, this, collisions.map(({name}) => name))) {
-          // A blocked page takes its descendants with it, so the collision is
-          // the cause to report whenever there is one.
-          throw collisions[0]?.err ?? lastError
+        if (deferred.length < pending.length
+          || await releaseUntouchedAliasSeats(tx, this, collisions.map(({name}) => name))) {
+          pending = deferred
+          continue
         }
-        pending = deferred
+        const yields = await yieldNamesHeldPastReplay(tx, deferred, replaying.snapshots, direction)
+        // A blocked page takes its descendants with it, so the collision is
+        // the cause to report whenever there is one.
+        if (yields.size === 0) throw collisions[0]?.err ?? lastError
+        for (const [id, {taken}] of yields) {
+          yielded.set(id, new Set([...(yielded.get(id) ?? []), ...taken]))
+        }
+        pending = deferred.map(([id, target]) => [id, yields.get(id)?.target ?? target])
       }
+      // The yield rewrote only cells, and the entry revived the alias children
+      // verbatim — past the properties flip those children are the truth, so
+      // the yielded names leave them too.
+      for (const [id, names] of yielded) await txImpl.releasePropertyMembers(id, aliasesProp.name, names)
       await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()
     }, {scope, description: action}, {isReplay: true, lockHooks: {

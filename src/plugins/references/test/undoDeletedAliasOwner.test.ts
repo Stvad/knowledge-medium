@@ -6,7 +6,7 @@
  * no owner.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ChangeScope, ProcessorRejection, type Tx } from '@/data/api'
+import { ChangeScope, type Tx } from '@/data/api'
 import { parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import { aliasesProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
@@ -75,8 +75,6 @@ const liveRows = async () => (await h.db.getAll<BlockRow>('SELECT * FROM blocks 
   .map(parseBlockRow)
   .map(({id, parentId, orderKey, content, properties, references, referenceTargetId, isFieldForm}) =>
     ({id, parentId, orderKey, content, properties, references, referenceTargetId, isFieldForm}))
-const roots = async (): Promise<string[]> =>
-  (await liveRows()).filter(row => row.parentId === null && row.id !== PAGE).map(row => row.content)
 /** The page the references pipeline created for `[[Foo]]`. */
 const newFoo = async (): Promise<string> => {
   const found = (await liveRows()).filter(row => row.content === 'Foo' && row.parentId === null)
@@ -85,6 +83,11 @@ const newFoo = async (): Promise<string> => {
   return found[0].id
 }
 const depths = () => repo.undoManager.depths(ChangeScope.BlockDefault)
+const live = async (id: string) => (await liveRows()).find(row => row.id === id)
+const holders = async (alias: string): Promise<string[]> =>
+  (await h.db.getAll<{block_id: string}>(
+    'SELECT block_id FROM block_aliases WHERE workspace_id = ? AND alias = ? ORDER BY block_id', [WS, alias],
+  )).map(row => row.block_id)
 
 const deleteSelection = async (ids: readonly string[]): Promise<void> => {
   expect(await deleteBlocksThroughUi(ids.map(id => repo.block(id)))).toBe(true)
@@ -141,31 +144,25 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
         tx.create({workspaceId: WS, parentId: id, orderKey: 'a0', content: 'a note under it'})],
       ['has another name', (tx, id) => tx.setProperty(id, aliasesProp, ['Foo', 'Also Foo'])],
       ['is linked from another block', (tx, id) => tx.update(OTHER, {content: `see ((${id}))`})],
-    ])('keeps the new page, and the undo history, when it %s', async (_case, touch) => {
+    ])('keeps the new page, and restores the deleted one without the name, when it %s', async (_case, touch) => {
       const before = await liveRows()
       await write(tx => tx.update(THIRD, {content: 'an older edit'}))
       await deleteSelection([FOO, QUOTED, THIRD])
       const id = await newFoo()
       const elsewhere = openRepo()
       await write(tx => touch(tx, id), elsewhere)
-      const kept = await liveRows()
 
-      const rejection = await repo.undo().catch((err: unknown) => err)
-      expect(rejection).toBeInstanceOf(ProcessorRejection)
-      expect(rejection).toMatchObject({code: 'alias.collision'})
-      expect(await liveRows()).toEqual(kept)
-      expect(depths()).toEqual({undo: 2, redo: 0})
+      await undo()
+      expect(await newFoo()).toBe(id)
+      expect(await holders('Foo')).toEqual([id])
+      expect(await live(FOO)).toMatchObject({parentId: PAGE, content: 'Foo'})
+      expect(await live(QUOTED)).toEqual(before.find(row => row.id === QUOTED))
+      expect(await live(THIRD)).toMatchObject({content: 'an older edit'})
+      expect(depths()).toEqual({undo: 1, redo: 1})
 
-      // Giving the name back is all the blocked undo needs.
-      await write(async tx => {
-        await tx.setProperty(id, aliasesProp, ['Renamed'])
-        await tx.update(id, {content: 'Renamed'})
-      }, elsewhere)
+      // The history below it is not blocked.
       await undo()
-      await undo()
-      const inEntry = before.filter(row => [FOO, QUOTED, THIRD, LIVE].includes(row.id))
-      expect(await liveRows()).toEqual(expect.arrayContaining(inEntry))
-      expect(await roots()).toEqual(['Renamed'])
+      expect(await live(THIRD)).toEqual(before.find(row => row.id === THIRD))
     })
 
     it('keeps an empty page of that name that somebody else created', async () => {
@@ -177,8 +174,10 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
         await tx.create({id: theirs, workspaceId: WS, parentId: null, orderKey: 'a1', content, properties})
       }, elsewhere)
 
-      await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+      await undo()
       expect(await newFoo()).toBe(theirs)
+      expect(await holders('Foo')).toEqual([theirs])
+      expect(await live(FOO)).toMatchObject({parentId: PAGE, content: 'Foo'})
     })
   })
 
@@ -194,7 +193,9 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
        VALUES (?, ?, ?, 'z', 'a synced note', '{}', '[]', 1, 1, 1, 'user-1', 'user-1', 0)`,
       [uuid(9), WS, field.id]))
 
-    await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+    await undo()
     expect(await newFoo()).toBe(id)
+    expect(await holders('Foo')).toEqual([id])
+    expect(await live(FOO)).toMatchObject({parentId: PAGE, content: 'Foo'})
   })
 })
