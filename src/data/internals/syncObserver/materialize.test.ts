@@ -14,7 +14,7 @@
  * the source-gating and trigger interactions are the real ones.
  */
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { materializeStagingRows } from './materialize.js'
 import { encodeForWire, type GetCek } from '@/sync/transform.js'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey.js'
@@ -528,6 +528,9 @@ describe('materializeStagingRows — quarantine (undecryptable)', () => {
 })
 
 describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
   const copyDeps = { getMaterializability: constMat('copy'), getCek: noKey }
 
   /** Stage `d` with `json` in its properties column, as a direct writer can. */
@@ -545,11 +548,9 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
     await stageWithProperties(blockData({ id: 'bad' }), json)
     await stageRow(blockData({ id: 'z' }))
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const out = await materializeStagingRows(
       env.db, { upserted: ['a', 'bad', 'z'], removed: [] }, copyDeps,
     )
-    warn.mockRestore()
 
     expect(out.quarantined).toEqual(['bad'])
     expect(out.applied).toEqual(['a', 'z'])
@@ -563,16 +564,16 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
   it.each([
     ['properties', '{', '[]'],
     ['references', '{}', '['],
+    // `json()` accepts JSON5 and would rewrite it.
+    ['JSON5 properties', '{a:1}', '[]'],
   ])('refuses a tombstone with unreadable %s in a bulk window, where no trigger reads it', async (_, properties, references) => {
     const tombstone = blockData({ id: 'bad', deleted: true })
     await stageRow(tombstone, stagingCiphertextParams(tombstone, {
       content: 'x', properties_json: properties, references_json: references,
     }))
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const out = await materializeStagingRows(
       env.db, { upserted: ['bad'], removed: [] }, copyDeps, { bulkLoadWorkspaceIds: ['ws-plain'] },
     )
-    warn.mockRestore()
 
     expect(out.quarantined).toEqual(['bad'])
     expect(await allBlocks()).toEqual([])
@@ -583,9 +584,7 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
     await stageWithProperties(blockData({ id: 'bad', content: 'x', updatedAt: 1700000000001 }), '{')
     await env.db.execute('UPDATE blocks_synced SET needs_apply = 0 WHERE id = ?', ['bad'])
 
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
-    warn.mockRestore()
 
     expect(out.reflagged).toEqual(['bad'])
     expect(out.resolved).toEqual([])
@@ -595,9 +594,7 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
 
   it('applies the row once valid bytes arrive', async () => {
     await stageWithProperties(blockData({ id: 'bad' }), '{')
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
-    warn.mockRestore()
 
     await stageRow(blockData({ id: 'bad', content: 'repaired', updatedAt: 1700000000001 }))
     const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)

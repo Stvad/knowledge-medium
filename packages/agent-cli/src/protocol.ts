@@ -1338,7 +1338,7 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
   },
   'enable-extension': {
     usage: 'kmagent enable-extension [--hash <sha256>] <id|label>',
-    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the source on this device (pins its hash) so it runs here. --hash names the source you mean, as `sourceHash` in the install result or `shasum -a 256 <file>`; it is required for source this device has not approved, and the command refuses when the stored source is a different one, since other members can edit the block. Re-run with the new hash after editing the source.',
+    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the source on this device (pins its hash) so it runs here. --hash names the source you mean, as `sourceHash` in the install result; it is required for source this device has not approved, and the command refuses when the stored source is a different one, since other members can edit the block. Re-run with the new hash after editing the source.',
     readOnly: false,
   },
   'disable-extension': {

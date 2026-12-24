@@ -296,7 +296,7 @@ Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that l
 
 ### Upgrade to 0.17.0
 
-- **`enable-extension` needs `--hash` for source this device has not approved.** The hash is `sourceHash` in the `install-extension` result (its hint prints the whole command), or `shasum -a 256 <file>`. The command refuses when the stored source is a different one. Before this, it approved whatever the block held, which another workspace member can change. An app at this version refuses an older CLI's bare `enable-extension` on a first install.
+- **`enable-extension` needs `--hash` for source this device has not approved.** The hash is `sourceHash` in the `install-extension` result, and its hint prints the whole command. The command refuses when the stored source is a different one. Before this, it approved whatever the block held, which another workspace member can change. An app at this version refuses an older CLI's bare `enable-extension` on a first install.
 - **A label two extensions share is refused**, in every command that takes one. Pass the id.
 
 ### Upgrade to 0.16.0

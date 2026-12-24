@@ -1560,11 +1560,11 @@ const installRuntimeExtension = async (
 }
 
 /** Approve the stored source if it is the one the caller named, or, when they
- *  named none, the one this device already approved. Returns its hash. */
+ *  named none, the one this device already approved. */
 const approveNamedSource = async (
   {block, label}: ExtensionLookupResult,
   named: string | undefined,
-): Promise<string> => {
+): Promise<void> => {
   const stored = block.content ?? ''
   const storedHash = await hashExtensionSource(stored)
   const wanted = named ?? (await readApproval(block.id))?.sourceHash
@@ -1574,10 +1574,9 @@ const approveNamedSource = async (
       ? `Not enabling "${name}": the stored source (sha256 ${storedHash}) is not the source --hash names. `
         + 'It changed after you read it. Read it again before enabling it.'
       : `Not enabling "${name}": this device has not approved the stored source (sha256 ${storedHash}). `
-        + 'Read it, then pass --hash <sha256 of the source you read>. `install-extension` prints it as `sourceHash`.')
+        + 'Read it, then pass that hash as --hash.')
   }
   await approveExtension(block.id, stored)
-  return storedHash
 }
 
 const setExtensionEnabled = async (
@@ -1599,9 +1598,7 @@ const setExtensionEnabled = async (
   // the grant goes to the source the caller names, never to whatever is stored.
   // Disable leaves the grant intact and only flips intent, so it propagates
   // across devices through the intent gate.
-  const sourceHash = input.enabled
-    ? await approveNamedSource(found, input.sourceHash)
-    : undefined
+  if (input.enabled) await approveNamedSource(found, input.sourceHash)
 
   const prefsBlock = await getPluginPrefsBlock(repo, workspaceId, repo.user, extensionsPrefsType)
   const current = prefsBlock.peekProperty(extensionsOverridesProp) ?? new Map<string, boolean>()
@@ -1624,10 +1621,7 @@ const setExtensionEnabled = async (
     refreshAppRuntime()
   }
 
-  return {
-    id: found.block.id, label: found.label, enabled: input.enabled, changed,
-    ...(sourceHash ? {sourceHash} : {}),
-  }
+  return {id: found.block.id, label: found.label, enabled: input.enabled, changed}
 }
 
 const uninstallRuntimeExtension = async (

@@ -67,11 +67,12 @@ const COLUMN_NAMES = BLOCK_STORAGE_COLUMNS.map(column => column.name)
 const PLACEHOLDERS = COLUMN_NAMES.map(() => '?').join(', ')
 /** Columns whose text SQLite reads as JSON, in triggers on this row and on others. */
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'references_json'])
-/** `json()` raises 'malformed JSON' on text SQLite cannot read. Without it only
- *  some triggers raise, and none do for a tombstone in a bulk window; once
- *  stored, such a row fails the write of every row whose trigger reads it. */
+/** `json('')` raises 'malformed JSON'; `json(<the text>)` would instead rewrite
+ *  JSON5 and store it. Without this check only some triggers raise, and none do
+ *  for a tombstone in a bulk window; once stored, such a row fails the write of
+ *  every row whose trigger reads it. */
 const CHECKED_VALUES = COLUMN_NAMES
-  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(${name}))` : name)
+  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(''))` : name)
   .join(', ')
 const UPDATE_ASSIGNMENTS = COLUMN_NAMES
   .filter(name => name !== 'id')
@@ -102,9 +103,9 @@ const upsertBlocksSql = (count: number): string => `
  *
  *  SQLite is the judge, in {@link CHECKED_VALUES} and in the index triggers, since
  *  it refuses JSON that `JSON.parse` accepts (deep nesting, a non-JSON string
- *  where a reference object belongs). Every other error propagates, so a full disk or a closed
- *  connection retries the window rather than setting rows aside. A failed
- *  statement undoes itself and leaves the transaction open. */
+ *  where a reference object belongs). Every other error propagates, so a full
+ *  disk or a closed connection retries the window rather than setting rows aside.
+ *  A failed statement undoes itself and leaves the transaction open. */
 const upsertReadableRows = async (
   tx: Pick<TxDb, 'execute'>, rows: readonly BlockRow[],
 ): Promise<string[]> => {
@@ -595,7 +596,6 @@ export const materializeStagingRows = async (
       })
       if (action.kind === 'apply' && !localHoldsStagedRow(beforeRow, plaintext)) {
         rowsToWrite.push(plaintext)
-        applied.push(plaintext.id)
         const after = parseBlockRow(plaintext)
         if (devAssertionsEnabled()) {
           // Arrived `references_json` is trusted canonical: every writer
@@ -668,12 +668,14 @@ export const materializeStagingRows = async (
       // Undo what the passes above recorded for a row that was then not written.
       quarantined.push(id)
       snapshots.delete(id)
-      applied.splice(applied.indexOf(id), 1)
       const cleared = resolved.indexOf(id)
       if (cleared >= 0) resolved.splice(cleared, 1)
       else reflagged.push(id)
       await tx.execute(setNeedsApplySql(1, 1), [stagedNow.get(id)!.rowid])
     }
+
+    // Every snapshot so far is a row this window wrote; the removals below add theirs.
+    applied.push(...snapshots.keys())
 
     // Resolve against this window's complete alias index before invalidation.
     await deriveReferenceTargetsAtArrival(tx, snapshots, deps)

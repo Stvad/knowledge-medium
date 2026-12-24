@@ -8,7 +8,7 @@ import {createCodexJsonlParser} from '../src/codexRunner'
 import {activityStateFor, chipStateFor} from '../../../src/plugins/agent-dispatch-companion/chipState'
 import type {MemoryEntry} from '../src/memory'
 import {MAX_ATTEMPTS, MAX_CURSOR_IDS, STALE_RUNNING_MS} from '../src/watchers'
-import {engineWith, fakeGraph, memoryState, mentionConfig, NOW, okRun, type FakeGraphSeed} from './engineHarness'
+import {engineWith, fakeGraph, memoryState, mentionConfig, NOW, okRun, SESSIONS, type FakeGraphSeed} from './engineHarness'
 
 const firstMentionReplyKey = expect.stringMatching(/^reply:b-1:1:[0-9a-f-]+$/)
 
@@ -305,7 +305,7 @@ describe('mention lifecycle', () => {
     expect(reconciles).toEqual([
       {parentId: 'b-1', markdown: 'Reply text', replyKey: firstMentionReplyKey, shape: 'outline', final: true},
     ])
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('5e551011-0000-4000-8000-000000000001')
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(SESSIONS.default)
     expect(blocks.get('b-1')?.properties?.[PROPS.executor]).toBe('claude')
     expect(blocks.get('b-1')?.properties?.[PROPS.attempts]).toBe(1)
 
@@ -427,7 +427,7 @@ describe('mention lifecycle', () => {
     // timed-out/crashed run does. Only the EARLY write can have persisted
     // it, so this fails if onEvent stops recording the session.
     const runTask = vi.fn(async (opts: {onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
-      opts.onEvent?.({kind: 'session', sessionId: '5e551011-0000-4000-8000-000000000002'})
+      opts.onEvent?.({kind: 'session', sessionId: SESSIONS.live})
       return okRun({ok: false, timedOut: true, sessionId: null, resultText: ''})
     })
     const engine = engineWith({graph, runTask})
@@ -435,8 +435,8 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(sessionWrites).toEqual([{id: 'b-1', session: '5e551011-0000-4000-8000-000000000002'}])
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('5e551011-0000-4000-8000-000000000002')
+    expect(sessionWrites).toEqual([{id: 'b-1', session: SESSIONS.live}])
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(SESSIONS.live)
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
   })
 
@@ -453,17 +453,17 @@ describe('mention lifecycle', () => {
     const parentGate = new Promise<void>(resolve => { releaseParent = resolve })
     const runTask = vi.fn(async (opts: {prompt: string, onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
       if (opts.prompt.includes('long parent task')) {
-        opts.onEvent?.({kind: 'session', sessionId: '5e551011-0000-4000-8000-000000000003'}) // exposes the session mid-run
+        opts.onEvent?.({kind: 'session', sessionId: SESSIONS.parent}) // exposes the session mid-run
         await parentGate // stay in-flight, holding the session, until released
-        return okRun({sessionId: '5e551011-0000-4000-8000-000000000003'})
+        return okRun({sessionId: SESSIONS.parent})
       }
-      return okRun({resultText: 'child reply', sessionId: '5e551011-0000-4000-8000-000000000003'})
+      return okRun({resultText: 'child reply', sessionId: SESSIONS.parent})
     })
     const engine = engineWith({graph, runTask, config: mentionConfig({maxConcurrent: 5})})
 
     const parentTick = engine.tick()
     // Parent's session lands on the block the instant it streams.
-    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe('5e551011-0000-4000-8000-000000000003'))
+    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe(SESSIONS.parent))
 
     // User adds a follow-up nested under the (still-running) parent.
     blocks.set('child', {id: 'child', parentId: 'parent', content: '[[claude]] quick follow-up', properties: {}, editedAtMs: NOW})
@@ -496,19 +496,19 @@ describe('mention lifecycle', () => {
     const parentGate = new Promise<void>(resolve => { releaseParent = resolve })
     const runTask = vi.fn(async (opts: {prompt: string, onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
       if (!opts.prompt.includes('quick follow-up')) {
-        opts.onEvent?.({kind: 'session', sessionId: '5e551011-0000-4000-8000-000000000003'})
+        opts.onEvent?.({kind: 'session', sessionId: SESSIONS.parent})
         await parentGate
-        return okRun({sessionId: '5e551011-0000-4000-8000-000000000003'})
+        return okRun({sessionId: SESSIONS.parent})
       }
       childActivityAtRun = blocks.get('child')?.properties?.[PROPS.activity]
-      return okRun({resultText: 'child reply', sessionId: '5e551011-0000-4000-8000-000000000003'})
+      return okRun({resultText: 'child reply', sessionId: SESSIONS.parent})
     })
     let childActivityAtRun: unknown = 'not run'
     const logs: string[] = []
     const engine = engineWith({graph, runTask, log: line => logs.push(line), config: mentionConfig({maxConcurrent: 5})})
 
     const parentTick = engine.tick()
-    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe('5e551011-0000-4000-8000-000000000003'))
+    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe(SESSIONS.parent))
     blocks.set('child', {id: 'child', parentId: 'parent', content: '[[claude]] quick follow-up', properties: {}, editedAtMs: NOW})
     backlinks.push({id: 'child'})
 
@@ -550,7 +550,7 @@ describe('mention lifecycle', () => {
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) => {
       opts.signal?.addEventListener('abort', () => { sawAbort = true; releaseRun() })
       await runGate
-      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: '5e551011-0000-4000-8000-000000000001'})
+      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default})
     })
     const engine = engineWith({graph, runTask})
 
@@ -593,7 +593,7 @@ describe('mention lifecycle', () => {
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) => {
       opts.signal?.addEventListener('abort', () => { sawAbort = true; releaseRun() })
       await runGate
-      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: '5e551011-0000-4000-8000-000000000001'})
+      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default})
     })
     const engine = engineWith({graph, runTask})
 
@@ -635,8 +635,8 @@ describe('mention lifecycle', () => {
     // already-aborted signal returns a non-ok, no-output result.
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) =>
       okRun(opts.signal?.aborted
-        ? {ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: '5e551011-0000-4000-8000-000000000001'}
-        : {ok: true, exitCode: 0, timedOut: false, resultText: 'hi', sessionId: '5e551011-0000-4000-8000-000000000001'}))
+        ? {ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default}
+        : {ok: true, exitCode: 0, timedOut: false, resultText: 'hi', sessionId: SESSIONS.default}))
     const engine = engineWith({graph, runTask})
 
     const tick1 = engine.tick()
@@ -922,7 +922,7 @@ describe('mention lifecycle', () => {
     const backlinks = [{id: 'b-1'}]
     const {graph, blocks, reconciles} = fakeGraph({
       backlinks,
-      blocks: {'b-1': {content: '[[review bot]] summarize this', properties: {[PROPS.session]: '5e551011-0000-4000-8000-000000000004'}}},
+      blocks: {'b-1': {content: '[[review bot]] summarize this', properties: {[PROPS.session]: SESSIONS.prior}}},
     })
     const runTask = vi.fn<EngineDeps['runTask']>(async () => okRun())
       .mockResolvedValueOnce(okRun({ok: false, exitCode: 1, stderr: 'Authentication expired', sessionId: null}))
@@ -954,7 +954,7 @@ describe('mention lifecycle', () => {
     await engine.drain()
 
     expect(runTask).toHaveBeenCalledTimes(2)
-    expect(runTask.mock.calls[1][0].resumeSessionId).toBe('5e551011-0000-4000-8000-000000000004')
+    expect(runTask.mock.calls[1][0].resumeSessionId).toBe(SESSIONS.prior)
     expect(block.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 2, [PROPS.retryAt]: 0})
     expect(reconciles.map(reply => reply.replyKey)).toEqual([
       firstMentionReplyKey,
@@ -1075,7 +1075,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-follow'}, {id: 'b-other'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.status]: 'done', [PROPS.session]: '5e551011-0000-4000-8000-000000000005'}},
+        'b-root': {content: 'root', properties: {[PROPS.status]: 'done', [PROPS.session]: SESSIONS.root}},
         'b-follow': {content: '[[claude]] follow up', parentId: 'b-root'},
         'b-other': {content: '[[claude]] unrelated'},
       },
@@ -1153,7 +1153,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-child'}],
       blocks: {
-        'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: '5e551011-0000-4000-8000-000000000005'}},
+        'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: SESSIONS.root}},
         'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
       },
     })
@@ -1163,7 +1163,7 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe('5e551011-0000-4000-8000-000000000005')
+    expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe(SESSIONS.root)
   })
 
   it('never resumes a session across executors; stores codex threads executor-tagged', async () => {
@@ -1182,21 +1182,21 @@ describe('mention lifecycle', () => {
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
-      const runTask = vi.fn(async () => okRun({sessionId: '5e551011-0000-4000-8000-000000000006'}))
+      const runTask = vi.fn(async () => okRun({sessionId: SESSIONS.thread}))
       const engine = engineWith({graph, runTask, config: codexConfig()})
       await engine.tick()
       await engine.drain()
       expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBeUndefined()
       // The new codex thread is stored tagged, so a claude follow-up
       // won't try to `--resume` it either.
-      expect(blocks.get('b-child')?.properties?.[PROPS.session]).toBe('codex:5e551011-0000-4000-8000-000000000006')
+      expect(blocks.get('b-child')?.properties?.[PROPS.session]).toBe(`codex:${SESSIONS.thread}`)
     }
     // A codex-tagged session under a codex watcher resumes with the BARE id.
     {
       const {graph} = fakeGraph({
         backlinks: [{id: 'b-child'}],
         blocks: {
-          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: 'codex:5e551011-0000-4000-8000-000000000007'}},
+          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: `codex:${SESSIONS.codexRoot}`}},
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
@@ -1204,14 +1204,14 @@ describe('mention lifecycle', () => {
       const engine = engineWith({graph, runTask, config: codexConfig()})
       await engine.tick()
       await engine.drain()
-      expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe('5e551011-0000-4000-8000-000000000007')
+      expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe(SESSIONS.codexRoot)
     }
     // A codex-tagged session under the CLAUDE executor starts fresh.
     {
       const {graph} = fakeGraph({
         backlinks: [{id: 'b-child'}],
         blocks: {
-          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: 'codex:5e551011-0000-4000-8000-000000000007'}},
+          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: `codex:${SESSIONS.codexRoot}`}},
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
@@ -1227,7 +1227,7 @@ describe('mention lifecycle', () => {
     // agent:session is a plain block property any MCP update_block caller
     // can write; a planted flag-shaped value would otherwise ride into the
     // resume argv (`codex exec resume <id>` / `--resume <id>`) as a live
-    // option. Anything that isn't UUID/token-shaped must start fresh.
+    // option. Anything that isn't UUID-shaped must start fresh.
     for (const planted of ['codex:-c=tools.web_search="live"', '--dangerously-bypass', 'has space', 'a;b', 'auth-refactor', 'codex:auth-refactor']) {
       const executor = planted.startsWith('codex:') ? 'codex' : 'claude'
       const {graph} = fakeGraph({
@@ -1271,7 +1271,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-f1'}, {id: 'b-f2'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.session]: '5e551011-0000-4000-8000-000000000008'}},
+        'b-root': {content: 'root', properties: {[PROPS.session]: SESSIONS.shared}},
         'b-f1': {content: '[[claude]] follow 1', parentId: 'b-root'},
         'b-f2': {content: '[[claude]] follow 2', parentId: 'b-root'},
       },
@@ -1298,7 +1298,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-f1'}, {id: 'b-f2'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.session]: '5e551011-0000-4000-8000-000000000008'}},
+        'b-root': {content: 'root', properties: {[PROPS.session]: SESSIONS.shared}},
         'b-f1': {content: '[[claude]] follow 1', parentId: 'b-root'},
         'b-f2': {content: '[[claude]] follow 2', parentId: 'b-root'},
       },
@@ -1536,7 +1536,7 @@ describe('mention lifecycle', () => {
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] via codex'}},
     })
-    const runTask = vi.fn(async () => okRun({sessionId: '5e551011-0000-4000-8000-000000000006'}))
+    const runTask = vi.fn(async () => okRun({sessionId: SESSIONS.thread}))
     const engine = engineWith({
       graph,
       runTask,
@@ -1564,7 +1564,7 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('codex:5e551011-0000-4000-8000-000000000006')
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(`codex:${SESSIONS.thread}`)
     expect(blocks.get('b-1')?.properties?.[PROPS.resumeOptions]).toEqual({
       version: 1,
       executor: 'codex',

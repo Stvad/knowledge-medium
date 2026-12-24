@@ -1455,7 +1455,7 @@ describe('agent runtime commands', () => {
     it('without a hash, keeps the approved source and never adopts a changed one', async () => {
       const installed = await installReviewed()
       await enable({id: installed.id, sourceHash: installed.sourceHash})
-      expect(await enable({id: installed.id})).toMatchObject({sourceHash: installed.sourceHash})
+      expect(await enable({id: installed.id})).toMatchObject({enabled: true})
 
       await swapSource(installed.id)
       await expect(enable({id: installed.id})).rejects.toThrow(/--hash/)

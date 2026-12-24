@@ -217,8 +217,6 @@ export interface SetExtensionEnabledResult {
   /** Whether the override map actually changed. False when the extension
    *  was already in the requested state. */
   changed: boolean
-  /** The source this device now has approved. Absent on a disable. */
-  sourceHash?: string
 }
 
 export interface UninstallExtensionInput {
