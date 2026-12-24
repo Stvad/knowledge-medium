@@ -1,1 +1,1 @@
-export{GD as MobileBottomNavButton}from"../../../chunks/app-BrdCI2Qf.js";
+export{KD as MobileBottomNavButton}from"../../../chunks/app-BTk6wy43.js";

@@ -1,1 +1,1 @@
-export{aT as videoPlayerMarkdownExtension}from"../../../chunks/app-BrdCI2Qf.js";
+export{oT as videoPlayerMarkdownExtension}from"../../../chunks/app-BTk6wy43.js";

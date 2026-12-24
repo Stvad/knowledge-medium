@@ -1,1 +1,1 @@
-export{hT as TOGGLE_VIDEO_NOTES_VIEW_ACTION_ID,gT as VIDEO_PLAYER_CONTEXT,_T as formatVideoTimestamp,vT as videoPlayerActionContext,yT as videoPlayerActions,bT as videoPlayerActionsExtension,xT as videoPlayerShortcutActivation}from"../../../chunks/app-BrdCI2Qf.js";
+export{gT as TOGGLE_VIDEO_NOTES_VIEW_ACTION_ID,_T as VIDEO_PLAYER_CONTEXT,vT as formatVideoTimestamp,yT as videoPlayerActionContext,bT as videoPlayerActions,xT as videoPlayerActionsExtension,ST as videoPlayerShortcutActivation}from"../../../chunks/app-BTk6wy43.js";

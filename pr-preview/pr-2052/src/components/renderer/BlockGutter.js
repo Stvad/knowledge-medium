@@ -1,1 +1,1 @@
-export{YW as BlockGutterHost,XW as GutterTextBelowHeader,ZW as createGutterControls,QW as useGutterControlsItem,$W as useGutterHeader,eG as useGutterText}from"../../../chunks/app-BrdCI2Qf.js";
+export{XW as BlockGutterHost,ZW as GutterTextBelowHeader,QW as createGutterControls,$W as useGutterControlsItem,eG as useGutterHeader,tG as useGutterText}from"../../../chunks/app-BTk6wy43.js";

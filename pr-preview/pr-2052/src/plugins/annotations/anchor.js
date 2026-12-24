@@ -1,1 +1,1 @@
-export{r3 as ANCHOR_CONTEXT_LENGTH,i3 as captureAnchor,a3 as recaptureAnchor,o3 as resolveAnchor,s3 as widenToReferenceSpans,c3 as widenToSpans}from"../../../chunks/app-BrdCI2Qf.js";
+export{a3 as ANCHOR_CONTEXT_LENGTH,o3 as captureAnchor,s3 as recaptureAnchor,c3 as resolveAnchor,l3 as widenToReferenceSpans,u3 as widenToSpans}from"../../../chunks/app-BTk6wy43.js";

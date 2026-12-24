@@ -1,1 +1,1 @@
-export{LQ as __resetDbForensicsHooksForTest,RQ as captureDbOpenCorruption,zQ as installDbForensicsLifecycle,BQ as recordForensicSessionStart,VQ as watchForRuntimeCorruption}from"../../chunks/app-BrdCI2Qf.js";
+export{RQ as __resetDbForensicsHooksForTest,zQ as captureDbOpenCorruption,BQ as installDbForensicsLifecycle,VQ as recordForensicSessionStart,HQ as watchForRuntimeCorruption}from"../../chunks/app-BTk6wy43.js";

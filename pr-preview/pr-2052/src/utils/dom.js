@@ -1,1 +1,1 @@
-export{gW as getElementScrollportBounds,_W as isEditorElement,vW as isElementProperlyVisible,yW as nearestScrollableAncestor,bW as shouldExitEditModeAfterBlur}from"../../chunks/app-BrdCI2Qf.js";
+export{_W as getElementScrollportBounds,vW as isEditorElement,yW as isElementProperlyVisible,bW as nearestScrollableAncestor,xW as shouldExitEditModeAfterBlur}from"../../chunks/app-BTk6wy43.js";

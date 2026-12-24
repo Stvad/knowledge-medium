@@ -1,1 +1,1 @@
-export{WU as editorPasteRequest,GU as isBlankContent,KU as readClipboardContent,qU as readPasteCaret,JU as shellPasteRequest}from"../../chunks/app-BrdCI2Qf.js";
+export{GU as editorPasteRequest,KU as isBlankContent,qU as readClipboardContent,JU as readPasteCaret,YU as shellPasteRequest}from"../../chunks/app-BTk6wy43.js";

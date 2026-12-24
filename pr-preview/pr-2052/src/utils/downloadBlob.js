@@ -1,1 +1,1 @@
-export{SG as downloadBlob}from"../../chunks/app-BrdCI2Qf.js";
+export{CG as downloadBlob}from"../../chunks/app-BTk6wy43.js";

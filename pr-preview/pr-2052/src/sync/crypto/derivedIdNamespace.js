@@ -1,1 +1,1 @@
-export{Pht as deriveWorkspaceIdNamespace}from"../../../chunks/app-BrdCI2Qf.js";
+export{Iht as deriveWorkspaceIdNamespace}from"../../../chunks/app-BTk6wy43.js";

@@ -1,1 +1,1 @@
-export{QL as ExtensionPromptSurface,$L as extensionPromptsExtension}from"../../../chunks/app-BrdCI2Qf.js";
+export{$L as ExtensionPromptSurface,eR as extensionPromptsExtension}from"../../../chunks/app-BTk6wy43.js";

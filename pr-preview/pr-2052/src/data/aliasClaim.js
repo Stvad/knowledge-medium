@@ -1,1 +1,1 @@
-export{Eit as assertAliasClaimable,Dit as claimedAliases}from"../../chunks/app-BrdCI2Qf.js";
+export{Oit as assertAliasClaimable,kit as claimedAliases}from"../../chunks/app-BTk6wy43.js";

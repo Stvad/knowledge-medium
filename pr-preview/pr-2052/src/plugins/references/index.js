@@ -1,1 +1,1 @@
-export{Mx as referencesPlugin}from"../../../chunks/app-BrdCI2Qf.js";
+export{Nx as referencesPlugin}from"../../../chunks/app-BTk6wy43.js";

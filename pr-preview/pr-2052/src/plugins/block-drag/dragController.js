@@ -1,1 +1,1 @@
-export{pS as DRAGGING_ROW_ATTRIBUTE,mS as DRAG_ACTIVE_ATTRIBUTE,hS as createBlockDragController}from"../../../chunks/app-BrdCI2Qf.js";
+export{mS as DRAGGING_ROW_ATTRIBUTE,hS as DRAG_ACTIVE_ATTRIBUTE,gS as createBlockDragController}from"../../../chunks/app-BTk6wy43.js";

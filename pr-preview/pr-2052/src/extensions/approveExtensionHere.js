@@ -1,1 +1,1 @@
-export{sR as approveExtensionHere}from"../../chunks/app-BrdCI2Qf.js";
+export{cR as approveExtensionHere}from"../../chunks/app-BTk6wy43.js";

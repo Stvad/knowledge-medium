@@ -1,1 +1,1 @@
-export{tv as addComment,nv as anchorForQuote,rv as suggestedContent}from"../../../chunks/app-BrdCI2Qf.js";
+export{tv as addComment,nv as anchorForQuote,rv as suggestedContent}from"../../../chunks/app-BTk6wy43.js";

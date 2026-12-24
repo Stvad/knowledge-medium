@@ -1,1 +1,1 @@
-export{gp as appendTagToBlocks,_p as appendTagToContent}from"../../../chunks/app-BrdCI2Qf.js";
+export{gp as appendTagToBlocks,_p as appendTagToContent}from"../../../chunks/app-BTk6wy43.js";

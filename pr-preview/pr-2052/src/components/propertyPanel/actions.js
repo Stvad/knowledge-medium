@@ -1,1 +1,1 @@
-export{TZ as addProperty,EZ as deleteProperty,DZ as reportPropertyEditRefusal,OZ as writeProperty}from"../../../chunks/app-BrdCI2Qf.js";
+export{EZ as addProperty,DZ as deleteProperty,OZ as reportPropertyEditRefusal,kZ as writeProperty}from"../../../chunks/app-BTk6wy43.js";

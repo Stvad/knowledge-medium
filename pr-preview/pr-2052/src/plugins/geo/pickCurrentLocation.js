@@ -1,1 +1,1 @@
-export{wx as pickCurrentLocation}from"../../../chunks/app-BrdCI2Qf.js";
+export{Tx as pickCurrentLocation}from"../../../chunks/app-BTk6wy43.js";

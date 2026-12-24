@@ -1,1 +1,1 @@
-export{Tet as TypeTagger,Eet as applyTypeTagInTx,Det as prepareTypeTags}from"../../chunks/app-BrdCI2Qf.js";
+export{Det as TypeTagger,Oet as applyTypeTagInTx,ket as prepareTypeTags}from"../../chunks/app-BTk6wy43.js";
