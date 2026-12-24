@@ -1,1 +1,1 @@
-export{CK as useIsMobile,wK as usePointerCoarse}from"../../chunks/app-BWZ43pp1.js";
+export{VK as useIsMobile,HK as usePointerCoarse}from"../../chunks/app-DqUk2Vbc.js";

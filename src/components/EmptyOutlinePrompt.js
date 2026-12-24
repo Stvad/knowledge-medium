@@ -1,1 +1,1 @@
-export{SK as EmptyOutlinePrompt}from"../../chunks/app-BWZ43pp1.js";
+export{BK as EmptyOutlinePrompt}from"../../chunks/app-DqUk2Vbc.js";

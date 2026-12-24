@@ -1,1 +1,1 @@
-export{xA as useMinuteClock}from"../../chunks/app-BWZ43pp1.js";
+export{zA as useMinuteClock}from"../../chunks/app-DqUk2Vbc.js";

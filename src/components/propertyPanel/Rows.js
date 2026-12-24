@@ -1,1 +1,1 @@
-export{kK as MetadataRow,AK as PropertySectionLabel}from"../../../chunks/app-BWZ43pp1.js";
+export{qK as MetadataRow,JK as PropertySectionLabel}from"../../../chunks/app-DqUk2Vbc.js";

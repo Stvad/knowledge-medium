@@ -1,1 +1,1 @@
-export{KR as AppRuntimeController}from"../../chunks/app-BWZ43pp1.js";
+export{uz as AppRuntimeController}from"../../chunks/app-DqUk2Vbc.js";

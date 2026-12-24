@@ -1,1 +1,1 @@
-export{WC as MediaBlockRenderer,GC as MediaContentRenderer}from"../../../chunks/app-BWZ43pp1.js";
+export{cw as MediaBlockRenderer,lw as MediaContentRenderer}from"../../../chunks/app-DqUk2Vbc.js";

@@ -1,1 +1,1 @@
-export{FR as dispatchPointerAction,IR as setPointerActionDispatcher}from"../../chunks/app-BWZ43pp1.js";
+export{$R as dispatchPointerAction,ez as setPointerActionDispatcher}from"../../chunks/app-DqUk2Vbc.js";
