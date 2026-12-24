@@ -28,8 +28,8 @@ A local checkout runs code from the tree before anyone decides to run it:
 
 So read the PR with `gh pr diff <n>` first, and check it out only once you have
 read its changes to `.beads/hooks/`, `.claude/`, `.codex/`, `scripts/`,
-`package.json`, `packages/*/package.json`, `pnpm-workspace.yaml` and
-`pnpm-lock.yaml`. To see one running without a checkout, use an approved preview.
+`packages/` (its build scripts import what they build), `package.json`,
+`pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc` and `.pnpmfile.*`. To see one running without a checkout, use an approved preview.
 
 ## How it works
 

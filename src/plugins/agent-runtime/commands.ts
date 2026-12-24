@@ -1572,7 +1572,7 @@ const approveNamedSource = async (
     const name = label ?? block.id
     throw new Error(named
       ? `Not enabling "${name}": the stored source (sha256 ${storedHash}) is not the source --hash names. `
-        + 'It changed after you read it. Read it again before enabling it.'
+        + 'Read the stored source before enabling it.'
       : `Not enabling "${name}": this device has not approved the stored source (sha256 ${storedHash}). `
         + 'Read it, then pass that hash as --hash.')
   }
