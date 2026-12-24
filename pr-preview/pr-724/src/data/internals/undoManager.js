@@ -1,1 +1,1 @@
-export{Det as UndoManager}from"../../../chunks/app-CXuO8jro.js";
+export{Vet as UndoManager}from"../../../chunks/app-Brui5x3H.js";

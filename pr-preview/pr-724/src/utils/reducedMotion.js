@@ -1,0 +1,1 @@
+export{sX as prefersReducedMotion}from"../../chunks/app-Brui5x3H.js";

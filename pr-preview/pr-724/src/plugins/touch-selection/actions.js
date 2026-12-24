@@ -1,1 +1,1 @@
-export{Ux as selectHeldBlockAction,Wx as toggleTappedBlockAction}from"../../../chunks/app-CXuO8jro.js";
+export{Wx as selectHeldBlockAction,Gx as toggleTappedBlockAction}from"../../../chunks/app-Brui5x3H.js";
