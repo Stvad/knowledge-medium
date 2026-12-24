@@ -26,7 +26,7 @@ import { useActionContext } from '@/shortcuts/useActionContext'
 import { ActionContextTypes } from '@/shortcuts/types'
 import { defaultActionsExtension } from '@/shortcuts/defaultShortcuts'
 import { keybindingOverridesFacet, type KeybindingOverride } from '@/shortcuts/keybindingOverrides'
-import { panelHistory } from '@/utils/panelHistory'
+import { navigateInPanel, panelHistory } from '@/utils/panelHistory'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 
 const repoRef = vi.hoisted(() => ({
@@ -629,6 +629,49 @@ describe('PanelRenderer', () => {
 
     expect(alignScrollportToRow).not.toHaveBeenCalled()
     expect(topLevel.closest('[data-panel-scrollport]')?.scrollTop).toBe(640)
+  })
+
+  describe('the fade of a page that replaces another', () => {
+    const animate = vi.fn()
+    beforeEach(() => { Object.assign(Element.prototype, {animate}) })
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate')
+      animate.mockClear()
+    })
+    const open = (blockId: string) => act(() => navigateInPanel(env.panel, blockId))
+
+    it('runs on the page alone, and not when the panel opens', async () => {
+      renderPanel(false)
+      await screen.findByTestId('panel-top-level-block')
+      expect(animate).not.toHaveBeenCalled()
+
+      await open('page-b')
+      await vi.waitFor(() => expect(animate).toHaveBeenCalledOnce())
+      expect((animate.mock.contexts[0] as Element).hasAttribute('data-panel-text-frame')).toBe(true)
+    })
+
+    it('replaces the document-wide transition, which takes every click while it plays', async () => {
+      const startViewTransition = vi.fn()
+      Object.assign(document, {startViewTransition})
+      try {
+        renderPanel(false)
+        await screen.findByTestId('panel-top-level-block')
+        await open('page-b')
+        expect(startViewTransition).not.toHaveBeenCalled()
+        expect(env.panel.peekProperty(topLevelBlockIdProp)).toBe('page-b')
+      } finally {
+        Reflect.deleteProperty(document, 'startViewTransition')
+      }
+    })
+
+    it('does not run for a reader who asked for less motion', async () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(query => ({matches: query.includes('reduced-motion')}) as MediaQueryList)
+      renderPanel(false)
+      await screen.findByTestId('panel-top-level-block')
+      await open('page-b')
+      await act(async () => {})
+      expect(animate).not.toHaveBeenCalled()
+    })
   })
 
   it('captures the panel view mode in history snapshots', async () => {
