@@ -43,13 +43,13 @@ Everything else is an ordinary edit:
 | --- | --- | --- | --- |
 | Event | `recurring-event` | Its name; the page it is on says whose it is | Any block |
 | Occurrence | `recurring-event:occurrence` | A link to the day | Derived from the event and the rule's day |
-| Reminder | `todo` | A link to the day | Derived from the event and the rule's day |
+| Reminder | `todo` | A link to the day | Derived from the occurrence |
 
 | Property | On | Preset | Meaning |
 | --- | --- | --- | --- |
 | `recurring-event:rule` | Event | `string` | When it happens; see the forms below |
 | `recurring-event:notice-days` | Event | `optional-number` | Days of warning. Empty or 0 means no reminder |
-| `recurring-event:written-day` | Occurrence, reminder | `date` | The day the app wrote on the line. A line whose text now names another day was moved by hand |
+| `recurring-event:written-day` | Occurrence, reminder | `date` | The day the app last wrote on the line. A line whose text now names another day was moved by hand |
 
 The rule is one line of text in one of four forms:
 
@@ -67,7 +67,7 @@ One pass over the workspace's events (`reconcile.ts`). It runs when a workspace 
 - **Nothing written for that day:** write the occurrence and its reminder. If the notice period has already begun, the reminder is dated today; on the day itself there is none.
 - **A live or deleted line exists for that day:** leave it. Two devices derive the same id, so they write one line, and a deleted line stays deleted.
 - **The person already wrote a line holding only that date under the event:** leave it, and write nothing beside it.
-- **The rule changed:** the upcoming line the app wrote for the old rule is re-dated in place, with the notes under it. A line moved by hand is left alone.
+- **The rule changed:** the line the app wrote for a later day of the old rule is re-dated in place, with the notes under it. Today's line stays, because it may already hold today's notes. So does a line moved by hand or checked off.
 - **The notice changed:** the same for its reminder, unless it was moved or checked off.
 
 The pass waits until the device has caught up with sync, so it doesn't act on an old rule. It stays off the undo stack, so undo never removes a line the person didn't write.
@@ -77,6 +77,8 @@ Accepted limits:
 - Only the next occurrence exists, so notes further ahead show nothing.
 - A weekly event leaves about 52 small blocks a year. Occurrences that pass while no device has the app open are not written.
 - A reminder can't start earlier than the previous occurrence, because that is when its line is written.
+- Undoing the creation of an event leaves the lines the app wrote under it. They still link their days until deleted.
+- A line re-dated after a rule change and then dragged out of the event is written again.
 
 ## Telling an event from a task
 
@@ -100,15 +102,4 @@ Imported `repeat interval::` lines are a mix of the first two rows and stay as t
 
 ## Existing lines
 
-There are about twenty, in several spellings, so this is a one-off pass with a table to approve and no migration code in the app. For each line the table shows the text now, the proposed rule and notice, and what happens to its children. Nothing is written without approval of that row, and the pass keeps a copy of every row it changes.
-
-- **The line's text:** kept, including any birth year in it.
-- **Past years and their notes:** untouched.
-- **Future year lines:** kept and typed as occurrences, so they stop counting as tasks. The app sees that the day is taken and writes nothing beside them.
-- **Lines with no date or a contradiction:** listed for a decision and left alone.
-
-## Later, if wanted
-
-- The pass over existing lines.
-- A count of years ("37 years"), from a first-year property.
-- Recurring events in the Event calendar.
+Lines kept by hand before this plugin are converted in a one-off pass, each row approved first, with no migration code in the app. A future year's line gets the occurrence type and is then left as it is; past years stay untouched.
