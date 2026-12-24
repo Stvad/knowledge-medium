@@ -1,0 +1,1 @@
+export{kV as insertDrawnBlock}from"../../chunks/app-ClfWG4tn.js";

@@ -1,0 +1,1 @@
+export{d0 as preferredSpanReplacement}from"../../../chunks/app-ClfWG4tn.js";

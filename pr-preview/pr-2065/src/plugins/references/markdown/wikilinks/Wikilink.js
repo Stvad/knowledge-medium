@@ -1,0 +1,1 @@
+export{Gx as Wikilink}from"../../../../../chunks/app-ClfWG4tn.js";

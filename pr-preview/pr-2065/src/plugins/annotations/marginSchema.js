@@ -1,0 +1,1 @@
+export{q6 as annotationMarginOpenProp,J6 as annotationMarginShareProp}from"../../../chunks/app-ClfWG4tn.js";

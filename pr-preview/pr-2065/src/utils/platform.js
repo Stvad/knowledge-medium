@@ -1,0 +1,1 @@
+export{lX as isIOS,uX as isMacPlatform}from"../../chunks/app-ClfWG4tn.js";

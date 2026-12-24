@@ -1,0 +1,1 @@
+export{Y8 as RAW_CHARACTER_COUNT_PROFILE_ID,X8 as WORDS_COUNT_PROFILE_ID,Z8 as charExcludeProp,Q8 as charLimitProp,$8 as charProfileProp,e5 as charScopeProp}from"../../../chunks/app-ClfWG4tn.js";

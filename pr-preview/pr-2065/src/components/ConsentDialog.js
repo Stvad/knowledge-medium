@@ -1,0 +1,1 @@
+export{vR as ConsentDialog,yR as textReview}from"../../chunks/app-ClfWG4tn.js";

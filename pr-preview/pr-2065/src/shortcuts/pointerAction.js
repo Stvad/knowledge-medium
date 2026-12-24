@@ -1,0 +1,1 @@
+export{$R as dispatchPointerAction,ez as setPointerActionDispatcher}from"../../chunks/app-ClfWG4tn.js";

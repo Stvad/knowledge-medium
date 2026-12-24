@@ -1,0 +1,1 @@
+export{VK as useIsMobile,HK as usePointerCoarse}from"../../chunks/app-ClfWG4tn.js";

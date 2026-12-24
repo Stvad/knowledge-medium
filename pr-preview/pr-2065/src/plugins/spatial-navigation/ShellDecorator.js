@@ -1,0 +1,1 @@
+export{RE as SpatialNavigationShellDecorator}from"../../../chunks/app-ClfWG4tn.js";

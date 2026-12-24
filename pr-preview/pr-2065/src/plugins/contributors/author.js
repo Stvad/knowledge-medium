@@ -1,0 +1,1 @@
+export{Z_ as authorIdOf}from"../../../chunks/app-ClfWG4tn.js";

@@ -1,0 +1,1 @@
+export{y8 as contributorsDataExtension}from"../../../chunks/app-ClfWG4tn.js";

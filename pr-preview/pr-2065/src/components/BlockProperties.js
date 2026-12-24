@@ -1,0 +1,1 @@
+export{KK as BlockProperties}from"../../chunks/app-ClfWG4tn.js";

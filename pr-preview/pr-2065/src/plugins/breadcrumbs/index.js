@@ -1,0 +1,1 @@
+export{dO as BreadcrumbList,cO as BreadcrumbRenderer,uO as Breadcrumbs,sO as PromotableBreadcrumbList,iO as breadcrumbRendererContribution,aO as breadcrumbsPlugin,lO as getBreadcrumbContentPreview,oO as usePromotableBreadcrumb}from"../../../chunks/app-ClfWG4tn.js";

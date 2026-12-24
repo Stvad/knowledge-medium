@@ -1,0 +1,1 @@
+export{XT as useIsReadOnly}from"../../chunks/app-ClfWG4tn.js";

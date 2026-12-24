@@ -1,0 +1,1 @@
+export{A7 as aliasDataExtension}from"../../../chunks/app-ClfWG4tn.js";

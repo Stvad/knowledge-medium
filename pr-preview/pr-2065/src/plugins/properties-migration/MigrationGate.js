@@ -1,0 +1,1 @@
+export{Uc as MigrationGate}from"../../../chunks/app-ClfWG4tn.js";

@@ -1,0 +1,1 @@
+export{MX as prefersReducedMotion}from"../../chunks/app-ClfWG4tn.js";

@@ -1,0 +1,1 @@
+export{kR as appUpdatePromptExtension}from"../../../chunks/app-ClfWG4tn.js";

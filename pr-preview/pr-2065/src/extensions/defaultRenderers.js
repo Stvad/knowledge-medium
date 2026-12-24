@@ -1,0 +1,1 @@
+export{kB as defaultRegistry,AB as defaultRendererContributions,jB as defaultRenderersExtension}from"../../chunks/app-ClfWG4tn.js";

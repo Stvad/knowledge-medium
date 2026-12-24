@@ -1,0 +1,1 @@
+export{x$ as staticDataExtensions}from"../../chunks/app-ClfWG4tn.js";

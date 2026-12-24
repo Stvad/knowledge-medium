@@ -1,0 +1,1 @@
+export{M9 as SYNCED_TABLES,N9 as syncedWriteTarget,P9 as writeTargets}from"../../chunks/app-ClfWG4tn.js";

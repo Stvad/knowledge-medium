@@ -1,0 +1,1 @@
+export{_q as typePropertyGroups}from"../../chunks/app-ClfWG4tn.js";

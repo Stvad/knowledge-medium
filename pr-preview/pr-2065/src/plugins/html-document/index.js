@@ -1,0 +1,1 @@
+export{cn as htmlDocumentPlugin}from"../../../chunks/app-ClfWG4tn.js";

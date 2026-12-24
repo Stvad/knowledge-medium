@@ -1,0 +1,1 @@
+export{Wx as wikilinkMarkdownExtension}from"../../../../../chunks/app-ClfWG4tn.js";

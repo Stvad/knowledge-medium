@@ -1,0 +1,1 @@
+export{Yat as NAMES_IN_A_SENTENCE,Xat as describeNames,Zat as firstFew}from"../../chunks/app-ClfWG4tn.js";

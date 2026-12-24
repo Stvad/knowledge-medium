@@ -1,0 +1,1 @@
+export{dI as useCommandPaletteActions}from"../../../chunks/app-ClfWG4tn.js";

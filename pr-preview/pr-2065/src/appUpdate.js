@@ -1,0 +1,1 @@
+export{BR as appUpdate,VR as useAppUpdateAvailable}from"../chunks/app-ClfWG4tn.js";

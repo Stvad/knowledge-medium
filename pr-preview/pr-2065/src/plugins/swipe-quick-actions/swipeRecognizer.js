@@ -1,0 +1,1 @@
+export{BI as SWIPE_QUICK_ACTIONS_GESTURE_ID,VI as SWIPE_TRIGGER_PX,HI as swipeRecognizer}from"../../../chunks/app-ClfWG4tn.js";

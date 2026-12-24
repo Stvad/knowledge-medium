@@ -1,0 +1,1 @@
+export{IG as BLOCK_TITLE_TEXT_CLASS,LG as useBlockTitleTextClass}from"../../../chunks/app-ClfWG4tn.js";

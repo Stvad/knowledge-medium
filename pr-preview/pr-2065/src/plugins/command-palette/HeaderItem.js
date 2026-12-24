@@ -1,0 +1,1 @@
+export{EI as CommandPaletteHeaderItem}from"../../../chunks/app-ClfWG4tn.js";

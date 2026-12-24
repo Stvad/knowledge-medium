@@ -1,0 +1,1 @@
+export{nR as ExtensionPromptSurface,rR as extensionPromptsExtension}from"../../../chunks/app-ClfWG4tn.js";
