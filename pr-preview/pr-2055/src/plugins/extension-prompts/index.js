@@ -1,1 +1,1 @@
-export{LL as ExtensionPromptSurface,RL as extensionPromptsExtension}from"../../../chunks/app-DtMogVbs.js";
+export{RL as ExtensionPromptSurface,zL as extensionPromptsExtension}from"../../../chunks/app-3NJWXCtW.js";

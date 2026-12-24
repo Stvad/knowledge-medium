@@ -1,1 +1,1 @@
-export{XD as WorkspaceSwitcherSidebarSection,ZD as pendingInvitationsHeaderItem,QD as workspaceHeaderPlugin,$D as workspaceSwitcherSidebarSection}from"../../../chunks/app-DtMogVbs.js";
+export{XD as WorkspaceSwitcherSidebarSection,ZD as pendingInvitationsHeaderItem,QD as workspaceHeaderPlugin,$D as workspaceSwitcherSidebarSection}from"../../../chunks/app-3NJWXCtW.js";

@@ -1,1 +1,1 @@
-export{wx as referencesMarkdownExtension}from"../../../../chunks/app-DtMogVbs.js";
+export{wx as referencesMarkdownExtension}from"../../../../chunks/app-3NJWXCtW.js";

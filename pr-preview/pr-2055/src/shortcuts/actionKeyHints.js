@@ -1,1 +1,1 @@
-export{xV as formatActionKeyHint,SV as getActionKeyHint,CV as keyHintsByActionId,wV as shortcutTitle,TV as useActionKeyHint,EV as useActionKeyHints}from"../../chunks/app-DtMogVbs.js";
+export{SV as formatActionKeyHint,CV as getActionKeyHint,wV as keyHintsByActionId,TV as shortcutTitle,EV as useActionKeyHint,DV as useActionKeyHints}from"../../chunks/app-3NJWXCtW.js";

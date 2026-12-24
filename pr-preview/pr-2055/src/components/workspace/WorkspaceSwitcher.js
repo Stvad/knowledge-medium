@@ -1,1 +1,1 @@
-export{vO as WorkspaceSwitcher}from"../../../chunks/app-DtMogVbs.js";
+export{vO as WorkspaceSwitcher}from"../../../chunks/app-3NJWXCtW.js";

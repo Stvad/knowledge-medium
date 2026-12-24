@@ -1,1 +1,1 @@
-export{Xy as blockInfoPlugin}from"../../../chunks/app-DtMogVbs.js";
+export{Xy as blockInfoPlugin}from"../../../chunks/app-3NJWXCtW.js";

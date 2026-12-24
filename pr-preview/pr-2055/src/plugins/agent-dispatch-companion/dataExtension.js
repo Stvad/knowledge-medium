@@ -1,1 +1,1 @@
-export{B7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DtMogVbs.js";
+export{J7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-3NJWXCtW.js";

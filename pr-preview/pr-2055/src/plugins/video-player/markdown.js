@@ -1,1 +1,1 @@
-export{Xw as videoPlayerMarkdownExtension}from"../../../chunks/app-DtMogVbs.js";
+export{Xw as videoPlayerMarkdownExtension}from"../../../chunks/app-3NJWXCtW.js";

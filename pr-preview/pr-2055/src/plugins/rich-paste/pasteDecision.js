@@ -1,1 +1,1 @@
-export{VS as richPasteDecisionContribution}from"../../../chunks/app-DtMogVbs.js";
+export{VS as richPasteDecisionContribution}from"../../../chunks/app-3NJWXCtW.js";

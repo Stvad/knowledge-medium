@@ -1,1 +1,1 @@
-export{aZ as usePropertySchemas}from"../../chunks/app-DtMogVbs.js";
+export{lZ as usePropertySchemas}from"../../chunks/app-3NJWXCtW.js";

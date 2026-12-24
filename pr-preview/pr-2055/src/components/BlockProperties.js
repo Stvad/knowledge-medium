@@ -1,1 +1,1 @@
-export{TK as BlockProperties}from"../../chunks/app-DtMogVbs.js";
+export{OK as BlockProperties}from"../../chunks/app-3NJWXCtW.js";

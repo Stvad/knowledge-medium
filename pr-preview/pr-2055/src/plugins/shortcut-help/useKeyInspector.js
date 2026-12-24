@@ -1,1 +1,1 @@
-export{YM as useKeyInspector}from"../../../chunks/app-DtMogVbs.js";
+export{XM as useKeyInspector}from"../../../chunks/app-3NJWXCtW.js";

@@ -1,1 +1,1 @@
-export{MM as BlockLink}from"../../../chunks/app-DtMogVbs.js";
+export{NM as BlockLink}from"../../../chunks/app-3NJWXCtW.js";

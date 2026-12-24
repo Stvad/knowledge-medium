@@ -1,1 +1,1 @@
-export{RJ as copyBlockIdsToClipboard,zJ as copyBlockToClipboard,BJ as copySelectedBlocksToClipboard,VJ as cutBlockIdsToClipboard,HJ as serializeBlock,UJ as serializeSelectedBlocks,WJ as writeTextToClipboard}from"../../chunks/app-DtMogVbs.js";
+export{VJ as copyBlockIdsToClipboard,HJ as copyBlockToClipboard,UJ as copySelectedBlocksToClipboard,WJ as cutBlockIdsToClipboard,GJ as serializeBlock,KJ as serializeSelectedBlocks,qJ as writeTextToClipboard}from"../../chunks/app-3NJWXCtW.js";

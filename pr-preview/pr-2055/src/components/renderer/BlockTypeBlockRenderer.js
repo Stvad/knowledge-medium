@@ -1,1 +1,1 @@
-export{tH as BlockTypeBlockRenderer,nH as BlockTypeContentRenderer,rH as writeBlockTypeLabel}from"../../../chunks/app-DtMogVbs.js";
+export{rH as BlockTypeBlockRenderer,iH as BlockTypeContentRenderer,aH as writeBlockTypeLabel}from"../../../chunks/app-3NJWXCtW.js";

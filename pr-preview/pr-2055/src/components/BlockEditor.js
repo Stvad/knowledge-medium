@@ -1,1 +1,1 @@
-export{RU as BlockEditor}from"../../chunks/app-DtMogVbs.js";
+export{VU as BlockEditor}from"../../chunks/app-3NJWXCtW.js";

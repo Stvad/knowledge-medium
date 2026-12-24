@@ -1,1 +1,1 @@
-export{BS as richPastePlugin}from"../../../chunks/app-DtMogVbs.js";
+export{BS as richPastePlugin}from"../../../chunks/app-3NJWXCtW.js";

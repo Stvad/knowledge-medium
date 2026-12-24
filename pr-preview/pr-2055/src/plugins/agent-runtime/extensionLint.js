@@ -1,1 +1,1 @@
-export{g_ as lintExtensionSource}from"../../../chunks/app-DtMogVbs.js";
+export{g_ as lintExtensionSource}from"../../../chunks/app-3NJWXCtW.js";

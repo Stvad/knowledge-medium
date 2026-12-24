@@ -1,1 +1,1 @@
-export{NF as keybindingOverridesProp,PF as keybindingsPrefsType,Pr as keybindingsSettingsPlugin}from"../../../chunks/app-DtMogVbs.js";
+export{PF as keybindingOverridesProp,FF as keybindingsPrefsType,Pr as keybindingsSettingsPlugin}from"../../../chunks/app-3NJWXCtW.js";

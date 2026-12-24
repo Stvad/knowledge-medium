@@ -1,1 +1,1 @@
-export{xtt as applySyncInvalidation}from"../../../../chunks/app-DtMogVbs.js";
+export{ktt as applySyncInvalidation}from"../../../../chunks/app-3NJWXCtW.js";

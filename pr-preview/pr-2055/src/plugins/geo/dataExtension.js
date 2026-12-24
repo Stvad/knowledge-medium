@@ -1,1 +1,1 @@
-export{M0 as geoDataExtension}from"../../../chunks/app-DtMogVbs.js";
+export{I0 as geoDataExtension}from"../../../chunks/app-3NJWXCtW.js";

@@ -1,1 +1,1 @@
-export{Ub as LazyBlockEntry}from"../../../chunks/app-DtMogVbs.js";
+export{Ub as LazyBlockEntry}from"../../../chunks/app-3NJWXCtW.js";

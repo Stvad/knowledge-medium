@@ -1,1 +1,1 @@
-export{dpt as InvalidBlockIdError,fpt as assertCanonicalBlockId}from"../../chunks/app-DtMogVbs.js";
+export{wpt as InvalidBlockIdError,Tpt as assertCanonicalBlockId}from"../../chunks/app-3NJWXCtW.js";

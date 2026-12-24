@@ -1,1 +1,1 @@
-export{Sj as Label}from"../../../chunks/app-DtMogVbs.js";
+export{Cj as Label}from"../../../chunks/app-3NJWXCtW.js";

@@ -1,1 +1,1 @@
-export{c2 as isInsideLiteralMarkdown}from"../../chunks/app-DtMogVbs.js";
+export{f2 as isInsideLiteralMarkdown}from"../../chunks/app-3NJWXCtW.js";

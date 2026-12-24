@@ -1,1 +1,1 @@
-export{wz as EXTENSION_BABEL_PRESETS,Tz as extensionSourceFilename,Ez as transpileExtension}from"../../chunks/app-DtMogVbs.js";
+export{Tz as EXTENSION_BABEL_PRESETS,Ez as extensionSourceFilename,Dz as transpileExtension}from"../../chunks/app-3NJWXCtW.js";

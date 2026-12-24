@@ -1,1 +1,1 @@
-export{KF as useCommandPaletteActions}from"../../../chunks/app-DtMogVbs.js";
+export{qF as useCommandPaletteActions}from"../../../chunks/app-3NJWXCtW.js";

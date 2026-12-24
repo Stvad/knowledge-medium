@@ -1,1 +1,1 @@
-export{XR as dynamicExtensionsExtension,ZR as isExtensionContribution}from"../../chunks/app-DtMogVbs.js";
+export{ZR as dynamicExtensionsExtension,QR as isExtensionContribution}from"../../chunks/app-3NJWXCtW.js";

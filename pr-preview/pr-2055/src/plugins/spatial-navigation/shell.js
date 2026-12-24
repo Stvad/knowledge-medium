@@ -1,1 +1,1 @@
-export{yE as spatialNavigationShellDecorator}from"../../../chunks/app-DtMogVbs.js";
+export{yE as spatialNavigationShellDecorator}from"../../../chunks/app-3NJWXCtW.js";

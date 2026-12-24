@@ -1,1 +1,1 @@
-export{GU as useShortcutSurfaceActivations}from"../../chunks/app-DtMogVbs.js";
+export{JU as useShortcutSurfaceActivations}from"../../chunks/app-3NJWXCtW.js";

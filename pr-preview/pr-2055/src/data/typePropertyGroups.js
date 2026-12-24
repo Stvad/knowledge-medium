@@ -1,1 +1,1 @@
-export{XK as typePropertyGroups}from"../../chunks/app-DtMogVbs.js";
+export{$K as typePropertyGroups}from"../../chunks/app-3NJWXCtW.js";

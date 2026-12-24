@@ -1,1 +1,1 @@
-export{HW as ExtensionRenderBoundary}from"../../chunks/app-DtMogVbs.js";
+export{GW as ExtensionRenderBoundary}from"../../chunks/app-3NJWXCtW.js";

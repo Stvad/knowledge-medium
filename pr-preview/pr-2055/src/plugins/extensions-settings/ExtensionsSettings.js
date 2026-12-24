@@ -1,1 +1,1 @@
-export{Yr as ExtensionsSettings}from"../../../chunks/app-DtMogVbs.js";
+export{Yr as ExtensionsSettings}from"../../../chunks/app-3NJWXCtW.js";

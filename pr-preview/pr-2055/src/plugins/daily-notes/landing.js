@@ -1,1 +1,1 @@
-export{wM as todayDailyNoteLanding}from"../../../chunks/app-DtMogVbs.js";
+export{TM as todayDailyNoteLanding}from"../../../chunks/app-3NJWXCtW.js";

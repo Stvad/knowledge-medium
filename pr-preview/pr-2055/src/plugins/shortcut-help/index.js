@@ -1,1 +1,1 @@
-export{LF as SHORTCUT_HELP_ACTION_ID,IF as ShortcutHelpHeaderItem,JM as ShortcutHelpOverlay,WM as shortcutHelpAction,GM as shortcutHelpHeaderItem,KM as shortcutHelpMount,qM as shortcutHelpPlugin}from"../../../chunks/app-DtMogVbs.js";
+export{RF as SHORTCUT_HELP_ACTION_ID,LF as ShortcutHelpHeaderItem,YM as ShortcutHelpOverlay,GM as shortcutHelpAction,KM as shortcutHelpHeaderItem,qM as shortcutHelpMount,JM as shortcutHelpPlugin}from"../../../chunks/app-3NJWXCtW.js";

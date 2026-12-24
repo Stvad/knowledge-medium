@@ -1,1 +1,1 @@
-export{wB as ConfirmDefinitionChangeDialog}from"../../../chunks/app-DtMogVbs.js";
+export{TB as ConfirmDefinitionChangeDialog}from"../../../chunks/app-3NJWXCtW.js";

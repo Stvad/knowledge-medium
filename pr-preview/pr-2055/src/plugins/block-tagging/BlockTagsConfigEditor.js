@@ -1,1 +1,1 @@
-export{ep as BlockTagsConfigEditor}from"../../../chunks/app-DtMogVbs.js";
+export{ep as BlockTagsConfigEditor}from"../../../chunks/app-3NJWXCtW.js";

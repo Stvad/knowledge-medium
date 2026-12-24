@@ -1,1 +1,1 @@
-export{GF as CommandPalette}from"../../../chunks/app-DtMogVbs.js";
+export{KF as CommandPalette}from"../../../chunks/app-3NJWXCtW.js";

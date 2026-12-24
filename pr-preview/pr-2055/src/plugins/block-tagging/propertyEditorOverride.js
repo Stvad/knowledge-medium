@@ -1,1 +1,1 @@
-export{$f as blockTagsConfigUi}from"../../../chunks/app-DtMogVbs.js";
+export{$f as blockTagsConfigUi}from"../../../chunks/app-3NJWXCtW.js";

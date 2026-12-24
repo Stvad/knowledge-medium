@@ -1,1 +1,1 @@
-export{Jh as agentDispatchCompanionPlugin}from"../../../chunks/app-DtMogVbs.js";
+export{Jh as agentDispatchCompanionPlugin}from"../../../chunks/app-3NJWXCtW.js";

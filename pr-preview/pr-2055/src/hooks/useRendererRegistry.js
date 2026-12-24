@@ -1,1 +1,1 @@
-export{uB as defaultRegistry,cB as refreshRendererRegistry,lB as useRenderer}from"../../chunks/app-DtMogVbs.js";
+export{dB as defaultRegistry,lB as refreshRendererRegistry,uB as useRenderer}from"../../chunks/app-3NJWXCtW.js";

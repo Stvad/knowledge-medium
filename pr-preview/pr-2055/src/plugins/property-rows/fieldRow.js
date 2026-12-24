@@ -1,1 +1,1 @@
-export{pM as drawsPropertyRows,mM as fieldRowDefinition,hM as isSingleValueProperty,gM as resolveFieldDefinition,_M as useFieldRowDefinition,vM as useIsChildOf,yM as usePropertyDefinitions}from"../../../chunks/app-DtMogVbs.js";
+export{mM as drawsPropertyRows,hM as fieldRowDefinition,gM as isSingleValueProperty,_M as resolveFieldDefinition,vM as useFieldRowDefinition,yM as useIsChildOf,bM as usePropertyDefinitions}from"../../../chunks/app-3NJWXCtW.js";

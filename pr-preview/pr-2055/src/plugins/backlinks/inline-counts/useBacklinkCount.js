@@ -1,1 +1,1 @@
-export{kb as useBacklinkCount}from"../../../../chunks/app-DtMogVbs.js";
+export{kb as useBacklinkCount}from"../../../../chunks/app-3NJWXCtW.js";

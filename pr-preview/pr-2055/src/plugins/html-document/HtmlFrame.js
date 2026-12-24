@@ -1,1 +1,1 @@
-export{Sn as HtmlFrame}from"../../../chunks/app-DtMogVbs.js";
+export{Sn as HtmlFrame}from"../../../chunks/app-3NJWXCtW.js";

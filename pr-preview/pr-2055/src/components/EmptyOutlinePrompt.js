@@ -1,1 +1,1 @@
-export{yK as EmptyOutlinePrompt}from"../../chunks/app-DtMogVbs.js";
+export{SK as EmptyOutlinePrompt}from"../../chunks/app-3NJWXCtW.js";

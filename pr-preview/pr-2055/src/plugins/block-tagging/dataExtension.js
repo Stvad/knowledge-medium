@@ -1,1 +1,1 @@
-export{np as blockTaggingDataExtension}from"../../../chunks/app-DtMogVbs.js";
+export{np as blockTaggingDataExtension}from"../../../chunks/app-3NJWXCtW.js";

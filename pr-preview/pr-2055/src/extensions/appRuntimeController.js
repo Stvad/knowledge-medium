@@ -1,1 +1,1 @@
-export{GR as AppRuntimeController}from"../../chunks/app-DtMogVbs.js";
+export{KR as AppRuntimeController}from"../../chunks/app-3NJWXCtW.js";

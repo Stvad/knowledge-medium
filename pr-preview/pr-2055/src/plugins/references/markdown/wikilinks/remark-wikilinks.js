@@ -1,1 +1,1 @@
-export{Ox as remarkWikilinks}from"../../../../../chunks/app-DtMogVbs.js";
+export{Ox as remarkWikilinks}from"../../../../../chunks/app-3NJWXCtW.js";

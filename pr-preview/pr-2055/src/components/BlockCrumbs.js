@@ -1,1 +1,1 @@
-export{qA as BlockCrumbs}from"../../chunks/app-DtMogVbs.js";
+export{JA as BlockCrumbs}from"../../chunks/app-3NJWXCtW.js";

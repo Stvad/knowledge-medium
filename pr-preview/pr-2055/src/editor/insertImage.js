@@ -1,1 +1,1 @@
-export{CC as INSERT_IMAGE_ACTION_ID,wC as INSERT_IMAGE_NORMAL_MODE_ACTION_ID,TC as insertReferences,EC as pickAndInsertImages,DC as pickImagesIntoBlock}from"../../chunks/app-DtMogVbs.js";
+export{CC as INSERT_IMAGE_ACTION_ID,wC as INSERT_IMAGE_NORMAL_MODE_ACTION_ID,TC as insertReferences,EC as pickAndInsertImages,DC as pickImagesIntoBlock}from"../../chunks/app-3NJWXCtW.js";

@@ -1,1 +1,1 @@
-export{Lx as blockrefCompletionSource}from"../../chunks/app-DtMogVbs.js";
+export{Lx as blockrefCompletionSource}from"../../chunks/app-3NJWXCtW.js";

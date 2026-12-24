@@ -1,1 +1,1 @@
-export{sI as CommandPaletteHeaderItem}from"../../../chunks/app-DtMogVbs.js";
+export{cI as CommandPaletteHeaderItem}from"../../../chunks/app-3NJWXCtW.js";

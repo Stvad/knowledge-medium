@@ -1,1 +1,1 @@
-export{yZ as adoptOrCreatePropertySchema}from"../../chunks/app-DtMogVbs.js";
+export{CZ as adoptOrCreatePropertySchema}from"../../chunks/app-3NJWXCtW.js";

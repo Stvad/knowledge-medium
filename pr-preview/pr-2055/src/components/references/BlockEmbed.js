@@ -1,1 +1,1 @@
-export{nL as BlockEmbed}from"../../../chunks/app-DtMogVbs.js";
+export{rL as BlockEmbed}from"../../../chunks/app-3NJWXCtW.js";

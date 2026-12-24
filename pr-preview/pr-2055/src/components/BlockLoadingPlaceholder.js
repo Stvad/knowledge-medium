@@ -1,1 +1,1 @@
-export{sB as BlockLoadingPlaceholder}from"../../chunks/app-DtMogVbs.js";
+export{cB as BlockLoadingPlaceholder}from"../../chunks/app-3NJWXCtW.js";

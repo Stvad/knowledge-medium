@@ -1,1 +1,1 @@
-export{ID as MobileBottomNavButton}from"../../../chunks/app-DtMogVbs.js";
+export{ID as MobileBottomNavButton}from"../../../chunks/app-3NJWXCtW.js";

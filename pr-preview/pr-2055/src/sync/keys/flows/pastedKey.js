@@ -1,1 +1,1 @@
-export{VO as importPastedWorkspaceKey,HO as openCanaryWithPastedKey}from"../../../../chunks/app-DtMogVbs.js";
+export{VO as importPastedWorkspaceKey,HO as openCanaryWithPastedKey}from"../../../../chunks/app-3NJWXCtW.js";

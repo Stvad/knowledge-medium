@@ -1,1 +1,1 @@
-export{kx as blockrefMarkdownExtension}from"../../../../../chunks/app-DtMogVbs.js";
+export{kx as blockrefMarkdownExtension}from"../../../../../chunks/app-3NJWXCtW.js";

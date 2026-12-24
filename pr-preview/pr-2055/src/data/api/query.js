@@ -1,1 +1,1 @@
-export{rbt as defineQuery}from"../../../chunks/app-DtMogVbs.js";
+export{kbt as defineQuery}from"../../../chunks/app-3NJWXCtW.js";

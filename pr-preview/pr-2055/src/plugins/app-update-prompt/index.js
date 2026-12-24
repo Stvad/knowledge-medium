@@ -1,1 +1,1 @@
-export{uR as appUpdatePromptExtension}from"../../../chunks/app-DtMogVbs.js";
+export{dR as appUpdatePromptExtension}from"../../../chunks/app-3NJWXCtW.js";

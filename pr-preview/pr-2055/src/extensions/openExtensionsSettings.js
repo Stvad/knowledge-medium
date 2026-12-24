@@ -1,1 +1,1 @@
-export{TB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,EB as openExtensionsSettings}from"../../chunks/app-DtMogVbs.js";
+export{EB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,DB as openExtensionsSettings}from"../../chunks/app-3NJWXCtW.js";

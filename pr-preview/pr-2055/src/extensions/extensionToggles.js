@@ -1,1 +1,1 @@
-export{rz as extensionDisplayName,iz as extensionName,az as shownExtensionSource,oz as userExtensionShellToggle,sz as userExtensionToggle}from"../../chunks/app-DtMogVbs.js";
+export{iz as extensionDisplayName,az as extensionName,oz as shownExtensionSource,sz as userExtensionShellToggle,cz as userExtensionToggle}from"../../chunks/app-3NJWXCtW.js";

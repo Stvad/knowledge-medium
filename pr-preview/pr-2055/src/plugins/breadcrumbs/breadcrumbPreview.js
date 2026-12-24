@@ -1,1 +1,1 @@
-export{GD as getBreadcrumbContentPreview}from"../../../chunks/app-DtMogVbs.js";
+export{GD as getBreadcrumbContentPreview}from"../../../chunks/app-3NJWXCtW.js";

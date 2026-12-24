@@ -1,0 +1,1 @@
+export{mX as prefersReducedMotion}from"../../chunks/app-3NJWXCtW.js";

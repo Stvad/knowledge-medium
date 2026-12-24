@@ -1,1 +1,1 @@
-export{Kit as KERNEL_PROCESSORS}from"../../../chunks/app-DtMogVbs.js";
+export{eat as KERNEL_PROCESSORS}from"../../../chunks/app-3NJWXCtW.js";

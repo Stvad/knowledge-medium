@@ -1,1 +1,1 @@
-export{zL as extensionPromptDiagnosticContribution,BL as extensionPromptDiagnosticSource}from"../../../chunks/app-DtMogVbs.js";
+export{BL as extensionPromptDiagnosticContribution,VL as extensionPromptDiagnosticSource}from"../../../chunks/app-3NJWXCtW.js";

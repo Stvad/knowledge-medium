@@ -1,1 +1,1 @@
-export{S8 as RAW_CHARACTER_COUNT_PROFILE_ID,C8 as WORDS_COUNT_PROFILE_ID,w8 as charExcludeProp,T8 as charLimitProp,E8 as charProfileProp,D8 as charScopeProp}from"../../../chunks/app-DtMogVbs.js";
+export{A8 as RAW_CHARACTER_COUNT_PROFILE_ID,j8 as WORDS_COUNT_PROFILE_ID,M8 as charExcludeProp,N8 as charLimitProp,P8 as charProfileProp,F8 as charScopeProp}from"../../../chunks/app-3NJWXCtW.js";

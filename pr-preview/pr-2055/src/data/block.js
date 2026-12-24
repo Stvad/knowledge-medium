@@ -1,1 +1,1 @@
-export{Urt as Block,Wrt as requireLoadedBlock}from"../../chunks/app-DtMogVbs.js";
+export{Zrt as Block,Qrt as requireLoadedBlock}from"../../chunks/app-3NJWXCtW.js";

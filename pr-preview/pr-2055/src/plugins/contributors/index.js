@@ -1,1 +1,1 @@
-export{Lh as contributorsPlugin}from"../../../chunks/app-DtMogVbs.js";
+export{Lh as contributorsPlugin}from"../../../chunks/app-3NJWXCtW.js";
