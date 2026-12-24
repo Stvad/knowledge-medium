@@ -11,6 +11,7 @@
 
 import { createTestDb, resetTestDb } from '@/data/test/createTestDb.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
+import { pageCacheKb } from '@/data/pageCacheBudget.js'
 import { makeMaterializeFixture } from './materialize-fixture.js'
 import {
   makeMaterializeWireRows,
@@ -79,10 +80,10 @@ const printMetric = (
  *  own page cache; split the total across them as production does. Both are reachable: the writer
  *  through `execute`, the reader through `readLock`. */
 const capPageCache = async (db: PowerSyncDb, totalKb: number) => {
-  const perConnection = Math.floor(totalKb / 2)
-  await db.execute(`PRAGMA cache_size = -${perConnection}`)
+  const cacheKb = pageCacheKb(1, totalKb)
+  await db.execute(`PRAGMA cache_size = -${cacheKb.writer}`)
   const reader = db as unknown as {readLock<R>(fn: (ctx: {getAll: PowerSyncDb['getAll']}) => Promise<R>): Promise<R>}
-  await reader.readLock(ctx => ctx.getAll(`PRAGMA cache_size = -${perConnection}`))
+  await reader.readLock(ctx => ctx.getAll(`PRAGMA cache_size = -${cacheKb.reader}`))
 }
 
 const main = async () => {

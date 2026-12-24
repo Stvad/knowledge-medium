@@ -32,6 +32,7 @@ import {
 } from '@powersync/web'
 import { instrumentAdapter } from './internals/poolInstrumentation.js'
 import { catchUpReadersAfterWrites } from './internals/readerCatchUp.js'
+import { pageCacheKb } from './pageCacheBudget.js'
 import { powerSyncLogger } from './powerSyncLogger.js'
 import { DbContention, registerContention } from './internals/timingMetrics.js'
 import {
@@ -185,16 +186,18 @@ const assertOpfsAvailable = (): Promise<void> => {
 // others.
 const ADDITIONAL_READERS = 1
 
-// SQLite's default 2000 pages (~8 MB) leaves every cold page a synchronous OPFS
-// read on the worker thread, so a page-open's load + ancestors + children +
-// backlinks queries all serialise behind cold-page I/O. Budget is TOTAL, not per
-// connection — PowerSync applies `cache_size` to each connection it opens, so
-// adding readers divides this rather than multiplying it.
-const TOTAL_PAGE_CACHE_KB = 262144
+/** PowerSync gives every connection the open options' `cacheSizeKb`, the
+ *  readers' size here; the writer is raised to its own size once open. */
+class PoolOpenFactory extends WASQLiteOpenFactory {
+  constructor(options: ConstructorParameters<typeof WASQLiteOpenFactory>[0], private readonly writerCacheKb: number) {
+    super(options)
+  }
 
-class ReadAfterWriteOpenFactory extends WASQLiteOpenFactory {
   override async openConnection() {
     const pool = await super.openConnection()
+    if (pool.additionalReaders.length > 0) {
+      await pool.writer.writeLock(ctx => ctx.execute(`PRAGMA cache_size = -${this.writerCacheKb}`))
+    }
     catchUpReadersAfterWrites(pool)
     return pool
   }
@@ -210,12 +213,13 @@ const buildPowerSyncDb = (userId: string) => {
   if (!vfs) {
     throw new Error('getPowerSyncDb called before ensurePowerSyncReady resolved the local DB VFS')
   }
-  const connections = vfs === WASQLiteVFS.OPFSWriteAheadVFS ? 1 + ADDITIONAL_READERS : 1
+  const readers = vfs === WASQLiteVFS.OPFSWriteAheadVFS ? ADDITIONAL_READERS : 0
+  const cacheKb = pageCacheKb(readers)
   const open: WebSQLOpenOptions = {
     dbFilename,
     vfs,
     additionalReaders: ADDITIONAL_READERS,
-    cacheSizeKb: Math.floor(TOTAL_PAGE_CACHE_KB / connections),
+    cacheSizeKb: readers > 0 ? cacheKb.reader : cacheKb.writer,
     enableMultiTabs: true,
   }
   // Counts connection acquisitions, so that "was this query queued behind
@@ -228,7 +232,7 @@ const buildPowerSyncDb = (userId: string) => {
   // lands in the first snapshot — read `busyMs` and `maxDepth` as spanning the
   // database's life, the same way the per-method timings are page totals.
   const contention = new DbContention()
-  const opened = instrumentAdapter(new ReadAfterWriteOpenFactory({open, logger: powerSyncLogger}).openDB(), contention)
+  const opened = instrumentAdapter(new PoolOpenFactory({open, logger: powerSyncLogger}, cacheKb.writer).openDB(), contention)
   const db = new PowerSyncDatabase(webDatabaseOptions(open, opened))
   registerContention(db, contention)
   return db
