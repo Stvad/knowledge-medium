@@ -1,0 +1,1 @@
+export{wK as BlockProperties}from"../../chunks/app-nCd_Eavu.js";

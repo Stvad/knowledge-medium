@@ -1,0 +1,1 @@
+export{j7 as LOCAL_DB_VFS_OVERRIDE_KEY,M7 as LocalDbVfsHandoffError,N7 as asLostWriteAheadSupport,P7 as handoffErrorUserId,F7 as isLocalDbVfsHandoffError,I7 as markDbOpenFailure,L7 as prepareLocalDbForVfs,R7 as readLocalDbFileSizes,z7 as readLocalDbVfsOverride,B7 as resolveLocalDbVfs,V7 as supportsWriteAheadVfs,H7 as tagHandoffErrorUserId}from"../../chunks/app-nCd_Eavu.js";

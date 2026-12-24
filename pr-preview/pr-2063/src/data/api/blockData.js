@@ -1,0 +1,1 @@
+export{Nbt as normalizeReferences}from"../../../chunks/app-nCd_Eavu.js";

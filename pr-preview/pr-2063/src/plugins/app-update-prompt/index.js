@@ -1,0 +1,1 @@
+export{lR as appUpdatePromptExtension}from"../../../chunks/app-nCd_Eavu.js";

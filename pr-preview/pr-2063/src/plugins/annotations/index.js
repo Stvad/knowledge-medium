@@ -1,0 +1,1 @@
+export{Nm as annotationsPlugin}from"../../../chunks/app-nCd_Eavu.js";

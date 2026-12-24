@@ -1,0 +1,1 @@
+export{$Q as staticDataExtensions}from"../../chunks/app-nCd_Eavu.js";

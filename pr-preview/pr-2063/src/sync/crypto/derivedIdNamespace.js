@@ -1,0 +1,1 @@
+export{Sht as deriveWorkspaceIdNamespace}from"../../../chunks/app-nCd_Eavu.js";

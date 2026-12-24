@@ -1,0 +1,1 @@
+export{d as holdScreenWakeLock}from"../../chunks/app-nCd_Eavu.js";

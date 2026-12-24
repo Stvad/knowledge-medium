@@ -1,0 +1,1 @@
+export{hrt as kernelDataExtension}from"../../chunks/app-nCd_Eavu.js";

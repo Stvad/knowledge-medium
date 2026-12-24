@@ -1,0 +1,1 @@
+export{vR as checkForAppUpdate,yR as registerServiceWorker}from"../chunks/app-nCd_Eavu.js";

@@ -1,0 +1,1 @@
+export{kD as mobileBottomNavItemsFacet}from"../../../chunks/app-nCd_Eavu.js";

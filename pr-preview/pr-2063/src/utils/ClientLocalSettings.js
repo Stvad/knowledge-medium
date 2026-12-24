@@ -1,0 +1,1 @@
+export{HR as ClientLocalSettings,UR as clientLocalSettings}from"../../chunks/app-nCd_Eavu.js";

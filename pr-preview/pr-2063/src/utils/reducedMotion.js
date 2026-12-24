@@ -1,0 +1,1 @@
+export{uX as prefersReducedMotion}from"../../chunks/app-nCd_Eavu.js";

@@ -1,0 +1,1 @@
+export{zmt as getOrCreatePropertiesPage,Bmt as propertiesPageBlockId,Vmt as propertiesPageSpec}from"../../chunks/app-nCd_Eavu.js";

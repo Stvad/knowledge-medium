@@ -1,0 +1,1 @@
+export{Uit as agree,Wit as pluralize}from"../../chunks/app-nCd_Eavu.js";

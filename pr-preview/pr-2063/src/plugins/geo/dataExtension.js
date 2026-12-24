@@ -1,0 +1,1 @@
+export{C0 as geoDataExtension}from"../../../chunks/app-nCd_Eavu.js";

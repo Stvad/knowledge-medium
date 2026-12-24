@@ -1,0 +1,1 @@
+export{K3 as COMMENTS_PAGE_ALIAS,q3 as commentsPageBlockId,J3 as commentsPageSpec,Y3 as getOrCreateCommentsPage}from"../../../chunks/app-nCd_Eavu.js";

@@ -1,0 +1,1 @@
+export{U$ as onboardingDataExtension}from"../../../chunks/app-nCd_Eavu.js";

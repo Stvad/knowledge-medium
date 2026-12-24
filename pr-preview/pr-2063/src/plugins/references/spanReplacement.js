@@ -1,0 +1,1 @@
+export{N1 as preferredSpanReplacement}from"../../../chunks/app-nCd_Eavu.js";

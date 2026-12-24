@@ -1,0 +1,1 @@
+export{c4 as annotationsDataExtension}from"../../../chunks/app-nCd_Eavu.js";

@@ -1,0 +1,1 @@
+export{BD as plainOutlinerPlugin}from"../../../chunks/app-nCd_Eavu.js";

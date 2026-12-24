@@ -1,0 +1,1 @@
+export{kM as CompactReferenceLink}from"../../../chunks/app-nCd_Eavu.js";

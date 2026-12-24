@@ -1,0 +1,1 @@
+"use client";export{mK as Collapsible,hK as CollapsibleContent,gK as CollapsibleTrigger}from"../../../chunks/app-nCd_Eavu.js";

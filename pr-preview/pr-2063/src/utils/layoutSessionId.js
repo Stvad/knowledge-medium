@@ -1,0 +1,1 @@
+export{lpt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,upt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,dpt as __resetLayoutSessionIdForTesting,fpt as getLayoutSessionId,ppt as isInstalledAppDisplayMode,mpt as readOrCreateLayoutSessionId}from"../../chunks/app-nCd_Eavu.js";

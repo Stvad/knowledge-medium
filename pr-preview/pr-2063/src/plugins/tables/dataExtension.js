@@ -1,0 +1,1 @@
+export{m$ as tablesDataExtension}from"../../../chunks/app-nCd_Eavu.js";

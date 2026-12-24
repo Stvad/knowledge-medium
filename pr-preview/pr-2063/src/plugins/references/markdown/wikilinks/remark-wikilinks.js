@@ -1,0 +1,1 @@
+export{bx as remarkWikilinks}from"../../../../../chunks/app-nCd_Eavu.js";

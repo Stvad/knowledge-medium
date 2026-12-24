@@ -1,0 +1,1 @@
+export{VW as ExtensionRenderBoundary}from"../../chunks/app-nCd_Eavu.js";

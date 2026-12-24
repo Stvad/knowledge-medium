@@ -1,0 +1,1 @@
+export{lB as defaultRegistry,uB as defaultRendererContributions,dB as defaultRenderersExtension}from"../../chunks/app-nCd_Eavu.js";

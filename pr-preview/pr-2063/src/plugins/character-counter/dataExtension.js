@@ -1,0 +1,1 @@
+export{L6 as characterCounterDataExtension}from"../../../chunks/app-nCd_Eavu.js";

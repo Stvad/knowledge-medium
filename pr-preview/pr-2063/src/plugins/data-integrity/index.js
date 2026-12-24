@@ -1,0 +1,1 @@
+export{Jl as dataIntegrityPlugin}from"../../../chunks/app-nCd_Eavu.js";

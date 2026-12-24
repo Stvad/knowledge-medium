@@ -1,0 +1,1 @@
+export{MW as BlockReadText}from"../../../chunks/app-nCd_Eavu.js";

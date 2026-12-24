@@ -1,0 +1,1 @@
+export{BA as BlockCrumbs}from"../../chunks/app-nCd_Eavu.js";

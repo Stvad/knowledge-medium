@@ -1,0 +1,1 @@
+export{VY as isIOS,HY as isMacPlatform}from"../../chunks/app-nCd_Eavu.js";

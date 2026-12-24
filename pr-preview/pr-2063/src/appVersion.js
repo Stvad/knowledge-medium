@@ -1,0 +1,1 @@
+export{dd as appVersion}from"../chunks/app-nCd_Eavu.js";

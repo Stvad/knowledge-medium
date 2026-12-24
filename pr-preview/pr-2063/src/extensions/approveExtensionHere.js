@@ -1,0 +1,1 @@
+export{GL as approveExtensionHere}from"../../chunks/app-nCd_Eavu.js";

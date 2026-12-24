@@ -1,0 +1,1 @@
+export{gj as Label}from"../../../chunks/app-nCd_Eavu.js";

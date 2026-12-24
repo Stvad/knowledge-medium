@@ -1,0 +1,1 @@
+export{g6 as contributorsDataExtension}from"../../../chunks/app-nCd_Eavu.js";

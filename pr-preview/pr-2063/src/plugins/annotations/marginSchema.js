@@ -1,0 +1,1 @@
+export{W3 as annotationMarginOpenProp,G3 as annotationMarginShareProp}from"../../../chunks/app-nCd_Eavu.js";

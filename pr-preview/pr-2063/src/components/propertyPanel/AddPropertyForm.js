@@ -1,0 +1,1 @@
+export{XK as AddPropertyForm}from"../../../chunks/app-nCd_Eavu.js";

@@ -1,0 +1,1 @@
+export{xbt as CHANGE_SCOPE_POLICIES,Sbt as ChangeScope,Cbt as UI_STATE_SCOPES,wbt as isChangeScope,Tbt as isUiStateScope,Ebt as policyForScope,Dbt as scopeAllowedInReadOnly,Obt as scopeIsUndoable,kbt as scopePoliciesEquivalent,Abt as scopeUploadsToServer,jbt as sourceForScope}from"../../../chunks/app-nCd_Eavu.js";

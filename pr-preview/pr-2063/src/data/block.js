@@ -1,0 +1,1 @@
+export{frt as Block,prt as requireLoadedBlock}from"../../chunks/app-nCd_Eavu.js";

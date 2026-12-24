@@ -1,0 +1,1 @@
+export{pA as useMinuteClock}from"../../chunks/app-nCd_Eavu.js";

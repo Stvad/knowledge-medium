@@ -1,0 +1,1 @@
+export{y3 as adoptTypedBlock,b3 as createTypedChild,Qht as derivedBlockId,x3 as getOrCreateTypedChild}from"../../chunks/app-nCd_Eavu.js";

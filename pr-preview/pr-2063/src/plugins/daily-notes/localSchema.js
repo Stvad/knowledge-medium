@@ -1,0 +1,1 @@
+export{P2 as dailyNotesLocalSchema}from"../../../chunks/app-nCd_Eavu.js";
