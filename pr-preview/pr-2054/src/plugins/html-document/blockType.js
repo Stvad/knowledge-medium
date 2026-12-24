@@ -1,1 +1,0 @@
-export{U1 as htmlDocumentTypeSeed}from"../../../chunks/app-CI1lW-xV.js";

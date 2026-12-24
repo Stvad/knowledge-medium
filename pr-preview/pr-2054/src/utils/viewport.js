@@ -1,1 +1,0 @@
-export{$q as MOBILE_BREAKPOINT_QUERY,eJ as POINTER_COARSE_QUERY,tJ as isMobileViewport,nJ as isPointerCoarse}from"../../chunks/app-CI1lW-xV.js";

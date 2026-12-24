@@ -1,1 +1,0 @@
-export{BF as useCommandPaletteActions}from"../../../chunks/app-CI1lW-xV.js";

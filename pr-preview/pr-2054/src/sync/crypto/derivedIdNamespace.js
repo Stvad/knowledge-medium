@@ -1,1 +1,0 @@
-export{Ght as deriveWorkspaceIdNamespace}from"../../../chunks/app-CI1lW-xV.js";

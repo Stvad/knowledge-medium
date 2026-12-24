@@ -1,1 +1,0 @@
-export{ZR as extensionDisplayName,QR as extensionName,$R as shownExtensionSource,ez as userExtensionShellToggle,tz as userExtensionToggle}from"../../chunks/app-CI1lW-xV.js";

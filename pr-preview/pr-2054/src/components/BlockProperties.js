@@ -1,1 +1,0 @@
-export{xK as BlockProperties}from"../../chunks/app-CI1lW-xV.js";

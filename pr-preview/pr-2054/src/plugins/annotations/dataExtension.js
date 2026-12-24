@@ -1,1 +1,0 @@
-export{C4 as annotationsDataExtension}from"../../../chunks/app-CI1lW-xV.js";

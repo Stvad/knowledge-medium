@@ -1,1 +1,0 @@
-export{eZ as floatingAnchorFromRect,tZ as useAnchoredFloating}from"../../../chunks/app-CI1lW-xV.js";

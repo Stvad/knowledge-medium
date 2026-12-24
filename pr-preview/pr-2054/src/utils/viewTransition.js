@@ -1,1 +1,0 @@
-export{oX as withMoveTransition}from"../../chunks/app-CI1lW-xV.js";

@@ -1,1 +1,0 @@
-export{jrt as kernelDataExtension}from"../../chunks/app-CI1lW-xV.js";

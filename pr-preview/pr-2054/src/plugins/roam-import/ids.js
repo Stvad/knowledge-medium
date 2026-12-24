@@ -1,1 +1,0 @@
-export{bm as resolveDailyPage}from"../../../chunks/app-CI1lW-xV.js";

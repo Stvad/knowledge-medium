@@ -1,1 +1,0 @@
-export{oZ as propertyShapeLabel}from"../../../chunks/app-CI1lW-xV.js";

@@ -1,1 +1,0 @@
-export{Uw as videoPlayerMarkdownExtension}from"../../../chunks/app-CI1lW-xV.js";

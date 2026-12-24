@@ -1,1 +1,0 @@
-export{sat as NAMES_IN_A_SENTENCE,cat as describeNames,lat as firstFew}from"../../chunks/app-CI1lW-xV.js";

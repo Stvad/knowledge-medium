@@ -1,1 +1,0 @@
-export{iB as defaultRegistry,aB as defaultRendererContributions,oB as defaultRenderersExtension}from"../../chunks/app-CI1lW-xV.js";

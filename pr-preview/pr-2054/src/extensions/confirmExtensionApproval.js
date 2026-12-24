@@ -1,1 +1,0 @@
-export{WL as confirmExtensionApproval}from"../../chunks/app-CI1lW-xV.js";

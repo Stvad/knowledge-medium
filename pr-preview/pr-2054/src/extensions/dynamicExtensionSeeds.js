@@ -1,1 +1,0 @@
-export{KR as bindExtensionPropertyOverride,qR as bindExtensionPropertySeed,JR as bindExtensionTypeSeed,YR as extensionPropertySeedKey,XR as extensionTypeSeedKey}from"../../chunks/app-CI1lW-xV.js";

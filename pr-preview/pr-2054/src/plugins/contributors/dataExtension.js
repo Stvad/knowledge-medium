@@ -1,1 +1,0 @@
-export{M6 as contributorsDataExtension}from"../../../chunks/app-CI1lW-xV.js";

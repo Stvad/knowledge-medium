@@ -1,1 +1,0 @@
-export{mA as useMinuteClock}from"../../chunks/app-CI1lW-xV.js";

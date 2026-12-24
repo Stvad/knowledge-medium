@@ -1,1 +1,0 @@
-export{rI as COMMAND_PALETTE_ACTION_ID,iI as COMMAND_PALETTE_CONTEXT,aI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,oI as commandPaletteActionContext}from"../../../chunks/app-CI1lW-xV.js";

@@ -1,1 +1,0 @@
-export{ER as gestureBindingDescriptor,DR as matchesGestureEvent}from"../../chunks/app-CI1lW-xV.js";

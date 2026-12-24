@@ -1,1 +1,0 @@
-export{uxt as INFRASTRUCTURE_TYPE_DISPLAY}from"../../../chunks/app-CI1lW-xV.js";

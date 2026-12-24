@@ -1,1 +1,0 @@
-export{XI as BlockEmbed}from"../../../chunks/app-CI1lW-xV.js";

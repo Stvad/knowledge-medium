@@ -1,1 +1,0 @@
-export{uI as swipeGestureActions,dI as swipeLeftOpenAction,fI as swipeLeftRevealAction,pI as swipeRightCloseAction}from"../../../chunks/app-CI1lW-xV.js";

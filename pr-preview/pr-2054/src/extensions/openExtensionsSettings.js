@@ -1,1 +1,0 @@
-export{yB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,bB as openExtensionsSettings}from"../../chunks/app-CI1lW-xV.js";

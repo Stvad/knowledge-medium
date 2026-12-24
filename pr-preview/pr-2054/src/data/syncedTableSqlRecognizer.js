@@ -1,1 +1,0 @@
-export{W7 as SYNCED_TABLES,G7 as syncedWriteTarget,K7 as writeTargets}from"../../chunks/app-CI1lW-xV.js";

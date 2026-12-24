@@ -1,1 +1,0 @@
-export{gZ as adoptOrCreatePropertySchema}from"../../chunks/app-CI1lW-xV.js";

@@ -1,1 +1,0 @@
-export{GK as buildPropertyPanelSections}from"../../chunks/app-CI1lW-xV.js";

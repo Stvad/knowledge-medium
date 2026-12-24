@@ -1,1 +1,0 @@
-export{wF as openKeybindingsSettingsAction}from"../../../chunks/app-CI1lW-xV.js";

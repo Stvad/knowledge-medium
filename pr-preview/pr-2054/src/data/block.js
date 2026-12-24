@@ -1,1 +1,0 @@
-export{Ort as Block,krt as requireLoadedBlock}from"../../chunks/app-CI1lW-xV.js";

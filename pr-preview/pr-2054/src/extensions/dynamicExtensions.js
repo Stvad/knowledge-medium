@@ -1,1 +1,0 @@
-export{WR as dynamicExtensionsExtension,GR as isExtensionContribution}from"../../chunks/app-CI1lW-xV.js";

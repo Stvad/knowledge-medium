@@ -1,1 +1,0 @@
-export{mbt as definePostCommitProcessor}from"../../../chunks/app-CI1lW-xV.js";

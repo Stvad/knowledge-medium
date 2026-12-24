@@ -1,1 +1,0 @@
-export{H5 as aliasDataExtension}from"../../../chunks/app-CI1lW-xV.js";

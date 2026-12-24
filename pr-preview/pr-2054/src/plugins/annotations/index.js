@@ -1,1 +1,0 @@
-export{Nm as annotationsPlugin}from"../../../chunks/app-CI1lW-xV.js";

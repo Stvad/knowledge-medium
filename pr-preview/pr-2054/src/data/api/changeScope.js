@@ -1,1 +1,0 @@
-export{$bt as CHANGE_SCOPE_POLICIES,ext as ChangeScope,txt as UI_STATE_SCOPES,nxt as isChangeScope,rxt as isUiStateScope,ixt as policyForScope,axt as scopeAllowedInReadOnly,oxt as scopeIsUndoable,sxt as scopePoliciesEquivalent,cxt as scopeUploadsToServer,lxt as sourceForScope}from"../../../chunks/app-CI1lW-xV.js";

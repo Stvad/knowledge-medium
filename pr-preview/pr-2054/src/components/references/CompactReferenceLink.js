@@ -1,1 +1,0 @@
-export{wM as CompactReferenceLink}from"../../../chunks/app-CI1lW-xV.js";

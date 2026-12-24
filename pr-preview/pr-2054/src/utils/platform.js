@@ -1,1 +1,0 @@
-export{RY as isIOS,zY as isMacPlatform}from"../../chunks/app-CI1lW-xV.js";
