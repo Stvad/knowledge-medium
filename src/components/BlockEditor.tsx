@@ -62,7 +62,9 @@ export const BlockEditor = ({
   // change we should adopt (live matches lastCommittedContent), or
   // (c) an arrival that would clobber edits the user has typed past
   // their last commit (skip; the next debounced commit reconciles).
-  const lastCommittedContent = useRef(initialContent)
+  // Starts from the stored text, never the inherited one: that is not saved
+  // yet, and an earlier save still on its way must not pass for news.
+  const lastCommittedContent = useRef(blockEditData?.content ?? '')
   // Highest `updatedAt` we've adopted from blockData. Ratchets forward
   // monotonically so a stale snapshot (older or same-ms with different
   // content) can't clobber the editor — the cache layer has its own LWW

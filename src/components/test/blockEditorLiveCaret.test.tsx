@@ -191,6 +191,31 @@ describe('an open editor against what is stored of it', () => {
     expect([text(), caret()]).toEqual(['start one two', 'start one two'.length])
   })
 
+  it('a remounted editor is not put back by an earlier save that lands after it', async () => {
+    const {remount} = await mount()
+    type(' one')
+    flushPendingEditorContent()
+    // Holds the write lock between the save above and the outgoing editor's last one.
+    let release = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    const between = repo.tx(() => held, {scope: ChangeScope.UiState, description: 'between two saves'})
+    type(' two')
+    remount()
+
+    try {
+      await act(() => vi.waitFor(() => expect(repo.block(ROW).peek()?.content).toBe('start one')))
+      expect(text()).toBe('start one two')
+      type(' three')
+    } finally {
+      release()
+      await act(() => between)
+    }
+    await settled()
+    cleanup()
+    await settled()
+    expect(repo.block(ROW).peek()?.content).toBe('start one two three')
+  })
+
   it('a refocus that places no caret keeps the live one', async () => {
     const {remount} = await mount()
     type(' one')
