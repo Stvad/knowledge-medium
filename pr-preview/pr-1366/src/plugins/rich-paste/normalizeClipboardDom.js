@@ -1,1 +1,1 @@
-export{FS as normalizeClipboardDom}from"../../../chunks/app-B2ySIJv9.js";
+export{IS as normalizeClipboardDom}from"../../../chunks/app-DzSuSgko.js";

@@ -1,1 +1,1 @@
-export{JM as useKeyInspector}from"../../../chunks/app-B2ySIJv9.js";
+export{UM as useKeyInspector}from"../../../chunks/app-DzSuSgko.js";
