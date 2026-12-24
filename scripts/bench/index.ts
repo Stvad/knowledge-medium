@@ -44,13 +44,14 @@ const main = async (): Promise<void> => {
   const [blocks, reps] = [Number(values.blocks), Number(values.reps)]
   const finish = startReport({blocks, reps})
   const cases: CaseResult[] = []
+  const only = (id: string) => id.includes(values.case)
   for (const name of names) {
     const suite = await SUITES[name]()
     console.error(`${name} …`)
     cases.push(...await suite({
       blocks,
       reps,
-      only: id => id.includes(values.case),
+      only,
       explain: (id, sql) => {
         if (!values.explain) return
         console.log(`\n${id}`)
@@ -58,6 +59,9 @@ const main = async (): Promise<void> => {
       },
     }))
   }
+  const unasked = cases.filter(c => !only(c.id))
+  if (unasked.length) throw new Error(`These cases ran without matching --case ${values.case}; their suite must check \`only\`: ${unasked.map(c => c.id).join(', ')}`)
+  if (cases.length === 0) throw new Error(`No case of ${names.join(', ')} matches --case ${values.case}`)
   const report = finish(cases)
   console.log(`\n${formatReport(report)}`)
   if (values.out) writeReport(values.out, report)
