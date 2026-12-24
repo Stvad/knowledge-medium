@@ -116,6 +116,7 @@ describe('groupRecentActivity', () => {
         const {rows, ancestorsById, byId, ownChain} = build(world)
         const gap = world.gapSteps * 10 * MINUTE
         const groups = groupRecentActivity(rows, ancestorsById, {sessionGapMs: gap})
+        const isPageId = (id: string) => getBlockTypes(byId.get(id)!).includes(PAGE_TYPE)
         const at = (id: string) => byId.get(id)!.userUpdatedAt!
         const rowIds = new Set(rows.map(r => r.id))
 
@@ -148,7 +149,6 @@ describe('groupRecentActivity', () => {
 
         // An entry titled by a block nobody edited is a page gathering the
         // edits beneath it: never another page's own edit, and one per session.
-        const isPageId = (id: string) => PAGE_TYPE === getBlockTypes(byId.get(id)!)[0]
         const context = groups.filter(g => !g.anchorEdited)
         for (const [i, newer] of context.entries()) {
           expect(isPageId(newer.anchorId)).toBe(true)
@@ -162,6 +162,11 @@ describe('groupRecentActivity', () => {
           const above = ownChain(row.id).find(a => rowIds.has(a.id))
           if (above && Math.abs(at(above.id) - at(row.id)) <= gap) {
             expect(groupOf.get(row.id)).toBe(groupOf.get(above.id))
+          } else if (above) {
+            // It does not reach past that edit to a block further up: it
+            // heads its own entry, or one for a page.
+            const {anchorId} = groupOf.get(row.id)!
+            if (anchorId !== row.id) expect(isPageId(anchorId)).toBe(true)
           }
           const full = ancestorsById.get(row.id)!
           if (ownChain(row.id).length < full.length) seen.truncated++
