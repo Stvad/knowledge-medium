@@ -153,8 +153,9 @@ const resolveSourceParents = async (
     const {ancestors, stoppedAtParentId} = walks[index]
     dependOnSourceContextNode(ctx, workspaceId, sourceId)
     for (const ancestor of ancestors) dependOnSourceContextNode(ctx, ancestor.workspaceId, ancestor.id)
-    // A parent the walk could not include is context again once it comes back.
-    if (stoppedAtParentId !== null) dependOnSourceContextNode(ctx, workspaceId, stoppedAtParentId)
+    // A parent the walk could not include is context again once it comes back. By
+    // row: the parent may arrive in another workspace, under that one's keys.
+    if (stoppedAtParentId !== null) ctx.depend({kind: 'row', id: stoppedAtParentId})
     return {sourceId, parentIds: ancestors.map(ancestor => ancestor.id).reverse()}
   })
 }

@@ -34,7 +34,7 @@ it('the comment sources walk seeks edges by target and blocks by id, with and wi
   const unanalyzed = await createUnanalyzedPlanner()
   try {
     for (const each of [planner, unanalyzed]) {
-      const plan = await each.plan(COMMENT_SOURCES_SQL, ['["target"]', 'ws', 'thread', 'ws', 'thread'])
+      const plan = await each.plan(COMMENT_SOURCES_SQL, ['["target"]', 'ws', 'thread', 'ws', 'thread', 'ws'])
       expect(plan).toContain('SEARCH edge USING INDEX idx_block_references_target (target_id=? AND workspace_id=?)')
       expect(plan).toContain('SEARCH source USING INDEX sqlite_autoindex_blocks_1 (id=?)')
       expect(plan).toContain('SEARCH parent USING INDEX sqlite_autoindex_blocks_1 (id=?)')

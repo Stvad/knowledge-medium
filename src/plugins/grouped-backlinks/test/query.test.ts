@@ -4,6 +4,7 @@ import { ChangeScope, type BlockReference } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { Repo } from '@/data/repo'
 import type { BlockCache } from '@/data/blockCache'
+import { parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { applySyncInvalidation } from '@/data/internals/syncObserver/invalidate'
 import { resolveFacetRuntimeSync, type AppExtension } from '@/facets/facet.js'
@@ -718,6 +719,32 @@ describe('groupedBacklinksDataExtension query', () => {
     await vi.waitFor(() => {
       expect(fired[fired.length - 1]).toEqual(['Other'])
     })
+  })
+
+  it('shows a parent that arrives after the source, in whichever workspace', async () => {
+    await create({id: 'target', content: 'Target'})
+    for (const n of [1, 2]) {
+      await create({id: `parent-${n}`})
+      await create({id: `src-${n}`, parentId: `parent-${n}`, references: [{id: 'target', alias: 'T'}]})
+      await env.repo.tx(tx => tx.delete(`parent-${n}`), {scope: ChangeScope.BlockDefault})
+    }
+    const handle = env.repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'target'})
+    onTestFinished(handle.subscribe(() => {}))
+    const parents = async () => {
+      const {sourceParents} = await handle.loadFresh()
+      return Object.fromEntries(sourceParents.map(({sourceId, parentIds}) => [sourceId, parentIds]))
+    }
+    expect(await parents()).toEqual({'src-1': [], 'src-2': []})
+    const arrive = async (id: string, workspaceId: string) => {
+      await env.h.db.execute('UPDATE blocks SET deleted = 0, workspace_id = ? WHERE id = ?', [workspaceId, id])
+      const row = await env.h.db.get<BlockRow>('SELECT * FROM blocks WHERE id = ?', [id])
+      applySyncInvalidation(env.cache, env.repo.handleStore, new Map([[id, {before: null, after: parseBlockRow(row)}]]),
+        env.repo.facetRuntime!.read(invalidationRulesFacet))
+    }
+    await arrive('parent-1', WS)
+    expect(await parents()).toEqual({'src-1': ['parent-1'], 'src-2': []})
+    await arrive('parent-2', 'ws-2')
+    expect(await parents()).toEqual({'src-1': ['parent-1'], 'src-2': ['parent-2']})
   })
 
   it('re-resolves when an intermediate (non-root, non-group) ancestor gains a reference', async () => {

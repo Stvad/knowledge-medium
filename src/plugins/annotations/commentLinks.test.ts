@@ -7,6 +7,8 @@ import type {Repo} from '@/data/repo'
 import {getLayoutSessionBlock, getUIStateBlock} from '@/data/stateBlocks'
 import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo, childrenOf} from '@/data/test/createTestRepo'
+import {invalidationRulesFacet} from '@/data/facets'
+import {applySyncInvalidation} from '@/data/internals/syncObserver/invalidate'
 import {referencesDataExtension} from '@/plugins/references/dataExtension.js'
 import {__resetLayoutSessionIdForTesting} from '@/utils/layoutSessionId'
 import {navigate, type NavigatePanelInput} from '@/utils/navigation'
@@ -297,6 +299,24 @@ describe('the comments that link a block, as threads change', () => {
     await pill.shows([{commentId: 'source', threadId: 'root'}])
     await repo.tx(tx => tx.setProperty('root', typesProp, []), opts)
     await pill.shows([])
+  })
+
+  it('leaves out a comment while its thread is in another workspace', async () => {
+    await threadOn()
+    const {threadId, commentId} = await threadOn('point', `See ${link}`)
+    const moveThread = async (workspaceId: string) => {
+      const before = (await repo.load(threadId))!
+      const after = {...before, workspaceId}
+      await db.db.execute('UPDATE blocks SET workspace_id = ? WHERE id = ?', [workspaceId, threadId])
+      applySyncInvalidation(repo.cache, repo.handleStore, new Map([[threadId, {before, after}]]),
+        repo.facetRuntime!.read(invalidationRulesFacet))
+    }
+    const pill = await watch()
+    await pill.shows([{commentId, threadId}])
+    await moveThread('another-workspace')
+    await pill.shows([])
+    await moveThread(WS)
+    await pill.shows([{commentId, threadId}])
   })
 
   it('follows a parent that comes back between a comment and its thread', async () => {
