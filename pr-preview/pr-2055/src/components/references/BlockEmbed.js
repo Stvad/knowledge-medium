@@ -1,0 +1,1 @@
+export{nL as BlockEmbed}from"../../../chunks/app-DtMogVbs.js";

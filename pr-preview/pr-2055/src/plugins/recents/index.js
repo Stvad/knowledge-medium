@@ -1,0 +1,1 @@
+export{SA as OPEN_RECENTS_ACTION_ID,uA as openRecentsAction,dA as recentsHeaderItem,fA as recentsPlugin}from"../../../chunks/app-DtMogVbs.js";

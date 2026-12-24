@@ -1,0 +1,1 @@
+export{Zht as deriveWorkspaceIdNamespace}from"../../../chunks/app-DtMogVbs.js";

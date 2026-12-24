@@ -1,0 +1,1 @@
+export{S8 as RAW_CHARACTER_COUNT_PROFILE_ID,C8 as WORDS_COUNT_PROFILE_ID,w8 as charExcludeProp,T8 as charLimitProp,E8 as charProfileProp,D8 as charScopeProp}from"../../../chunks/app-DtMogVbs.js";

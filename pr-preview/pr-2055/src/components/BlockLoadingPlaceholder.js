@@ -1,0 +1,1 @@
+export{sB as BlockLoadingPlaceholder}from"../../chunks/app-DtMogVbs.js";

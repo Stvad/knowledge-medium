@@ -1,0 +1,1 @@
+export{MM as BlockLink}from"../../../chunks/app-DtMogVbs.js";

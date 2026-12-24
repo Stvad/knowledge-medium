@@ -1,0 +1,1 @@
+export{KR as resolveAppRuntime,qR as resolveAppRuntimeSync}from"../../chunks/app-DtMogVbs.js";

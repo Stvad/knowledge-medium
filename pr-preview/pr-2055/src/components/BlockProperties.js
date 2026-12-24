@@ -1,0 +1,1 @@
+export{TK as BlockProperties}from"../../chunks/app-DtMogVbs.js";

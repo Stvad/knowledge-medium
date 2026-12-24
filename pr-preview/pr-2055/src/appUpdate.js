@@ -1,0 +1,1 @@
+export{xR as appUpdate,SR as useAppUpdateAvailable}from"../chunks/app-DtMogVbs.js";

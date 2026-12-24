@@ -1,0 +1,1 @@
+export{Urt as Block,Wrt as requireLoadedBlock}from"../../chunks/app-DtMogVbs.js";

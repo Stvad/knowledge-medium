@@ -1,0 +1,1 @@
+export{eK as isFocalRender,tK as useIsFocalRender}from"../../chunks/app-DtMogVbs.js";

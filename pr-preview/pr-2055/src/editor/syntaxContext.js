@@ -1,0 +1,1 @@
+export{c2 as isInsideLiteralMarkdown}from"../../chunks/app-DtMogVbs.js";

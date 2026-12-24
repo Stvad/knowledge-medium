@@ -1,0 +1,1 @@
+export{cI as commandPaletteToggle}from"../../../chunks/app-DtMogVbs.js";

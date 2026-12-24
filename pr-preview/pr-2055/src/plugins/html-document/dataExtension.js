@@ -1,0 +1,1 @@
+export{t0 as htmlDocumentDataExtension}from"../../../chunks/app-DtMogVbs.js";

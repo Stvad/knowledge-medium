@@ -1,0 +1,1 @@
+export{XB as DialogHost,ZB as dialogAppMountExtension}from"../../chunks/app-DtMogVbs.js";

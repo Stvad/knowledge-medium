@@ -1,0 +1,1 @@
+export{mht as getOrCreatePropertiesPage,hht as propertiesPageBlockId,ght as propertiesPageSpec}from"../../chunks/app-DtMogVbs.js";

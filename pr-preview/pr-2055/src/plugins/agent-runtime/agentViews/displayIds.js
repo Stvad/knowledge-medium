@@ -1,0 +1,1 @@
+export{Yv as boundDisplayId,Xv as idMark}from"../../../../chunks/app-DtMogVbs.js";

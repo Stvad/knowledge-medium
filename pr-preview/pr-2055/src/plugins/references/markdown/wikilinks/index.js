@@ -1,0 +1,1 @@
+export{Ex as wikilinkMarkdownExtension}from"../../../../../chunks/app-DtMogVbs.js";

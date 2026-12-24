@@ -1,0 +1,1 @@
+export{XR as dynamicExtensionsExtension,ZR as isExtensionContribution}from"../../chunks/app-DtMogVbs.js";

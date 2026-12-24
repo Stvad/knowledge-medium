@@ -1,0 +1,1 @@
+export{Fet as FacetBridge}from"../../chunks/app-DtMogVbs.js";

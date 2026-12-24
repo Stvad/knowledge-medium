@@ -1,0 +1,1 @@
+export{gx as geoContentDecoratorContribution}from"../../../chunks/app-DtMogVbs.js";

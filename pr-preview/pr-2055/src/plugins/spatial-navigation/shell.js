@@ -1,0 +1,1 @@
+export{yE as spatialNavigationShellDecorator}from"../../../chunks/app-DtMogVbs.js";

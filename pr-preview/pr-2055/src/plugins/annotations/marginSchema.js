@@ -1,0 +1,1 @@
+export{b6 as annotationMarginOpenProp,x6 as annotationMarginShareProp}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{sI as CommandPaletteHeaderItem}from"../../../chunks/app-DtMogVbs.js";

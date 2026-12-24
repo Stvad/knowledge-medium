@@ -1,0 +1,1 @@
+export{aZ as usePropertySchemas}from"../../chunks/app-DtMogVbs.js";

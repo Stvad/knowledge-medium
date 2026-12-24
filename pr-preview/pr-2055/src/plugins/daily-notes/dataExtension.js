@@ -1,0 +1,1 @@
+export{H2 as dailyNotesDataExtension}from"../../../chunks/app-DtMogVbs.js";

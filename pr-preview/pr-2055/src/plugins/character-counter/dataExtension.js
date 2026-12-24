@@ -1,0 +1,1 @@
+export{m8 as characterCounterDataExtension}from"../../../chunks/app-DtMogVbs.js";

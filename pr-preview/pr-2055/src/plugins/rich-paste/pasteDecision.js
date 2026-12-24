@@ -1,0 +1,1 @@
+export{VS as richPasteDecisionContribution}from"../../../chunks/app-DtMogVbs.js";

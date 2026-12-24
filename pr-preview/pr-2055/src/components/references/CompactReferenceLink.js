@@ -1,0 +1,1 @@
+export{AM as CompactReferenceLink}from"../../../chunks/app-DtMogVbs.js";

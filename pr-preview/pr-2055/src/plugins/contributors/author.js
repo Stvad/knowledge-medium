@@ -1,0 +1,1 @@
+export{P_ as authorIdOf}from"../../../chunks/app-DtMogVbs.js";

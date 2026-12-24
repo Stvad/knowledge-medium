@@ -1,0 +1,1 @@
+export{PL as editorAutocompleteExtension}from"../../chunks/app-DtMogVbs.js";

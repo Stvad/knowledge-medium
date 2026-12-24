@@ -1,0 +1,1 @@
+export{Y3 as adoptTypedBlock,X3 as createTypedChild,Dgt as derivedBlockId,Z3 as getOrCreateTypedChild}from"../../chunks/app-DtMogVbs.js";

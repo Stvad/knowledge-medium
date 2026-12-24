@@ -1,0 +1,1 @@
+export{_8 as CHAR_COUNTER_TYPE,S8 as RAW_CHARACTER_COUNT_PROFILE_ID,C8 as WORDS_COUNT_PROFILE_ID,b8 as WORD_COUNTER_TYPE,ir as charCountDisplay,w8 as charExcludeProp,T8 as charLimitProp,E8 as charProfileProp,D8 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-DtMogVbs.js";

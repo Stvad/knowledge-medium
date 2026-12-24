@@ -1,0 +1,1 @@
+export{HY as isIOS,UY as isMacPlatform}from"../../chunks/app-DtMogVbs.js";

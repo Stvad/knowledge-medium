@@ -1,0 +1,1 @@
+export{ep as BlockTagsConfigEditor}from"../../../chunks/app-DtMogVbs.js";

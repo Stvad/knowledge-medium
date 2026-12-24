@@ -1,0 +1,1 @@
+export{uR as appUpdatePromptExtension}from"../../../chunks/app-DtMogVbs.js";

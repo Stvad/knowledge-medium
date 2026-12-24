@@ -1,0 +1,1 @@
+export{S6 as COMMENTS_PAGE_ALIAS,C6 as commentsPageBlockId,w6 as commentsPageSpec,T6 as getOrCreateCommentsPage}from"../../../chunks/app-DtMogVbs.js";

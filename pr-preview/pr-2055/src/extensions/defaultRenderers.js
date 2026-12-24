@@ -1,0 +1,1 @@
+export{uB as defaultRegistry,dB as defaultRendererContributions,fB as defaultRenderersExtension}from"../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{jK as PropertyRow,MK as PropertyValueCell}from"../../../chunks/app-DtMogVbs.js";

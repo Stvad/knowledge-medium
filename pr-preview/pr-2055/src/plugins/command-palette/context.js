@@ -1,0 +1,1 @@
+export{lI as COMMAND_PALETTE_ACTION_ID,uI as COMMAND_PALETTE_CONTEXT,dI as COMMAND_PALETTE_FOR_BLOCK_ACTION_ID,fI as commandPaletteActionContext}from"../../../chunks/app-DtMogVbs.js";

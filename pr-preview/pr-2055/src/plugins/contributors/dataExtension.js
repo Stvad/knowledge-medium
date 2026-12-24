@@ -1,0 +1,1 @@
+export{K6 as contributorsDataExtension}from"../../../chunks/app-DtMogVbs.js";

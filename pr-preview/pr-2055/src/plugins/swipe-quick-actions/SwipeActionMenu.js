@@ -1,0 +1,1 @@
+export{bI as SwipeActionMenu}from"../../../chunks/app-DtMogVbs.js";

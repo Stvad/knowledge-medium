@@ -1,0 +1,1 @@
+export{IB as CLOSE_CURRENT_PANEL_ACTION_ID,LB as CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID,RB as EDIT_MODE_CM_ACTION_PREFIX,zB as OPEN_PREFERENCES_ACTION_ID,BB as RELOAD_IN_SAFE_MODE_ACTION_ID,VB as TOGGLE_MAXIMIZE_PANEL_ACTION_ID,HB as defaultActionContextsExtension,UB as defaultActionsExtension,WB as getDefaultActionGroups,GB as getDefaultActions}from"../../chunks/app-DtMogVbs.js";

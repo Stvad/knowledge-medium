@@ -1,0 +1,1 @@
+export{YD as blockEditingContentRenderer}from"../../../chunks/app-DtMogVbs.js";

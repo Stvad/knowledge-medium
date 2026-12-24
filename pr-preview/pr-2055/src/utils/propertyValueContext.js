@@ -1,0 +1,1 @@
+export{git as propertyNameResolverFor,_it as propertyValueContexts,vit as recognizePropertyField}from"../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{hF as HIGHLIGHT_CLASS,gF as MOVED_HIGHLIGHT_CLASS,_F as SUGGESTION_HIGHLIGHT_CLASS,vF as coveringStyle,yF as highlightClasses,bF as highlightField,xF as highlightRange,SF as highlightRanges,CF as threadHighlights,wF as threadHighlightsContribution}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{M0 as geoDataExtension}from"../../../chunks/app-DtMogVbs.js";

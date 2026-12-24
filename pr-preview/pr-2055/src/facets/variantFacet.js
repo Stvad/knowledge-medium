@@ -1,0 +1,1 @@
+export{QG as defineVariant,$G as defineVariantFacet}from"../../chunks/app-DtMogVbs.js";

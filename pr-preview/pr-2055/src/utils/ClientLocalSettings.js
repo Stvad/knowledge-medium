@@ -1,0 +1,1 @@
+export{UR as ClientLocalSettings,WR as clientLocalSettings}from"../../chunks/app-DtMogVbs.js";

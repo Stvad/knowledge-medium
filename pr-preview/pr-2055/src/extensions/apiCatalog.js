@@ -1,0 +1,1 @@
+export{Wg as extensionApiCatalog,Gg as extensionApiRuntimeExports}from"../../chunks/app-DtMogVbs.js";

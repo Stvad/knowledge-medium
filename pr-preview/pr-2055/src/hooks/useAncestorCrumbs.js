@@ -1,0 +1,1 @@
+export{JA as useAncestorCrumbs}from"../../chunks/app-DtMogVbs.js";

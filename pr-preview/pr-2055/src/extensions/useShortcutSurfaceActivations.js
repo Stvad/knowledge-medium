@@ -1,0 +1,1 @@
+export{GU as useShortcutSurfaceActivations}from"../../chunks/app-DtMogVbs.js";

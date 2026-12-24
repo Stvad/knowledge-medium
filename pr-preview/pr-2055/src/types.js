@@ -1,0 +1,1 @@
+export{wgt as isChildBackedPropertiesWorkspace}from"../chunks/app-DtMogVbs.js";

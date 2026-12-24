@@ -1,0 +1,1 @@
+export{U2 as dailyNotesLocalSchema}from"../../../chunks/app-DtMogVbs.js";

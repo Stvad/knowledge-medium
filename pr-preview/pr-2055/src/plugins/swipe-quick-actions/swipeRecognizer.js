@@ -1,0 +1,1 @@
+export{xI as SWIPE_QUICK_ACTIONS_GESTURE_ID,SI as SWIPE_TRIGGER_PX,CI as swipeRecognizer}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{yot as mergeProperties}from"../../chunks/app-DtMogVbs.js";

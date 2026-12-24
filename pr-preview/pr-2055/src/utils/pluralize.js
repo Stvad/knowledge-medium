@@ -1,0 +1,1 @@
+export{bat as agree,xat as pluralize}from"../../chunks/app-DtMogVbs.js";

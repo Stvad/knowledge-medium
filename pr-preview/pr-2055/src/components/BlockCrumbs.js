@@ -1,0 +1,1 @@
+export{qA as BlockCrumbs}from"../../chunks/app-DtMogVbs.js";

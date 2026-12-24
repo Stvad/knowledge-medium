@@ -1,0 +1,1 @@
+export{xI as SWIPE_QUICK_ACTIONS_GESTURE_ID,VI as SWIPE_RIGHT_BLOCK_ACTION_ID,bI as SwipeActionMenu,UI as quickActionItemsFacet,hI as swipeQuickActionsPlugin}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{mZ as declarationOnlyDefinitionForName,hZ as declarationOnlyStatusText}from"../../../chunks/app-DtMogVbs.js";

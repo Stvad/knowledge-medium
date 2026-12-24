@@ -1,0 +1,1 @@
+export{lZ as propertyShapeLabel}from"../../../chunks/app-DtMogVbs.js";

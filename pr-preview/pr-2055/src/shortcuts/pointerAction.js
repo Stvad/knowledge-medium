@@ -1,0 +1,1 @@
+export{PR as dispatchPointerAction,FR as setPointerActionDispatcher}from"../../chunks/app-DtMogVbs.js";

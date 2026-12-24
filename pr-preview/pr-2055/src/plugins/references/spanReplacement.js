@@ -1,0 +1,1 @@
+export{U1 as preferredSpanReplacement}from"../../../chunks/app-DtMogVbs.js";

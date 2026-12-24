@@ -1,0 +1,1 @@
+export{HD as usePromotableBreadcrumb}from"../../../chunks/app-DtMogVbs.js";

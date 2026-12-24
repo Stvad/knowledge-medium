@@ -1,0 +1,1 @@
+export{wx as referencesMarkdownExtension}from"../../../../chunks/app-DtMogVbs.js";

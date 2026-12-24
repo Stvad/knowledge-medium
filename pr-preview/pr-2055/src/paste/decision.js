@@ -1,0 +1,1 @@
+export{DU as defaultPasteDecision,OU as pasteDecisionVerb}from"../../chunks/app-DtMogVbs.js";

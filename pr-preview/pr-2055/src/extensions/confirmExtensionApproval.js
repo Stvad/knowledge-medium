@@ -1,0 +1,1 @@
+export{XL as confirmExtensionApproval}from"../../chunks/app-DtMogVbs.js";

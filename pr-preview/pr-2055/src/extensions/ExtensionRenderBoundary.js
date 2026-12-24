@@ -1,0 +1,1 @@
+export{HW as ExtensionRenderBoundary}from"../../chunks/app-DtMogVbs.js";

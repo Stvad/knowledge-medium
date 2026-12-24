@@ -1,0 +1,1 @@
+export{ID as MobileBottomNavButton}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{Ox as remarkWikilinks}from"../../../../../chunks/app-DtMogVbs.js";

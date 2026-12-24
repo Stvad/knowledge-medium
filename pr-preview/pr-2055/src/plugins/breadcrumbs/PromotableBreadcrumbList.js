@@ -1,0 +1,1 @@
+export{UD as PromotableBreadcrumbList}from"../../../chunks/app-DtMogVbs.js";

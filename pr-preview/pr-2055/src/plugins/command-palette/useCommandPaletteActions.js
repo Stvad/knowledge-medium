@@ -1,0 +1,1 @@
+export{KF as useCommandPaletteActions}from"../../../chunks/app-DtMogVbs.js";

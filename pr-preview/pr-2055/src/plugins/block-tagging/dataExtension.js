@@ -1,0 +1,1 @@
+export{np as blockTaggingDataExtension}from"../../../chunks/app-DtMogVbs.js";

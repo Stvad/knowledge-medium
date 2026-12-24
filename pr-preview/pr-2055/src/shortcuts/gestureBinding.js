@@ -1,0 +1,1 @@
+export{MR as gestureBindingDescriptor,NR as matchesGestureEvent}from"../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{B4 as annotationsDataExtension}from"../../../chunks/app-DtMogVbs.js";

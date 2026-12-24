@@ -1,0 +1,1 @@
+export{Sj as Label}from"../../../chunks/app-DtMogVbs.js";

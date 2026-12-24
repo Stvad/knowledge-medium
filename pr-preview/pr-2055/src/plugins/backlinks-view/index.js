@@ -1,0 +1,1 @@
+export{fb as backlinksViewPlugin}from"../../../chunks/app-DtMogVbs.js";

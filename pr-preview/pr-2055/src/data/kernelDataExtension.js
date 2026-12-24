@@ -1,0 +1,1 @@
+export{Krt as kernelDataExtension}from"../../chunks/app-DtMogVbs.js";

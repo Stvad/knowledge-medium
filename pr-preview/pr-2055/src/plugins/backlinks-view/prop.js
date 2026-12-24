@@ -1,0 +1,1 @@
+export{Nb as DEFAULT_BACKLINKS_VIEW_ID,Pb as FLAT_BACKLINKS_VIEW_ID,Fb as GROUPED_BACKLINKS_VIEW_ID,Ib as backlinksViewProp,Lb as defaultBacklinksViewIdForBlock}from"../../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{WS as attachmentsPlugin}from"../../../chunks/app-DtMogVbs.js";

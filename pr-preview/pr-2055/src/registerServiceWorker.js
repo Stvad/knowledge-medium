@@ -1,0 +1,1 @@
+export{yR as checkForAppUpdate,bR as registerServiceWorker}from"../chunks/app-DtMogVbs.js";

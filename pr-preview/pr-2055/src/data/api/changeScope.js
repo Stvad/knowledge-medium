@@ -1,0 +1,1 @@
+export{Xbt as CHANGE_SCOPE_POLICIES,Zbt as ChangeScope,Qbt as UI_STATE_SCOPES,$bt as isChangeScope,ext as isUiStateScope,txt as policyForScope,nxt as scopeAllowedInReadOnly,rxt as scopeIsUndoable,ixt as scopePoliciesEquivalent,axt as scopeUploadsToServer,oxt as sourceForScope}from"../../../chunks/app-DtMogVbs.js";

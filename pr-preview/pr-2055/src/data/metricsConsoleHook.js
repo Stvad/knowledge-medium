@@ -1,0 +1,1 @@
+export{$B as ensureMetricsConsoleHook}from"../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{uH as ConfirmBulkDeleteDialog}from"../../chunks/app-DtMogVbs.js";

@@ -1,0 +1,1 @@
+export{xtt as applySyncInvalidation}from"../../../../chunks/app-DtMogVbs.js";
