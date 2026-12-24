@@ -621,8 +621,10 @@ function BlockShell({
 }
 
 /** A layout slot rendering a section facet's contributions in order, each in
- *  its own error boundary. Memoized because the layout mounts the returned
- *  component: a new identity would remount every section. */
+ *  its own error and Suspense boundary, so one that is loading or broken takes
+ *  neither the block nor the other sections with it. Memoized because the
+ *  layout mounts the returned component: a new identity would remount every
+ *  section. */
 const useSectionsSlot = <Input,>(
   facet: Facet<Input, BlockSectionsResolver>,
   block: Block,
@@ -635,9 +637,9 @@ const useSectionsSlot = <Input,>(
     return (
       <>
         {sections.map((SectionRenderer, index) => (
-          <ErrorBoundary key={index} FallbackComponent={FallbackComponent}>
+          <ExtensionRenderBoundary key={index}>
             <SectionRenderer block={block}/>
-          </ErrorBoundary>
+          </ExtensionRenderBoundary>
         ))}
       </>
     )
