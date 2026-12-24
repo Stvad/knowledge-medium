@@ -34,7 +34,6 @@ import {
 } from '@/data/properties'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import { CallbackSet } from '@/utils/callbackSet'
-import { withMoveTransition } from '@/utils/viewTransition'
 import { isBlockTombstoned } from '@/data/blockLiveness'
 import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 
@@ -483,24 +482,23 @@ const setPanelMaximizedInTx = async (
   await tx.setProperty(panelId, panelMaximizedProp, maximized)
 }
 
-/** Swap a panel's content in its own UiState tx, wrapped in the crossfade —
- *  the interactive path (navigate / back / forward). Focus restores
+/** Swap a panel's content in its own UiState tx: the interactive path
+ *  (navigate / back / forward). `PanelRenderer` fades the new page in. Focus restores
  *  synchronously here so the first render of the new top-level already has the
  *  right cursor; scroll restore needs the new content rendered first and is
  *  handled by the renderer via `consumeRestore()` in a post-render effect. */
-const transactPanelContent = (
+const transactPanelContent = async (
   panelBlock: Block,
   blockId: string,
   state: VisitState | undefined,
   description: string,
   options?: WritePanelContentOptions,
-): Promise<void> =>
-  withMoveTransition(async () => {
-    flushPendingEditorContent()
-    await panelBlock.repo.tx(async tx => {
-      await writePanelContent(tx, panelBlock.id, blockId, state, options)
-    }, {scope: ChangeScope.UiState, description})
-  })
+): Promise<void> => {
+  flushPendingEditorContent()
+  await panelBlock.repo.tx(async tx => {
+    await writePanelContent(tx, panelBlock.id, blockId, state, options)
+  }, {scope: ChangeScope.UiState, description})
+}
 
 export interface NavigateInPanelOptions {
   /** Enter-with-navigation: land on `blockId` already in this view mode —
@@ -529,9 +527,8 @@ export interface NavigateInPanelOptions {
  *  that case: there is no pre-enter content to go back to, so a later close
  *  correctly clears the mode instead of navigating away.
  *
- *  The panel content fully swaps here — the highest-impact transition in the
- *  app — centralised so every navigation path (zoom shortcuts, wikilink clicks,
- *  breadcrumb, programmatic) gets the same crossfade without re-wrapping. */
+ *  Every navigation path (zoom shortcuts, wikilink clicks, breadcrumb,
+ *  programmatic) swaps the panel's content here. */
 export const navigateInPanel = async (
   panelBlock: Block,
   blockId: string,
