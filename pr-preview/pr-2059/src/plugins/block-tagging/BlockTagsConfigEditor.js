@@ -1,1 +1,1 @@
-export{rp as BlockTagsConfigEditor}from"../../../chunks/app-CwY177u-.js";
+export{rp as BlockTagsConfigEditor}from"../../../chunks/app-C0JRsANv.js";

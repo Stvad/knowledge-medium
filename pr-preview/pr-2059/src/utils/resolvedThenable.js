@@ -1,1 +1,1 @@
-export{r5 as resolvedThenable,i5 as stampFulfilled}from"../../chunks/app-CwY177u-.js";
+export{r5 as resolvedThenable,i5 as stampFulfilled}from"../../chunks/app-C0JRsANv.js";

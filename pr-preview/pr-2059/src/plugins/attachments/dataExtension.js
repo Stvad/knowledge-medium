@@ -1,1 +1,1 @@
-export{P5 as attachmentCleanerIOContribution,F5 as attachmentsDataExtension}from"../../../chunks/app-CwY177u-.js";
+export{P5 as attachmentCleanerIOContribution,F5 as attachmentsDataExtension}from"../../../chunks/app-C0JRsANv.js";

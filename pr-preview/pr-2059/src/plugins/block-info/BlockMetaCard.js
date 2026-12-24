@@ -1,1 +1,1 @@
-export{eb as BlockMetaCard}from"../../../chunks/app-CwY177u-.js";
+export{eb as BlockMetaCard}from"../../../chunks/app-C0JRsANv.js";
