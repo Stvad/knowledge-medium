@@ -570,16 +570,19 @@ const linksOnlyByName = (row: BlockData, id: string, alias: string): boolean =>
   && (row.referenceTargetId !== id || parseExactReferenceBlockContent(row.content)?.kind === 'alias')
 
 /** Free every one of `names` that only an untouched seat holds, for the block
- *  that claims it back, and say whether any was: with a page deleted, re-parsing
- *  a `[[name]]` left behind mints an empty one, which then stands in the way of
- *  the page coming back. The links that brought the empty page about move to
- *  the claimant. */
+ *  that claims it back: with a page deleted, re-parsing a `[[name]]` left behind
+ *  mints an empty one, which then stands in the way of the page coming back. The
+ *  links that brought the empty page about move to the claimant.
+ *
+ *  Returns the rows that held those links, as they were, or null when no name
+ *  was freed. One can be a property's value whose owner has the seat in its cell
+ *  but not yet in its references, so the caller re-projects their owners. */
 export const releaseUntouchedAliasSeats = async (
   tx: TxImpl,
   repo: Repo,
   names: ReadonlyArray<{alias: string; workspaceId: string; attemptedBlockId: string}>,
-): Promise<boolean> => {
-  let released = false
+): Promise<BlockData[] | null> => {
+  let moved: BlockData[] | null = null
   for (const {alias, workspaceId, attemptedBlockId} of names) {
     const holder = await tx.aliasLookup(alias, workspaceId)
     if (holder === null) continue
@@ -587,6 +590,7 @@ export const releaseUntouchedAliasSeats = async (
     if (!links.every(row => linksOnlyByName(row, holder.id, alias))) continue
     const seats = await aliasSeatNamespacesInTx(tx, repo, workspaceId)
     if (!await deleteSeatAsMinted(tx, seats, holder.id, workspaceId)) continue
+    moved = [...moved ?? [], ...links]
     for (const row of links) {
       const references = row.references.map(ref => ref.id === holder.id ? {...ref, id: attemptedBlockId} : ref)
       await tx.update(row.id, {references}, {skipMetadata: true})
@@ -594,7 +598,6 @@ export const releaseUntouchedAliasSeats = async (
         await tx.stampReferenceTarget(row.id, attemptedBlockId, row.isFieldForm ?? false)
       }
     }
-    released = true
   }
-  return released
+  return moved
 }

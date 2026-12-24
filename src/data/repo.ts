@@ -2581,11 +2581,12 @@ export class Repo {
           }
         }
         // A redo's own re-parse mints a released page again.
-        if (deferred.length === pending.length
-          && !await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))) {
+        if (deferred.length === pending.length) {
+          const moved = await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))
           // A blocked page takes its descendants with it, so the collision is
           // the cause to report whenever there is one.
-          throw collisions[0]?.err ?? lastError
+          if (moved === null) throw collisions[0]?.err ?? lastError
+          resolvedSince.push(...moved)
         }
         pending = deferred
       }
