@@ -436,27 +436,12 @@ const mergedText = (spec: CaseSpec): string => {
   return blocks.join(strategy === 'concat' ? '' : strategy.separator)
 }
 
-// KNOWN ISSUE (fuzz): folding several sources at once drops a list member that
-// only an intermediate source's CELL holds, when the survivor already has rows
-// for that property and a later source brings more: `projectContributedKeys`
-// rebuilds the merged list from rows alone, and the cell's member has none yet.
-// Such a case is driven one merge at a time instead, which keeps the member.
-const foldDropsCellOnlyMember = (built: Built): boolean =>
-  built.held.some(({block, prop, backed, cell}) => {
-    if (backed || cell.length === 0 || !LISTS.has(prop)) return false
-    const at = (BLOCKS as readonly string[]).indexOf(block)
-    const backedAt = built.held.filter(h => h.prop === prop && h.backed)
-      .map(h => (BLOCKS as readonly string[]).indexOf(h.block))
-    return backedAt.some(i => i < at) && backedAt.some(i => i > at)
-  })
-
 interface Coverage {conflict: number; arrived: number; cellOnly: number; foldedNote: number}
 
 const runCase = async (spec: CaseSpec, coverage: Coverage): Promise<void> => {
   const repo = await openRepo()
   try {
     const built = await build(repo, spec)
-    const drive = foldDropsCellOnlyMember(built) ? 'mutator' : spec.drive
     const [target, ...sources] = BLOCKS.slice(0, spec.sources + 1)
     const foldAll = (): Promise<unknown> => repo.tx(async (tx: Tx) => foldBlocksInTx(tx, {
       into: (await tx.get(target))!,
@@ -464,7 +449,7 @@ const runCase = async (spec: CaseSpec, coverage: Coverage): Promise<void> => {
       contentStrategy: spec.strategy,
     }), SCOPE)
     const mergeAll = async (): Promise<void> => {
-      if (drive === 'fold') { await foldAll(); return }
+      if (spec.drive === 'fold') { await foldAll(); return }
       for (const fromId of sources) {
         await repo.mutate.merge({intoId: target, fromId, contentStrategy: spec.strategy})
       }
@@ -486,7 +471,7 @@ const runCase = async (spec: CaseSpec, coverage: Coverage): Promise<void> => {
     }
     if (built.notes.some(id => before.get(id)!.parent_id !== after.get(id)!.parent_id)) coverage.foldedNote++
 
-    const steps = drive === 'fold' ? 1 : sources.length
+    const steps = spec.drive === 'fold' ? 1 : sources.length
     for (let i = 0; i < steps; i++) expect(await repo.undo(), 'undo acts').toBe(true)
     expectReplayed(await snapshot(), before, 'undo')
     for (let i = 0; i < steps; i++) expect(await repo.redo(), 'redo acts').toBe(true)
@@ -501,6 +486,19 @@ const runCase = async (spec: CaseSpec, coverage: Coverage): Promise<void> => {
 }
 
 describe('merging blocks whose properties are child rows', () => {
+  it('keeps a list member only the middle source\'s cell holds', async () => {
+    const holding = {prop: 'tags' as const, arrival: null, notes: [false]}
+    await guard.run(1, () => runCase({
+      sources: 2, nested: [false, false, false], visible: [0, 0, 0, 0],
+      strategy: 'concat', drive: 'fold', prngSeed: 1,
+      holdings: [
+        {...holding, block: 0, route: 'set', members: [1]},
+        {...holding, block: 1, route: 'cell', members: [0]},
+        {...holding, block: 2, route: 'set', members: [2]},
+      ],
+    }, {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}))
+  }, 20_000)
+
   it('loses no value, row or note, and undoes exactly', async () => {
     const coverage: Coverage = {conflict: 0, arrived: 0, cellOnly: 0, foldedNote: 0}
     await fc.assert(
