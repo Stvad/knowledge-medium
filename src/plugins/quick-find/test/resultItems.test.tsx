@@ -94,7 +94,7 @@ describe('blockResultItems', () => {
   })
 
   it('reserves no line for a ROOT block, whose crumbs can only come back empty', () => {
-    // `manyAncestors` walks parents, so a parentless block resolves to an
+    // `core.ancestors` walks parents, so a parentless block resolves to an
     // empty chain by construction — nothing is in flight that could arrive
     // and shove the rows below. Reserving anyway left every root-level
     // result holding a blank line forever, which reads as a load that

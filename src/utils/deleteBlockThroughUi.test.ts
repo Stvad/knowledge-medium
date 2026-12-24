@@ -379,25 +379,60 @@ describe('bulk-delete confirmation', () => {
 
     expect(await deleting).toBe(true)
   })
+})
 
-  it('deletes leaf-first whatever order the caller selected in', async () => {
-    // Callers pass outline order; both the count's ancestor-first dedup and the
-    // write's leaf-first order are derived here, so neither can be got wrong at
-    // a call site.
-    await repo.mutate.createChild({parentId: 'root', id: 'parent', content: 'parent'})
-    await repo.mutate.createChild({parentId: 'parent', id: 'child', content: 'child'})
-    const order: string[] = []
-    // `repo.block(id)` is identity-stable, so spying the instance catches the
-    // call the choke point actually makes.
-    for (const id of ['parent', 'child']) {
-      const block = repo.block(id)
-      const real = block.delete.bind(block)
-      vi.spyOn(block, 'delete').mockImplementation(async () => { order.push(id); await real() })
+describe('deleting a selection', () => {
+  const rows = () => sharedDb.db.getAll<{id: string}>(
+    'SELECT id, parent_id, order_key, content, properties_json, deleted FROM blocks ORDER BY id')
+
+  beforeEach(() => repo.setActiveWorkspaceId(WS))
+
+  // More blocks than the undo stack holds entries.
+  it('of 130 blocks comes back whole with one undo, and goes again with one redo', async () => {
+    const ids = await seedChildren('root', 130, 'many')
+    const before = await rows()
+    const stop = subscribeDialogs(() => pendingDialog()?.finalize(true))
+    try {
+      expect(await deleteBlocksThroughUi(ids.map(id => repo.block(id)))).toBe(true)
+    } finally {
+      stop()
     }
+    const after = await rows()
+    expect(after.filter(row => ids.includes(row.id))).toEqual(
+      before.filter(row => ids.includes(row.id)).map(row => ({...row, deleted: 1})))
 
-    await deleteBlocksThroughUi([repo.block('parent'), repo.block('child')])
+    expect(await repo.undo()).toBe(true)
+    expect(await rows()).toEqual(before)
+    expect(await repo.redo()).toBe(true)
+    expect(await rows()).toEqual(after)
+  }, 20_000)
 
-    expect(order).toEqual(['child', 'parent'])
+  it.each([['parent', 'child'], ['child', 'parent']])(
+    'holding a block and its descendant (%s first) deletes both, and undo restores the tree', async (...targets) => {
+      await repo.mutate.createChild({parentId: 'root', id: 'parent', content: 'parent'})
+      await repo.mutate.createChild({parentId: 'parent', id: 'child', content: 'child'})
+      await repo.mutate.createChild({parentId: 'child', id: 'grandchild', content: 'grandchild'})
+      const before = await rows()
+
+      expect(await deleteBlocksThroughUi(targets.map(id => repo.block(id)))).toBe(true)
+
+      for (const id of ['parent', 'child', 'grandchild']) expect(await isBlockDeleted(repo, id)).toBe(true)
+      expect(await isBlockDeleted(repo, 'root')).toBe(false)
+      expect(await repo.undo()).toBe(true)
+      expect(await rows()).toEqual(before)
+    })
+
+  it('holding nothing writes nothing', async () => {
+    expect(await deleteBlocksThroughUi([])).toBe(true)
+  })
+
+  it('deletes none of it when the write refuses one block', async () => {
+    const ids = await seedChildren('root', 3, 'few')
+
+    await expect(deleteBlocksThroughUi([ids[0], ids[1], 'no-such-block', ids[2]].map(id => repo.block(id))))
+      .rejects.toThrow('no-such-block')
+
+    for (const id of ids) expect(await isBlockDeleted(repo, id)).toBe(false)
   })
 })
 

@@ -143,11 +143,12 @@ import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
 import type { TxDb, TxImpl } from './internals/txEngine'
-import { CHILDREN_SQL, SUBTREE_SQL } from './internals/treeQueries'
+import { SUBTREE_SQL } from './internals/treeQueries'
 import { ancestorWalk } from './internals/ancestorBatch'
+import { childRows, liveBlockRow } from './internals/blockReads'
 import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL,
-  SELECT_BLOCK_BY_ID_SQL,
+  ALL_CHILD_ROWS,
 } from './internals/kernelQueries'
 import {
   KERNEL_FIELD_RECOGNITION_CHANNEL,
@@ -161,6 +162,7 @@ import {
 import { KERNEL_PROPERTY_SEEDS } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
+import { releaseUntouchedAliasSeats } from './targets'
 import { propertiesPageBlockId } from './propertiesPage'
 import { typesPageBlockId } from './typesPage'
 import { ProjectorRuntime } from './projectorRuntime'
@@ -1675,7 +1677,8 @@ export class Repo {
    *  caller would see the plain promise resolve and miss the children.
    *  Load-dedup that matters for Suspense lives one layer up, at the
    *  `Block` facade (`block.load()`, keyed by Block identity). Inlining
-   *  here costs at most one extra row read per concurrent caller; the
+   *  here costs at most one extra row read per concurrent caller, and
+   *  loads that start in the same microtask share one statement; the
    *  cache's `setSnapshot` is fingerprint-deduplicated so listeners
    *  don't fire twice. */
   async load(
@@ -1684,9 +1687,7 @@ export class Repo {
   ): Promise<BlockData | null> {
     const fence = this.cache.openReadFence()
     try {
-      const row = await this.db.getOptional<BlockRow>(
-        'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
-      )
+      const row = await liveBlockRow(this.db, id)
       if (row === null) {
         fence.markMissing(id)
         return null
@@ -1695,8 +1696,7 @@ export class Repo {
       fence.hydrate(data)
 
       if (opts?.children) {
-        const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [id])
-        this.hydrateRows(rows, fence)
+        this.hydrateRows(await childRows<BlockRow>(this.db, id, ALL_CHILD_ROWS), fence)
       }
 
       if (opts?.ancestors) {
@@ -1728,8 +1728,7 @@ export class Repo {
   async exists(id: string): Promise<boolean> {
     const cached = this.cache.getSnapshot(id)
     if (cached !== undefined) return !cached.deleted
-    const row = await this.db.getOptional<{id: string}>(SELECT_BLOCK_BY_ID_SQL, [id])
-    return row !== null
+    return await liveBlockRow(this.db, id) !== null
   }
 
   // ──── Acting-as delegation shims (state lives on `this._client`) ────
@@ -2558,9 +2557,11 @@ export class Repo {
       // deferring the aborted row and applying the rest is safe. When
       // nothing wrote the entry's rows since, the end state is a
       // previously-observed valid state, so every constraint-blocked row
-      // eventually unblocks; a row merged with a later write (field-level
-      // replay) can still collide with it. Either way a full pass with
-      // zero progress rethrows, failing the gesture rather than forcing it.
+      // eventually unblocks. A page created since can hold a name the entry
+      // restores, and so can a row merged with a later write (field-level
+      // replay). A full pass with zero progress first drops what
+      // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
+      // rather than forcing it.
       let pending = replayApplicationOrder(replaying.snapshots, direction)
       const fromOf = (id: string): BlockData | null => {
         const snap = replaying.snapshots.get(id)!
@@ -2570,20 +2571,27 @@ export class Repo {
       const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
       while (pending.length > 0) {
         const deferred: typeof pending = []
+        const collisions: Array<{err: unknown; name: ParsedAliasCollision}> = []
         let lastError: unknown = null
         for (const [id, target] of pending) {
           try {
             await txImpl.applyRaw(id, target, fromOf(id), merge)
           } catch (err) {
-            if (parseAliasCollisionError(err) !== null || parseParentDeletedError(err) !== null) {
-              deferred.push([id, target])
-              lastError = err
-            } else {
-              throw err
-            }
+            const name = parseAliasCollisionError(err)
+            if (name === null && parseParentDeletedError(err) === null) throw err
+            deferred.push([id, target])
+            if (name !== null) collisions.push({err, name})
+            lastError = err
           }
         }
-        if (deferred.length === pending.length) throw lastError
+        // The replay restored its links first, so a page still linked here
+        // belongs to somebody. A redo's own re-parse mints a released one again.
+        if (deferred.length === pending.length
+          && !await releaseUntouchedAliasSeats(tx, this, collisions.map(({name}) => name))) {
+          // A blocked page takes its descendants with it, so the collision is
+          // the cause to report whenever there is one.
+          throw collisions[0]?.err ?? lastError
+        }
         pending = deferred
       }
       await reprojectOwnersAfterReplay(tx, resolvedSince)

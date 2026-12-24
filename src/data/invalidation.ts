@@ -123,6 +123,7 @@ export const TYPED_BLOCKS_MOVES_CHANNEL = 'typedBlocks.moves'
 export const TYPED_BLOCKS_PROPERTY_ROWS_CHANNEL = 'typedBlocks.propertyRows'
 export const TYPED_BLOCKS_STRUCTURE_CHANNEL = 'typedBlocks.structure'
 export const TYPED_BLOCKS_REFS_OF_CHANNEL = 'typedBlocks.refsOf'
+export const TYPED_BLOCKS_TYPES_OF_CHANNEL = 'typedBlocks.typesOf'
 export const TYPED_BLOCKS_LABEL_CHANNEL = 'typedBlocks.label'
 export const KERNEL_ALIASES_CHANNEL = 'kernel.aliases'
 export const KERNEL_CONTENT_CHANNEL = 'kernel.content'
@@ -165,6 +166,8 @@ export const typedBlocksReferenceFieldKey = (
 export const typedBlocksStructureKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`
 export const typedBlocksRefsOfKey = (workspaceId: string, blockId: string): string =>
+  `${workspaceId}${SEP}${blockId}`
+export const typedBlocksTypesOfKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`
 export const typedBlocksLabelKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`

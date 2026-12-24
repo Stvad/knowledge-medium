@@ -170,7 +170,7 @@ Correctness surface to be careful about:
 - `dispose` must remove from every bucket the handle was in.
 - `observeDuringLoad` ([handleStore.ts:341](src/data/internals/handleStore.ts:341)) currently walks all handles regardless of matching — add a sibling `Set<RegisteredHandle> inflightHandles` so it becomes `O(inflight)` instead of `O(N)`. Independent change but same theme.
 
-Verify-via-bench: [scripts/bench/bench-handles.ts:43](scripts/bench/bench-handles.ts:43) already has the `(N=…, 1 match)` and `mutate.setContent with M bystanders` rows — drive both to constant time as the acceptance criterion.
+Verify-via-bench: `pnpm bench cpu --case match-unrelated` times `invalidate()` at three sizes, and `handles.handlesWalked` in `pnpm bench fanout` counts the handles each write walks with pages open — drive both to a constant as the acceptance criterion.
 
 ### Id-only collection handles for `subtree` / `ancestors` / `backlinks`
 

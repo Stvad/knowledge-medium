@@ -5,10 +5,10 @@
  * probes the edge primary key, under a large graph's planner stats.
  */
 import {afterAll, beforeAll, it} from 'vitest'
-import {createLargeGraphPlanner, type LargeGraphPlanner} from '@/data/test/largeGraphPlanner'
+import {createLargeGraphPlanner, type TestPlanner} from '@/data/test/largeGraphPlanner'
 import {SOURCE_FIELDS_FOR_SOURCES_SQL} from '../agentViews/backlinks'
 
-let planner: LargeGraphPlanner
+let planner: TestPlanner
 beforeAll(async () => { planner = await createLargeGraphPlanner() }, 30_000)
 afterAll(async () => { await planner.cleanup() })
 

@@ -122,13 +122,3 @@ export const replayApplicationOrder = (
     ...exempt,
   ]
 }
-
-/** Look up an own-write for a given id. Used by `tx.peek` to see this
- *  tx's pending writes before the cache. */
-export const peekSnapshot = (
-  snapshots: SnapshotsMap,
-  id: string,
-): BlockData | null | undefined => {
-  const entry = snapshots.get(id)
-  return entry === undefined ? undefined : entry.after
-}

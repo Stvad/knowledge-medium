@@ -2,16 +2,26 @@ import CodeMirror, { ExternalChange, ReactCodeMirrorRef, ReactCodeMirrorProps } 
 import { Block } from '../data/block'
 import {
   editorSelection,
-  editorFocusRequestProp,
   exitEditModeForBlock,
   storeEditorSelectionIfFocused,
   type EditorSelectionState,
 } from '@/data/properties.js'
-import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, type Ref } from 'react'
+import {
+  editorFocusRequests,
+  liveEditorCaret,
+  recordLiveEditorCaret,
+  storeTypedEdit,
+  subscribeEditStored,
+  subscribeEditorFocusRequests,
+  typeEdit,
+  unstoredEdit,
+  type TypedEdit,
+} from '@/data/openEditorState.js'
+import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, useSyncExternalStore, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
 import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords } from '@/utils/codemirror.js'
-import { useContentRevision, usePropertyValue } from '@/hooks/block.js'
+import { useContentRevision } from '@/hooks/block.js'
 import { shouldExitEditModeAfterBlur } from '@/utils/dom.js'
 import { EditorView, tooltips } from '@codemirror/view'
 import { EditorSelection, type Extension } from '@codemirror/state'
@@ -47,7 +57,10 @@ export const BlockEditor = ({
   const renderScopeId = typeof blockContext.renderScopeId === 'string'
     ? blockContext.renderScopeId
     : undefined
-  const initialContent = useRef(blockEditData?.content ?? '')
+  // An outgoing editor of this block (its row moved to another parent) may
+  // still be saving what was typed in it: this one carries that edit on.
+  const [inheritedEdit] = useState(() => unstoredEdit(block))
+  const [initialContent] = useState(inheritedEdit?.text ?? blockEditData?.content ?? '')
   // The stored text this editor last showed as its own: what it saved, or
   // adopted. While the view matches it, the view holds nothing the store lacks.
   const lastCommittedContent = useRef(blockEditData?.content ?? '')
@@ -55,9 +68,12 @@ export const BlockEditor = ({
   // Meanwhile a stored change can be an echo of an older write of this editor,
   // and comparing texts can't tell: typing back to the last committed text
   // looks the same as not having typed.
-  const unsavedEdit = useRef<{text: string} | null>(null)
+  const unsavedEdit = useRef<TypedEdit | null>(inheritedEdit ?? null)
   const uiStateBlock = useUIStateBlock()
-  const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
+  const focusRequestId = useSyncExternalStore(
+    subscribeEditorFocusRequests,
+    useCallback(() => editorFocusRequests(uiStateBlock), [uiStateBlock]),
+  )
 
   // The last text the debounce below handed to a write.
   const lastHandedContent = useRef<string | null>(null)
@@ -70,7 +86,12 @@ export const BlockEditor = ({
   const adoptStoredContent = useCallback(() => {
     const view = cm.current?.view
     const stored = block.peek()
-    if (!view || !stored || unsavedEdit.current) return
+    if (!view || !stored) return
+    if (unsavedEdit.current) {
+      if (!unsavedEdit.current.stored) return
+      lastCommittedContent.current = unsavedEdit.current.text
+      unsavedEdit.current = null
+    }
     const live = view.state.doc.toString()
     if (live === stored.content) {
       lastCommittedContent.current = stored.content
@@ -92,19 +113,16 @@ export const BlockEditor = ({
     lastHandedContent.current = null
   }, [block])
 
+  // A write from elsewhere may have been skipped while this view's edit was in
+  // flight, saved by this editor or by the one it was inherited from.
+  useLayoutEffect(() => subscribeEditStored(adoptStoredContent), [adoptStoredContent])
+
   const pushChange = useRef(
     // eslint-disable-next-line react-hooks/refs -- the body runs when the debounce fires, never during render
-    debounce((edit: {text: string}): Promise<boolean> => {
+    debounce((edit: TypedEdit) => {
       const bases = [lastCommittedContent.current, lastHandedContent.current]
       lastHandedContent.current = edit.text
-      return saveEditorText(block, edit.text, bases).then(stored => {
-        if (!stored || unsavedEdit.current !== edit) return stored
-        unsavedEdit.current = null
-        lastCommittedContent.current = edit.text
-        // A write from elsewhere may have been skipped while this was in flight.
-        adoptStoredContent()
-        return stored
-      })
+      void storeTypedEdit(block, edit, () => saveEditorText(block, edit.text, bases))
     }, 300),
   ).current
 
@@ -160,10 +178,13 @@ export const BlockEditor = ({
   useLayoutEffect(() => {
     if (!isEditing || !inEditMode || !editorView) return
 
+    // The user may be typing in an editor that has focus: its caret is theirs.
+    const hadFocus = editorView.hasFocus
     editorView.focus()
 
-    const selection = uiStateBlock.peekProperty(editorSelection)
-    if (selection?.blockId === block.id) {
+    const live = liveEditorCaret(uiStateBlock)
+    const selection = live?.blockId === block.id ? live : uiStateBlock.peekProperty(editorSelection)
+    if (!hadFocus && selection?.blockId === block.id) {
       if (selection.x !== undefined && selection.y !== undefined) {
         placeCursorAtCoords(editorView, {x: selection.x, y: selection.y})
       } else if (selection.x !== undefined) {
@@ -253,18 +274,18 @@ export const BlockEditor = ({
       }}
       // CodeMirror is uncontrolled here — we feed the *first-render*
       // content via initialContent and apply later updates by dispatching
-      // changes (see the useEffect above). Reading the ref during render
-      // is the deliberate uncontrolled-init pattern.
-      // eslint-disable-next-line react-hooks/refs
-      value={initialContent.current}
+      // changes (see the useEffect above).
+      value={initialContent}
       onChange={(text) => {
-        unsavedEdit.current = {text}
+        unsavedEdit.current = typeEdit(block, text)
         pushChange(unsavedEdit.current)
       }}
       onUpdate={(viewUpdate) => {
         if (viewUpdate.selectionSet) {
-          const selection = viewUpdate.state.selection.main
-          pushSelection({blockId: block.id, start: selection.from, end: selection.to})
+          const {from, to} = viewUpdate.state.selection.main
+          const caret = {blockId: block.id, start: from, end: to}
+          recordLiveEditorCaret(uiStateBlock, caret)
+          pushSelection(caret)
         }
       }}
       onBlur={() => {

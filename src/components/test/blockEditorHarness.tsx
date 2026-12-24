@@ -35,8 +35,11 @@ export const ignoreSelectionChange = (): (() => void) => {
 
 export interface MountedEditor {
   repo: Repo
-  view: EditorView
+  /** The mounted editor's view: another one after `remount`. */
+  readonly view: EditorView
   unmount: () => void
+  /** Replace the editor by a new one, as moving its row to another parent does. */
+  remount: () => void
   stored: () => string | undefined
   /** Commit a content write that did not come from this editor. */
   writeElsewhere: (content: string) => Promise<unknown>
@@ -55,28 +58,28 @@ export const mountEditor = async (db: TestDb['db'], content: string): Promise<Mo
   }, {scope: ChangeScope.BlockDefault, description: 'editor fixture'})
   repo.undoManager.clear()
   await focusBlock(repo.block(PANEL), BLOCK, {edit: true, renderScopeId})
-  const {container, unmount} = render(
+  const tree = (place: number) => (
     <RepoContext value={repo}>
       <AppRuntimeContextProvider value={resolveFacetRuntimeSync([])}>
         <ActiveContextsProvider>
           <Suspense fallback={null}>
             <BlockContextProvider initialValue={{panelId: PANEL, renderScopeId}}>
-              <BlockEditor block={repo.block(BLOCK)}/>
+              <BlockEditor key={place} block={repo.block(BLOCK)}/>
             </BlockContextProvider>
           </Suspense>
         </ActiveContextsProvider>
       </AppRuntimeContextProvider>
-    </RepoContext>,
+    </RepoContext>
   )
-  const dom = await vi.waitFor(() => {
-    const found = container.querySelector<HTMLElement>('.cm-editor')
-    expect(found).not.toBeNull()
-    return found!
-  })
+  let place = 0
+  const {container, unmount, rerender} = render(tree(place))
+  const editorDom = () => container.querySelector<HTMLElement>('.cm-editor')
+  await vi.waitFor(() => { expect(editorDom()).not.toBeNull() })
   return {
     repo,
-    view: EditorView.findFromDOM(dom)!,
+    get view() { return EditorView.findFromDOM(editorDom()!)! },
     unmount,
+    remount: () => { rerender(tree(++place)) },
     stored: () => repo.block(BLOCK).peek()?.content,
     writeElsewhere: next => repo.tx(
       tx => tx.update(BLOCK, {content: next}),

@@ -195,24 +195,29 @@ export const cycleScanSql = (idCount: number): string => {
   `
 }
 
-/** Direct children of a parent, ordered `(order_key, id)`, filtered
- *  `deleted = 0`. Machinery form: property field rows INCLUDED — copy,
+/** Which rows a child listing reads. Every listing takes its parents as one JSON
+ *  id array, bound first, and orders by `(parent_id, order_key, id)`: each
+ *  parent's children in outline order, straight from `idx_blocks_parent_order`
+ *  with no sort. The reader (`blockReads.ts`) splits the rows by `parent_id`. */
+const LIVE_CHILDREN_OF_PARENTS_SQL = `parent_id IN (SELECT value FROM json_each(?)) AND deleted = 0`
+
+/** Direct live children of the bound parents. Machinery form: property field rows INCLUDED — copy,
  *  export, delete-cascade, and the property-children processors must see
  *  them (docs/properties-as-blocks-migration.html §9). */
 export const CHILDREN_SQL = `
   SELECT * FROM blocks
-   WHERE parent_id = ? AND deleted = 0
-   ORDER BY order_key, id
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
+   ORDER BY parent_id, order_key, id
 `
 
-/** Same as CHILDREN_SQL but returns only `id` — for the child-id-only
- *  handle (`repo.childIds`) which doesn't need to hydrate the full row
+/** Same as CHILDREN_SQL but returns only `id` and its parent — for the
+ *  child-id-only handle (`repo.childIds`) which doesn't need to hydrate the full row
  *  and only declares structural deps (`parent-edge`). Machinery form:
  *  field rows included. */
 export const CHILDREN_IDS_SQL = `
-  SELECT id FROM blocks
-   WHERE parent_id = ? AND deleted = 0
-   ORDER BY order_key, id
+  SELECT id, parent_id FROM blocks
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
+   ORDER BY parent_id, order_key, id
 `
 
 /** Every property FIELD ROW under `parentCount` parents, live and tombstoned
@@ -293,23 +298,23 @@ ${recognizedFieldRowSql('blocks')}
 `
 
 /** Outline form of {@link CHILDREN_SQL}: excludes recognized field rows.
- *  Bind `[parentId, ...RecognitionParams]`. Omitting them binds NULL, which
+ *  Bind `[parentIdsJson, ...RecognitionParams]`. Omitting them binds NULL, which
  *  `json_each` reads as zero rows, so a caller that forgets silently gets the
  *  `block_types`-only answer rather than an error. */
 export const VISIBLE_CHILDREN_SQL = `
   SELECT * FROM blocks
-   WHERE parent_id = ? AND deleted = 0
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
 ${VISIBLE_CHILD_PREDICATE_SQL}
-   ORDER BY order_key, id
+   ORDER BY parent_id, order_key, id
 `
 
 /** Outline form of {@link CHILDREN_IDS_SQL}. Bind
- *  `[parentId, ...RecognitionParams]` — see {@link VISIBLE_CHILDREN_SQL}. */
+ *  `[parentIdsJson, ...RecognitionParams]` — see {@link VISIBLE_CHILDREN_SQL}. */
 export const VISIBLE_CHILDREN_IDS_SQL = `
-  SELECT id FROM blocks
-   WHERE parent_id = ? AND deleted = 0
+  SELECT id, parent_id FROM blocks
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
 ${VISIBLE_CHILD_PREDICATE_SQL}
-   ORDER BY order_key, id
+   ORDER BY parent_id, order_key, id
 `
 
 /**
@@ -391,19 +396,19 @@ ${outlineSkippedFieldRowSql('blocks')}
 `
 
 /** Tier-aware outline form of {@link CHILDREN_SQL}: every child except the
- *  field rows the outline's default view skips. Bind `[parentId, ...OutlineSkipParams]`. */
+ *  field rows the outline's default view skips. Bind `[parentIdsJson, ...OutlineSkipParams]`. */
 export const NON_HIDDEN_CHILDREN_SQL = `
   SELECT * FROM blocks
-   WHERE parent_id = ? AND deleted = 0
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
 ${NON_HIDDEN_CHILD_PREDICATE_SQL}
-   ORDER BY order_key, id
+   ORDER BY parent_id, order_key, id
 `
 
 /** Tier-aware outline form of {@link CHILDREN_IDS_SQL}. Bind
- *  `[parentId, ...OutlineSkipParams]`. */
+ *  `[parentIdsJson, ...OutlineSkipParams]`. */
 export const NON_HIDDEN_CHILDREN_IDS_SQL = `
-  SELECT id FROM blocks
-   WHERE parent_id = ? AND deleted = 0
+  SELECT id, parent_id FROM blocks
+   WHERE ${LIVE_CHILDREN_OF_PARENTS_SQL}
 ${NON_HIDDEN_CHILD_PREDICATE_SQL}
-   ORDER BY order_key, id
+   ORDER BY parent_id, order_key, id
 `
