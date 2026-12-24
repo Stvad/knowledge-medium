@@ -90,11 +90,7 @@ export const ReadSelectionMenu = ({block, className, children}: {
   )
   return (
     <>
-      {/* The content keeps the touch callout its ancestors give it (touch
-          selection turns it off), so the trigger's own style is left out. */}
-      <div {...(offersMenu ? {...triggerProps, style: undefined} : {})} className={className}>
-        {children}
-      </div>
+      <div {...(offersMenu ? triggerProps : {})} className={className}>{children}</div>
       {menu}
     </>
   )

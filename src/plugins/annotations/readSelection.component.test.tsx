@@ -252,6 +252,17 @@ describe('a read-mode selection, mapped to raw offsets', () => {
     await waitFor(() => expect(screen.getByRole('menuitem', {name: 'Comment'})).toHaveFocus())
   })
 
+  it('stays open when the selection goes while it is up', async () => {
+    await renderBlocks('rich')
+    fireEvent.contextMenu(selectText('Some'))
+    await screen.findByRole('menuitem', {name: 'Comment'})
+    act(() => {
+      document.getSelection()!.removeAllRanges()
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(screen.getByRole('menuitem', {name: 'Comment'})).toBeInTheDocument()
+  })
+
   it('uses the effective read-selection bindings for inline menu hints', async () => {
     repo.facetRuntime!.setRuntimeContributions(keybindingOverridesFacet, 'test', [
       {actionId: COMMENT_ON_READ_SELECTION_ACTION_ID, binding: {keys: 'F9'}, source: 'test'},

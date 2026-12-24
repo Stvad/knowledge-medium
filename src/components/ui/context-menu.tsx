@@ -42,7 +42,9 @@ const TriggerHandlersOnly = ({ref, ...handlers}: TriggerHandlers & {ref?: React.
  *
  * Spread `triggerProps` on the element and render `menu` beside it. The element
  * is not Radix's trigger, because mounting a trigger around it would replace it
- * mid-gesture; its events are handed to the trigger instead.
+ * mid-gesture; its events are handed to the trigger instead. An element that
+ * takes the pointer handlers also needs a `WebkitTouchCallout` of `none`, or
+ * iOS answers the long press with its own callout.
  *
  * `ready` mounts the menu ahead of any gesture, for an element that knows it
  * may be about to open one.
@@ -71,8 +73,6 @@ export function useDeferredContextMenu(
       onPointerMove: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerMove?.(event),
       onPointerUp: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerUp?.(event),
       onPointerCancel: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerCancel?.(event),
-      // iOS's own callout would take the long press.
-      style: {WebkitTouchCallout: "none"} as React.CSSProperties,
     },
     menu: (used || ready) && (
       <ContextMenu onOpenChange={onOpenChange}>

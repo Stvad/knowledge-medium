@@ -287,6 +287,8 @@ const BlockBullet = ({block, resolveContext}: { block: Block; resolveContext: Bl
     <>
       <a
         {...triggerProps}
+        // iOS's own link callout would take the menu's long press.
+        style={{WebkitTouchCallout: 'none'}}
         href={bulletHref}
         className="bullet-link flex items-center justify-center h-6 w-5"
         {...{[BLOCK_BULLET_ATTRIBUTE]: 'true'}}
