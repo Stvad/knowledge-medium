@@ -183,6 +183,22 @@ describe('replayConflicts', () => {
     expect(replayConflicts(row({parentId: 'r'}), row({parentId: 'q'}), row())).toBe(true)
   })
 
+  it('is false when the write since only settled references the entry\'s value names', () => {
+    const contentRef = [{id: 'x', alias: 'x'}]
+    expect(replayConflicts(
+      row({content: '((x))', references: contentRef}), row({content: '((x))'}), row({content: 'old'}),
+    )).toBe(false)
+    const keyRef = [{id: 'x', alias: 'x', sourceField: 'k'}]
+    expect(replayConflicts(
+      row({properties: {k: 'x'}, references: keyRef}), row({properties: {k: 'x'}}), row(),
+    )).toBe(false)
+  })
+
+  it('is true when the entry and the write since both changed only a part\'s references', () => {
+    const resolvedTo = (id: string) => row({content: '[[n]]', references: [{id, alias: 'n'}]})
+    expect(replayConflicts(resolvedTo('z'), resolvedTo('y'), resolvedTo('x'))).toBe(true)
+  })
+
   it('sees a created row\'s tombstone as the entry\'s side', () => {
     const created = row({content: 'born'})
     expect(replayConflicts({...created, deleted: true, properties: {status: 'done'}}, null, created)).toBe(false)

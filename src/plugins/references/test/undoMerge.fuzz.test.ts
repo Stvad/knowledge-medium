@@ -236,4 +236,12 @@ describe('undo merge through the references pipeline (fuzz)', () => {
       fuzzParams(40),
     )
   }, fuzzTestTimeout())
+
+  it('moves only the parts the person edited when parts name other blocks', async () => {
+    openRepo()
+    await fc.assert(
+      fc.asyncProperty(caseArb(true), spec => guard.run(null, () => runCase(spec))),
+      fuzzParams(40),
+    )
+  }, fuzzTestTimeout())
 })

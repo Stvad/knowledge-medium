@@ -20,18 +20,22 @@ import { normalizeReferences, type BlockData, type BlockReference } from '@/data
 import { storedPropertyValue } from '@/data/rowProperty'
 import { jsonValuesEqual } from './jsonCanonical'
 
+/** How a part that holds a value and what is derived from it differs. `derived`
+ *  means the value itself is equal: only what a processor computes from it, and
+ *  may write in a later transaction than the value, is not. */
+type Change = 'value' | 'derived'
+
 /** What differs between two states of one row, part by part. */
 interface ChangedParts {
-  /** Content, with what is derived from it: `referenceTargetId`,
-   *  `isFieldForm` (pure syntax of the content) and the references with no
-   *  `sourceField`. */
-  content: boolean
+  /** The text; derived from it, `referenceTargetId`, `isFieldForm` and the
+   *  references with no `sourceField`. */
+  content: Change | null
   /** `parentId` + `orderKey`. */
   position: boolean
   deleted: boolean
-  /** Property keys whose value, or whose projected references
-   *  (`sourceField` = the key), differ. */
-  keys: Set<string>
+  /** The property keys that differ; derived from a key's value, its projected
+   *  references (`sourceField` = the key). */
+  keys: Map<string, Change>
 }
 
 const contentRefs = (row: BlockData): BlockReference[] =>
@@ -40,23 +44,46 @@ const contentRefs = (row: BlockData): BlockReference[] =>
 const fieldRefs = (row: BlockData, key: string): BlockReference[] =>
   row.references.filter(ref => ref.sourceField === key)
 
-const changedParts = (a: BlockData, b: BlockData): ChangedParts => ({
-  content: a.content !== b.content
-    || (a.referenceTargetId ?? null) !== (b.referenceTargetId ?? null)
-    || !isEqual(contentRefs(a), contentRefs(b)),
-  position: a.parentId !== b.parentId || a.orderKey !== b.orderKey,
-  deleted: a.deleted !== b.deleted,
-  keys: new Set([...Object.keys(a.properties), ...Object.keys(b.properties)].filter(key =>
-    !jsonValuesEqual(storedPropertyValue(a.properties, key), storedPropertyValue(b.properties, key))
-    || !isEqual(fieldRefs(a, key), fieldRefs(b, key)))),
-})
+const changedContent = (a: BlockData, b: BlockData): Change | null => {
+  if (a.content !== b.content) return 'value'
+  const sameDerived = (a.referenceTargetId ?? null) === (b.referenceTargetId ?? null)
+    && isEqual(contentRefs(a), contentRefs(b))
+  return sameDerived ? null : 'derived'
+}
+
+const changedKey = (a: BlockData, b: BlockData, key: string): Change | null => {
+  if (!jsonValuesEqual(storedPropertyValue(a.properties, key), storedPropertyValue(b.properties, key))) return 'value'
+  return isEqual(fieldRefs(a, key), fieldRefs(b, key)) ? null : 'derived'
+}
+
+const changedParts = (a: BlockData, b: BlockData): ChangedParts => {
+  const keys = new Map<string, Change>()
+  for (const key of new Set([...Object.keys(a.properties), ...Object.keys(b.properties)])) {
+    const change = changedKey(a, b, key)
+    if (change !== null) keys.set(key, change)
+  }
+  return {
+    content: changedContent(a, b),
+    position: a.parentId !== b.parentId || a.orderKey !== b.orderKey,
+    deleted: a.deleted !== b.deleted,
+    keys,
+  }
+}
 
 const noneChanged = (parts: ChangedParts): boolean =>
   !parts.content && !parts.position && !parts.deleted && parts.keys.size === 0
 
-const overlap = (a: ChangedParts, b: ChangedParts): boolean =>
-  (a.content && b.content) || (a.position && b.position) || (a.deleted && b.deleted)
-  || [...a.keys].some(key => b.keys.has(key))
+/** Whether a write since competes with the entry for one part. Settling what
+ *  is derived from the value the entry wrote does not: an entry holds the row
+ *  as its tx committed it, before a post-commit processor wrote the references
+ *  that follow from it. */
+const competes = (entry: Change | null | undefined, since: Change | null | undefined): boolean =>
+  !!entry && !!since && !(entry === 'value' && since === 'derived')
+
+const overlap = (entry: ChangedParts, since: ChangedParts): boolean =>
+  competes(entry.content, since.content)
+  || (entry.position && since.position) || (entry.deleted && since.deleted)
+  || [...entry.keys].some(([key, change]) => competes(change, since.keys.get(key)))
 
 /** The state the entry left the row in, seen from `to`'s side. A created
  *  row's undo only tombstones it, so its redo starts from that tombstone. */
@@ -66,7 +93,7 @@ const entrySide = (from: BlockData | null, to: BlockData): BlockData => from ?? 
  *  the entry changed between `from` and `to`. */
 export const replayConflicts = (current: BlockData, from: BlockData | null, to: BlockData): boolean => {
   const side = entrySide(from, to)
-  return overlap(changedParts(side, current), changedParts(side, to))
+  return overlap(changedParts(side, to), changedParts(side, current))
 }
 
 /** The row state replaying one entry's side `to` should leave, given the row
@@ -91,7 +118,7 @@ export const replayTarget = (current: BlockData, from: BlockData | null, to: Blo
     merged.orderKey = to.orderKey
   }
   if (changed.deleted) merged.deleted = to.deleted
-  for (const key of changed.keys) {
+  for (const key of changed.keys.keys()) {
     // A computed key defines an own property; assigning one named `__proto__`
     // would set the prototype and drop the value.
     if (Object.hasOwn(to.properties, key)) merged.properties = {...merged.properties, [key]: to.properties[key]}
