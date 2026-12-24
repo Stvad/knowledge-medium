@@ -191,6 +191,13 @@ describe('PowerSync upload compaction', () => {
       ])
     })
 
+    it('keep the create\'s own when the patch has none', () => {
+      expect(payloads({order_key: 'a1', updated_at: 2})).toEqual([
+        ['create', {id: 'block-a', content: '[[X]]', references_json: '[]', updated_at: 1}],
+        ['patch', {order_key: 'a1', updated_at: 2}],
+      ])
+    })
+
     it.each([
       ['content', {content: 'edited [[X]]'}],
       ['properties', {properties_json: '{"a":1}'}],
