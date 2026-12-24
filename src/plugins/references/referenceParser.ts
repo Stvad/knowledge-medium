@@ -769,6 +769,27 @@ export const linkFormWrapperAround = (
   }
 }
 
+/** The markdown link `mark` is the destination of when {@link
+ *  linkFormWrapperAround} rejects its display: markdown also accepts balanced
+ *  brackets and a line break there (`[a [z]]([[alias]])`). Null when no `[`
+ *  before the span closes at it, as in `[a]b]([[alias]])`. */
+const bracketedLinkAround = (
+  content: string,
+  mark: {startIndex: number; endIndex: number},
+): {start: number; end: number; display: string; image: boolean} | null => {
+  const close = mark.startIndex - 2
+  if (content[mark.endIndex] !== ')' || close < 1 || content.slice(close, mark.startIndex) !== '](') return null
+  let depth = 0
+  for (let i = close - 1; i >= 0; i--) {
+    if (content.startsWith('\n\n', i)) return null
+    if (content[i] === ']') depth++
+    else if (content[i] === '[' && depth-- === 0) {
+      return {start: i, end: mark.endIndex + 1, display: content.slice(i + 1, close), image: content[i - 1] === '!'}
+    }
+  }
+  return null
+}
+
 /** How one alias's spans should be replaced. `pinnedTargetId` is set iff
  *  `text` is the PINNED form `[label](((id)))` — it lets the splice widen
  *  its range over a `[display]([[alias]])` wrapper and re-render with the
@@ -779,6 +800,10 @@ export interface WikilinkRewrite {
   text: string
   skipEmbeds?: boolean
   pinnedTargetId?: string
+  /** For a `text` in the wikilink form: what to pin a span to where that text
+   *  would read as another name, because brackets around the span pair with
+   *  brackets in it (`[see [[Old]]]` with `[0, 1)` for the new name). */
+  pinIfMisread?: {label: string; targetId: string}
 }
 
 /** The splice range and text for one mark, or `null` to leave it alone.
@@ -822,6 +847,18 @@ const spliceFor = (
       if (replacement === null) return null
       return {start: wrapper.start, end: wrapper.end, text: replacement.text}
     }
+    const bracketed = bracketedLinkAround(content, mark)
+    if (bracketed !== null) {
+      const inDisplay = (ref: {startIndex: number; endIndex: number}): boolean =>
+        ref.startIndex >= bracketed.start && ref.endIndex <= mark.startIndex
+      // A label cannot hold a reference, so one in the display keeps it all as is.
+      if (bracketed.image || parseReferences(content).some(inDisplay) || parseBlockRefs(content).some(inDisplay)) return null
+      // A label holds neither brackets nor a line break. Losing those from the
+      // display keeps the link; pinning only the span inside would destroy it.
+      const label = bracketed.display.replace(/[[\]]/g, '').replaceAll('\n', ' ')
+      const replacement = pinnedSpanReplacement(label, pinned)
+      return replacement && {start: bracketed.start, end: bracketed.end, text: replacement.text}
+    }
   }
   // `![[alias]]` is the PAGE EMBED form, and markdown is a third grammar
   // sharing this text. Splicing the pinned form under a leading `!` yields
@@ -837,6 +874,18 @@ const spliceFor = (
   return {start: mark.startIndex, end: mark.endIndex, text: rewrite.text}
 }
 
+/** The splice pinning one mark, or `null` to leave it alone. */
+const pinnedSpliceFor = (
+  content: string,
+  mark: {startIndex: number; endIndex: number},
+  {label, targetId}: {label: string; targetId: string},
+): {start: number; end: number; text: string} | null => {
+  const pinned = pinnedSpanReplacement(label, targetId)
+  return pinned === null
+    ? null
+    : spliceFor(content, mark, {text: pinned.text, skipEmbeds: true, pinnedTargetId: targetId})
+}
+
 /** Replace every wikilink whose alias exactly matches `alias` with
  *  the literal `replacement` string. Uses `parseReferences` to find
  *  spans and avoids the
@@ -848,7 +897,7 @@ export const rewriteWikilinks = (
   content: string,
   alias: string,
   replacement: string,
-  opts?: {skipEmbeds?: boolean; pinnedTargetId?: string},
+  opts?: Omit<WikilinkRewrite, 'text'>,
 ): string => rewriteWikilinksMulti(content, new Map([[alias, {text: replacement, ...opts}]]))
 
 /** Apply SEVERAL alias rewrites in ONE pass over the original spans.
@@ -871,22 +920,35 @@ export const rewriteWikilinksMulti = (
 ): string => {
   if (replacements.size === 0) return content
   const marks = parseReferences(content)
-  if (marks.length === 0) return content
-  let result = ''
-  let cursor = 0
-  for (const mark of marks) {
-    const replacement = replacements.get(mark.alias)
-    if (replacement === undefined) continue
-    const splice = spliceFor(content, mark, replacement)
-    if (splice === null) continue
-    // A splice never starts after its mark, so this one check also skips a
-    // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
-    if (splice.start < cursor) continue
-    result += content.slice(cursor, splice.start)
-    result += splice.text
-    cursor = splice.end
+  const misread = new Set<number>()
+  // Each round pins at least one more span, so this ends.
+  for (;;) {
+    let result = ''
+    let cursor = 0
+    const wikilinks: Array<{mark: number; start: number; end: number}> = []
+    marks.forEach((mark, i) => {
+      const rewrite = replacements.get(mark.alias)
+      if (rewrite === undefined) return
+      const splice = misread.has(i)
+        ? pinnedSpliceFor(content, mark, rewrite.pinIfMisread!)
+        : spliceFor(content, mark, rewrite)
+      // A splice never starts after its mark, so the second check also skips a
+      // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
+      if (splice === null || splice.start < cursor) return
+      result += content.slice(cursor, splice.start)
+      const start = result.length
+      result += splice.text
+      cursor = splice.end
+      if (rewrite.pinIfMisread && !misread.has(i)) wikilinks.push({mark: i, start, end: result.length})
+    })
+    if (cursor === 0) return content
+    result += content.slice(cursor)
+    if (wikilinks.length === 0) return result
+    const read = new Set(parseReferences(result).map(ref => `${ref.startIndex}:${ref.endIndex}`))
+    const wrong = wikilinks.filter(({start, end}) => !read.has(`${start}:${end}`))
+    if (wrong.length === 0) return result
+    for (const {mark} of wrong) misread.add(mark)
   }
-  return cursor === 0 ? content : result + content.slice(cursor)
 }
 
 /** Replace block-ref marks targeting `blockId` with inline text — used

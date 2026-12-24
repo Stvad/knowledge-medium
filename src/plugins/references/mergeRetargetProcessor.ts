@@ -200,6 +200,7 @@ const retargetReferenceContent = (
       // wrapper rather than turning it into a plain markdown link (see
       // `linkFormWrapperAround`).
       pinnedTargetId: replacement.toTargetId ?? undefined,
+      pinIfMisread: replacement.toTargetId === null ? {label: replacement.refAlias, targetId: intoId} : undefined,
     })
   }
   return next
@@ -288,13 +289,15 @@ const retargetSource = async (
       aliasReplacements,
     )
   // Aliases this merge MEANT to rewrite whose span is still standing in
-  // the rewritten content. Two ways in, one treatment:
+  // the rewritten content. Three ways in, one treatment:
   //   - the replacement could not be rendered at all (`null`), so the span
   //     still reads `[[alias]]`;
   //   - the replacement is the PINNED form, which deliberately steps over
   //     `![[alias]]` page embeds (splicing it under a leading `!` yields a
   //     markdown image — see `rewriteWikilinks`), so the embed survives.
-  // Either way `normalizeReferences` gives every occurrence of one alias a
+  // A third leaves no span of the alias but none of its new name either: the
+  // rewrite pinned it, because the name would have read as another one there.
+  // In each case `normalizeReferences` gives every occurrence of one alias a
   // SINGLE entry, and no single entry can describe both a span pinned to
   // `intoId` and a surviving embed that now late-binds to a fresh seat.
   // Retargeting it announces a backlink the content does not support;
@@ -304,7 +307,9 @@ const retargetSource = async (
   // what schedules that re-parse.
   const remaining = new Set(parseReferences(nextContent).map(mark => mark.alias))
   const strandedAliases = new Set(
-    [...aliasReplacements.keys()].filter(alias => remaining.has(alias)),
+    [...aliasReplacements].filter(([alias, replacement]) => remaining.has(alias)
+      || (replacement?.toTargetId === null && !remaining.has(replacement.refAlias)))
+      .map(([alias]) => alias),
   )
   const nextReferences = retargetReferences(
     current.references, event.fromId, event.intoId,

@@ -706,8 +706,23 @@ describe('pinned rewrites inside a [display]([[alias]]) wrapper', () => {
   it('splices only the bare span when the display could not be one link', () => {
     expect(rewriteWikilinks('[a]b]([[Old]])', 'Old', PINNED, opts))
       .toBe(`[a]b](${PINNED})`)
+    expect(rewriteWikilinks('[a\n\nb]([[Old]])', 'Old', PINNED, opts))
+      .toBe(`[a\n\nb](${PINNED})`)
+  })
+
+  it('keeps the link when its display has brackets or a line break, which a label cannot', () => {
+    expect(rewriteWikilinks('x [a [z]]([[Old]]) y', 'Old', PINNED, opts))
+      .toBe(`x [a z](((${UUID}))) y`)
     expect(rewriteWikilinks('[a\nb]([[Old]])', 'Old', PINNED, opts))
-      .toBe(`[a\nb](${PINNED})`)
+      .toBe(`[a b](((${UUID})))`)
+    expect(rewriteWikilinks('![a [z]]([[Old]])', 'Old', PINNED, opts))
+      .toBe('![a [z]]([[Old]])')
+  })
+
+  it('leaves a link alone when its display holds a reference of its own', () => {
+    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', PINNED, opts)).toBe('[[z]]([[Old]])')
+    expect(rewriteWikilinks(`[a ((${UUID}))[z]]([[Old]])`, 'Old', PINNED, opts))
+      .toBe(`[a ((${UUID}))[z]]([[Old]])`)
   })
 
   it('leaves an image wrapper alone — it carries no reference to preserve', () => {

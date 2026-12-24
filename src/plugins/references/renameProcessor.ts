@@ -560,9 +560,13 @@ export const splitBySurvivingSpan = (
   nextContent: string,
 ): {swapped: Rewrite[]; stranded: Rewrite[]} => {
   const remaining = new Set(parseReferences(nextContent).map(mark => mark.alias))
+  // The new name can be missing too: every span the rewrite had to pin instead
+  // (`pinIfMisread`). An entry naming it would announce a link no span makes.
+  const isSwapped = (rw: Rewrite): boolean =>
+    !remaining.has(rw.alias) && (rw.pinned || remaining.has(rw.refAlias))
   return {
-    swapped: rewrites.filter(rw => !remaining.has(rw.alias)),
-    stranded: rewrites.filter(rw => remaining.has(rw.alias)),
+    swapped: rewrites.filter(isSwapped),
+    stranded: rewrites.filter(rw => !isSwapped(rw)),
   }
 }
 
@@ -586,6 +590,7 @@ const applyPlan = async (tx: Tx, plan: SourcePlan): Promise<void> => {
       // over a `[display]([[α]])` wrapper instead of destroying it — see
       // `linkFormWrapperAround`.
       pinnedTargetId: rw.pinned ? rw.toTargetId : undefined,
+      pinIfMisread: rw.pinned ? undefined : {label: rw.alias, targetId: rw.toTargetId},
     }])),
   )
 

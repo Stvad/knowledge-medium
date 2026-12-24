@@ -117,7 +117,22 @@ const splice = (c: Case, replacement: SpanReplacement): string =>
   rewriteWikilinks(contentOf(c), c.old, replacement.text, {
     skipEmbeds: replacement.toTargetId !== null,
     pinnedTargetId: replacement.toTargetId ?? undefined,
+    pinIfMisread: replacement.toTargetId === null ? {label: c.pinLabel, targetId: TARGET} : undefined,
   })
+
+/** What a pinned label shows of a link display with brackets or a line break. */
+const asLabel = (display: string): string => display.replace(/[[\]]/g, '').replace(/\n/g, ' ')
+
+/** Where the markdown link around the generated span opens: the nearest `[`
+ *  with only matched brackets, and no paragraph break, up to its `](`. */
+const bracketedDisplayStart = (c: Case): number | null => {
+  if (!c.prefix.endsWith('](') || !c.suffix.startsWith(')')) return null
+  for (let at = c.prefix.length - 3; at >= 0; at--) {
+    const display = c.prefix.slice(at + 1, -2)
+    if (c.prefix[at] === '[' && unmatchedBrackets(display) === '') return display.includes('\n\n') ? null : at
+  }
+  return null
+}
 
 /** The range the splice must replace and what goes there, or null where a
  *  pinned form must leave the text alone: under a `!` it would be an image. */
@@ -132,6 +147,13 @@ const expectedSplice = (
   if (wrapper !== null && c.suffix.startsWith(')')) {
     if (wrapper[1] === '!') return null
     return {start: wrapper.index, end: end + 1, text: `[${wrapper[2]}](((${replacement.toTargetId})))`}
+  }
+  const open = bracketedDisplayStart(c)
+  if (open !== null) {
+    const holdsReference = [...parseReferences(contentOf(c)), ...parseBlockRefs(contentOf(c))]
+      .some(ref => ref.startIndex >= open && ref.endIndex <= start)
+    if (c.prefix[open - 1] === '!' || holdsReference) return null
+    return {start: open, end: end + 1, text: `[${asLabel(c.prefix.slice(open + 1, -2))}](((${replacement.toTargetId})))`}
   }
   if (c.prefix.endsWith('!')) return null
   return {start, end, text: replacement.text}
@@ -211,6 +233,8 @@ describe('span replacement, spliced', () => {
         fc.pre(linksOld(c))
         const replacement = ladder(c)
         if (replacement === null) return
+        // Where the new name would read as another, the splice pins instead.
+        fc.pre(replacement.toTargetId !== null || bracketsReadTheSame(c, replacement))
         const content = contentOf(c)
         const at = expectedSplice(c, replacement)
         reached.add(at === null ? 'left alone' : replacement.toTargetId === null ? 'renamed'
@@ -318,7 +342,7 @@ const isInsideAnotherLink = (c: Case): boolean =>
 
 const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   const before = renderedReferences(contentOf(c)).find(ref => ref.kind === 'wikilink' && ref.names === c.old)
-  if (before === undefined) return
+  if (before === undefined || splice(c, replacement) === contentOf(c)) return
   const wrapped = before.text !== c.old
   const after = renderedReferences(splice(c, replacement))
   if (replacement.toTargetId === null) {
@@ -329,7 +353,7 @@ const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   }
   const pinned = after.find(ref => ref.kind === 'blockref' && ref.names === TARGET)
   expect(pinned).toBeDefined()
-  if (wrapped) expect(pinned!.text).toBe(before.text)
+  if (wrapped) expect(pinned!.text).toBe(asLabel(before.text))
   else if (!replacement.lossyLabel) expect(pinned!.text).toBe(c.pinLabel)
 }
 
