@@ -48,6 +48,12 @@ describe('aliasCollisionRejectionToast.render', () => {
     expect(el.props.offerMerge).toBe(false)
   })
 
+  it('says so when an undo would itself bring back two pages with one name', () => {
+    const el = render({...meta, collisionOrigin: 'undo', conflictingBlockId: null, conflictingBlockTitle: ''})
+    expect(el.props.message).toBe(`Can't undo: it would leave two pages with the name "Inbox". Nothing was changed.`)
+    expect(el.props.offerMerge).toBe(false)
+  })
+
   it('falls back to a plain message node when the meta is malformed', () => {
     const el = render({alias: 'Inbox'}) // missing required fields
     expect(el.type).toBe('span')

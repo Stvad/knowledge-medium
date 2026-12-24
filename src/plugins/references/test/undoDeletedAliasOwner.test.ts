@@ -184,6 +184,22 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
     })
   })
 
+  it('refuses to bring back two pages of one name, and names neither as in the way', async () => {
+    await open(false)
+    // Raw, as sync applies it: the rule of one page per name covers local writes only.
+    await h.db.writeTransaction(tx => tx.execute(
+      `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json, references_json,
+         created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+       SELECT ?, workspace_id, NULL, 'z', content, properties_json, references_json,
+         created_at, updated_at, user_updated_at, created_by, updated_by, 0 FROM blocks WHERE id = ?`,
+      [uuid(9), FOO]))
+    await deleteSelection([FOO, uuid(9)])
+
+    await expect(repo.undo()).rejects.toMatchObject({
+      code: 'alias.collision', meta: {collisionOrigin: 'undo', conflictingBlockId: null},
+    })
+  })
+
   it('keeps the new page when a synced row sits beside its generated value', async () => {
     await open(true)
     await deleteSelection([FOO, QUOTED, THIRD])
