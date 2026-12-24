@@ -234,6 +234,17 @@ describe('the columns an update writes', () => {
     }
   })
 
+  it.each([
+    ['content', {content: 'searchable words'}],
+    ['referenceTargetId', {referenceTargetId: null}],
+    ['isFieldForm', {isFieldForm: false}],
+    ['references', {references: [{id: 'c0', alias: 'child 0'}]}],
+    ['properties', {properties: {types: ['page'], alias: ['Name']}}],
+  ])('%s at its stored value writes nothing', async (_, patch) => {
+    const statements = await recordTxStatements(h.db, () => repo.tx(tx => tx.update(TARGET, patch), SCOPE))
+    expect(statements.filter(sql => sql.startsWith('UPDATE blocks'))).toEqual([])
+  })
+
   it('is not refused for an alias it does not touch', async () => {
     // Sync may deliver a second claimant; the uniqueness trigger lets it in.
     await h.db.execute(
