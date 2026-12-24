@@ -592,7 +592,8 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   for (const path of vanished) errors.push({path, message: 'seen earlier in this run, missing from the final listing'})
   if (vanished.size > 0) unsettled = true
   for (const path of [...converted, ...deleted]) {
-    if (view.listed.has(path)) errors.push({path, message: 'deleted, but still listed'})
+    // A deleted object's name may since have taken the sealed copy that belongs there.
+    if (view.listed.has(path) && !provenKeyed.has(path)) errors.push({path, message: 'deleted, but still listed'})
   }
   const {rawRemaining} = view
   // Archived means the archived BYTES: a path whose occupant this run proved a

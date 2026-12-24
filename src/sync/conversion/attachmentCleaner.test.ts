@@ -322,6 +322,21 @@ describe('cleanAttachments: neither objects', () => {
     expect(await holdsKeyed(store, orphan)).toBe(true)
   })
 
+  it('an archived object whose name then takes a sealed copy is no failed delete', async () => {
+    // Its keyed name listed before its raw one, so the occupant goes first.
+    let orphan = utf8('orphan 0')
+    for (let i = 1; (await keyedName(orphan)) > (await rawName(orphan)); i++) orphan = utf8(`orphan ${i}`)
+    const store = createFakeAttachmentStorage()
+    const junk = utf8('junk at the keyed name')
+    await putRaw(store, orphan)
+    store.objects.set(await keyedName(orphan), junk)
+    const report = await clean(store, createFakeBundle(new Map([[await keyedName(orphan), junk]])))
+    expect(store.deletes).toEqual([await keyedName(orphan), await rawName(orphan)])
+    expect(await holdsKeyed(store, orphan)).toBe(true)
+    expect(report.errors).toEqual([])
+    expect(report.proof).toEqual({kind: 'passed', unrecoverable: []})
+  })
+
   it('keeps the genuine keyed copy listed beside a raw orphan', async () => {
     const store = createFakeAttachmentStorage()
     const orphan = utf8('an orphan with its copy already up')
