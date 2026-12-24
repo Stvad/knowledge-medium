@@ -37,6 +37,7 @@ export const childRows = <R extends ChildRow>(
   db: QueryReadDb, parentId: string, listing: ChildListing,
 ): Promise<readonly R[]> => childrenBatcherFor(db).request(parentId, listing) as Promise<readonly R[]>
 
+/** The live blocks of a JSON array of ids. */
 export const SELECT_LIVE_BLOCKS_BY_ID_SQL = `
   SELECT ${SELECT_BLOCK_COLUMNS_SQL}
   FROM blocks

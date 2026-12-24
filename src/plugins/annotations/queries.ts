@@ -8,10 +8,10 @@ import {
   typedBlocksStructureKey,
   typedBlocksTypeKey,
 } from '@/data/invalidation'
+import {SELECT_LIVE_BLOCKS_BY_ID_SQL} from '@/data/internals/blockReads'
 import {backlinkSourceIds} from '@/plugins/backlinks/sourceBatch.js'
 import {commentSources} from './commentSourceBatch.ts'
 import {annotationTargetProp, THREAD_TYPE, threadIsOpen, threadTargetIdOf} from './schema.ts'
-import {SELECT_LIVE_BLOCKS_SQL} from './scopeThreads.ts'
 import {commentThreadOf} from './threads.ts'
 
 export const THREAD_IDS_FOR_BLOCK_QUERY = 'annotations.threadIdsForBlock'
@@ -78,7 +78,7 @@ export const commentLinksForBlockQuery: Query<{workspaceId: string; id: string},
     }
     if (underThread.length === 0) return []
     const sources = ctx.hydrateBlocks(await ctx.db.getAll<Record<string, unknown>>(
-      SELECT_LIVE_BLOCKS_SQL, [JSON.stringify(underThread)],
+      SELECT_LIVE_BLOCKS_BY_ID_SQL, [JSON.stringify(underThread)],
     )).sort(newestFirst)
     const links = await Promise.all(sources.map(async source => {
       const {ancestors} = await ctx.run('core.ancestors', {id: source.id})
