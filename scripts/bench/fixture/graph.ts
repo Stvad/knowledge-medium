@@ -12,13 +12,12 @@
  * The workspace is the local-only personal workspace of {@link BENCH_USER}, so
  * the same database file opens in a signed-in-locally browser tab.
  *
- * Built once per size and schema into the system temp directory; later opens
+ * Built once per size and schema into the bench cache; later opens
  * copy it. `--rebuild` replaces it.
  */
 
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {ChangeScope, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
@@ -35,6 +34,7 @@ import {staticDataExtensions} from '@/extensions/staticDataExtensions.js'
 import {openWorkspaceData} from '@/bootstrap/openWorkspaceData.js'
 import {dailyNoteBlockId, getOrCreateDailyNote} from '@/plugins/daily-notes/dailyNotes.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
+import {cacheRoot} from '../core/cacheRoot.js'
 import {cloneRows, readRows, stageRows, type StoredRow} from './cloneRows.js'
 
 /** Bump when the shape built below changes: a cached graph is keyed on it. */
@@ -257,7 +257,7 @@ const schemaKey = async (): Promise<string> => {
 /** The closed directory of a graph of about `blocks` blocks: `test.db` and
  *  `manifest.json`. Do not open it in place; copies come from it. */
 export const graphDir = async (blocks: number, {rebuild = false} = {}): Promise<string> => {
-  const root = join(tmpdir(), 'km-bench-graphs')
+  const root = cacheRoot('graphs')
   mkdirSync(root, {recursive: true})
   const dir = join(root, `${blocks}-${await schemaKey()}`)
   if (rebuild || !existsSync(join(dir, 'manifest.json'))) {

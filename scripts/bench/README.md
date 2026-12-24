@@ -20,7 +20,7 @@ pnpm bench compare before.json after.json
 | `navigation` | opening pages, panels and dialogs, scrolling, and leaks over repeated visits, in Chromium |
 
 A suite is a file in `suites/` with a default export; its name is the filename.
-The browser suites build the app once per source state (`tmp/bench-build/`) and
+The browser suites build the app once per source state (`tmp/bench-cache/`) and
 need Playwright's Chromium (`pnpm exec playwright install chromium`). `reads`
 compiles a small SQLite extension and needs a C compiler.
 
@@ -44,7 +44,7 @@ depends on timing (a coalesced reload, a debounce), so read it as a range.
 
 `fixture/graph.ts` builds one graph of the requested size (`--blocks`, 20,000 by
 default) with the production writers, drains it through the production sync
-observer, and caches it in the system temp directory, keyed on the schema. Every
+observer, and caches it in `tmp/bench-cache/`, keyed on the schema. Every
 derived row and index entry is what the app itself would have written. Change
 what it builds and you must bump `SHAPE` there.
 

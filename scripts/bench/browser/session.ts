@@ -14,6 +14,7 @@ import Database from 'better-sqlite3'
 import {chromium, type BrowserContext, type CDPSession, type Locator, type Page} from 'playwright'
 import {dbFilenameForUser} from '@/data/localDbStorage.js'
 import type {StartupPhase} from '@/utils/startupTimeline.js'
+import {cacheRoot} from '../core/cacheRoot.js'
 import {BENCH_USER, graphDir, readManifest, type GraphManifest} from '../fixture/graph.js'
 import {appBuild, cachedDir, GRAPH_PATH, serveApp} from './appBuild.js'
 import {installPageCounters, type PageWork} from './pageCounters.js'
@@ -24,7 +25,7 @@ import {installPageCounters, type PageWork} from './pageCounters.js'
 const HOST = 'km-bench.localhost'
 const ORIGIN = `http://${HOST}`
 
-const PROFILES = join(tmpdir(), 'km-bench-profiles')
+const PROFILES = cacheRoot('profiles')
 const KEPT_PROFILES = 3
 
 const BOOT_MS = 60_000
@@ -151,7 +152,7 @@ export interface GestureOptions {
 }
 
 export interface ProfileEntry {
-  /** `function @ chunk:line:column`, a place in the built file under `tmp/bench-build`. */
+  /** `function @ chunk:line:column`, a place in the built file under `tmp/bench-cache/builds`. */
   name: string
   selfMs: number
   /** With everything it called. */

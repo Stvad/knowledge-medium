@@ -14,14 +14,14 @@ import {execFileSync} from 'node:child_process'
 import {createRequire} from 'node:module'
 import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {tmpdir} from 'node:os'
 import Database from 'better-sqlite3'
 import type {PowerSyncDb} from '@/data/internals/commitPipeline.js'
 import type {Probe} from '../../core/measure.js'
+import {cacheRoot} from '../../core/cacheRoot.js'
 import {normalizeSql, type StatementTally} from '../../core/sqlProbe.js'
 
 const SOURCE = join(import.meta.dirname, 'stmtwork.c')
-const BUILD = join(tmpdir(), 'km-bench-ext', 'stmtwork.dylib')
+const BUILD = join(cacheRoot('extensions'), 'stmtwork.dylib')
 
 /** Built to a private name first, so two runs never load half a file. The
  *  header is the one `better-sqlite3` vendors: Apple's omits the extension API. */

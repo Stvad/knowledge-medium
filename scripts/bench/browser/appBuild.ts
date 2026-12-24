@@ -7,9 +7,10 @@ import {createReadStream, existsSync, globSync, mkdirSync, mkdtempSync, readdirS
 import {join, resolve} from 'node:path'
 import {promisify} from 'node:util'
 import {preview} from 'vite'
+import {cacheRoot} from '../core/cacheRoot.js'
 
 const ROOT = resolve(import.meta.dirname, '../../..')
-const BUILDS = join(ROOT, 'tmp', 'bench-build')
+const BUILDS = cacheRoot('builds')
 /** Enough to compare a change against the build before it. */
 const KEPT_BUILDS = 3
 
