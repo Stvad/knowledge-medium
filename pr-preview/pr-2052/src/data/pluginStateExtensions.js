@@ -1,1 +1,1 @@
-export{k8 as pluginPrefsExtension,A8 as pluginUIStateExtension}from"../../chunks/app-Ctnn2biX.js";
+export{K8 as pluginPrefsExtension,q8 as pluginUIStateExtension}from"../../chunks/app-BrdCI2Qf.js";

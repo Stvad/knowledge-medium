@@ -1,1 +1,1 @@
-export{MS as richPastePlugin}from"../../../chunks/app-Ctnn2biX.js";
+export{YS as richPastePlugin}from"../../../chunks/app-BrdCI2Qf.js";

@@ -1,1 +1,1 @@
-export{ZQ as staticDataExtensions}from"../../chunks/app-Ctnn2biX.js";
+export{m$ as staticDataExtensions}from"../../chunks/app-BrdCI2Qf.js";

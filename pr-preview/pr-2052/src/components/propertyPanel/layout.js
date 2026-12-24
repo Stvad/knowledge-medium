@@ -1,1 +1,1 @@
-export{XK as METADATA_ROW_GRID_STYLE,ZK as PROPERTY_ROW_GRID_STYLE}from"../../../chunks/app-Ctnn2biX.js";
+export{pq as METADATA_ROW_GRID_STYLE,mq as PROPERTY_ROW_GRID_STYLE}from"../../../chunks/app-BrdCI2Qf.js";

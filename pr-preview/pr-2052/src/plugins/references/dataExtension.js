@@ -1,1 +1,1 @@
-export{X$ as referencesDataExtension}from"../../../chunks/app-Ctnn2biX.js";
+export{p1 as referencesDataExtension}from"../../../chunks/app-BrdCI2Qf.js";

@@ -1,1 +1,1 @@
-export{rx as geoPlugin}from"../../../chunks/app-Ctnn2biX.js";
+export{bx as geoPlugin}from"../../../chunks/app-BrdCI2Qf.js";

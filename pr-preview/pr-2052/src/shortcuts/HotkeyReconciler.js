@@ -1,1 +1,1 @@
-export{DR as HotkeyReconciler}from"../../chunks/app-Ctnn2biX.js";
+export{WR as HotkeyReconciler}from"../../chunks/app-BrdCI2Qf.js";

@@ -1,1 +1,1 @@
-export{$V as BlockTypeBlockRenderer,eH as BlockTypeContentRenderer,tH as writeBlockTypeLabel}from"../../../chunks/app-Ctnn2biX.js";
+export{gH as BlockTypeBlockRenderer,_H as BlockTypeContentRenderer,vH as writeBlockTypeLabel}from"../../../chunks/app-BrdCI2Qf.js";

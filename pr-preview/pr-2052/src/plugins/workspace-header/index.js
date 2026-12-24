@@ -1,1 +1,1 @@
-export{HD as WorkspaceSwitcherSidebarSection,UD as pendingInvitationsHeaderItem,WD as workspaceHeaderPlugin,GD as workspaceSwitcherSidebarSection}from"../../../chunks/app-Ctnn2biX.js";
+export{aO as WorkspaceSwitcherSidebarSection,oO as pendingInvitationsHeaderItem,sO as workspaceHeaderPlugin,cO as workspaceSwitcherSidebarSection}from"../../../chunks/app-BrdCI2Qf.js";
