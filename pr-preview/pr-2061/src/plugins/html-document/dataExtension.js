@@ -1,0 +1,1 @@
+export{J1 as htmlDocumentDataExtension}from"../../../chunks/app-ouGtRIwV.js";

@@ -1,0 +1,1 @@
+export{yZ as adoptOrCreatePropertySchema}from"../../chunks/app-ouGtRIwV.js";

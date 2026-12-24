@@ -1,0 +1,1 @@
+export{Het as applySyncInvalidation}from"../../../../chunks/app-ouGtRIwV.js";

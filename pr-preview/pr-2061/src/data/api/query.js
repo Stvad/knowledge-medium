@@ -1,0 +1,1 @@
+export{Tyt as defineQuery}from"../../../chunks/app-ouGtRIwV.js";

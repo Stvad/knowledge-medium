@@ -1,0 +1,1 @@
+export{m6 as contributorsDataExtension}from"../../../chunks/app-ouGtRIwV.js";

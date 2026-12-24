@@ -1,0 +1,1 @@
+export{tb as updateIndicatorPlugin}from"../../../chunks/app-ouGtRIwV.js";

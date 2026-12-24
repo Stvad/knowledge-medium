@@ -1,0 +1,1 @@
+export{urt as Block,drt as requireLoadedBlock}from"../../chunks/app-ouGtRIwV.js";

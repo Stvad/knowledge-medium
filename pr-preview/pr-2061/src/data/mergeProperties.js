@@ -1,0 +1,1 @@
+export{Bat as mergeProperties}from"../../chunks/app-ouGtRIwV.js";

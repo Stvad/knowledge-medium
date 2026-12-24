@@ -1,0 +1,1 @@
+export{prt as kernelDataExtension}from"../../chunks/app-ouGtRIwV.js";

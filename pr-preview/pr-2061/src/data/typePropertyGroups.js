@@ -1,0 +1,1 @@
+export{XK as typePropertyGroups}from"../../chunks/app-ouGtRIwV.js";
