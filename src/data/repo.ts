@@ -122,6 +122,7 @@ import { parseExactReferenceBlockContent } from './referenceBlock'
 import {referenceTargetLookupsVia} from './internals/referenceTargetLookups'
 import type { BlockIdPolicy } from './blockId'
 import {
+  reprojectOwnersAfterReplay,
   reprojectOwnersForRowStates,
   PROPERTY_VALUES_RESOLVED_EVENT,
   type ProjectableRow,
@@ -2558,6 +2559,7 @@ export class Repo {
         const snap = replaying.snapshots.get(id)!
         return direction === 'before' ? snap.after : snap.before
       }
+      const resolvedSince = await txImpl.replayRowsResolvedSince(pending.map(([id]) => [id, fromOf(id)] as const))
       const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
       while (pending.length > 0) {
         const deferred: typeof pending = []
@@ -2577,6 +2579,7 @@ export class Repo {
         if (deferred.length === pending.length) throw lastError
         pending = deferred
       }
+      await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()
     }, {scope, description: action}, {isReplay: true, lockHooks: {
       beforeCommit: () => {
