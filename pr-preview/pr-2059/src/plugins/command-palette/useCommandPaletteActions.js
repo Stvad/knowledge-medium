@@ -1,1 +1,1 @@
-export{GF as useCommandPaletteActions}from"../../../chunks/app-BnYgUTKb.js";
+export{GF as useCommandPaletteActions}from"../../../chunks/app-CwY177u-.js";

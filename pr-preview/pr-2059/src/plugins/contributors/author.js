@@ -1,1 +1,1 @@
-export{L_ as authorIdOf}from"../../../chunks/app-BnYgUTKb.js";
+export{L_ as authorIdOf}from"../../../chunks/app-CwY177u-.js";

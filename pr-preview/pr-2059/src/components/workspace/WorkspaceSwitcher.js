@@ -1,1 +1,1 @@
-export{uO as WorkspaceSwitcher}from"../../../chunks/app-BnYgUTKb.js";
+export{uO as WorkspaceSwitcher}from"../../../chunks/app-CwY177u-.js";

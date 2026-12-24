@@ -1,1 +1,1 @@
-export{Vat as mergeProperties}from"../../chunks/app-BnYgUTKb.js";
+export{Vat as mergeProperties}from"../../chunks/app-CwY177u-.js";

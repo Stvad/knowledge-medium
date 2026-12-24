@@ -1,1 +1,1 @@
-export{s4 as annotationsDataExtension}from"../../../chunks/app-BnYgUTKb.js";
+export{s4 as annotationsDataExtension}from"../../../chunks/app-CwY177u-.js";
