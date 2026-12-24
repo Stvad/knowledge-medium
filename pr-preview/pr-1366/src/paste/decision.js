@@ -1,1 +1,1 @@
-export{EU as defaultPasteDecision,DU as pasteDecisionVerb}from"../../chunks/app-D5vKoVsq.js";
+export{OU as defaultPasteDecision,kU as pasteDecisionVerb}from"../../chunks/app-B2ySIJv9.js";

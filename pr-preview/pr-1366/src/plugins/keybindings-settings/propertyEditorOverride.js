@@ -1,1 +1,1 @@
-export{Ir as keybindingsOverridesUi}from"../../../chunks/app-D5vKoVsq.js";
+export{Ir as keybindingsOverridesUi}from"../../../chunks/app-B2ySIJv9.js";

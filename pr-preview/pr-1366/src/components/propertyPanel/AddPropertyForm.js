@@ -1,1 +1,1 @@
-export{XK as AddPropertyForm}from"../../../chunks/app-D5vKoVsq.js";
+export{QK as AddPropertyForm}from"../../../chunks/app-B2ySIJv9.js";

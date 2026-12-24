@@ -1,1 +1,1 @@
-export{Bot as open,Vot as seal}from"../../../chunks/app-D5vKoVsq.js";
+export{Wot as open,Got as seal}from"../../../chunks/app-B2ySIJv9.js";

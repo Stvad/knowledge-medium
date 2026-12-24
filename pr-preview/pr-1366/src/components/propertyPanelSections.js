@@ -1,1 +1,1 @@
-export{JK as buildPropertyPanelSections}from"../../chunks/app-D5vKoVsq.js";
+export{XK as buildPropertyPanelSections}from"../../chunks/app-B2ySIJv9.js";

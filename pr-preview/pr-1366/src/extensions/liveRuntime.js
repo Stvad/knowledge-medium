@@ -1,1 +1,1 @@
-export{qR as EffectReconciler,JR as LiveRuntimeHandle}from"../../chunks/app-D5vKoVsq.js";
+export{qR as EffectReconciler,JR as LiveRuntimeHandle}from"../../chunks/app-B2ySIJv9.js";

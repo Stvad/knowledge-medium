@@ -1,1 +1,1 @@
-export{$Z as BootFallback}from"../../../chunks/app-D5vKoVsq.js";
+export{nQ as BootFallback}from"../../../chunks/app-B2ySIJv9.js";

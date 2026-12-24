@@ -1,1 +1,1 @@
-export{fC as insertImageAction,pC as insertImageNormalModeAction,mC as insertImageToolbarItem}from"../../../chunks/app-D5vKoVsq.js";
+export{fC as insertImageAction,pC as insertImageNormalModeAction,mC as insertImageToolbarItem}from"../../../chunks/app-B2ySIJv9.js";

@@ -1,1 +1,1 @@
-export{IV as formatChord}from"../../chunks/app-D5vKoVsq.js";
+export{IV as formatChord}from"../../chunks/app-B2ySIJv9.js";
