@@ -9,7 +9,7 @@ import { ExternalChange } from '@uiw/react-codemirror'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { flushEditorContent } from '@/editor/contentFlush'
-import { ignoreSelectionChange, mountEditor, USER } from './blockEditorHarness'
+import { BLOCK, ignoreSelectionChange, mountEditor, USER } from './blockEditorHarness'
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => USER}))
 
@@ -67,5 +67,13 @@ describe('what a mounted editor adopts from the store', () => {
     }))
     await act(() => writeElsewhere('elsewhere'))
     expect(view.state.doc.toString()).toBe('first pasted')
+  })
+
+  it('shows a synced write that carries the same timestamp as the text it replaces', async () => {
+    const {repo, view, stored} = await mountEditor(sharedDb.db, 'first')
+    const row = repo.block(BLOCK).peek()!
+    act(() => { repo.cache.applySyncArrival(BLOCK, {...row, content: 'synced'}) })
+    expect(stored()).toBe('synced')
+    expect(view.state.doc.toString()).toBe('synced')
   })
 })

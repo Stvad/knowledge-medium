@@ -54,18 +54,14 @@ export const BlockEditor = ({
   // and comparing texts can't tell: typing back to the last committed text
   // looks the same as not having typed.
   const unsavedEdit = useRef<{text: string} | null>(null)
-  // Highest `updatedAt` we've adopted from blockData. Ratchets forward
-  // monotonically so a stale snapshot (older or same-ms with different
-  // content) can't clobber the editor — the cache layer has its own LWW
-  // gate via applyIfNewer, this is defense-in-depth at the React
-  // layer for paths that bypass it (e.g. blockData arriving via React
-  // batching after a stale-but-published snapshot).
-  const lastAdoptedUpdatedAt = useRef(blockEditData?.updatedAt ?? 0)
   const uiStateBlock = useUIStateBlock()
   const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
 
   /** Show the stored content if someone else changed it, unless the view holds
-   *  text the store lacks: that text's own write is still to come and wins. */
+   *  text the store lacks: that text's own write is still to come and wins.
+   *  Which of two versions is newer is the cache's call (`applyIfNewer`): it
+   *  takes a synced row that ties on `updatedAt`, so refusing one here would
+   *  leave this editor on old text, to be saved over that row. */
   const adoptStoredContent = useCallback(() => {
     const view = cm.current?.view
     const stored = block.peek()
@@ -73,14 +69,8 @@ export const BlockEditor = ({
     const live = view.state.doc.toString()
     if (live === stored.content) {
       lastCommittedContent.current = stored.content
-      lastAdoptedUpdatedAt.current = Math.max(lastAdoptedUpdatedAt.current, stored.updatedAt)
       return
     }
-    // Stale snapshot (older or equal-ms with different content). The
-    // cache's LWW gate normally catches this, but a same-ms collision
-    // window can squeeze a stale snapshot through to React; refuse to
-    // roll back.
-    if (stored.updatedAt <= lastAdoptedUpdatedAt.current) return
     // The view differs from what was saved without the user having typed: a
     // paste shows its text ahead of its own transaction.
     if (live !== lastCommittedContent.current) return
@@ -94,7 +84,6 @@ export const BlockEditor = ({
       annotations: ExternalChange.of(true),
     })
     lastCommittedContent.current = stored.content
-    lastAdoptedUpdatedAt.current = stored.updatedAt
   }, [block])
 
   const pushChange = useRef(
