@@ -1223,6 +1223,21 @@ describe('repo.query.aliasClaimantCounts', () => {
 })
 
 describe('invalidation', () => {
+  it.each([
+    ['row deps', {}],
+    ['pane-interaction deps', {ignorePaneInteraction: true}],
+  ])('subtree (%s): a root created after the first load fills the handle', async (_, mode) => {
+    const handle = env.repo.query.subtree({id: 'late', ...mode})
+    expect(await handle.load()).toEqual([])
+    const unsub = handle.subscribe(() => {})
+    try {
+      await create({id: 'late'})
+      await waitFor(() => expect(asBlocks(handle.peek()).map(b => b.id)).toEqual(['late']))
+    } finally {
+      unsub()
+    }
+  })
+
   it('subtree: a new descendant invalidates the handle (parent-edge dep)', async () => {
     await create({id: 'r'})
     await create({id: 'c1', parentId: 'r', orderKey: 'a0'})

@@ -804,9 +804,9 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         if (!block || !editorView || !uiStateBlock || !scopeRootId) return
 
         // NOTE: Enter-accepts-an-open-completion is handled INSIDE the editor
-        // (acceptCompletionBeforeIOSDefer capture handler + CM's completion
-        // keymap), which swallow the key before it reaches this window-level
-        // shortcut. So this shortcut stays completion-unaware and just splits.
+        // (acceptCompletionBeforeIOSDefer capture handler, CM's completion
+        // keymap, heldCompletionEnter), which swallow the key before it reaches
+        // this window-level shortcut. So this shortcut stays completion-unaware and just splits.
         const gesture = insertGestureAtCursor(editorView)
         const target = await insertDrawnBlock(block, deps, gesture)
         if (!target) return

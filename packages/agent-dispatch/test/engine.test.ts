@@ -1,188 +1,16 @@
 import {describe, expect, it, vi} from 'vitest'
-import {createEngine, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
+import {STREAM_REPLY_INTERVAL_MS, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
 import {parseConfig, PROPS} from '../src/config'
 import type {CommentThreadView} from '@knowledge-medium/agent-cli/protocol'
-import type {BlockData, Graph, MemoryScope, ReplyWriter} from '../src/graph'
+import type {BlockData, MemoryScope} from '../src/graph'
 import {createStreamJsonParser, type AgentRunOptions, type AgentRunResult} from '../src/runner'
 import {createCodexJsonlParser} from '../src/codexRunner'
 import {activityStateFor, chipStateFor} from '../../../src/plugins/agent-dispatch-companion/chipState'
-import type {RowTaskState, StateStore} from '../src/state'
 import type {MemoryEntry} from '../src/memory'
 import {MAX_ATTEMPTS, MAX_CURSOR_IDS, STALE_RUNNING_MS} from '../src/watchers'
+import {engineWith, fakeGraph, memoryState, mentionConfig, NOW, okRun, type FakeGraphSeed} from './engineHarness'
 
-const NOW = 1_800_000_000_000
 const firstMentionReplyKey = expect.stringMatching(/^reply:b-1:1:[0-9a-f-]+$/)
-
-interface FakeGraphSeed {
-  beingEdited?: string[]
-  pageId?: string
-  backlinks?: Array<{id: string, deepLink?: string, sourceFields?: string[]}>
-  blocks?: Record<string, Partial<BlockData> & {workspaceId?: string, deleted?: boolean}>
-  /** What `comments({thread})` answers, by root id. */
-  threads?: Record<string, CommentThreadView>
-  /** The memory block's entries; a run edits this array to write memory. */
-  memory?: MemoryEntry[]
-}
-
-/** Minimal in-memory graph double tracking writes. One object stands in for
- *  both handles (pass it as `graph` and `replies`); which handle carries which
- *  write is pinned against the real ones in dispatchAttribution.test.ts. */
-const fakeGraph = (seed: FakeGraphSeed = {}) => {
-  const blocks = new Map<string, BlockData & {workspaceId?: string, deleted?: boolean}>(
-    // Creation and edit time default independently for post-baseline candidates.
-    Object.entries(seed.blocks ?? {}).map(([id, data]) => [id, {id, properties: {}, createdAt: NOW, editedAtMs: NOW, workspaceId: 'ws-test', ...data}]),
-  )
-  const reconciles: Array<{parentId: string, markdown: string, replyKey: string, shape: 'outline' | 'block', final: boolean}> = []
-  const propWrites: Array<{id: string, status: string, activity?: string | null}> = []
-  const activityWrites: Array<{id: string, label: string, nowMs: number}> = []
-  const sessionWrites: Array<{id: string, session: string}> = []
-  const cancelClears: string[] = []
-
-  const memory = seed.memory ?? []
-  const graph: Graph & ReplyWriter = {
-    ensureMemoryBlock: vi.fn(async () => 'mem-1'),
-    propertyValueBlocks: async () => new Set(),
-    memoryOutline: vi.fn(async () => ({
-      text: ['Memory  ^mem-1', ...memory.map(entry => `- ${entry.content}  ^${entry.id}`)].join('\n'),
-      sharedRoots: [],
-    })),
-    memoryEntries: vi.fn(async () => memory.map(entry => ({...entry}))),
-    resolvePageId: vi.fn(async () => seed.pageId ?? 'page-claude'),
-    backlinkSources: vi.fn(async () =>
-      (seed.backlinks ?? []).map(({id, deepLink, sourceFields}) => ({
-        id, content: blocks.get(id)?.content ?? '', types: [], deepLink: deepLink ?? `link:${id}`, sourceFields: sourceFields ?? [''],
-      }))),
-    getBlock: async id => blocks.get(id) ?? null,
-    ancestors: async id => {
-      const chain: BlockData[] = []
-      let current = blocks.get(id)
-      while (current?.parentId) {
-        const parent = blocks.get(current.parentId)
-        if (!parent) break
-        chain.push(parent)
-        current = parent
-      }
-      return chain
-    },
-    getSubtree: async rootId => [
-      {id: rootId, parentId: null, content: blocks.get(rootId)?.content ?? ''} as BlockData,
-    ],
-    setTaskProps: async (id, args) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {
-        ...target.properties,
-        [PROPS.status]: args.status,
-        [PROPS.updatedAt]: args.nowMs,
-        ...(args.watcher !== undefined ? {[PROPS.watcher]: args.watcher} : {}),
-        ...(args.watcherKind !== undefined ? {[PROPS.watcherKind]: args.watcherKind} : {}),
-        ...(args.executor !== undefined ? {[PROPS.executor]: args.executor} : {}),
-        ...(args.session ? {[PROPS.session]: args.session} : {}),
-        ...(args.resumeOptions ? {[PROPS.resumeOptions]: args.resumeOptions} : {}),
-        ...(args.attempts !== undefined ? {[PROPS.attempts]: args.attempts} : {}),
-        ...(args.error !== undefined ? {[PROPS.error]: args.error ?? ''} : {}),
-        ...(args.activity !== undefined ? {[PROPS.activity]: args.activity ?? ''} : {}),
-        ...(args.cancel !== undefined ? {[PROPS.cancel]: args.cancel ?? ''} : {}),
-        ...(args.retryAt !== undefined ? {[PROPS.retryAt]: args.retryAt} : {}),
-      }
-      blocks.set(id, target)
-      propWrites.push({id, status: args.status, activity: args.activity})
-    },
-    reconcileReplyTree: async (parentId, markdown, {replyKey, shape, final}) => {
-      reconciles.push({parentId, markdown, replyKey, shape, final: final ?? false})
-    },
-    setActivity: async (id, label, nowMs) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {...target.properties, [PROPS.activity]: label}
-      blocks.set(id, target)
-      activityWrites.push({id, label, nowMs})
-    },
-    setSession: async (id, session, resumeOptions) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {
-        ...target.properties,
-        [PROPS.session]: session,
-        ...(resumeOptions ? {[PROPS.resumeOptions]: resumeOptions} : {}),
-      }
-      blocks.set(id, target)
-      sessionWrites.push({id, session})
-    },
-    clearCancel: async id => {
-      // Merged single-key write: ONLY agent:cancel changes (like the bridge).
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {...target.properties, [PROPS.cancel]: ''}
-      blocks.set(id, target)
-      cancelClears.push(id)
-    },
-    sqlAll: vi.fn(async () => []),
-    comments: vi.fn(async ({thread}: {thread?: string}) => {
-      const view = thread ? seed.threads?.[thread] : undefined
-      return {total: view ? 1 : 0, offset: 0, nextOffset: null, threads: view ? [view] : []}
-    }),
-    beingEditedBlocks: vi.fn(async () => new Map((seed.beingEdited ?? []).map(id => [id, NOW] as const))),
-    blockViews: async (ids: readonly string[], workspaceId?: string) => new Map(
-      ids.flatMap(id => {
-        const target = blocks.get(id)
-        return target && !target.deleted && (!workspaceId || target.workspaceId === workspaceId)
-          ? [[id, {id, properties: target.properties ?? {}, createdAt: target.createdAt, editedAtMs: target.editedAtMs ?? null}] as const] : []
-      }),
-    ),
-  }
-
-  return {graph, blocks, reconciles, propWrites, activityWrites, sessionWrites, cancelClears, memory}
-}
-
-const memoryState = (
-  seedLaunchTimes: number[] = [],
-  opts: {armBaselines?: boolean} = {},
-): StateStore & {cursors: Map<string, string[]>, baselines: Map<string, number>, launches: number[]} => {
-  const cursors = new Map<string, string[]>()
-  const baselines = new Map<string, number>()
-  const rowTasks = new Map<string, RowTaskState>()
-  // Armed (epoch-0) baseline by default so most tests exercise the
-  // post-baseline lifecycle; {armBaselines: false} tests establishment.
-  const armed = opts.armBaselines ?? true
-  const store = {
-    cursors,
-    baselines,
-    launches: [...seedLaunchTimes],
-    getRowTasks: async (name: string) => structuredClone(rowTasks.get(name) ?? null),
-    setRowTasks: async (name: string, snapshot: RowTaskState) => {
-      rowTasks.set(name, structuredClone(snapshot))
-    },
-    getCursor: async (name: string) => cursors.get(name) ?? null,
-    setCursor: async (name: string, ids: string[]) => { cursors.set(name, ids) },
-    getBaseline: async (name: string) => baselines.get(name) ?? (armed ? 0 : null),
-    setBaseline: async (name: string, ms: number) => { baselines.set(name, ms) },
-    getLaunchTimes: async () => [...store.launches],
-    setLaunchTimes: async (times: number[]) => { store.launches = times },
-  }
-  return store
-}
-
-const okRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => ({
-  ok: true, resultText: 'Reply text', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
-  ...overrides,
-})
-
-const mentionConfig = (overrides: object = {}) => parseConfig({
-    workspaceId: 'ws-test',
-  watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0}],
-  ...overrides,
-})
-
-const engineWith = (deps: Partial<EngineDeps> & {graph: Graph & ReplyWriter}) =>
-  createEngine({
-    replies: deps.graph,
-    config: mentionConfig(),
-    state: memoryState(),
-    runTask: vi.fn(async () => okRun()),
-    deliverToChannel: vi.fn(async () => {}),
-    mcpConfig: {path: 'dispatch.json', serverNames: ['km']},
-    log: () => {},
-    now: () => NOW,
-    delay: async () => {}, // no-op so deliverReply retries don't slow tests
-    ...deps,
-  })
 
 describe('watcher memory', () => {
   const seed = (memory: MemoryEntry[] = [{id: 'n-1', content: 'replies short'}]): FakeGraphSeed => ({
@@ -1936,7 +1764,7 @@ describe('live progress streaming', () => {
     }
   })
 
-  it('streamReply publishes a complete short message during tool work and cancels pending text at run end', async () => {
+  it('streamReply writes the first text at once, then the latest text at most every interval, flushing during tool work and dropping what is pending at run end', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)
     try {
@@ -1955,17 +1783,17 @@ describe('live progress streaming', () => {
           const feed = (line: object) => parser.feed(`${JSON.stringify(line)}\n`)
           const delta = (text: string) => feed({type: 'stream_event', event: {type: 'content_block_delta', delta: {type: 'text_delta', text}}})
           delta('H')
-          await vi.advanceTimersByTimeAsync(500)
+          await vi.advanceTimersByTimeAsync(100)
           delta('ang on while I look this up.')
           feed({type: 'assistant', message: {content: [{type: 'tool_use', id: 'search', name: 'WebSearch'}]}})
-          await vi.advanceTimersByTimeAsync(999)
+          await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS - 101)
           beforeFlush = reconciles.map(reply => reply.markdown)
           await vi.advanceTimersByTimeAsync(1)
           duringTool = reconciles.map(reply => reply.markdown)
           await vi.advanceTimersByTimeAsync(39_000)
           feed({type: 'stream_event', event: {type: 'message_start'}})
           delta('I found the reference.')
-          await vi.advanceTimersByTimeAsync(1_500)
+          await vi.advanceTimersByTimeAsync(100)
           delta(' Here is the')
           return okRun({resultText: 'I found the reference. Here is the answer.'})
         },
@@ -1973,12 +1801,13 @@ describe('live progress streaming', () => {
 
       await engine.tick()
       await engine.drain()
-      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.advanceTimersByTimeAsync(STREAM_REPLY_INTERVAL_MS)
 
-      expect(duringTool).toEqual(['💭 Claude is working…', 'Hang on while I look this up.'])
-      expect(beforeFlush).toEqual(['💭 Claude is working…'])
+      expect(beforeFlush).toEqual(['💭 Claude is working…', 'H'])
+      expect(duringTool).toEqual(['💭 Claude is working…', 'H', 'Hang on while I look this up.'])
       expect(reconciles.map(({markdown, final}) => ({markdown, final}))).toEqual([
         {markdown: '💭 Claude is working…', final: false},
+        {markdown: 'H', final: false},
         {markdown: 'Hang on while I look this up.', final: false},
         {markdown: 'I found the reference.', final: false},
         {markdown: 'I found the reference. Here is the answer.', final: true},
@@ -1987,6 +1816,46 @@ describe('live progress streaming', () => {
       expect(new Set(reconciles.map(r => r.replyKey)).size).toBe(1)
       expect(reconciles.every(r => r.shape === 'block')).toBe(true)
       expect(propWrites.at(-1)?.status).toBe('done')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('streamReply writes only the latest text once a slow write finishes, never a backlog of older text', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    try {
+      // The test alone moves the clock; the run and the writes only sleep on it.
+      const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+      const {graph, reconciles} = fakeGraph({backlinks: [{id: 'b-1'}], blocks: {'b-1': {content: '[[claude]] hi'}}})
+      const reconcile = graph.reconcileReplyTree
+      graph.reconcileReplyTree = async (...args) => {
+        const result = await reconcile(...args)
+        if (!args[2].final) await sleep(2.5 * STREAM_REPLY_INTERVAL_MS)
+        return result
+      }
+      const engine = engineWith({
+        config: mentionConfig({watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0, streamReply: true, splitReply: false}]}),
+        graph,
+        now: Date.now,
+        runTask: async ({onEvent}) => {
+          for (const text of ['a', 'ab', 'abc', 'abcd']) {
+            onEvent?.({kind: 'text', text})
+            await sleep(STREAM_REPLY_INTERVAL_MS)
+          }
+          await sleep(10 * STREAM_REPLY_INTERVAL_MS)
+          return okRun({resultText: 'abcd!'})
+        },
+      })
+
+      await engine.tick()
+      const drained = engine.drain()
+      await vi.advanceTimersByTimeAsync(20 * STREAM_REPLY_INTERVAL_MS)
+      await drained
+
+      // 'ab' arrived while 'a' was still being written, and 'abc' replaced it
+      // before its turn; the last queued flush finds 'abcd' already written.
+      expect(reconciles.map(reply => reply.markdown)).toEqual(['💭 Claude is working…', 'a', 'abc', 'abcd', 'abcd!'])
     } finally {
       vi.useRealTimers()
     }
@@ -2339,7 +2208,7 @@ describe('channel delivery (experimental)', () => {
     expect(reconciles).toHaveLength(0)
   })
 
-  it('marks the task error when the channel listener is unreachable', async () => {
+  it('defers the task when the channel listener is unreachable', async () => {
     const {graph, blocks} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] ambient task'}},
@@ -2353,7 +2222,9 @@ describe('channel delivery (experimental)', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
+    expect(blocks.get('b-1')?.properties).toMatchObject({
+      [PROPS.status]: 'queued', [PROPS.attempts]: 0, [PROPS.retryAfter]: NOW + 30_000,
+    })
   })
 })
 

@@ -698,6 +698,33 @@ describe('pinned rewrites inside a [display]([[alias]]) wrapper', () => {
       .toBe(`[label](((${UUID}))) and [Old](((${UUID})))`)
   })
 
+  it('splices only the bare span when no `)` closes the wrapper', () => {
+    expect(rewriteWikilinks('[d]([[Old]] x', 'Old', PINNED, opts))
+      .toBe(`[d](${PINNED} x`)
+  })
+
+  it('splits the link when its display cannot be a label, keeping both halves', () => {
+    const cases = [
+      ['[a [z]](', ')'], ['[[Paris]](', ')'], [`[a ((${UUID})) b](`, ')'], ['[a\nb](', ')'], ['[a]b](', ')'],
+      ['[![alt](https://x.example/p.png)](', ')'], ['[`arr[0]` docs](', ')'],
+    ]
+    for (const [open, close] of cases) {
+      expect(rewriteWikilinks(`${open}[[Old]]${close}`, 'Old', PINNED, opts))
+        .toBe(`${open.slice(0, -1)} (${PINNED}${close}`)
+    }
+  })
+
+  it('splits the link a rename would otherwise make of two', () => {
+    expect(rewriteWikilinks('[[Paris]]([[United States]])', 'United States', '[[France]]'))
+      .toBe('[[Paris]] ([[France]])')
+    // Already one link to markdown, or still none: only the name changes.
+    expect(rewriteWikilinks('[[Paris]]([[United States]])', 'United States', '[[New France]]'))
+      .toBe('[[Paris]]([[New France]])')
+    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New]]')).toBe('[[z]]([[New]])')
+    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New one]]')).toBe('[[z]]([[New one]])')
+    expect(rewriteWikilinks('[d]([[Old one]])', 'Old one', '[[New]]')).toBe('[d]([[New]])')
+  })
+
   it('leaves an image wrapper alone — it carries no reference to preserve', () => {
     // `![display]([[alias]])` parses as a markdown IMAGE, so nothing is
     // lost by leaving it and a blockref would be a different node entirely.

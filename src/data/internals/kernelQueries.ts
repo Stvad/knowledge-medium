@@ -84,6 +84,7 @@ import {
   QUERY_SCHEMA_CHANNEL,
   QUERY_PROPERTY_SCHEMAS_KEY,
   QUERY_VIRTUAL_FIELDS_KEY,
+  KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL,
   TYPED_BLOCKS_LIVE_CHANNEL,
   TYPED_BLOCKS_PROPERTY_CHANNEL,
   TYPED_BLOCKS_MOVES_CHANNEL,
@@ -768,15 +769,24 @@ const propertyChildrenViewSchema = z.enum(['all', 'non-hidden', 'none'])
  *  {@link VISIBLE_SUBTREE_SQL}) is opt-in via `propertyChildren:
  *  'none'`, the same option `core.children` / `tx.childrenOf` take. Copy
  *  needs the per-parent mode, so it prunes the structural subtree itself
- *  (`copiedSubtree`). */
+ *  (`copiedSubtree`).
+ *
+ *  `ignorePaneInteraction` swaps each row dep for one that skips writes
+ *  confined to `PANE_INTERACTION_PROPERTY_NAMES`, so a returned row's
+ *  values for those properties may be stale: only for readers that never
+ *  read them. */
 export const subtreeQuery = defineQuery<
-  {id: string; propertyChildren?: PropertyChildrenView},
+  {id: string; propertyChildren?: PropertyChildrenView; ignorePaneInteraction?: boolean},
   SubtreeRow[]
 >({
   name: 'core.subtree',
-  argsSchema: z.object({id: z.string(), propertyChildren: propertyChildrenViewSchema.optional()}).strict(),
+  argsSchema: z.object({
+    id: z.string(),
+    propertyChildren: propertyChildrenViewSchema.optional(),
+    ignorePaneInteraction: z.boolean().optional(),
+  }).strict(),
   resultSchema: subtreeRowArraySchema,
-  resolve: async ({id, propertyChildren = 'all'}, ctx) => {
+  resolve: async ({id, propertyChildren = 'all', ignorePaneInteraction = false}, ctx) => {
     // No subtree SQL exists for the outline's default (non-hidden) view.
     if (propertyChildren === 'non-hidden') {
       throw new Error("core.subtree supports propertyChildren 'all' and 'none' only")
@@ -785,12 +795,15 @@ export const subtreeQuery = defineQuery<
     // missing on first load) and any mid-load invalidations have
     // something to match against. Re-declared per-row below; HandleStore
     // tolerates duplicates.
-    ctx.depend({kind: 'row', id})
+    const dependOnRow = (rowId: string): void => ctx.depend(ignorePaneInteraction
+      ? {kind: 'plugin', channel: KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, key: rowId}
+      : {kind: 'row', id: rowId})
+    dependOnRow(id)
     ctx.depend({kind: 'parent-edge', parentId: id})
     const rows = propertyChildren === 'none'
       ? await ctx.db.getAll<BlockRow & {depth: number}>(VISIBLE_SUBTREE_SQL, [id, ...dependOnRecognitionParams(ctx)])
       : await ctx.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
-    const out = ctx.hydrateBlocks(asBlockRows(rows))
+    const out = ctx.hydrateBlocks(asBlockRows(rows), {declareRowDeps: false})
     // SUBTREE_SQL already computes depth (0 at the root, +1 per level) and
     // hydrateBlocks preserves row order, so `out[i]` ↔ `rows[i]`. depth is
     // root-relative — a property of position in THIS subtree, not of the
@@ -798,6 +811,7 @@ export const subtreeQuery = defineQuery<
     // cached BlockData that hydrateBlocks just stored.
     const withDepth = out.map((data, i): SubtreeRow => ({...data, depth: rows[i].depth}))
     for (const data of withDepth) {
+      dependOnRow(data.id)
       ctx.depend({kind: 'parent-edge', parentId: data.id})
     }
     return withDepth

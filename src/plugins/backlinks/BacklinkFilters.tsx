@@ -13,7 +13,7 @@ import { useDebouncedSearch } from '@/hooks/useDebouncedSearch.js'
 import { useRepo } from '@/context/repo.js'
 import { useHandle } from '@/hooks/block.js'
 import { usePropertySchemas } from '@/hooks/propertySchemas.js'
-import { queryableFieldsFacet, refTargetComparablePropertiesFacet } from '@/data/facets.js'
+import { queryableFieldsFacet, refTargetValuePropertiesFacet } from '@/data/facets.js'
 import { useFacetValue } from '@/hooks/useFacetValue'
 import { type BlockPredicate } from '@/data/api'
 import {
@@ -379,7 +379,7 @@ const PropertyPredicateInput = ({
   onAdd: (predicate: BlockPredicate) => void
 }) => {
   const schemas = usePropertySchemas()
-  const refTargetDefaults = useFacetValue(refTargetComparablePropertiesFacet, workspaceId)
+  const refTargetDefaults = useFacetValue(refTargetValuePropertiesFacet, workspaceId)
   const fields = useFacetValue(queryableFieldsFacet, workspaceId)
   const queryable = useMemo(() => {
     return Array.from(schemas.values()).filter(schema => !fields.has(schema.name))

@@ -48,7 +48,7 @@ beforeEach(async () => {
   }, {scope: ChangeScope.BlockDefault})
 })
 
-const scope = (childBacked = true): PropertyDisplayScopeLevels => ({childBacked, workspace: 'inherit', panel: 'inherit'})
+const scope = (childBacked = true): PropertyDisplayScopeLevels => ({childBacked, workspace: 'none', panel: 'inherit'})
 
 async function mount(propertyDisplay: PropertyDisplayScopeLevels | undefined, multi = false, overrides: KeybindingOverride[] = []) {
   const context = multi ? ActionContextTypes.MULTI_SELECT_MODE : ActionContextTypes.NORMAL_MODE

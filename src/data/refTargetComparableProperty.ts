@@ -1,5 +1,5 @@
 import { isRefCodec, isRefListCodec, memberCodecOf, type AnyPropertySchema } from './api'
-import type { QueryableField, RefTargetComparableProperty } from './facets'
+import type { QueryableField, RefTargetValueProperty } from './facets'
 
 /** A reference can compare through one stored scalar property shared by all its target types. */
 export const resolveRefTargetComparableProperty = (
@@ -7,7 +7,7 @@ export const resolveRefTargetComparableProperty = (
   properties: ReadonlyMap<string, AnyPropertySchema> | null,
   {fields, targets, allowLists}: {
     fields: ReadonlyMap<string, QueryableField> | undefined
-    targets: ReadonlyMap<string, RefTargetComparableProperty> | undefined
+    targets: ReadonlyMap<string, RefTargetValueProperty> | undefined
     allowLists: boolean
   },
 ): AnyPropertySchema | undefined => {

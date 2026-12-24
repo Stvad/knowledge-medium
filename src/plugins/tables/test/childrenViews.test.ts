@@ -125,6 +125,17 @@ describe('a table host’s drawn members', () => {
     expect(row.peek()?.content).toBe('Row 0')
   })
 
+  it('with no grid drawn here: refuses a first row, and leaves a child’s insert to the outline', async () => {
+    releaseGrid()
+    const children = () => repo.query.childIds({id: 'host', propertyChildren: 'none'}).load()
+    const before = await children()
+    expect(await insertDrawnBlock(repo.block('host'), surface(), {kind: 'below'})).toBeNull()
+    expect(await children()).toEqual(before)
+
+    const below = await insertDrawnBlock(repo.block('row-1'), surface(), {kind: 'below'})
+    expect(await children()).toEqual([...before, below!.id])
+  })
+
   it.each([
     {name: 'plain', rows: ROWS, sorted: false},
     {name: 'sorted', rows: [...ROWS].reverse(), sorted: true},

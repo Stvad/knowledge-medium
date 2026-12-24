@@ -33,7 +33,8 @@ import { runClaude } from './runner.js'
 import { runCodex } from './codexRunner.js'
 import { reportBillingPosture } from './billing.js'
 import { buildMcpServerDef } from './mcpServerDef.js'
-import { CHANNEL_PORT_ENV, CHANNEL_SECRET_HEADER, loadOrCreateChannelSecret } from './channelSecret.js'
+import { loadOrCreateChannelSecret } from './channelSecret.js'
+import { postToChannel } from './channelPost.js'
 
 const log = (message: string) =>
   process.stdout.write(`${new Date().toISOString()} ${message}\n`)
@@ -237,20 +238,7 @@ const main = async () => {
         mcpServer: mcpServerDef,
       })
       : runClaude(options),
-    deliverToChannel: async event => {
-      const response = await fetch(`http://127.0.0.1:${config.channelPort}/`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(channelSecret ? {[CHANNEL_SECRET_HEADER]: channelSecret} : {}),
-        },
-        body: JSON.stringify(event),
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!response.ok) {
-        throw new Error(`channel listener replied ${response.status} — is the ambient session running? (claude --dangerously-load-development-channels server:km, ${CHANNEL_PORT_ENV}=${config.channelPort})`)
-      }
-    },
+    deliverToChannel: event => postToChannel({port: config.channelPort, secret: channelSecret, event}),
     mcpConfig,
     log,
   })

@@ -150,6 +150,7 @@ const SAFE_VIA_PROTOTYPE: Record<string, string> = {
   _runAndDispatch: 'private (reached only via overridden tx/undo/redo, this = real repo)',
   _runAndDispatchInner: 'private (reached only via _runAndDispatch, this = real repo)',
   hasWriteInFlight: 'getter read (two counters, both written on the real repo)',
+  writesRequested: 'getter read (a holder object the facade reaches through the chain)',
   buildAliasCollisionRejection: 'private',
   dispatchMutator: 'private (overridden run/mutate pass groupId explicitly)',
   dispatchQuery: 'private',
@@ -159,7 +160,6 @@ const SAFE_VIA_PROTOTYPE: Record<string, string> = {
   processorFacade: 'private (the processor runtime host factory)',
   transact: 'private (reached through the tx override with real-repo this)',
   captureTransactionRuntime: 'private (readiness plus immutable runtime capture; reached on the real repo)',
-  hydrateChildren: 'private read',
   hydrateRows: 'private read + shared-cache mutation',
   makeQueryCtx: 'private (reached via delegated runQuery / real-repo query proxy)',
   propertyDefinitionProjector: 'private read through the constructor-bound projector service',
@@ -208,6 +208,7 @@ const SAFE_VIA_PROTOTYPE: Record<string, string> = {
 const SAFE_INSTANCE_FIELDS: Record<string, string> = {
   inFlightOperatorBackfills: 'data field — a Set of in-flight keys; holds no reference to the Repo',
   requestedWrites: 'data field — a counter written only by _runAndDispatch on the real repo',
+  writeRequestCount: 'data field — a holder object; an increment through the facade mutates the shared object',
   _propertyDefinitionRegistry: 'data field',
   _previousPropertyDefinitionRegistry: 'data field',
   _typeDefinitionRegistry: 'data field',

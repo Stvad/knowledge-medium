@@ -7,7 +7,7 @@ const levels = (overrides: Partial<PropertyDisplayLevels> = {}): PropertyDisplay
 
 describe('nextBlockPropertyDisplaySetting', () => {
   it.each([
-    ['none', 'non-hidden'], ['non-hidden', 'all'], ['all', 'inherit'],
+    ['none', 'inherit'], ['non-hidden', 'all'], ['all', 'none'],
   ] as const)('cycles %s to %s', (block, next) => {
     expect(nextBlockPropertyDisplaySetting(levels({block}))).toBe(next)
   })

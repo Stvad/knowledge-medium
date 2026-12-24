@@ -1,12 +1,13 @@
 import {
   contentReferencePrefillsFacet,
+  referencesRederiveFacet,
   invalidationRulesFacet,
   localSchemaFacet,
   postCommitProcessorsFacet,
   sameTxProcessorsFacet,
 } from '@/data/facets.js'
 import type { AppExtension } from '@/facets/facet.js'
-import { referencesPostCommitProcessors } from './referencesProcessor.ts'
+import { parseReferencesRederive, referencesPostCommitProcessors } from './referencesProcessor.ts'
 import { exactBlockRefPrefill } from './contentPrefill.ts'
 import {
   RENAME_BACKLINKS_PRECEDENCE,
@@ -23,6 +24,7 @@ export const referencesDataExtension: AppExtension = [
   // nothing extracts references, and there is also nothing to prefill FOR.
   contentReferencePrefillsFacet.of(exactBlockRefPrefill, {source: 'references'}),
   invalidationRulesFacet.of(referencesInvalidationRule, {source: 'references'}),
+  referencesRederiveFacet.of(parseReferencesRederive, {source: 'references'}),
   referencesSameTxProcessors.map(processor =>
     sameTxProcessorsFacet.of(processor, {source: 'references'}),
   ),

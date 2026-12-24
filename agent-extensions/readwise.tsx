@@ -37,7 +37,7 @@ import { LazyBlockEntry } from '@/plugins/backlinks/BlockEntry.js'
 import { dueByDailyNoteRef } from '@/plugins/daily-notes/dueQuery.js'
 import { useStartOfToday } from '@/plugins/daily-notes/today.js'
 import { BLOCK_TYPE_TYPE, PAGE_TYPE } from '@/data/blockTypes.js'
-import { aliasesProp, getBlockTypes, showPropertiesProp } from '@/data/properties.js'
+import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp } from '@/data/properties.js'
 import { createOrRestoreTargetBlock, ensureAliasTarget, partitionClaimableAliases } from '@/data/targets.js'
 import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
@@ -1265,8 +1265,11 @@ const resolveDocumentAlias = async (
  *  `null` rather than `[]` on purpose: an empty bag reads as "the sync's to
  *  fill", which would overwrite the very data that could not be parsed. What
  *  cannot be read is not ours to replace, so every caller leaves it alone. */
-const readAliasBag = async (tx: any, blockId: string): Promise<readonly string[] | null> => {
-  const row = await tx.get(blockId)
+const readAliasBag = async (
+  reads: Pick<AliasReads, 'get'>,
+  blockId: string,
+): Promise<readonly string[] | null> => {
+  const row = await reads.get(blockId)
   const raw = row?.properties?.[aliasesProp.name]
   if (raw === undefined) return []
   try {
@@ -1657,6 +1660,53 @@ export type AliasConflict = {
   managedRival: boolean
 }
 
+/** The reads the alias decisions below are made from. A `tx` has this shape,
+ *  and so does `committedReads` — which is how one predicate both decides,
+ *  outside any transaction, whether there is anything to write, and re-decides
+ *  inside the transaction that writes it. */
+type AliasReads = {
+  get: (id: string) => Promise<any>
+  aliasClaimants: (alias: string, workspaceId: string) => Promise<any[]>
+}
+
+/** Committed state, read without a transaction. Every auto-sync tick consults
+ *  these, and a write transaction opened only to read competes with the
+ *  user's own writes for the one write lock. What they decide is a reason to
+ *  open a transaction, never what it writes: a stale read costs a skipped tick
+ *  or a transaction that re-decides and does nothing. That includes reading
+ *  while another write is in flight (`repo.hasWriteInFlight`), which these
+ *  readers deliberately do not wait on. `get` sees live rows only, where
+ *  `tx.get` also returns a tombstone. */
+const committedReads = (repo: any): AliasReads => ({
+  get: id => repo.load(id),
+  aliasClaimants: (alias, workspaceId) =>
+    repo.query.aliasClaimants({ workspaceId, alias }).load(),
+})
+
+/** The conflict itself: the document does not hold its own title and someone
+ *  live does. Returns the rivals, or null when there is nothing to offer.
+ *
+ *  ONE predicate with two readers — the scan that OFFERS and the write that
+ *  ANSWERS. A dialog can sit open while the conflict clears underneath it, and
+ *  a keep answering a collision that no longer exists parks an acceptance on
+ *  that title which silences the next real one. Re-read here rather than
+ *  compared against what the dialog captured. */
+const aliasConflictRivals = async (
+  reads: AliasReads,
+  doc: any,
+  workspaceId: string,
+): Promise<any[] | null> => {
+  if (!doc.content) return null
+  // The row's own cell, through the tolerant reader — not `tx.getProperty`,
+  // whose codec throws on a bag sync apply can land. This runs inside a
+  // workspace-wide scan its caller can only catch whole, so one malformed row
+  // would take every other document's conflict down with it.
+  if (storedProperty<readonly string[]>(doc, aliasesProp, []).includes(doc.content)) return null
+  const rivals: any[] = (await reads.aliasClaimants(doc.content, workspaceId))
+    .filter((row: any) => row.id !== doc.id)
+  return rivals.length ? rivals : null
+}
+
 /** Documents that could not take their own name and whose user has not said to
  *  leave it that way.
  *
@@ -1671,30 +1721,6 @@ export type AliasConflict = {
  *  page, and catching it here would mean an alias lookup per document on every
  *  auto-sync tick, including the ticks with nothing to import. The bag check
  *  reads properties already in hand. */
-/** The conflict itself: the document does not hold its own title and someone
- *  live does. Returns the rivals, or null when there is nothing to offer.
- *
- *  ONE predicate with two readers — the scan that OFFERS and the write that
- *  ANSWERS. A dialog can sit open while the conflict clears underneath it, and
- *  a keep answering a collision that no longer exists parks an acceptance on
- *  that title which silences the next real one. Re-read here rather than
- *  compared against what the dialog captured. */
-const aliasConflictRivals = async (
-  tx: any,
-  doc: any,
-  workspaceId: string,
-): Promise<any[] | null> => {
-  if (!doc.content) return null
-  // The row's own cell, through the tolerant reader — not `tx.getProperty`,
-  // whose codec throws on a bag sync apply can land. This runs inside a
-  // workspace-wide scan its caller can only catch whole, so one malformed row
-  // would take every other document's conflict down with it.
-  if (storedProperty<readonly string[]>(doc, aliasesProp, []).includes(doc.content)) return null
-  const rivals: any[] = (await tx.aliasClaimants(doc.content, workspaceId))
-    .filter((row: any) => row.id !== doc.id)
-  return rivals.length ? rivals : null
-}
-
 export const unresolvedAliasConflicts = async (
   repo: any,
   workspaceId: string,
@@ -1714,23 +1740,22 @@ export const unresolvedAliasConflicts = async (
   })
   if (!candidates.length) return []
 
-  return repo.tx(async (tx: any) => {
-    const conflicts: AliasConflict[] = []
-    for (const doc of candidates) {
-      const rivals = await aliasConflictRivals(tx, doc, workspaceId)
-      if (rivals === null) continue
-      conflicts.push({
-        documentId: doc.id,
-        title: doc.content,
-        fallback: storedProperty<readonly string[]>(doc, aliasesProp, [])[0] ?? null,
-        rivalIds: rivals.map((row: any) => row.id),
-        rivalTitles: rivals.map((row: any) => row.content),
-        managedRival: rivals.some((row: any) =>
-          getBlockTypes(row).includes(READWISE_DOCUMENT_TYPE)),
-      })
-    }
-    return conflicts
-  }, { scope: ChangeScope.BlockDefault, description: 'readwise: scan alias conflicts' })
+  const reads = committedReads(repo)
+  const conflicts: AliasConflict[] = []
+  for (const doc of candidates) {
+    const rivals = await aliasConflictRivals(reads, doc, workspaceId)
+    if (rivals === null) continue
+    conflicts.push({
+      documentId: doc.id,
+      title: doc.content,
+      fallback: storedProperty<readonly string[]>(doc, aliasesProp, [])[0] ?? null,
+      rivalIds: rivals.map((row: any) => row.id),
+      rivalTitles: rivals.map((row: any) => row.content),
+      managedRival: rivals.some((row: any) =>
+        getBlockTypes(row).includes(READWISE_DOCUMENT_TYPE)),
+    })
+  }
+  return conflicts
 }
 
 /** "Keep this name" — stop offering the conflict the user was SHOWN.
@@ -1795,6 +1820,20 @@ type SyncDeps = {
 
 const ROOT_ALIAS = 'Readwise Library'
 
+/** The root's alias bag when the root lacks its name and no one else live
+ *  holds it — the case `reclaimRootAlias` writes for — and null otherwise,
+ *  including for a bag that cannot be read, which is not ours to replace. */
+const reclaimableRootAliasBag = async (
+  reads: AliasReads,
+  rootId: string,
+  workspaceId: string,
+): Promise<readonly string[] | null> => {
+  const stored = await readAliasBag(reads, rootId)
+  if (stored === null || stored.includes(ROOT_ALIAS)) return null
+  const claimants = await reads.aliasClaimants(ROOT_ALIAS, workspaceId)
+  return claimants.every((row: any) => row.id === rootId) ? stored : null
+}
+
 /** Give the root its name back once whatever held it goes away. `addTypeInTx`
  *  seeds `initialValues` only where the property is ABSENT, so a root that
  *  yielded the name keeps the empty bag it was seeded with, and no later sync
@@ -1806,25 +1845,38 @@ const ROOT_ALIAS = 'Readwise Library'
  *  whole export. A nameless root still works; a dead sync does not. */
 const reclaimRootAlias = async (repo: any, rootId: string, workspaceId: string): Promise<void> => {
   try {
+    // Asked first without a transaction: on almost every sync the root already
+    // holds its name, or the name is still taken, and there is nothing to write.
+    if (await reclaimableRootAliasBag(committedReads(repo), rootId, workspaceId) === null) return
     await repo.tx(async (tx: any) => {
-      const stored = await readAliasBag(tx, rootId)
+      const stored = await reclaimableRootAliasBag(tx, rootId, workspaceId)
       if (stored === null) return
-      const claimable = await partitionClaimableAliases(tx, rootId, [ROOT_ALIAS], workspaceId)
-      const missing = claimable.filter(alias => !stored.includes(alias))
-      // Compared before writing: while the name stays contested this runs on
-      // every sync.
-      if (!missing.length) return
-      await tx.setProperty(rootId, aliasesProp, [...stored, ...missing])
+      await tx.setProperty(rootId, aliasesProp, [...stored, ROOT_ALIAS])
     }, { scope: ChangeScope.BlockDefault, description: 'readwise: name library root' })
   } catch (err) {
     console.error('[readwise] library root alias reclaim failed', err)
   }
 }
 
-/** Exported for `readwise.aliasConflict.test.tsx` — the library root yields its
- *  name the same way a document does, and that has to be pinned somewhere. */
+/** Exported for the tests — the library root yields its name the same way a
+ *  document does, and that has to be pinned somewhere. */
 export const ensureRoot = async (repo: any, workspaceId: string) => {
   const rootId = pluginBlockId(workspaceId, READWISE_NS, 'library-root')
+  if (!rootIsInPlace(await repo.load(rootId))) await createRoot(repo, rootId, workspaceId)
+  await reclaimRootAlias(repo, rootId, workspaceId)
+  return rootId
+}
+
+/** Whether the root (a live row, as `repo.load` returns them) already holds
+ *  both its types. Its name is not asked about: an absent alias bag reads as
+ *  an empty one, and naming the root is `reclaimRootAlias`'s job either way. */
+const rootIsInPlace = (root: any): boolean =>
+  root !== null
+  && [PAGE_TYPE, READWISE_LIBRARY_TYPE].every(type => hasBlockType(root, type))
+
+/** For a root that is missing or incomplete; re-derives everything it writes
+ *  from its own reads. */
+const createRoot = async (repo: any, rootId: string, workspaceId: string): Promise<void> => {
   const typeSnapshot = repo.snapshotTypeRegistries()
   await repo.tx(async (tx: any) => {
     const existing = await tx.get(rootId)
@@ -1848,8 +1900,6 @@ export const ensureRoot = async (repo: any, workspaceId: string) => {
     await repo.addTypeInTx(tx, rootId, PAGE_TYPE, { [aliasesProp.name]: rootAliases }, typeSnapshot)
     await repo.addTypeInTx(tx, rootId, READWISE_LIBRARY_TYPE, {}, typeSnapshot)
   }, { scope: ChangeScope.BlockDefault, description: 'readwise: create root' })
-  await reclaimRootAlias(repo, rootId, workspaceId)
-  return rootId
 }
 
 const ensureHighlightsSection = async (
@@ -2066,7 +2116,13 @@ export const syncBookToBlocks = async (
   })
 }
 
-const runSync = async (repo: any, { silent = false } = {}) => {
+/** Readwise's own picks — passages other readers highlighted in a book the user
+ *  has read. The export mixes them in with the user's highlights and has no
+ *  parameter to leave them out. */
+const isSupplementalBook = (book: BookRecord): boolean => book.category === 'supplementals'
+
+/** Exported for `readwise.idleSync.test.tsx`. */
+export const runSync = async (repo: any, { silent = false } = {}) => {
   const token = loadToken()
   const workspaceId = repo.activeWorkspaceId
   if (!workspaceId) {
@@ -2094,6 +2150,9 @@ const runSync = async (repo: any, { silent = false } = {}) => {
   const reviewDateIso = reviewDateIsoForSync(new Date())
 
   let progress = silent ? null : showProgress('Readwise: fetching…')
+  // Taken before the first request: whatever Readwise records while this sync
+  // runs is not in its export, and the next sync has to ask for it.
+  const syncStartedAt = new Date().toISOString()
   try {
     const rootId = await ensureRoot(repo, workspaceId)
     let pageCursor: string | null = null
@@ -2105,6 +2164,7 @@ const runSync = async (repo: any, { silent = false } = {}) => {
       const { results, nextPageCursor } = await fetchExportPage(token, updatedAfter, pageCursor)
       pageCursor = nextPageCursor
       for (const book of results) {
+        if (isSupplementalBook(book)) continue
         bookCount++
         const bookHighlights = (book.highlights ?? []).length
         highlightCount += bookHighlights
@@ -2128,8 +2188,10 @@ const runSync = async (repo: any, { silent = false } = {}) => {
 
     // The cursor only advances on a clean pass: it is the only thing that
     // brings a failed book back, and moving it past one that did not land
-    // would drop that book until Readwise happens to touch it again.
-    if (failed.length === 0) await prefs.set(lastSyncedAtProp, new Date().toISOString())
+    // would drop that book until Readwise happens to touch it again. Nor on an
+    // empty one: an export with nothing to import leaves nothing behind the old
+    // cursor to skip, and the write would be the auto-sync tick's only one.
+    if (failed.length === 0 && bookCount > 0) await prefs.set(lastSyncedAtProp, syncStartedAt)
 
     // Counted from what landed, not from what was fetched — a report that
     // includes a failed book's highlights is a report that lied.
@@ -2422,9 +2484,11 @@ const ConnectedEditor = ({ value, onChange, block }: PropertyEditorProps<boolean
   )
 }
 
+/** The cursor, not the last tick: a sync that finds nothing new leaves it where
+ *  the last import put it. */
 const LastSyncedEditor = ({ value }: PropertyEditorProps<string | undefined>) => (
   <span style={{ color: 'var(--muted-foreground)' }}>
-    {value ? `last synced ${new Date(value).toLocaleString()}` : 'never synced'}
+    {value ? `changes synced up to ${new Date(value).toLocaleString()}` : 'never synced'}
   </span>
 )
 

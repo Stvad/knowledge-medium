@@ -1,5 +1,5 @@
 import {
-  ChangeScope,
+  isUiStateScope,
   type AnyPropertyEditorOverride,
   type AnyPropertySchema,
 } from '@/data/api'
@@ -50,7 +50,7 @@ export const isPropertyPanelHiddenProperty = (
     ui?.hidden === true ||
     isDefinitionHidden(name, schema, definitions) ||
     name.startsWith('system:') ||
-    schema?.changeScope === ChangeScope.UiState
+    isUiStateScope(schema?.changeScope)
 }
 
 /** Creation pickers exclude metadata managed by dedicated type/definition editors. */

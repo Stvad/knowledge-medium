@@ -4,7 +4,7 @@
  * the note via the deterministic-id helper so two clients booting
  * offline converge on the same row when they later sync.
  *
- * First-run discoverability (the `[[Tutorial]]` bullet) is NOT handled
+ * First-run discoverability (the link to the tutorial) is NOT handled
  * here — that belongs to the onboarding plugin, which contributes its own
  * higher-precedence landing resolver, seeds the Tutorial pages, drops the
  * bullet on today's note, and then defers the landing target back to this

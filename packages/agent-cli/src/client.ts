@@ -11,7 +11,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  bridgeLogPath,
+  openBridgeLog,
   bridgeSecret as resolveBridgeSecret,
   bridgeUrl as resolveBridgeUrl,
   defaultProfileName,
@@ -335,10 +335,8 @@ const authedRetryMaxDelayMs = 1_000
  *  human running `kmagent`). */
 export const startBridgeInBackground = async (): Promise<void> => {
   const serverScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.js')
-  const logPath = bridgeLogPath()
   await resolveBridgeSecret()
-  await fs.mkdir(path.dirname(logPath), {recursive: true})
-  const logFile = await fs.open(logPath, 'a')
+  const logFile = await openBridgeLog()
 
   try {
     const child = spawn(process.execPath, [serverScript], {

@@ -160,6 +160,12 @@ describe('replayTarget', () => {
     const target = replayTarget(row({properties: {constructor: 'x', other: 1}}), after, before)
     expect(target.properties).toEqual({other: 1})
   })
+
+  it('puts back a removed property named __proto__', () => {
+    const before = row({properties: JSON.parse('{"__proto__": "x"}') as Record<string, unknown>})
+    const target = replayTarget(row({properties: {other: 1}}), row(), before)
+    expect(JSON.stringify(target.properties)).toBe('{"other":1,"__proto__":"x"}')
+  })
 })
 
 describe('replayConflicts', () => {
@@ -175,6 +181,27 @@ describe('replayConflicts', () => {
     expect(replayConflicts(row({content: 'New', properties: {alias: ['New', 'X']}}), after, before)).toBe(true)
     expect(replayConflicts(row({content: 'typed since'}), row({content: 'new'}), row({content: 'old'}))).toBe(true)
     expect(replayConflicts(row({parentId: 'r'}), row({parentId: 'q'}), row())).toBe(true)
+  })
+
+  it('is false when the write since only settled references the entry\'s value names', () => {
+    const contentRef = [{id: 'x', alias: 'x'}]
+    expect(replayConflicts(
+      row({content: '((x))', references: contentRef}), row({content: '((x))'}), row({content: 'old'}),
+    )).toBe(false)
+    const keyRef = [{id: 'x', alias: 'x', sourceField: 'k'}]
+    expect(replayConflicts(
+      row({properties: {k: 'x'}, references: keyRef}), row({properties: {k: 'x'}}), row(),
+    )).toBe(false)
+  })
+
+  it('is true when the entry changed only a part\'s references and the write since its value', () => {
+    const named = (content: string, id: string) => row({content, references: [{id, alias: 'n'}]})
+    expect(replayConflicts(named('[[n]] typed since', 'y'), named('[[n]]', 'y'), named('[[n]]', 'x'))).toBe(true)
+  })
+
+  it('is true when the entry and the write since both changed only a part\'s references', () => {
+    const resolvedTo = (id: string) => row({content: '[[n]]', references: [{id, alias: 'n'}]})
+    expect(replayConflicts(resolvedTo('z'), resolvedTo('y'), resolvedTo('x'))).toBe(true)
   })
 
   it('sees a created row\'s tombstone as the entry\'s side', () => {

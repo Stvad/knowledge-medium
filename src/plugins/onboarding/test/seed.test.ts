@@ -1,16 +1,6 @@
 // @vitest-environment node
-/**
- * Tests for `seedTutorial` — the personal-workspace bootstrap helper
- * that lays down the Tutorial subtree. Two parent-less Tutorial pages
- * are written from a shared outline builder (`tutorialOutline`):
- *   - `Tutorial` (default / non-vim variant; the landing target)
- *   - `Tutorial (vim)` (variant for users who enable vim mode)
- *
- * Each page carries its canonical alias, the outline sections (Welcome,
- * basics, navigation, …), and an `extensions/` sub-page whose children
- * are one block per example extension. The pages land in a single
- * `repo.tx`; the demo comment threads follow, each in its own.
- */
+/** `seedTutorial`: the pages a new workspace starts with. The pages land in a
+ *  single `repo.tx`; the demo comment threads follow, each in its own. */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope } from '@/data/api'
@@ -19,11 +9,12 @@ import { EXTENSION_TYPE, HTML_DOCUMENT_TYPE, PAGE_TYPE } from '@/data/blockTypes
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
+import type { Block } from '@/data/block'
 import { Repo } from '@/data/repo'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { typeSeedsFacet } from '@/data/facets'
 import { staticDataExtensions } from '@/extensions/staticDataExtensions'
-import { TODO_TYPE } from '@/plugins/todo/schema'
+import { statusProp, TODO_TYPE } from '@/plugins/todo/schema'
 import { CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE } from '@/plugins/character-counter/blockType'
 import { charLimitProp } from '@/plugins/character-counter/properties'
 import { SRS_SM25_TYPE } from '@/plugins/srs-rescheduling/schema'
@@ -34,12 +25,14 @@ import { THREAD_TYPE, threadAnchorOf, threadReplacementOf, threadTargetIdOf } fr
 import { seedTutorial } from '../seed'
 import { exampleExtensions } from '@/extensions/exampleExtensions'
 import {
-  EXTENSIONS_PAGE_TITLE,
-  TUTORIAL_DEFAULT_TITLE,
-  TUTORIAL_VIM_TITLE,
-  tutorialOutline,
+  EXAMPLE_EXTENSIONS_TITLE,
+  HANDBOOK_TITLE,
+  handbookOutline,
+  TUTORIAL_TITLE,
   type TutorialNode,
 } from '../outline'
+import { LESSONS, PATHS, PATHS_TITLE, STEPS, stepById } from '../lessons'
+import { LESSON_TYPE, PRACTICE_TYPE, practiceProp, STEP_TYPE, stepIdProp } from '../schema'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 import { annotationsDataExtension } from '@/plugins/annotations/dataExtension'
 
@@ -109,7 +102,7 @@ describe('seedTutorial', {timeout: 30_000}, () => {
   // reaches it.
   afterAll(async () => { await releaseTestRepos([env.repo]) })
 
-  it('returns the default Tutorial root id (the landing target)', async () => {
+  it('returns the tutorial id (the landing target)', async () => {
     expect(typeof tutorialId).toBe('string')
     expect(tutorialId).toMatch(/^[0-9a-f-]{36}$/)
 
@@ -118,19 +111,19 @@ describe('seedTutorial', {timeout: 30_000}, () => {
     const data = tutorial.peek()
     expect(data?.parentId).toBeNull()
     expect(data?.workspaceId).toBe(WS)
-    expect(data?.content).toBe(TUTORIAL_DEFAULT_TITLE)
-    expect(tutorial.peekProperty(aliasesProp)).toEqual([TUTORIAL_DEFAULT_TITLE])
+    expect(data?.content).toBe(TUTORIAL_TITLE)
+    expect(tutorial.peekProperty(aliasesProp)).toEqual([TUTORIAL_TITLE])
     expect(tutorial.hasType(PAGE_TYPE)).toBe(true)
   })
 
-  it('also creates a parent-less Tutorial (vim) page with the canonical alias', async () => {
-    const vimId = await findPageByAlias(env.h, env.repo, TUTORIAL_VIM_TITLE)
-    expect(vimId).not.toBeNull()
-    const page = env.repo.block(vimId!)
+  it('also creates a parent-less handbook page with its alias', async () => {
+    const handbookId = await findPageByAlias(env.h, env.repo, HANDBOOK_TITLE)
+    expect(handbookId).not.toBeNull()
+    const page = env.repo.block(handbookId!)
     const data = page.peek()
     expect(data?.parentId).toBeNull()
-    expect(data?.content).toBe(TUTORIAL_VIM_TITLE)
-    expect(page.peekProperty(aliasesProp)).toEqual([TUTORIAL_VIM_TITLE])
+    expect(data?.content).toBe(HANDBOOK_TITLE)
+    expect(page.peekProperty(aliasesProp)).toEqual([HANDBOOK_TITLE])
     expect(page.hasType(PAGE_TYPE)).toBe(true)
   })
 
@@ -150,43 +143,48 @@ describe('seedTutorial', {timeout: 30_000}, () => {
     const charBlock = blocks.find(b => b.hasType(CHAR_COUNTER_TYPE))
     expect(charBlock?.peekProperty(charLimitProp)).toBe(280)
 
-    // Two Place demos under the map — one pair per Tutorial variant (vim +
-    // default), so four in total, pinned at their own coordinates.
+    // Two Place demos under the map, pinned at their own coordinates.
     const places = blocks.filter(b => b.hasType(PLACE_TYPE))
-    expect(places).toHaveLength(4)
+    expect(places).toHaveLength(2)
     expect([...new Set(places.map(b => b.peekProperty(placeLatProp)))].sort())
       .toEqual([48.8584, 48.8606])
   })
 
-  it('seeds advanced sections collapsed and keeps essentials expanded', async () => {
-    await env.repo.load(tutorialId, { descendants: true })
+  it('opens on the first lesson, with the later ones and every handbook topic folded', async () => {
+    const folded = (blocks: Block[]) => blocks.map(b => b.peekProperty(isCollapsedProp) ?? false)
+    const lessonsIn = async (id: string) =>
+      (await childIdsOf(env.repo, id)).map(id => env.repo.block(id)).filter(b => b.hasType(LESSON_TYPE))
+    expect(folded(await lessonsIn(tutorialId))).toEqual(LESSONS.map((_, index) => index > 0))
 
-    const childIds = await childIdsOf(env.repo, tutorialId)
-    const sectionByContent = new Map(
-      childIds.map(id => [env.repo.block(id).peek()?.content ?? '', env.repo.block(id)]),
-    )
+    // Open, so the paths can be read as a menu before the lessons are done.
+    const menu = (await childIdsOf(env.repo, tutorialId)).map(id => env.repo.block(id)).find(b => b.peek()?.content === PATHS_TITLE)!
+    expect(folded([menu])).toEqual([false])
+    const paths = await lessonsIn(menu.id)
+    expect(paths.map(b => b.peek()?.content)).toEqual(PATHS.map(path => path.title))
+    expect(folded(paths)).toEqual(PATHS.map(() => true))
 
-    // Essentials open by default…
-    expect(sectionByContent.get('Welcome')?.peekProperty(isCollapsedProp)).toBeFalsy()
-    // …deeper sections seed collapsed (the codec-backed boolean round-trips
-    // through the seeder's raw properties map).
-    expect(sectionByContent.get('On mobile')?.peekProperty(isCollapsedProp)).toBe(true)
+    const handbookId = await findPageByAlias(env.h, env.repo, HANDBOOK_TITLE)
+    const topics = (await childIdsOf(env.repo, handbookId!)).map(id => env.repo.block(id))
+    expect(topics.find(b => b.peek()?.content === 'On mobile')?.peekProperty(isCollapsedProp)).toBe(true)
   })
 
-  it('seeds the outline as a tree of children under each Tutorial page', async () => {
-    await env.repo.load(tutorialId, { descendants: true })
-
-    const tutorial = env.repo.block(tutorialId)
-    const childIds = await childIdsOf(env.repo, tutorial.id)
-    // The outline has many top-level sections (Welcome, basics,
-    // navigation, …, extensions). Asserting the exact count would make
-    // this brittle against future copy-edits; just sanity-check it's
-    // multi-section.
-    expect(childIds.length).toBeGreaterThan(5)
+  it('seeds every step once, as an open todo whose check does not hold yet', async () => {
+    const blocks = (await listAllBlockIds(env.h)).map(id => env.repo.block(id))
+    const steps = blocks.filter(b => b.hasType(STEP_TYPE))
+    expect(steps.map(b => b.peekProperty(stepIdProp)).sort()).toEqual(Object.keys(STEPS).sort())
+    for (const step of steps) {
+      expect(step.hasType(TODO_TYPE)).toBe(true)
+      expect(step.peekProperty(statusProp) ?? 'open').toBe('open')
+      const check = stepById(step.peekProperty(stepIdProp)!)!.check
+      if (!check) continue
+      const practice = blocks.filter(b => b.hasType(PRACTICE_TYPE) && b.peekProperty(practiceProp) === check.watches)
+      expect(practice).toHaveLength(1)
+      expect(check.met(await env.repo.query.subtree({id: practice[0].id, propertyChildren: 'none'}).load())).toBe(false)
+    }
   })
 
-  it('seeds a shared parent-less `extensions` page with the example extension blocks underneath', async () => {
-    const extensionsId = await findPageByAlias(env.h, env.repo, EXTENSIONS_PAGE_TITLE)
+  it('seeds a parent-less page with the example extension blocks underneath', async () => {
+    const extensionsId = await findPageByAlias(env.h, env.repo, EXAMPLE_EXTENSIONS_TITLE)
     expect(extensionsId).not.toBeNull()
     await env.repo.load(extensionsId!, { descendants: true })
     const extensionsPage = env.repo.block(extensionsId!)
@@ -216,16 +214,16 @@ describe('seedTutorial', {timeout: 30_000}, () => {
     expect(rows.filter(row => row.description === 'seed tutorial')).toHaveLength(1)
     // The pages' tx, the Comments page annotations creates for the first
     // thread, and one tx per demo thread: a split page write adds a row.
-    expect(rows).toHaveLength(1 + 1 + 4)
+    expect(rows).toHaveLength(1 + 1 + 2)
   })
 
   it('leaves one undo step for the whole seed', () => {
     expect(env.repo.undoManagerFor(WS).depths(ChangeScope.BlockDefault).undo).toBe(1)
   })
 
-  it('starts a demo comment thread and a demo edit suggestion in each variant, anchored exactly', async () => {
+  it('starts a demo comment thread and a demo edit suggestion, anchored exactly', async () => {
     const roots = await threadRootsIn(env.h, env.repo)
-    expect(roots).toHaveLength(4)
+    expect(roots).toHaveLength(2)
 
     for (const root of roots) {
       const target = env.repo.block(threadTargetIdOf(root)!).peek()!
@@ -233,17 +231,17 @@ describe('seedTutorial', {timeout: 30_000}, () => {
       expect(anchor.kind).toBe('range')
       if (anchor.kind === 'range') expect(resolveAnchor(target.content, anchor).state).toBe('exact')
     }
-    expect(roots.map(threadReplacementOf).filter(Boolean)).toEqual(['receive', 'receive'])
+    expect(roots.map(threadReplacementOf).filter(Boolean)).toEqual(['receive'])
 
-    const [comment] = demoComments(tutorialOutline('default'))
+    const [comment] = demoComments(handbookOutline())
     const firstComments = await Promise.all(roots.filter(root => !threadReplacementOf(root)).map(async root =>
       (await childIdsOf(env.repo, root.id)).map(id => env.repo.block(id).peek()?.content)))
-    expect(firstComments).toEqual([[comment], [comment]])
+    expect(firstComments).toEqual([[comment]])
   })
 
   // The seed runs at bootstrap against the Repo's construction-time registry,
   // which is built from `staticDataExtensions` (see src/context/repo.tsx). So
-  // every block type the tutorial tags a demo with MUST be registered there,
+  // every block type the seed tags a demo with MUST be registered there,
   // or `addType` throws and no tutorial seeds (the original char-counter / geo
   // regression). Guard the production list directly — no DB, no processors.
   // A type reaches the merged `repo.types` via a `typeSeedsFacet` seed
@@ -256,7 +254,7 @@ describe('seedTutorial', {timeout: 30_000}, () => {
     )
     for (const typeId of [
       TODO_TYPE, CHAR_COUNTER_TYPE, WORD_COUNTER_TYPE, SRS_SM25_TYPE, MAP_TYPE, PLACE_TYPE,
-      HTML_DOCUMENT_TYPE, THREAD_TYPE,
+      HTML_DOCUMENT_TYPE, THREAD_TYPE, LESSON_TYPE, STEP_TYPE, PRACTICE_TYPE,
     ]) {
       expect(typeIds.has(typeId)).toBe(true)
     }
@@ -276,8 +274,24 @@ describe('seedTutorial when a demo thread cannot be written', {timeout: 30_000},
       logged.mockRestore()
     }
     await env.repo.load(tutorialId)
-    expect(env.repo.block(tutorialId).peek()?.content).toBe(TUTORIAL_DEFAULT_TITLE)
-    expect(await findPageByAlias(env.h, env.repo, TUTORIAL_VIM_TITLE)).not.toBeNull()
+    expect(env.repo.block(tutorialId).peek()?.content).toBe(TUTORIAL_TITLE)
+    expect(await findPageByAlias(env.h, env.repo, HANDBOOK_TITLE)).not.toBeNull()
+  })
+})
+
+describe('seedTutorial where a supporting name is taken', {timeout: 30_000}, () => {
+  it('keeps the page that has the name and seeds the rest', async () => {
+    env = await setup()
+    await env.repo.tx(async tx => {
+      await tx.create({id: 'mine', workspaceId: WS, parentId: null, orderKey: 'a0', content: HANDBOOK_TITLE})
+      await env.repo.addTypeInTx(tx, 'mine', PAGE_TYPE, {[aliasesProp.name]: [HANDBOOK_TITLE]})
+    }, {scope: ChangeScope.BlockDefault})
+    const tutorialId = await seedTutorial(env.repo, WS)
+    await env.repo.load(tutorialId)
+    expect(env.repo.block(tutorialId).peek()?.content).toBe(TUTORIAL_TITLE)
+    const named = await env.h.db.getAll<{id: string}>('SELECT id FROM blocks WHERE content = ? AND deleted = 0 AND parent_id IS NULL', [HANDBOOK_TITLE])
+    expect(named.map(row => row.id)).toEqual(['mine'])
+    expect(await findPageByAlias(env.h, env.repo, EXAMPLE_EXTENSIONS_TITLE)).not.toBeNull()
   })
 })
 
@@ -299,7 +313,7 @@ describe('seedTutorial into a workspace with a properties-migration mode', {time
     const allIds = await listAllBlockIds(env.h)
     for (const id of allIds) await env.repo.load(id)
     const blocks = allIds.map(id => env.repo.block(id))
-    expect(await threadRootsIn(env.h, env.repo)).toHaveLength(4)
+    expect(await threadRootsIn(env.h, env.repo)).toHaveLength(2)
     for (const [extension, property] of [['hello-renderer', 'user:hello'], ['split-layout', 'user:layout']]) {
       const demo = blocks.find(b => b.peek()?.content.startsWith(`Try it: enable \`${extension}\``))
       expect(demo?.peek()?.content).toContain(property)

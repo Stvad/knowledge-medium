@@ -8,7 +8,7 @@
  * per-viewer (§7.3):
  *  - an EAGER viewer (image; inline PDF later) gets the bytes resolved once on mount
  *    into a verified object URL ({@link useAssetObjectUrl}: fetch → decrypt/passthrough →
- *    HASH-VERIFY → Blob of the block's `media:mime` → object URL, revoked on unmount). A
+ *    HASH-VERIFY → a URL of an inert type, revoked on unmount). A
  *    fail-closed resolve (§5.1) surfaces as `error` → the broken-asset placeholder, NEVER
  *    a raw/unverified source.
  *  - a LAZY-INLINE viewer (audio) renders from metadata and resolves NOTHING on mount; it

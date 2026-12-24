@@ -86,6 +86,21 @@ function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
  *  `max-w-3xl` frame, capped at PANEL_TEXT_MIN_WIDTH_PX. */
 const FRAME_RIGHT_CLEARANCE_CLASS = 'pr-[min(var(--panel-right-clearance,0px),max(0px,calc(100%-480px)))]'
 
+/** The pane's horizontal clip, on the wrapper between the scrollport and the
+ *  rows, and the only one there is. A one-axis clip on a row or inside one
+ *  makes WebKit before the fix for its bug 295662 give every row that is a
+ *  compositing layer a viewport-sized backing store, which kills a long page
+ *  on iOS. So a box inside a row (a table cell, the video-notes column) does
+ *  not cut a row wider than itself; clipping both axes there instead would
+ *  make the box a bound on what counts as visible for its rows
+ *  (`getElementScrollportBounds`).
+ *
+ *  Not on the scrollport, where a clip beside a scrolling axis computes to
+ *  `hidden`. Not `overflow-x: hidden` on the wrapper, which would make it a
+ *  second scroll container. Not on the text frame, which would cut whatever is
+ *  drawn beside the reading column. */
+const PANE_X_CLIP_CLASS = 'overflow-x-clip'
+
 const panelActionHint = (actions: readonly ActionConfig[], id: string): string | undefined => {
   const normal = getActionKeyHint(actions, ActionContextTypes.NORMAL_MODE, id)
   const edit = getActionKeyHint(actions, ActionContextTypes.EDIT_MODE_CM, `${EDIT_MODE_CM_ACTION_PREFIX}.${id}`)
@@ -395,12 +410,14 @@ export function PanelRenderer({block}: BlockRendererProps) {
           // Bottom clearance: below md the bottom nav's; from md up, whatever
           // fixed bar floats over the pane declares in PANEL_BOTTOM_CLEARANCE
           // (`@/utils/panelClearance`), named literally here for Tailwind.
-          className={`${FRAME_RIGHT_CLEARANCE_CLASS} ${stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}`}
+          className={stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}
           onPointerDownCapture={activatePanel}
           onFocusCapture={trackPanelFocus ? activatePanel : undefined}
           onScroll={scheduleScrollTopWrite}
         >
-          <div className="grid min-h-full">
+          {/* The clearance is this box's padding, not the scrollport's: the clip
+              is at the padding edge, and side content is drawn in the clearance. */}
+          <div className={`grid min-h-full ${PANE_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
             <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>

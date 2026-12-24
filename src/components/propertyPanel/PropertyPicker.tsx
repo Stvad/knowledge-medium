@@ -105,6 +105,10 @@ export interface PropertyPickerProps {
   /** Names to suggest ahead of the rest, in this order (e.g. the properties a
    *  table's rows already have). The others follow alphabetically. */
   preferredNames?: ReadonlyArray<string>
+  /** The type a new name gets: a reference unless the caller says otherwise.
+   *  Where values are typed as plain text, pass a text type, since text is
+   *  not a reference. */
+  defaultPresetId?: string
   /** Placeholder text shown in the name input. */
   placeholder?: string
   /** Optional className overrides for the input shell. */
@@ -130,6 +134,7 @@ export function PropertyPicker({
   excludedNames,
   filterSchema,
   preferredNames,
+  defaultPresetId = DEFAULT_PRESET_ID,
   placeholder = 'Field',
   inputClassName,
   autoFocus = false,
@@ -146,10 +151,10 @@ export function PropertyPicker({
 
   const presetEntries = useMemo(() => selectablePresets(presets), [presets])
   const initialPresetId = useMemo(() => {
-    if (presets.has(DEFAULT_PRESET_ID)) return DEFAULT_PRESET_ID
+    if (presets.has(defaultPresetId)) return defaultPresetId
     if (presets.has(FALLBACK_PRESET_ID)) return FALLBACK_PRESET_ID
     return presetEntries[0]?.id ?? FALLBACK_PRESET_ID
-  }, [presetEntries, presets])
+  }, [defaultPresetId, presetEntries, presets])
 
   const [propertyName, setPropertyName] = useState(initialName)
   const [presetId, setPresetId] = useState<string>(initialPresetId)

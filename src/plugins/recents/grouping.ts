@@ -43,6 +43,12 @@ export interface RecentActivityGroup {
   lastEditedAt: number
 }
 
+/** Identifies an entry among its siblings. One page can head several, and
+ *  its own edited tree and a context entry under it can share a newest-edit
+ *  time; `anchorEdited` is what tells those two apart. */
+export const recentGroupKey = (group: RecentActivityGroup): string =>
+  `${group.anchorId}:${group.lastEditedAt}:${group.anchorEdited}`
+
 const editTime = (block: BlockData): number => block.userUpdatedAt ?? block.updatedAt ?? 0
 
 const isPage = (block: BlockData): boolean => getBlockTypes(block).includes(PAGE_TYPE)

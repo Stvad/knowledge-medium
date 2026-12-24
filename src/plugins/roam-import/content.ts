@@ -212,23 +212,23 @@ const collectCodeRanges = (content: string): ProtectedRange[] => {
   return ranges
 }
 
+/** Spans of `[[page]]` refs. A `#[[tag]]` is rewritten rather than protected,
+ *  but its `]]` still closes it and not the page name around it. */
 const collectPageRefRanges = (content: string): ProtectedRange[] => {
   const ranges: ProtectedRange[] = []
-  const stack: number[] = []
+  const stack: Array<{start: number, hashPage: boolean}> = []
   let i = 0
   while (i < content.length - 1) {
     const token = content.slice(i, i + 2)
     if (token === '[[') {
-      // Roam hash-page syntax (`#[[tag]]`) is intentionally rewritten,
-      // so do not protect that page-ref-shaped fragment.
-      if (content[i - 1] !== '#') stack.push(i)
+      stack.push({start: i, hashPage: content[i - 1] === '#'})
       i += 2
       continue
     }
     if (token === ']]') {
-      if (stack.length > 0) {
-        const start = stack.pop()!
-        if (stack.length === 0) ranges.push({start, end: i + 2})
+      const open = stack.pop()
+      if (open && !open.hashPage && stack.every(outer => outer.hashPage)) {
+        ranges.push({start: open.start, end: i + 2})
       }
       i += 2
       continue

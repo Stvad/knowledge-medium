@@ -33,8 +33,8 @@
  * MATERIALIZE (net-diff semantics), so the dual-write's children survive
  * and PROJECT restores the key over the raw writer's final bag — mixed
  * setProperty+raw shapes in one tx are order-blind. The same net diff makes
- * a cell write that changes a key beat a LATER same-tx edit of that key's
- * value child: MATERIALIZE re-reconciles the children from the final cell.
+ * a cell write that changes a key beat a LATER same-tx deletion or rewrite of
+ * that key's value child: MATERIALIZE re-adds the member from the final cell.
  * Split the writes across txs for last-write-wins semantics.
  *
  * Also load-bearing (§5): a cell key with NO child rows at all is pending
@@ -61,6 +61,7 @@ import { keyAtStart, keysBetween } from '@/data/orderKey'
 import {
   awaitsReferenceTarget,
   childContentsToEncodedPropertyValue,
+  encodedPropertyValueToChildContents,
   scalarValueRow,
   scalarDuplicates,
   valueChildContentToEncoded,
@@ -72,6 +73,7 @@ import {
   memberKeysFor,
   propertiesEqual,
   propertyCellValueRejection,
+  readRefValue,
   propertyFieldContent,
   unionValuesAcrossFieldRows,
 } from '@/data/propertyChildren'
@@ -80,6 +82,7 @@ import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
 import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
 import { mintPropertyChildRow } from './propertyChildMint'
+import { PropertyEditRefusedError } from './propertyEditRefusal'
 
 export const MATERIALIZE_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.materializePropertyChildren'
 export const PROJECT_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.projectPropertyChildren'
@@ -118,7 +121,8 @@ export type ProjectableRow =
 /**
  * `full` — the projection is authoritative: children are truth, so a field
  * set with no parseable value UNSETS the owner's key (§9's default-value
- * rule). Only correct inside a `settledWrites` processor, which stops the
+ * rule), except as {@link projectFieldValue} holds a member awaiting its
+ * reference target. Only correct inside a `settledWrites` processor, which stops the
  * follow-on materialize reading that unset as a user deleting the key.
  *
  * `additive` — the caller did not observe user intent and its write is NOT
@@ -128,12 +132,8 @@ export type ProjectableRow =
  * with no field rows at all, and a `full` re-projection there would read
  * "nothing parses" as "unset" and drive materialize into tombstoning the
  * very rows it just recognized.
- *
- * A scalar awaiting its first reference target keeps its stored value in every mode.
- * In `resolved` mode an incomplete list may only add members to the stored list
- * ({@link keepsStoredValue}). An alias stamp on one member cannot establish the others were removed.
  */
-export type ProjectionMode = 'full' | 'additive' | 'resolved'
+export type ProjectionMode = 'full' | 'additive'
 
 const lookupsFor = (ctx: SameTxCtx, workspaceId: string): PropertyChildrenLookups => ({
   resolveFieldSchema: (fieldId) => {
@@ -160,6 +160,10 @@ type AffectedOwners = Map<string, AffectedOwner>
 
 interface AffectedOwner {
   readonly fields: Map<string, AnyPropertySchema>
+  /** Per field, by row id: the BEFORE states of its value rows this tx removed
+   *  or rewrote, so a projection holding a pending member still applies the
+   *  change ({@link projectFieldValue}). */
+  readonly departed: Map<string, Map<string, BlockData>>
   /** A field or value row the user wrote in this tx (`SameTxCtx.hasUserWrite`)
    *  reaches this owner, so a changed cell is the user's edit of the owner and
    *  is stamped as `setProperty` stamps one. Otherwise the cell write is
@@ -186,7 +190,7 @@ const addAffectedProjection = (
   if (!schema) return
   let owner = out.get(parentId)
   if (owner === undefined) {
-    owner = {fields: new Map(), userEdited: false}
+    owner = {fields: new Map(), departed: new Map(), userEdited: false}
     out.set(parentId, owner)
   }
   owner.fields.set(fieldId, schema)
@@ -221,14 +225,21 @@ const collectAffectedProjection = async (
     addAffectedProjection(out, row.parentId, getPropertyFieldTargetId(row), lookups, userEdited)
   }
 
-  if (row.parentId === null) return
+  const field = await valueChildField(row, readParent)
+  if (field !== null) addAffectedProjection(out, field.ownerId, field.fieldId, lookups, userEdited)
+}
+
+/** The row as a VALUE child: its field row's owner and field. Only a marked
+ *  parent is a field row, and only a non-marked row is its value. */
+const valueChildField = async (
+  row: ProjectableRow, readParent: ParentReader,
+): Promise<{ownerId: string; fieldId: string} | null> => {
+  if (row.parentId === null) return null
   const parent = await readParent(row.parentId)
-  if (parent === null || parent.parentId === null) return
-  // The row as a VALUE child (parent = field row → owning block): only a
-  // marked parent is a field row, and only a non-marked row is its value.
-  if (parent.isFieldForm === true && isFieldValueChild(row)) {
-    addAffectedProjection(out, parent.parentId, getPropertyFieldTargetId(parent), lookups, userEdited)
-  }
+  if (parent === null || parent.parentId === null) return null
+  if (parent.isFieldForm !== true || !isFieldValueChild(row)) return null
+  const fieldId = getPropertyFieldTargetId(parent)
+  return fieldId === undefined ? null : {ownerId: parent.parentId, fieldId}
 }
 
 /** The value a schema's field rows project onto their owner's cell, in
@@ -244,9 +255,8 @@ const collectAffectedProjection = async (
  *  drop members that are about to become siblings anyway.
  *
  *  Over values already read: each of one schema's live field rows' value
- *  children, field rows and values both in `(order_key, id)` order. The
- *  read-only consistency audit recomputes cells through this, so it cannot
- *  disagree with the processor about what a cell should hold. */
+ *  children, field rows and values both in `(order_key, id)` order. Cell
+ *  WRITERS and the read-only audit go through {@link projectFieldValue}. */
 export const projectFieldRowValues = (
   schema: AnyPropertySchema,
   perFieldRow: readonly (readonly (Pick<BlockData, 'id' | 'content'> & {readonly referenceTargetId?: string | null})[])[],
@@ -262,28 +272,65 @@ export const projectFieldRowValues = (
     schema, unionValuesAcrossFieldRows(schema, perFieldRow), storedWhileAwaiting)
 }
 
-/** Does writing `projected` over `stored` keep everything `stored` holds? A
- *  list keeps it when every stored member is still there, counted with
- *  multiplicity; any other value only when it is unchanged. An absent key holds
- *  nothing, so anything keeps it. */
-export const keepsStoredValue = (
-  schema: AnyPropertySchema, stored: unknown, projected: unknown | undefined,
-): boolean => {
-  if (stored === undefined) return true
-  if (memberCodecOf(schema.codec) === undefined || !Array.isArray(stored) || !Array.isArray(projected)) {
-    return jsonValuesEqual(stored, projected)
+type ValueRowState = Pick<BlockData, 'id' | 'content'> & {readonly referenceTargetId?: string | null}
+
+/** The value a field's rows give its owner's cell. Every writer of a
+ *  child-backed cell asks this, so none can disagree about a member this device
+ *  cannot read yet; a block merge is the exception, and says why.
+ *
+ *  A single value is {@link projectFieldRowValues}, whose decoder already holds
+ *  `stored` for a pending row ahead of the first readable one. A list is too,
+ *  until one of its value rows awaits its reference target
+ *  ({@link awaitsReferenceTarget}). That member is unknown on this device, not
+ *  absent, so the rows' lack of it is no evidence it was removed, and the write
+ *  becomes `stored` with the caller's change applied
+ *  ({@link withPendingMembersKept}). `departed` are the BEFORE states of the
+ *  value rows that change removed or rewrote. */
+export const projectFieldValue = (
+  schema: AnyPropertySchema,
+  perFieldRow: readonly (readonly ValueRowState[])[],
+  stored: unknown,
+  departed: readonly ValueRowState[] = [],
+): unknown | undefined => {
+  const projected = projectFieldRowValues(schema, perFieldRow, stored)
+  if (memberCodecOf(schema.codec) === undefined
+    || !perFieldRow.some(rows => rows.some(row => awaitsReferenceTarget(schema, row)))) return projected
+  const removed = departed.flatMap(row => projectFieldRowValues(schema, [[row]], undefined) as unknown[])
+  return withPendingMembersKept(stored, projected, removed)
+}
+
+/** A stored list with a change applied, while a pending member keeps the rows
+ *  from answering for the whole list. Each member is held as many times as the
+ *  rows give it or as `stored` does less the copies the change `removed`,
+ *  whichever is more: stored members first in stored order, then the projected
+ *  ones it adds. An absent key takes the projection; a stored value that is not
+ *  a list is kept as it is. */
+export const withPendingMembersKept = (
+  stored: unknown, projected: unknown | undefined, removed: readonly unknown[],
+): unknown | undefined => {
+  if (stored === undefined) return projected
+  if (!Array.isArray(stored) || !Array.isArray(projected)) return stored
+  const countOf = (members: readonly unknown[]): Map<string, number> => {
+    const counts = new Map<string, number>()
+    for (const member of members) {
+      const key = persistedJsonKey(member)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return counts
   }
-  const remaining = new Map<string, number>()
-  for (const member of projected) {
+  const inStored = countOf(stored)
+  const inProjected = countOf(projected)
+  const inRemoved = countOf(removed)
+  const taken = new Map<string, number>()
+  const take = (member: unknown): boolean => {
     const key = persistedJsonKey(member)
-    remaining.set(key, (remaining.get(key) ?? 0) + 1)
+    const held = Math.max(inProjected.get(key) ?? 0, (inStored.get(key) ?? 0) - (inRemoved.get(key) ?? 0))
+    const already = taken.get(key) ?? 0
+    if (already >= held) return false
+    taken.set(key, already + 1)
+    return true
   }
-  return stored.every(member => {
-    const key = persistedJsonKey(member)
-    const left = remaining.get(key) ?? 0
-    remaining.set(key, left - 1)
-    return left > 0
-  })
+  return [...stored.filter(take), ...projected.filter(take)]
 }
 
 /** Re-project ONE owner's cell for every field of it this pass touched.
@@ -294,7 +341,7 @@ export const keepsStoredValue = (
 const reprojectOwner = async (
   tx: Tx,
   parentId: string,
-  {fields, userEdited}: AffectedOwner,
+  {fields, departed, userEdited}: AffectedOwner,
   mode: ProjectionMode,
 ): Promise<void> => {
   const parent = await tx.get(parentId)
@@ -332,11 +379,8 @@ const reprojectOwner = async (
     // deep under a value child never re-projects the owner.
     const perFieldRow: BlockData[][] = []
     for (const fieldRow of fieldRows) perFieldRow.push(await fieldValueChildren(tx, fieldRow.id))
-    const stored = storedPropertyValue(nextProperties, schema.name)
-    const projected = projectFieldRowValues(schema, perFieldRow, stored)
-    if (mode === 'resolved' && memberCodecOf(schema.codec)
-      && perFieldRow.flat().some(row => awaitsReferenceTarget(schema, row))
-      && !keepsStoredValue(schema, stored, projected)) continue
+    const projected = projectFieldValue(
+      schema, perFieldRow, storedPropertyValue(nextProperties, schema.name), [...departed.get(fieldId)?.values() ?? []])
     if (projected === undefined) {
       // LIVE field rows with no parseable value ⇒ key unset (default-value
       // rule, §9). A key with NO field rows AT ALL is only reachable here via
@@ -369,14 +413,23 @@ const reprojectOwner = async (
  *
  * `isUserWrite` is the tx's `SameTxCtx.hasUserWrite` (see
  * `AffectedOwner.userEdited`); repair paths omit it, since nothing they
- * project is a user's edit.
+ * project is a user's edit. An owner no user edit reached is left out while a
+ * newer synced version of it is still to be applied: that version brings its own
+ * cell. Accepted: where that cell disagrees with the children, it stays so until
+ * a later write to the property, a day typed meanwhile included.
+ * `departed` are the BEFORE states of the tx's changed rows
+ * (`AffectedOwner.departed`); a stamp repair has none, since a row before its
+ * stamp reads as no member.
  */
 export const reprojectOwnersForRowStates = async (
   tx: Tx,
   rowStates: Iterable<ProjectableRow | null>,
   lookups: ProjectionLookups,
   mode: ProjectionMode,
-  isUserWrite?: SameTxCtx['hasUserWrite'],
+  {isUserWrite, departed = []}: {
+    readonly isUserWrite?: SameTxCtx['hasUserWrite']
+    readonly departed?: Iterable<BlockData>
+  } = {},
 ): Promise<void> => {
   const affected: AffectedOwners = new Map()
   // Collection reads; re-projection writes. Keeping them as two loops is what
@@ -394,9 +447,49 @@ export const reprojectOwnersForRowStates = async (
     const userEdited = row !== null && (isUserWrite?.(row.id) ?? false)
     await collectAffectedProjection(affected, row, lookups, readParent, userEdited)
   }
+  const addDeparted = (ownerId: string, fieldId: string, values: readonly BlockData[]): void => {
+    const owner = affected.get(ownerId)
+    if (owner === undefined) return
+    let rows = owner.departed.get(fieldId)
+    if (rows === undefined) owner.departed.set(fieldId, rows = new Map())
+    for (const value of values) rows.set(value.id, value)
+  }
+  // Departures are judged entirely BEFORE the tx: a row's field and owner as
+  // they were, and a moved field row's values as they were.
+  const before = new Map<string, BlockData>()
+  for (const row of departed) before.set(row.id, row)
+  const readBefore: ParentReader = async (id) => before.get(id) ?? readParent(id)
+  for (const row of before.values()) {
+    const field = await valueChildField(row, readBefore)
+    if (field !== null) addDeparted(field.ownerId, field.fieldId, [row])
+    // A field row that moved or was re-targeted takes its values with it, so
+    // they depart through it, whether or not they changed too. Accepted: a
+    // value created or moved in under it in the same tx reads as one it held.
+    const fieldId = row.isFieldForm === true ? getPropertyFieldTargetId(row) : undefined
+    if (fieldId !== undefined && row.parentId !== null) {
+      const values = await fieldValueChildren(tx, row.id)
+      addDeparted(row.parentId, fieldId, values.map(value => before.get(value.id) ?? value))
+    }
+  }
   for (const [parentId, owner] of affected) {
+    if (!owner.userEdited && await tx.awaitsSyncedVersion(parentId)) continue
     await reprojectOwner(tx, parentId, owner, mode)
   }
+}
+
+/** Replay restores a row but runs no processor, so a cell that a value row's
+ *  late resolution wrote after the undo entry would keep the replayed-away
+ *  value. `resolved` are those rows, as they were before the replay. Only their
+ *  owners: any other cell the entry does not restore was not its doing, and may
+ *  disagree with its rows for a reason of its own. */
+export const reprojectOwnersAfterReplay = async (tx: Tx, resolved: readonly BlockData[]): Promise<void> => {
+  const workspaceId = resolved[0]?.workspaceId
+  if (workspaceId === undefined || !(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
+  await reprojectOwnersForRowStates(
+    tx, resolved,
+    {resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined},
+    'full', {departed: resolved},
+  )
 }
 
 // ─── cell → children (materialize) ───────────────────────────────────────
@@ -473,6 +566,10 @@ export interface MaterializeOptions {
    *  Adding values is for a name with no field row, or one this call just
    *  revived. */
   additive?: boolean
+  /** The bag the write was made against. A list loses only members this held
+   *  ({@link ReconcileOptions.previous}). Omitted: it held nothing, so no
+   *  member is removed. */
+  previous?: Readonly<Record<string, unknown>>
 }
 
 /** Restore the one tombstoned field row among `candidates` (see
@@ -603,6 +700,7 @@ const materializeRevivedRow = async (
   const written = changedPropertyNames(startBag, row.properties)
   const writtenNames = new Set(written)
   const untouched = Object.keys(row.properties).filter(name => !writtenNames.has(name))
+  // No `previous`: the writes that changed these names reconciled eagerly.
   await materializePropertyChildrenForExistingRow(tx, row, lookups, written, {revive})
   await materializePropertyChildrenForExistingRow(
     tx, row, lookups, untouched, {undecodable: 'skip', additive: true, revive},
@@ -713,7 +811,9 @@ export const materializePropertyChildrenForExistingRow = async (
     const fieldRow = await upsertFieldRow(
       tx, row, schema.fieldId, fieldRows, opts.additive,
     )
-    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded, opts.additive)
+    await reconcileFieldValueChildren(tx, fieldRow, schema, encoded, {
+      previous: opts.previous && storedPropertyValue(opts.previous, name), additive: opts.additive,
+    })
   }
 }
 
@@ -762,6 +862,10 @@ const materializeChangedRows = async (
     // grow their own `::` children like every other block — recognition
     // reclaims nested machinery at any depth, so the old interior/prospective
     // carve-outs are deleted.
+    //
+    // No `previous`, so no member is removed here: every writer that reaches
+    // this pass already reconciled its rows eagerly against the bag it
+    // replaced, and the tx-start bag is not what a later same-tx write saw.
     await materializePropertyChildrenForExistingRow(tx, row.after, lookups,
       changedPropertyNames(row.before?.properties ?? {}, row.after.properties))
   }
@@ -915,19 +1019,36 @@ export const upsertFieldRow = async (
  *   what we just wrote folded in.
  *
  *   MULTI-VALUED — the siblings ARE the value, multiplicity included. An extra
- *   child is a member, so "the list is now [a]" has to be able to remove one:
- *   members not named by the cell are deleted, and a cell asking for `[2, 2]`
- *   keeps two rows. Divergence is not lost by that — concurrent writes diverge
- *   as ARRIVALS, which never pass through here, and stay as visible sibling
- *   rows. What passes through here is a local write, which is intent.
+ *   child is a member, so "the list is now [a]" has to be able to remove one,
+ *   and a cell asking for `[2, 2]` keeps two rows. A local write is intent, but
+ *   only about the members its writer saw: the write REMOVES what `previous`
+ *   held and the new value does not ({@link ReconcileOptions.previous}). Every
+ *   other extra row stays, because concurrent writes diverge as ARRIVALS that
+ *   never pass through here, and until the projection next runs the cell a
+ *   caller builds its list from does not hold them.
  */
+export interface ReconcileOptions {
+  /** The cell value the write replaced. A list write removes a member row only
+   *  while it is counted here and not in the new value, with multiplicity. A
+   *  removed member a pending row may hold refuses the write
+   *  ({@link removesMemberAPendingRowMayHold}).
+   *
+   *  A row outside that count was never in the cell the writer built its list
+   *  from — a synced arrival, a member under a field row the cell never
+   *  projected, an unparseable row — so removing it would delete a block, and
+   *  everything nested under it, that the writer never saw. Omitted, or a value
+   *  that does not decode: the cell held nothing a reader could see. */
+  previous?: unknown
+  /** See {@link MaterializeOptions.additive}. */
+  additive?: boolean
+}
+
 export const reconcileFieldValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   encoded: unknown,
-  /** See {@link MaterializeOptions.additive}. */
-  additive = false,
+  {previous, additive = false}: ReconcileOptions = {},
 ): Promise<void> => {
   // Takes the ENCODED VALUE, not the contents, so the grain cannot be decided
   // by a caller: a scalar has exactly one content here by construction, which
@@ -941,8 +1062,23 @@ export const reconcileFieldValueChildren = async (
     await reconcileSingleValueChild(tx, fieldRow, schema, values, contents[0]!, additive)
     return
   }
-  await reconcileMemberValueChildren(tx, fieldRow, schema, values, contents.map(row => row.content), additive)
+  // Defence in depth: no additive caller passes a `previous`.
+  const held = additive || previous === undefined || propertyCellValueRejection(schema, previous)
+    ? [] : encodedPropertyValueToChildContents(schema, previous)
+  const members = contents.map(row => row.content)
+  let reconciled = reconciledLists.get(tx.meta)
+  if (!reconciled) reconciledLists.set(tx.meta, reconciled = new Map())
+  const holdsFrom = reconciled.get(fieldRow.id) ?? held
+  await reconcileMemberValueChildren(tx, fieldRow, schema, values, members, {held, holdsFrom})
+  reconciled.set(fieldRow.id, members)
 }
+
+// Per writing transaction: field row → the member contents its value rows were
+// last reconciled to. A later reconcile in the same tx (the deferred pass after
+// an eager write, or a second write) holds pending members against THAT list,
+// not `previous`: rows it minted are already counted, so a copy the first write
+// added is not read as a stored member a pending row lacks.
+const reconciledLists = new WeakMap<Tx['meta'], Map<string, readonly string[]>>()
 
 /** Mint one value child. `valueKey` is `content`'s `MemberKeys.content`, and
  *  `occurrence` counts the equal values before it — what its id derives from. */
@@ -1058,37 +1194,136 @@ export const matchMemberValueChildren = (
   return {kept, surplus, contentKeys, keyByRow}
 }
 
+/** Desired position → the pending row placed there, for each member a value row
+ *  awaiting its reference target ({@link awaitsReferenceTarget}) may hold. Such
+ *  a row is a member this device cannot read yet, so a member of `stored` (the
+ *  list's contents before the write) that no readable row backs may be the one it holds, and a write that carries
+ *  it forward adds nothing: a second row for it would list it twice once the
+ *  name resolves. The write's ADDED copies are minted as usual. The LAST
+ *  unmatched copies of a member take the hold: the matcher gives readable rows
+ *  the first ones, so a reconcile after the one that minted a copy pairs the
+ *  same rows with the same positions.
+ *
+ *  Which pending row holds which member is unknown, so they pair in order,
+ *  pending rows in sibling order to held members in list order: a wrong pair
+ *  only swaps two pending rows' positions. A held member with no pending row
+ *  left (`undefined`) gets no row — the rows dropped it, and the projection
+ *  drops it once nothing is pending. */
+export const pendingRowsByPosition = (
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  {kept, contentKeys, keyByRow}: ReturnType<typeof matchMemberValueChildren>,
+  stored: readonly string[],
+): Map<number, BlockData | undefined> => {
+  const placed = new Map<number, BlockData | undefined>()
+  const pending = values.filter(row => awaitsReferenceTarget(schema, row))
+  if (pending.length === 0) return placed
+  const keys = memberKeysFor(schema)
+  const held = new Map<string, number>()
+  for (const content of stored) {
+    const key = keys.content(content)
+    held.set(key, (held.get(key) ?? 0) + 1)
+  }
+  for (const {key} of keyByRow.values()) {
+    const count = held.get(key)
+    if (count !== undefined) held.set(key, count - 1)
+  }
+  const heldAt: number[] = []
+  for (let i = contentKeys.length - 1; i >= 0; i--) {
+    const key = contentKeys[i]!
+    const count = held.get(key) ?? 0
+    if (kept[i] !== undefined || count <= 0) continue
+    held.set(key, count - 1)
+    heldAt.unshift(i)
+  }
+  for (const i of heldAt) placed.set(i, pending.shift())
+  return placed
+}
+
+/** Whether a removed member no readable row backs (`unbacked`) may be the one
+ *  a pending value row holds. Which pending row, if any, holds it is unknown
+ *  ({@link pendingRowsByPosition} only pairs them by position), so deleting one
+ *  would be a guess, and keeping it brings the member back once its name
+ *  resolves; the caller refuses the write instead.
+ *
+ *  A pending row's name does not resolve on this device, so it cannot hold a
+ *  member whose block is here, live or tombstoned: only one this device has no
+ *  row for. ACCEPTED: before the reference-target sweep stamps a device's
+ *  older rows, a pending row can name a block that is here, and removing that
+ *  member keeps its row. */
+const removesMemberAPendingRowMayHold = async (
+  tx: Tx,
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  unbacked: readonly string[],
+): Promise<boolean> => {
+  if (!values.some(row => awaitsReferenceTarget(schema, row))) return false
+  for (const content of unbacked) {
+    const read = readRefValue(content, undefined)
+    // Defence in depth: a member a cell encodes for a pending-capable list is id-form.
+    if (read.kind !== 'id' || await tx.get(read.id) === null) return true
+  }
+  return false
+}
+
+/** Shown when a list write would remove a member a pending row may hold. */
+const PENDING_MEMBER_REMOVAL_REFUSAL = 'A removed value may be one this device cannot read yet, because its page has not synced here. '
+  + 'Delete its row in the outline, or delete the whole property.'
+
 const reconcileMemberValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
   schema: AnyPropertySchema,
   values: readonly BlockData[],
   contents: readonly string[],
-  additive: boolean,
+  {held, holdsFrom}: {
+    /** The contents of the members {@link ReconcileOptions.previous} held. */
+    held: readonly string[]
+    /** What pending rows are held against ({@link pendingRowsByPosition}): the
+     *  list the rows were last reconciled to in this tx, else `held`. */
+    holdsFrom: readonly string[]
+  },
 ): Promise<void> => {
-  const {kept, surplus, contentKeys, keyByRow} = matchMemberValueChildren(schema, values, contents)
-  // `additive` governs EVERY removal, folding included: a fold takes a row
-  // away, and multiplicity is part of a list's value, so a repeated member that
-  // arrived unobserved has to survive one too.
-  if (!additive) {
-    for (const row of surplus) {
-      // A surplus row equal to a member we are keeping is one copy too many —
-      // the match above consumed one row per member the cell asked for — and it
-      // folds, relocating its user-authored sub-children under the survivor
-      // instead of being tombstoned with it. A surplus row matching no member
-      // is a member the cell removed.
-      const survivor = kept.find(k =>
-        k !== undefined && keyByRow.get(k.id)!.key === keyByRow.get(row.id)!.key)
-      if (survivor) await collapseDuplicateValueChild(tx, survivor.id, row)
-      // An UNPARSEABLE surplus row is not a member the cell removed — it is a
-      // member the cell never held, because the projection could not read it.
-      // Reaping it here would delete a row the user still has to repair, and
-      // its sub-children with it, on an unrelated write to the same property.
-      // Kept, exactly as the scalar branch keeps a divergent peer; removing it
-      // is a delete in the tree, which is how any value row goes.
-      else if (keyByRow.get(row.id)!.denotesValue) await deleteSubtreeAnnouncedInTx(tx, row.id)
-    }
+  const match = matchMemberValueChildren(schema, values, contents)
+  const {kept, surplus, contentKeys, keyByRow} = match
+  const pendingAt = pendingRowsByPosition(schema, values, match, holdsFrom)
+  // Per member key: copies the previous cell held beyond those the new value keeps.
+  const removed = new Map<string, number>()
+  const keys = memberKeysFor(schema)
+  for (const content of held) {
+    const key = keys.content(content)
+    removed.set(key, (removed.get(key) ?? 0) + 1)
   }
+  for (const key of contentKeys) removed.set(key, (removed.get(key) ?? 0) - 1)
+  // An unparseable or pending row is keyed by its own id, so it is never counted removed.
+  // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
+  // nothing in the rows says which copy the writer saw.
+  const removals: {row: BlockData; key: string}[] = []
+  let keptUnnamed = false
+  for (const row of surplus) {
+    const {key} = keyByRow.get(row.id)!
+    const left = removed.get(key) ?? 0
+    if (left <= 0) {
+      keptUnnamed = true
+      continue
+    }
+    removed.set(key, left - 1)
+    removals.push({row, key})
+  }
+  const unbacked = held.filter(content => (removed.get(keys.content(content)) ?? 0) > 0)
+  if (await removesMemberAPendingRowMayHold(tx, schema, values, unbacked)) {
+    throw new PropertyEditRefusedError('resolve-in-outline', PENDING_MEMBER_REMOVAL_REFUSAL)
+  }
+  for (const {row, key} of removals) {
+    // A surplus row equal to a member we are keeping is one copy too many —
+    // the match above consumed one row per member the cell asked for — and it
+    // folds, relocating its user-authored sub-children under the survivor
+    // instead of being tombstoned with it.
+    const survivor = kept.find(k => k !== undefined && keyByRow.get(k.id)!.key === key)
+    if (survivor) await collapseDuplicateValueChild(tx, survivor.id, row)
+    else await deleteSubtreeAnnouncedInTx(tx, row.id)
+  }
+  if (keptUnnamed) await requestKeptMemberFold(tx, fieldRow, schema)
 
   // Members permute among the order-key SLOTS the value children already
   // occupy, so an unchanged list writes nothing (§5 invariant 1: idempotence). A
@@ -1102,8 +1337,13 @@ const reconcileMemberValueChildren = async (
   // a reorder completes and then projects back in the old order. Collapsing the
   // tie to one slot and topping up with fresh keys gives every member a key of
   // its own.
-  const freed = [...new Set(kept.filter(k => k !== undefined).map(k => k.orderKey))]
-  const created = contents.length - freed.length
+  //
+  // A pending row placed at a member takes that member's slot like a matched
+  // row, so a reorder around it holds once its name resolves.
+  const rows = kept.map((row, i) => row ?? pendingAt.get(i))
+  const freed = [...new Set(rows.filter(row => row !== undefined).map(row => row.orderKey))]
+  const rowless = [...pendingAt.values()].filter(row => row === undefined).length
+  const created = contents.length - rowless - freed.length
   // After every existing value row, so a fresh slot never lands on one already
   // taken. The generator REFUSES an anchor it cannot parse, and `tx.create`
   // validates no order key — so one hand-written or imported sibling under this
@@ -1119,19 +1359,22 @@ const reconcileMemberValueChildren = async (
   // two devices adding an equal member mint one row — and its occurrence
   // among equal members, so `[2, 2]` is two slots.
   const occurrences = new Map<string, number>()
+  let slot = 0
   for (let i = 0; i < contents.length; i++) {
-    const orderKey = slots[i]!
-    const existing = kept[i]
+    const existing = rows[i]
     const memberKey = contentKeys[i]!
     const occurrence = occurrences.get(memberKey) ?? 0
     occurrences.set(memberKey, occurrence + 1)
+    if (!existing && pendingAt.has(i)) continue
+    const orderKey = slots[slot++]!
     if (!existing) {
       await createValueChild(tx, fieldRow, {content: contents[i]!}, orderKey, {valueKey: memberKey, occurrence})
       continue
     }
     // Content is deliberately NOT rewritten to the canonical spelling: the row
-    // matched BY VALUE, so its text already projects to what the cell asks for,
-    // and rewriting it would edit text a person chose for no gain.
+    // matched BY VALUE (or holds a value this device cannot read yet), so its
+    // text already projects to what the cell asks for, and rewriting it would
+    // edit text a person chose for no gain.
     if (existing.orderKey !== orderKey) {
       await tx.move(existing.id, {parentId: fieldRow.id, orderKey})
     }
@@ -1379,7 +1622,10 @@ export const PROJECT_PROPERTY_CHILDREN_PROCESSOR = defineSameTxProcessor({
       // Authoritative: this processor's writes ARE settled, which is what
       // makes the lossy unset safe here and nowhere else.
       'full',
-      ctx.hasUserWrite,
+      {
+        isUserWrite: ctx.hasUserWrite,
+        departed: event.changedRows.flatMap(row => row.before === null ? [] : [row.before]),
+      },
     )
   },
 })
@@ -1414,7 +1660,7 @@ export const PROJECT_RESOLVED_PROPERTY_VALUES_PROCESSOR = defineSameTxProcessor(
       }
     }
     if (!(await ctx.tx.isPropertyChildBackedWorkspace(event.workspaceId))) return
-    await reprojectOwnersForRowStates(ctx.tx, rows, lookupsFor(ctx, event.workspaceId), 'resolved')
+    await reprojectOwnersForRowStates(ctx.tx, rows, lookupsFor(ctx, event.workspaceId), 'full')
   },
 })
 
@@ -1428,32 +1674,60 @@ const REPROJECT_CELL_EVENT = 'core.reprojectPropertyCell'
 export const hasPendingCellProjection = (tx: Tx, ownerId: string, fieldId: string): boolean =>
   cellEdits.get(tx.meta)?.get(ownerId)?.fields.has(fieldId) === true
 
-export const requestCellProjection = (
-  tx: Tx, owner: BlockData, fieldId: string, schema: AnyPropertySchema,
+// Per writing transaction: cells a list write left short of the member rows it
+// kept ({@link requestKeptMemberFold}). Separate from `cellEdits` because these
+// cells stay the cell writer's to materialize; only the projection follows.
+const keptMemberFolds = new WeakMap<Tx['meta'], AffectedOwners>()
+
+const registerCellProjection = (
+  tx: Tx, registry: WeakMap<Tx['meta'], AffectedOwners>, workspaceId: string,
+  ownerId: string, fieldId: string, schema: AnyPropertySchema, userEdited: boolean,
 ): void => {
-  let owners = cellEdits.get(tx.meta)
+  let owners = registry.get(tx.meta)
   if (!owners) {
-    tx.emitEvent(REPROJECT_CELL_EVENT, undefined, owner.workspaceId)
+    tx.emitEvent(REPROJECT_CELL_EVENT, undefined, workspaceId)
     owners = new Map()
-    cellEdits.set(tx.meta, owners)
+    registry.set(tx.meta, owners)
   }
-  // Only user edit gestures register a cell, so a cell this pass changes is
-  // stamped. Defence in depth: the edited value row is itself a user write, so
-  // the ordinary projection has already stamped the owner.
-  let edited = owners.get(owner.id)
-  if (!edited) owners.set(owner.id, edited = {fields: new Map(), userEdited: true})
+  let edited = owners.get(ownerId)
+  if (!edited) owners.set(ownerId, edited = {fields: new Map(), departed: new Map(), userEdited})
   edited.fields.set(fieldId, schema)
 }
 
-/** A pending bag key can be cleared without a source-row change. Only
- * cells registered by a checked row edit participate in settled projection. */
+export const requestCellProjection = (
+  tx: Tx, owner: BlockData, fieldId: string, schema: AnyPropertySchema,
+): void => {
+  // Only user edit gestures register a cell, so a cell this pass changes is
+  // stamped. Defence in depth: the edited value row is itself a user write, so
+  // the ordinary projection has already stamped the owner.
+  registerCellProjection(tx, cellEdits, owner.workspaceId, owner.id, fieldId, schema, true)
+}
+
+/** A list write keeps every member row its previous cell did not hold
+ *  ({@link ReconcileOptions.previous}), so the cell it writes can name fewer
+ *  members than its rows do. The cell is re-projected once the tx settles —
+ *  after the writer's own bag write, which would overwrite an earlier one, and
+ *  whether or not the reconcile wrote a row that PROJECT watches. */
+const requestKeptMemberFold = async (
+  tx: Tx, fieldRow: Pick<BlockData, 'id' | 'workspaceId'>, schema: AnyPropertySchema,
+): Promise<void> => {
+  const row = await tx.get(fieldRow.id)
+  if (!row?.parentId || !row.referenceTargetId) return
+  registerCellProjection(tx, keptMemberFolds, fieldRow.workspaceId, row.parentId, row.referenceTargetId, schema, false)
+}
+
+/** A pending bag key can be cleared without a source-row change, and a list
+ *  write can keep member rows its cell does not name. Only cells registered by
+ *  a checked row edit or such a list write participate in settled projection. */
 export const REPROJECT_CELL_PROCESSOR = defineSameTxProcessor({
   name: REPROJECT_CELL_EVENT,
   watches: {kind: 'event', events: [REPROJECT_CELL_EVENT]},
   settledWrites: true,
   apply: async (_event, ctx) => {
-    for (const [ownerId, edited] of cellEdits.get(ctx.tx.meta) ?? []) {
-      await reprojectOwner(ctx.tx, ownerId, edited, 'full')
+    for (const registry of [cellEdits, keptMemberFolds]) {
+      for (const [ownerId, edited] of registry.get(ctx.tx.meta) ?? []) {
+        await reprojectOwner(ctx.tx, ownerId, edited, 'full')
+      }
     }
   },
 })

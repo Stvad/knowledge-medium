@@ -2,12 +2,11 @@
 /**
  * Tests for `insertTutorialIntoWorkspace` — the core of the "Insert
  * tutorial" command-palette action. The action lets a user drop the
- * Tutorial subtree into ANY workspace (the auto-seed in `landing.ts`
+ * tutorial pages into ANY workspace (the auto-seed in `landing.ts`
  * only fires on the user's first, freshly-created workspace).
  *
  * The behaviour worth pinning is idempotency: re-running must NOT mint a
- * second `Tutorial` page, because two pages sharing the `Tutorial` alias
- * would make `[[Tutorial]]` lookups ambiguous. The alias index
+ * second tutorial, because page names are unique. The alias index
  * (`block_aliases`) is trigger-maintained and synchronous, so the guard
  * sees the first seed's page immediately. The toast / navigation / hash
  * resolution in the action wrapper aren't covered here — they're thin
@@ -19,7 +18,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
 import { insertTutorialIntoWorkspace } from '../action'
-import { TUTORIAL_DEFAULT_TITLE } from '../outline'
+import { TUTORIAL_TITLE } from '../outline'
 import { TUTORIAL_TYPE_EXTENSIONS } from './tutorialTypeExtensions'
 
 const WS = 'ws-1'
@@ -49,7 +48,7 @@ const countTutorialPages = async (): Promise<number> => {
   const rows = await env.h.db.getAll<{ n: number }>(
     `SELECT COUNT(*) AS n FROM block_aliases
      WHERE workspace_id = ? AND alias = ?`,
-    [WS, TUTORIAL_DEFAULT_TITLE],
+    [WS, TUTORIAL_TITLE],
   )
   return rows[0]?.n ?? 0
 }
@@ -66,7 +65,7 @@ describe('insertTutorialIntoWorkspace', {timeout: 30_000}, () => {
     expect(await countTutorialPages()).toBe(1)
 
     await env.repo.load(result.tutorialId)
-    expect(env.repo.block(result.tutorialId).peek()?.content).toBe(TUTORIAL_DEFAULT_TITLE)
+    expect(env.repo.block(result.tutorialId).peek()?.content).toBe(TUTORIAL_TITLE)
   })
 
   it('is idempotent: re-running returns the existing page and adds no duplicate', async () => {

@@ -52,6 +52,7 @@ import { KERNEL_PROCESSORS } from './internals/kernelProcessors'
 import { KERNEL_SAME_TX_PROCESSORS } from './internals/normalizeReferencesProcessor'
 import { KERNEL_QUERIES } from './internals/kernelQueries'
 import { kernelInvalidationRule } from './internals/kernelInvalidation'
+import { paneInteractionInvalidationRule } from './internals/paneInteractionInvalidation'
 import { KERNEL_PROPERTY_SEEDS } from '@/data/properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from '@/data/blockTypes'
 import { kernelValuePresetCores } from '@/data/kernelValuePresetCores'
@@ -80,6 +81,7 @@ export const kernelDataExtension: AppExtension = systemToggle({
   KERNEL_TYPE_CONTRIBUTIONS.map(t => typeSeedsFacet.of(t, {source: 'kernel'})),
   kernelValuePresetCores.map(core => valuePresetCoresFacet.of(core, {source: 'kernel'})),
   invalidationRulesFacet.of(kernelInvalidationRule, {source: 'kernel'}),
+  invalidationRulesFacet.of(paneInteractionInvalidationRule, {source: 'kernel'}),
   // Operator-triggered: registering it makes it RUNNABLE, never scheduled.
   workspaceBackfillsFacet.of(propertyCellBackfill, {source: 'kernel'}),
   // Kernel singleton pages, materialised eagerly at workspace bootstrap via

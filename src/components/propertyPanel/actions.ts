@@ -9,6 +9,8 @@ import {
 } from '@/data/api'
 import type { Block } from '@/data/block'
 import { typesProp } from '@/data/properties.js'
+import { PropertyEditRefusedError } from '@/data/internals/propertyEditRefusal'
+import { showError } from '@/utils/toast'
 import {
   isPropertyPanelHiddenProperty,
   isPropertyPanelReadOnlyProperty,
@@ -20,6 +22,12 @@ const canWriteProperty = (block: Block, schema: AnyPropertySchema): boolean =>
   !block.repo.isReadOnly
   && !isPropertyPanelReadOnlyProperty(schema.name)
   && !declarationOnlyDefinitionForName(schema.name, block.repo.propertyDefinitions)
+
+/** Show a refusal to the user; any other error is a real failure and propagates. */
+export const reportPropertyEditRefusal = (error: unknown): void => {
+  if (!(error instanceof PropertyEditRefusedError)) throw error
+  showError(error.message)
+}
 
 export const writeProperty = async (
   block: Block,

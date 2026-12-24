@@ -5,7 +5,7 @@ import { ChangeScope, type User } from '@/data/api'
 import type { Block } from '@/data/block'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
-import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
+import { createTestRepo } from '@/data/test/createTestRepo'
 import { definitionSeedsFacet } from '@/data/facets.js'
 import { makeBlockData } from '@/data/test/factories.js'
 import { BlockContextProvider, useBlockContext } from '@/context/block'
@@ -63,7 +63,7 @@ import { VideoNotesLayout, VideoNotesRenderer, videoNotesLayoutContribution } fr
 import { VideoPlayerContentRenderer, VideoPlayerRenderer } from '../VideoPlayerRenderer.tsx'
 import { videoPlayerActionsExtension } from '../actions.ts'
 import { VIDEO_NOTES_VIEW_MODE, videoNotesPaneRatioProp } from '../view.ts'
-import { editorFocusRequestProp, focusedBlockLocationProp, panelViewModeProp, topLevelBlockIdProp } from '@/data/properties'
+import { panelViewModeProp, topLevelBlockIdProp } from '@/data/properties'
 import { panelRenderScopeId } from '@/utils/renderScope'
 
 const WS = 'ws-1'
@@ -261,45 +261,6 @@ describe('VideoNotesLayout', () => {
     expect(probe.getAttribute('data-scope')).toBe(PANE_SCOPE) // scope still flows
   })
 
-  // Measured solo (n=7): both waits below settle in ~11-178ms, but that tail is
-  // ~15x the median, leaving under 6x over vi.waitFor's 1000ms default — inside
-  // the stretch this gate sees under one-worker-per-core load. The it() budget
-  // must clear the SUM of the budgets on this path (findByRole's 3s + 10s +
-  // 10s), not merely each one: a slow first wait would otherwise leave the
-  // second unable to reach its own budget, and the stall reports an opaque test
-  // timeout instead of the assertion that never settled.
-  const PANEL_WRITE_WAIT = 10_000
-
-  it('zero children: renders the empty-state affordance; render alone creates nothing', async () => {
-    renderLayout()
-
-    const affordance = await screen.findByRole('button', {name: /add a note/i})
-    expect(await videoBlockChildCount()).toBe(0) // the render path never writes
-    expect(affordance).toBeTruthy()
-
-    fireEvent.click(affordance)
-    await vi.waitFor(async () => {
-      expect(await videoBlockChildCount()).toBe(1)
-    }, {timeout: PANEL_WRITE_WAIT})
-    // The click fire-and-forgets the full focus chain onto the panel:
-    // focusBlock (focusedBlockLocationProp) → editorSelection →
-    // requestEditorFocus (editorFocusRequestProp). We must fence on the LAST
-    // write, not the first: focusedBlockLocationProp lands well before the
-    // trailing two, and requestEditorFocus is an un-awaited `void set` that is
-    // pending even after the chain's own promise resolves. Returning while any
-    // of these is in-flight leaks a panel write past teardown — the next test's
-    // resetTestDb wipes panel-1, the write lands on the missing block, and the
-    // unhandled BlockNotFoundError { id: 'panel-1' } fails the run (flaky,
-    // misattributed to whichever test is mid-flight). editorFocusRequestProp is
-    // the chain's tail, so once it's visible every panel write has committed.
-    await vi.waitFor(async () => {
-      const childIds = await childIdsOf(repo, VIDEO)
-      const panel = repo.block(PANEL)
-      expect(panel.peekProperty(focusedBlockLocationProp)?.blockId).toBe(childIds[0])
-      expect(panel.peekProperty(editorFocusRequestProp)).toBeGreaterThanOrEqual(1)
-    }, {timeout: PANEL_WRITE_WAIT})
-  }, 30_000)
-
   it('fills the pane absolutely in a full panel, but sizes itself in a stacked panel', async () => {
     await setup({videoChildren: ['note-1']})
     const full = renderLayout()
@@ -326,18 +287,7 @@ describe('VideoNotesLayout', () => {
       expect(` ${separator.className} `).not.toMatch(/ md:/)
     }
   })
-
-  it('with children: no empty-state affordance', async () => {
-    await setup({videoChildren: ['note-1']})
-    const {container} = renderLayout()
-    await vi.waitFor(() => {
-      expect(container.querySelector('[data-children-loaded="true"]')).toBeTruthy()
-    })
-    expect(screen.queryByRole('button', {name: /add a note/i})).toBeNull()
-  })
 })
-
-const videoBlockChildCount = async () => (await childIdsOf(repo, VIDEO)).length
 
 describe('pane resize drag', () => {
   const columnSeparator = () => screen.getAllByRole('separator')

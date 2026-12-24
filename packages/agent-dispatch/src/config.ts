@@ -34,8 +34,11 @@ export const PROPS = {
   /** How many times this task has been claimed (stale-running requeues
    *  bump it; MAX_ATTEMPTS in watchers.ts caps the retry loop). */
   attempts: 'agent:attempts',
-  /** Error message for status=error. */
+  /** Error message for status=error, and why a deferred `queued` task waits. */
   error: 'agent:error',
+  /** When a task deferred by a retryable infrastructure failure (runFailure.ts)
+   *  runs again, ms. Read only while status=queued; cleared at the claim. */
+  retryAfter: 'agent:retry-after',
   /** Marks daemon-authored reply blocks so watchers never re-trigger on them. */
   reply: 'agent:reply',
   /** Transient "what the run is doing right now" label (e.g. a tool
