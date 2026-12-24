@@ -1,1 +1,1 @@
-export{Rat as mergeProperties}from"../../chunks/app-BDSM1GWj.js";
+export{Rat as mergeProperties}from"../../chunks/app-C3-MIz8R.js";

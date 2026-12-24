@@ -1,1 +1,1 @@
-export{drt as kernelDataExtension}from"../../chunks/app-BDSM1GWj.js";
+export{drt as kernelDataExtension}from"../../chunks/app-C3-MIz8R.js";

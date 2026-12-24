@@ -1,1 +1,1 @@
-export{jF as keybindingOverridesProp,MF as keybindingsPrefsType,Pr as keybindingsSettingsPlugin}from"../../../chunks/app-BDSM1GWj.js";
+export{jF as keybindingOverridesProp,MF as keybindingsPrefsType,Pr as keybindingsSettingsPlugin}from"../../../chunks/app-C3-MIz8R.js";

@@ -1,1 +1,1 @@
-export{qQ as BATCH_SENTINEL_SQL,JQ as createClientPowerSyncSchema,YQ as initializeClientDatabase,XQ as initializeClientSchema}from"../../../chunks/app-BDSM1GWj.js";
+export{qQ as BATCH_SENTINEL_SQL,JQ as createClientPowerSyncSchema,YQ as initializeClientDatabase,XQ as initializeClientSchema}from"../../../chunks/app-C3-MIz8R.js";
