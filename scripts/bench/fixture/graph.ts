@@ -17,7 +17,7 @@
  */
 
 import {createHash} from 'node:crypto'
-import {constants, cpSync, readFileSync, writeFileSync} from 'node:fs'
+import {readFileSync, renameSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {runAnalyzeTables} from '@/data/maintenance.js'
 import {resolveAnalyzeTables, resolveLocalSchemaContributions} from '@/data/localSchema.js'
@@ -198,7 +198,8 @@ export const buildGraph = async (blocks: number, into: string): Promise<void> =>
     const count = await second.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')
     await second.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
     await second.db.close()
-    cpSync(join(second.dir, 'test.db'), join(into, 'test.db'), {mode: constants.COPYFILE_FICLONE})
+    // Not copied: a large graph would need twice its size on disk.
+    renameSync(join(second.dir, 'test.db'), join(into, 'test.db'))
     const {idIn} = cloned(0, 0)
     writeFileSync(join(into, 'manifest.json'), JSON.stringify({
       ...manifest, blocks: count.n, page: idIn(0, manifest.page), pageChild: idIn(0, manifest.pageChild),

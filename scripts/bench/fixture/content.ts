@@ -97,8 +97,9 @@ export interface Shared {
   hubLarge: string
   /** One link for every copy of the template: 5 at the default size. */
   hubSmall: string
-  /** The middle tier. The first is named by about 1% of all blocks, the last by
-   *  a few; cards name one each, so any of them can be a review deck's tag. */
+  /** The middle tier. The first is named by about 1% of all blocks, the next
+   *  ones by ever fewer, some near the end by none. Each card names one, so a
+   *  review deck can have any of the first as its tag. */
   areas: string[]
   /** The contributor that wrote a quarter of the ordinary pages, and is named
    *  by a property of each of their rows. */

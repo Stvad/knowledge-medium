@@ -3,7 +3,7 @@
 
 import {ChangeScope} from '@/data/api'
 import type {Repo} from '@/data/repo.js'
-import {addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, getOrCreateDailyNoteInTx} from '@/plugins/daily-notes/dailyNotes.js'
+import {addDaysIso, dailyNoteBlockId, dailyNoteTitle, getOrCreateDailyNote, getOrCreateDailyNoteInTx} from '@/plugins/daily-notes/dailyNotes.js'
 
 export const LAST_DAY = '2026-06-30'
 /** The days the template names: the last of the journal, the first after it. */
@@ -47,21 +47,21 @@ export const writeDailyNotes = async (repo: Repo, {journal, upcoming}: Calendar)
   }
 }
 
-const DAY_KEY = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d\d-\d\d/g
+/** The ways a row can name a day: by id, by date, and by the note's title. */
+const DAY_NAME = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d\d-\d\d|[A-Z][a-z]+ \d+(?:st|nd|rd|th), \d{4}/g
+const namesOf = ([iso, id]: Day): string[] => [id, iso, dailyNoteTitle(iso)]
 
 /** Rewrites the days a row of the template names, so that copies of it take
  *  turns over the whole calendar. Copy 0 keeps them. */
 export const dayShifter = ({journal, upcoming}: Calendar): (text: string, copy: number) => string => {
-  const places = new Map<string, {days: Day[]; at: number; step: number; form: 0 | 1}>()
+  const places = new Map<string, (copy: number) => string>()
   for (const [days, step] of [[journal, JOURNAL_IN_TEMPLATE], [upcoming, UPCOMING_IN_TEMPLATE]] as const) {
-    for (const [at, [iso, id]] of days.entries()) {
-      places.set(iso, {days, at, step, form: 0}).set(id, {days, at, step, form: 1})
+    const names = days.map(namesOf)
+    for (const [at, forms] of names.entries()) {
+      for (const [form, name] of forms.entries()) {
+        places.set(name, copy => names[(at + copy * step) % names.length][form])
+      }
     }
   }
-  return (text, copy) => text.replace(DAY_KEY, key => {
-    const place = places.get(key)
-    if (!place) return key
-    const {days, at, step, form} = place
-    return days[(at + copy * step) % days.length][form]
-  })
+  return (text, copy) => text.replace(DAY_NAME, name => places.get(name)?.(copy) ?? name)
 }
