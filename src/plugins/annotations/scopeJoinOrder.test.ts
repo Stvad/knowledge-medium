@@ -5,10 +5,10 @@
  * automatic index, under a large graph's planner stats.
  */
 import {afterAll, beforeAll, it} from 'vitest'
-import {createLargeGraphPlanner, type LargeGraphPlanner} from '@/data/test/largeGraphPlanner'
+import {createLargeGraphPlanner, type TestPlanner} from '@/data/test/largeGraphPlanner'
 import {COMMENTS_RECIPE_SQL, THREAD_IDS_IN_SCOPE_SQL} from './scope'
 
-let planner: LargeGraphPlanner
+let planner: TestPlanner
 beforeAll(async () => { planner = await createLargeGraphPlanner() }, 30_000)
 afterAll(async () => { await planner.cleanup() })
 

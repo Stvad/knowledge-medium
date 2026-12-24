@@ -151,6 +151,16 @@ const resolveSourceParents = async (
  *  per-id `VALUES (?)` list on heavily-linked targets. */
 const SOURCE_IDS_CTE = `source_ids(id) AS (SELECT value FROM json_each(?))`
 
+/** Joins `refs`, the edges out of each row before it, on `refs.source_id = …`.
+ *
+ *  Both pins are load-bearing. A CTE carries no cardinality estimate, so the
+ *  `CROSS JOIN` keeps it outer: left free, the planner drives from every edge
+ *  of the workspace. The `INDEXED BY` makes each row's lookup seek its own
+ *  edges: without statistics (a device's first sync until its first ANALYZE)
+ *  the planner takes the workspace or target index and walks all of those
+ *  edges once per row. */
+const JOIN_EDGES_BY_SOURCE = `CROSS JOIN block_references refs INDEXED BY sqlite_autoindex_block_references_1`
+
 /** Hydrate the member (source/backlink) rows by id. Grouping consumes the
  *  members' *references* (via `block_references`) and their parent edges, but
  *  never the members' own rows — `filteredBacklinkSourceIds` returns ids only.
@@ -204,16 +214,7 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
         refs.target_id AS context_id,
         'ref' AS context_kind
       FROM ancestor_chain
-      -- CROSS JOIN pins the join ORDER (results are identical either way).
-      -- Here refs is constrained only by workspace_id -- no target_id, unlike
-      -- the sibling statements -- so idx_block_references_ws_alias looks usable
-      -- on its leading column, and a recursive CTE carries no cardinality
-      -- estimate for the planner to weigh against it. It therefore drove from
-      -- every edge in the workspace and built a throwaway index on the chain,
-      -- instead of probing the (source_id, ...) primary key once per chain row.
-      -- ANALYZE does not fix this: the table stats are already right, it is the
-      -- CTE's size that is unknown.
-      CROSS JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id
+      ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = ancestor_chain.anc_id
       WHERE refs.workspace_id = ?
         AND (refs.source_field = '' OR refs.target_id != ?)
       UNION
@@ -229,9 +230,9 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
     cr.context_kind AS context_kind,
     ${buildQualifiedBlockColumnsSql('group_block')}
   FROM group_context_refs cr
-  -- CROSS JOIN for the same reason as refs above: left free, SQLite drives
-  -- from every live block in the workspace and builds an automatic index on
-  -- the context rows instead of looking up each group block by id.
+  -- CROSS JOIN pins the order: left free, SQLite drives from every live block
+  -- in the workspace and builds an automatic index on the context rows instead
+  -- of looking up each group block by id.
   CROSS JOIN blocks group_block ON group_block.id = cr.context_id
   WHERE group_block.deleted = 0
     -- A sync-applied edge (a parent or a reference) can reach another
@@ -248,10 +249,7 @@ export const SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL = `
     refs.source_id AS source_id,
     refs.source_field AS source_field
   FROM source_ids s
-  -- CROSS JOIN keeps the id list outer, probing the (source_id, ...) primary
-  -- key per source. Left free, the planner drives from the target's edges and
-  -- rescans the whole list per edge: quadratic in a hub's backlink count.
-  CROSS JOIN block_references refs ON refs.source_id = s.id
+  ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = s.id
   WHERE refs.workspace_id = ?
     AND refs.target_id = ?
     AND refs.source_field != ''
@@ -272,7 +270,7 @@ export const SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL = `
     refs.source_id AS context_id,
     ${buildQualifiedBlockColumnsSql('group_block')}
   FROM context_ids c
-  JOIN block_references refs ON refs.source_id = c.id
+  ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = c.id
   JOIN blocks group_block ON group_block.id = refs.target_id
   WHERE refs.workspace_id = ?
     AND refs.source_field = ?
@@ -305,7 +303,7 @@ export const SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL = `
   UNION
   SELECT refs.source_id AS context_id, bt.type AS type_name
     FROM context_ids c
-    JOIN block_references refs
+    ${JOIN_EDGES_BY_SOURCE}
       ON refs.source_id = c.id
      AND refs.workspace_id = ?
     JOIN block_types bt

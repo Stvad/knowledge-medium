@@ -1,24 +1,31 @@
 // @vitest-environment node
 /**
- * Join-order guards for the grouped-backlinks candidate statements, under a
- * large graph's planner stats.
+ * Plan guards for the grouped-backlinks candidate statements, under a large
+ * graph's planner stats and with no stats at all.
  *
- * `SELECT_GROUPED_BACKLINK_CANDIDATES_SQL`: `refs` is constrained only by
- * `workspace_id`, and a recursive CTE carries no cardinality estimate, so left
- * free SQLite drives from every edge in the workspace and builds an automatic
- * index on the chain instead of probing the `(source_id, …)` primary key once
- * per chain row.
+ * Every read of a source's edges must drive from the source ids and seek the
+ * `(source_id, …)` primary key. Left free, SQLite drives from every edge of the
+ * workspace (a CTE carries no cardinality estimate); with only the order
+ * pinned and no stats, it reads every edge of the workspace, or of the target,
+ * once per source.
  *
- * The same statement's group rows: left free, SQLite drives from every live
- * block in the workspace and builds an automatic index on the context rows
- * instead of looking up each context block by primary key.
- *
- * `SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL`: left free, SQLite drives
- * from the target's edges and rescans the source id list per edge.
+ * The candidates' group rows: left free, SQLite drives from every live block in
+ * the workspace and builds an automatic index on the context rows instead of
+ * looking up each context block by primary key.
  */
-import { afterAll, beforeAll, it } from 'vitest'
-import { createLargeGraphPlanner, type LargeGraphPlanner, type StatOverride } from '@/data/test/largeGraphPlanner'
-import { SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL } from '../query'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import {
+  createLargeGraphPlanner,
+  createUnanalyzedPlanner,
+  type StatOverride,
+  type TestPlanner,
+} from '@/data/test/largeGraphPlanner'
+import {
+  SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL,
+  SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
+  SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
+  SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
+} from '../query'
 
 const WS = 'ws-1'
 const SOURCE_IDS = JSON.stringify(['s-1', 's-2', 's-3'])
@@ -30,21 +37,42 @@ const STALE_BLOCKS_STATS: readonly StatOverride[] = [
   ['blocks', 'idx_blocks_workspace_active', '342103 68421'],
 ]
 
-let planner: LargeGraphPlanner
-let stalePlanner: LargeGraphPlanner
+let planner: TestPlanner
+let stalePlanner: TestPlanner
+let unanalyzedPlanner: TestPlanner
 beforeAll(async () => {
   planner = await createLargeGraphPlanner()
   stalePlanner = await createLargeGraphPlanner({overrides: STALE_BLOCKS_STATS})
+  unanalyzedPlanner = await createUnanalyzedPlanner()
 }, 30_000)
-afterAll(async () => { await planner.cleanup(); await stalePlanner.cleanup() })
+afterAll(async () => {
+  for (const each of [planner, stalePlanner, unanalyzedPlanner]) await each.cleanup()
+})
+
+const seeksEdgesBySource = (plan: readonly string[]): boolean =>
+  !plan.some(detail => /AUTOMATIC/.test(detail)) &&
+  plan.some(detail => /^SEARCH refs USING INDEX sqlite_autoindex_block_references_1 \(source_id=\?/.test(detail))
+
+const INDEX_PIN = ' INDEXED BY sqlite_autoindex_block_references_1'
+
+it.each([
+  ['candidates', SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0', WS]],
+  ['field candidates', SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0']],
+  ['attribute candidates', SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL, [SOURCE_IDS, WS, 'groupWith', 't-0']],
+  ['type candidates', SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL, [SOURCE_IDS, WS, WS, WS]],
+])('seeks the edges of the %s by source, with and without stats', async (_, sql, params) => {
+  expect(await planner.plan(sql, params)).toSatisfy(seeksEdgesBySource)
+  expect(await stalePlanner.plan(sql, params)).toSatisfy(seeksEdgesBySource)
+  await unanalyzedPlanner.expectPinned({sql, params, pin: INDEX_PIN, unpinned: '', check: seeksEdgesBySource})
+})
 
 it('drives the candidates walk from the chain, not from every workspace edge', async () => {
   await planner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
     params: [SOURCE_IDS, WS, 't-0', WS],
-    pin: 'CROSS JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id',
-    unpinned: 'JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id',
-    check: plan => !plan.some(detail => /AUTOMATIC/.test(detail) && /ancestor_chain/.test(detail)),
+    pin: 'CROSS JOIN block_references refs',
+    unpinned: 'JOIN block_references refs',
+    check: seeksEdgesBySource,
   })
 })
 
@@ -55,15 +83,5 @@ it('looks up each context block of the candidates by primary key', async () => {
     pin: 'CROSS JOIN blocks group_block ON group_block.id = cr.context_id',
     unpinned: 'JOIN blocks group_block ON group_block.id = cr.context_id',
     check: plan => plan.some(detail => /^SEARCH group_block USING INDEX sqlite_autoindex_blocks_1 \(id=\?\)$/.test(detail)),
-  })
-})
-
-it('probes each source of the field candidates by the edge primary key', async () => {
-  await planner.expectPinned({
-    sql: SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0'],
-    pin: 'CROSS JOIN block_references refs ON refs.source_id = s.id',
-    unpinned: 'JOIN block_references refs ON refs.source_id = s.id',
-    check: plan => plan.some(detail => /SEARCH refs USING .*sqlite_autoindex_block_references_1 \(source_id=\?/.test(detail)),
   })
 })

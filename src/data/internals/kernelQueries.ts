@@ -1041,6 +1041,20 @@ export interface PropertyRowsResult {
   fields: Array<{field: BlockData; values: Array<BlockData & {hasChildren: boolean}>}>
 }
 
+/** A field row's value rows, each with whether it has children of its own.
+ *  Bind `[fieldRowId, workspaceId]`.
+ *
+ *  The `INDEXED BY` is load-bearing: without statistics the planner takes the
+ *  workspace index for `nested` and reads every live block per value row. */
+export const PROPERTY_VALUE_ROWS_SQL = `
+  SELECT blocks.*, EXISTS (
+    SELECT 1 FROM blocks nested INDEXED BY idx_blocks_parent_order
+    WHERE nested.parent_id = blocks.id AND nested.workspace_id = blocks.workspace_id AND nested.deleted = 0
+  ) AS has_children
+  FROM blocks WHERE parent_id = ? AND workspace_id = ? AND deleted = 0 AND is_field_form IS NOT 1
+  ORDER BY order_key, id
+`
+
 /** One property's rows under its owner: every field row, duplicates included, with its value rows. */
 export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string}, PropertyRowsResult>({
   name: 'core.propertyRows',
@@ -1064,14 +1078,9 @@ export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string},
     const fields: PropertyRowsResult['fields'] = []
     for (const field of ctx.hydrateBlocks(asBlockRows(rows))) {
       ctx.depend({kind: 'parent-edge', parentId: field.id})
-      const values = await ctx.db.getAll<BlockRow & {has_children: number}>(`
-        SELECT blocks.*, EXISTS (
-          SELECT 1 FROM blocks nested
-          WHERE nested.parent_id = blocks.id AND nested.workspace_id = blocks.workspace_id AND nested.deleted = 0
-        ) AS has_children
-        FROM blocks WHERE parent_id = ? AND workspace_id = ? AND deleted = 0 AND is_field_form IS NOT 1
-        ORDER BY order_key, id
-      `, [field.id, owner.workspaceId])
+      const values = await ctx.db.getAll<BlockRow & {has_children: number}>(
+        PROPERTY_VALUE_ROWS_SQL, [field.id, owner.workspaceId],
+      )
       fields.push({field, values: ctx.hydrateBlocks(asBlockRows(values)).map((value, index) => {
         ctx.depend({kind: 'parent-edge', parentId: value.id})
         return {...value, hasChildren: Boolean(values[index]!.has_children)}
