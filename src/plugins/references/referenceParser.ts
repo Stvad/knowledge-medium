@@ -81,9 +81,8 @@ export const parseBlockRefTarget = (target: string): string | null => {
  *  Applied in the parser rather than the reference processor:
  *  both the index and the renderer reach the cap through this function,
  *  so a processor-only cap would render a live-looking link the reference
- *  index knows nothing about. `remark-wikilinks` passes 3 and 4 inherit
- *  the cap by calling `parseOutermostReferences`; passes 1 and 2 match
- *  their own regexes and so re-check it explicitly.
+ *  index knows nothing about. `remark-wikilinks` inherits the cap by
+ *  finding every span through `parseOutermostReferences`.
  *
  *  One rule, but NOT one string, and the difference is worth stating
  *  plainly. The index parses RAW `blocks.content`; the renderer parses

@@ -8,20 +8,10 @@ import {
   parseOutermostReferences,
 } from '../../referenceParser.ts'
 
-/** Passes 3 and 4 below inherit `MAX_ALIAS_LENGTH` by scanning through
- *  `parseOutermostReferences`. So does pass 2 now (its wrapper is found
- *  around a scanned span rather than by its own regex), but it re-checks
- *  anyway — see below. Pass 1 matches the `[display]([[alias]])` wrapper
- *  with its OWN regex, which does not bound the alias, so it has to
- *  re-check or the cap would hold for a bare `[[…]]` and quietly not for
- *  the wrapped form.
- *  That gap is the exact inconsistency the cap exists to prevent: the
- *  renderer would emit a live-looking link for a span the reference
- *  index treats as literal text, and until the source is re-parsed it
- *  could even resolve through a stale edge left over from before the
- *  cap. Both shapes are reachable — a bare CommonMark destination
- *  carries any bracket-free run, and the angle-bracket form
- *  (`[x](<[[…]]>)`) additionally allows spaces. */
+/** Every pass finds its spans through `parseOutermostReferences`, so they all
+ *  inherit `MAX_ALIAS_LENGTH` from it; pass 2 re-checks anyway, as defence in
+ *  depth. A pass with a matcher of its own renders a live-looking link for a
+ *  span the reference index reads differently or not at all. */
 const withinAliasCap = (alias: string) => alias.length <= MAX_ALIAS_LENGTH
 
 /** Degrade a rejected `[display]([[alias]])` link to literal markup while
@@ -61,8 +51,16 @@ export interface RemarkWikilinksOptions {
   resolveAlias: (alias: string) => string | undefined
 }
 
-const LINK_URL_RE = /^\[\[(.+)\]\]$/
+/** A link destination that opens and closes like a wikilink. Whether it IS one
+ *  is `wholeWikilinkAlias`'s call. */
+const LINK_URL_RE = /^\[\[.+\]\]$/
 
+/** The alias when `text` is exactly one `[[alias]]` span, else null:
+ *  `[[a]][[b]]` and `[[a]]]` also start and end with the delimiters. */
+const wholeWikilinkAlias = (text: string): string | null => {
+  const [ref] = parseOutermostReferences(text)
+  return ref?.startIndex === 0 && ref.endIndex === text.length ? ref.alias : null
+}
 
 const buildWikilinkNode = (
   alias: string,
@@ -149,20 +147,18 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
   // text is preserved as the rendered children of the wikilink.
   visit(tree, 'link', (node: Link, index, parent: Parent | undefined) => {
     if (index === undefined || !parent) return
-    const match = LINK_URL_RE.exec(node.url ?? '')
-    if (!match) return
-    const alias = match[1]
-    if (!alias) return
-    if (!withinAliasCap(alias)) {
+    const url = node.url ?? ''
+    if (!LINK_URL_RE.test(url)) return
+    const alias = wholeWikilinkAlias(url)
+    if (alias === null) {
       // NOT a bare `return`. By the time this visitor runs, remark has
       // already turned the wrapper into an ordinary `link` node, so
       // declining to claim it leaves a live `<a href="[[alias]]">` in the
       // DOM: the app's anchor component only special-cases EXTERNAL hrefs
       // and react-markdown's default urlTransform passes a colon-less
       // string straight through, so clicking it is a plain relative
-      // navigation AWAY from the page. Degrade to literal markup instead
-      // — the same thing the bare scan does with a rejected span, and the
-      // only outcome consistent with "this is not a link".
+      // navigation AWAY from the page. Degrade to literal markup instead:
+      // the later passes link whatever references its text does hold.
       const degraded = degradedLinkNodes(node)
       parent.children.splice(index, 1, ...degraded)
       return [SKIP, index + degraded.length]
