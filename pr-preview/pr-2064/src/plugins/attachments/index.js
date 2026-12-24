@@ -1,1 +1,0 @@
-export{WS as attachmentsPlugin}from"../../../chunks/app-BUdEOZQE.js";

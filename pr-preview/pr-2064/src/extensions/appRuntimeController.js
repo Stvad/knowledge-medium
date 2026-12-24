@@ -1,1 +1,0 @@
-export{KR as AppRuntimeController}from"../../chunks/app-BUdEOZQE.js";

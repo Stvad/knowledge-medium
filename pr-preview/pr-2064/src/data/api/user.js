@@ -1,1 +1,0 @@
-export{Sbt as SYSTEM_AUTHOR_PREFIX,Cbt as isSystemAuthor,wbt as systemAuthor}from"../../../chunks/app-BUdEOZQE.js";

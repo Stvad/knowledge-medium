@@ -1,1 +1,0 @@
-export{GW as ExtensionRenderBoundary}from"../../chunks/app-BUdEOZQE.js";

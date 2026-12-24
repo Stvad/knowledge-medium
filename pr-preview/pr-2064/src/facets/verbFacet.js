@@ -1,1 +1,0 @@
-export{G7 as defineVerbFacet}from"../../chunks/app-BUdEOZQE.js";

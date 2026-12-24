@@ -1,1 +1,0 @@
-export{SK as EmptyOutlinePrompt}from"../../chunks/app-BUdEOZQE.js";

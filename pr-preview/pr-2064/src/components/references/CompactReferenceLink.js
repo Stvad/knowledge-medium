@@ -1,1 +1,0 @@
-export{jM as CompactReferenceLink}from"../../../chunks/app-BUdEOZQE.js";

@@ -1,1 +1,0 @@
-export{mX as prefersReducedMotion}from"../../chunks/app-BUdEOZQE.js";

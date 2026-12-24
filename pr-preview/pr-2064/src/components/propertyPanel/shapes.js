@@ -1,1 +1,0 @@
-export{pZ as propertyShapeLabel}from"../../../chunks/app-BUdEOZQE.js";

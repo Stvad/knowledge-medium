@@ -1,1 +1,0 @@
-export{WL as ExtensionPromptDismissalStore,GL as extensionPromptDismissals,KL as useExtensionPromptDismissals}from"../../../chunks/app-BUdEOZQE.js";

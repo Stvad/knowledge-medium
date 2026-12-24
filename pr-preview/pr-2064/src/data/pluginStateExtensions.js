@@ -1,1 +1,0 @@
-export{v5 as pluginPrefsExtension,y5 as pluginUIStateExtension}from"../../chunks/app-BUdEOZQE.js";

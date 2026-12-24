@@ -1,1 +1,0 @@
-export{g_ as lintExtensionSource}from"../../../chunks/app-BUdEOZQE.js";

@@ -1,1 +1,0 @@
-export{Wg as extensionApiCatalog,Gg as extensionApiRuntimeExports}from"../../chunks/app-BUdEOZQE.js";

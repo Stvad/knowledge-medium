@@ -1,1 +1,0 @@
-export{S8 as characterCounterDataExtension}from"../../../chunks/app-BUdEOZQE.js";

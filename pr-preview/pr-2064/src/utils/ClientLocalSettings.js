@@ -1,1 +1,0 @@
-export{WR as ClientLocalSettings,GR as clientLocalSettings}from"../../chunks/app-BUdEOZQE.js";

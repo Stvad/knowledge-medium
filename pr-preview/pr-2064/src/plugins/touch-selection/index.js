@@ -1,1 +1,0 @@
-export{$x as BLOCK_HOLD_GESTURE,Ux as touchSelectionPlugin,Yx as touchSelectionToolbarItemsFacet}from"../../../chunks/app-BUdEOZQE.js";

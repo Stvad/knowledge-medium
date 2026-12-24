@@ -1,1 +1,0 @@
-export{gT as DEFAULT_VIDEO_NOTES_PANE_RATIO,_T as VIDEO_NOTES_VIEW_MODE,vT as videoNotesPaneRatioProp}from"../../../chunks/app-BUdEOZQE.js";

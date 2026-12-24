@@ -1,1 +1,0 @@
-export{Qy as updateIndicatorPlugin}from"../../../chunks/app-BUdEOZQE.js";

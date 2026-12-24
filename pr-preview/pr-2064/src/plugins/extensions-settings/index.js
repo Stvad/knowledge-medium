@@ -1,1 +1,0 @@
-export{qg as extensionsOverridesProp,Jg as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-BUdEOZQE.js";

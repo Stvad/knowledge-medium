@@ -1,1 +1,0 @@
-export{I0 as geoDataExtension}from"../../../chunks/app-BUdEOZQE.js";

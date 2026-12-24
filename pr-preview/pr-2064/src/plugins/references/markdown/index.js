@@ -1,1 +1,0 @@
-export{wx as referencesMarkdownExtension}from"../../../../chunks/app-BUdEOZQE.js";

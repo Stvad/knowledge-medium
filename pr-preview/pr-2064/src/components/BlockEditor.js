@@ -1,1 +1,0 @@
-export{VU as BlockEditor}from"../../chunks/app-BUdEOZQE.js";

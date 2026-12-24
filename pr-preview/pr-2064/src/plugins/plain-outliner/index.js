@@ -1,1 +1,0 @@
-export{JD as plainOutlinerPlugin}from"../../../chunks/app-BUdEOZQE.js";
