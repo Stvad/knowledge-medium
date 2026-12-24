@@ -1,6 +1,6 @@
 /**
- * The queries behind opening a page and searching, each from cold handles on
- * two graphs, the second five times the size of the first (`@x1`, `@x5`). A
+ * The queries behind opening a page and searching, each from cold handles over
+ * a warm block cache, on two graphs, the second five times the size of the first (`@x1`, `@x5`). A
  * case whose `answer` is the same on both should cost the same on both.
  *
  * `@unanalyzed` is the first graph without planner statistics: what a device
@@ -21,11 +21,8 @@ import {FIND_REPLACE_SEARCH_CONTENT_QUERY} from '@/plugins/find-replace/dataExte
 import {GROUPED_BACKLINKS_FOR_BLOCK_QUERY} from '@/plugins/grouped-backlinks/query.js'
 import {rowQuery} from '@/plugins/tables/model.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
-import {measure} from '../core/measure.js'
-import type {CaseResult} from '../core/report.js'
-import {SqlProbe} from '../core/sqlProbe.js'
-import type {Suite, SuiteOptions} from '../core/suite.js'
-import {openGraph, openRepo, releaseRepo, settleRepo, type GraphManifest} from '../fixture/graph.js'
+import type {Bench, Suite} from '../core/suite.js'
+import {withRepo, type GraphManifest} from '../fixture/graph.js'
 import {WorkProbe} from './reads/workProbe.js'
 
 const SCALE = 5
@@ -155,18 +152,18 @@ const CASES: ReadCase[] = [
     expect: BLOCK_PICKER_LIMIT},
 ]
 
-const reads: Suite = async ({blocks, reps, explain, only}) => {
-  const arms = [
+const reads: Suite = async bench => {
+  const {blocks, wanted} = bench
+  const arms: Arm[] = [
     {suffix: '@x1', blocks, analyzed: true},
-    {suffix: `@x${SCALE}`, blocks: Math.min(blocks * SCALE, MAX_BLOCKS), analyzed: true},
+    ...(blocks * SCALE <= MAX_BLOCKS ? [{suffix: `@x${SCALE}`, blocks: blocks * SCALE, analyzed: true}] : []),
     {suffix: '@unanalyzed', blocks, analyzed: false},
   ]
-  const results: CaseResult[] = []
+  if (arms.length < 3) console.error(`No @x${SCALE} cases: their graph would pass ${MAX_BLOCKS} blocks`)
   for (const arm of arms) {
-    const cases = CASES.filter(c => (arm.analyzed || c.unanalyzed) && only(`reads/${c.id}${arm.suffix}`))
-    if (cases.length > 0) results.push(...await runCases(cases, arm, reps, explain))
+    const cases = CASES.filter(c => (arm.analyzed || c.unanalyzed) && wanted(`${c.id}${arm.suffix}`))
+    if (cases.length > 0) await runCases(bench, cases, arm)
   }
-  return results
 }
 
 interface Arm {
@@ -184,42 +181,29 @@ const dropStatistics = async (db: TestDb['db']): Promise<void> => {
   await db.execute('DROP TABLE km_bench_bump')
 }
 
-const runCases = async (
-  cases: readonly ReadCase[], {suffix, blocks, analyzed}: Arm, reps: number, explain: SuiteOptions['explain'],
-): Promise<CaseResult[]> => {
-  const graph = await openGraph(blocks)
-  if (!analyzed) await dropStatistics(graph.db)
-  const [sql, work] = [new SqlProbe(), new WorkProbe(graph.dir)]
-  const repo = openRepo(sql.wrap(work.wrap(graph.db)), graph.manifest.workspaceId)
-  try {
-    await repo.whenPropertyDefinitionsReady(graph.manifest.workspaceId)
-    await settleRepo(repo)
-    const target: Target = {repo, graph: graph.manifest, todos: await openTodoIds(graph.db)}
-    const results: CaseResult[] = []
-    for (const {id, what, heavy, run, expect} of cases) {
-      let answer = 0
-      const result = await measure({
-        id: `reads/${id}${suffix}`,
-        what,
-        reps: heavy ? Math.min(reps, 5) : reps,
-        warmup: heavy ? 1 : 3,
-        probes: [sql, work, {start: () => { answer = 0 }, stop: () => ({answer})}],
-        prepare: () => repo.handleStore.clear(),
-        run: async () => { answer = await run(target) },
-      })
-      if (expect === undefined ? answer === 0 : answer !== expect) {
-        throw new Error(`${result.id} found ${answer}, expected ${expect ?? 'some'}`)
+const runCases = ({run: measured}: Bench, cases: readonly ReadCase[], {suffix, blocks, analyzed}: Arm): Promise<void> =>
+  withRepo({blocks}, async ({db, dir, manifest, repo, sql}) => {
+    if (!analyzed) await dropStatistics(db)
+    const work = new WorkProbe(dir, sql)
+    try {
+      const target: Target = {repo, graph: manifest, todos: await openTodoIds(db)}
+      for (const {id, what, heavy, run, expect} of cases) {
+        let answer = 0
+        await measured({
+          id: `${id}${suffix}`,
+          what,
+          reps: heavy ? 5 : 15,
+          warmup: heavy ? 1 : 3,
+          probes: [work, {start: () => { answer = 0 }, stop: () => ({answer})}],
+          prepare: () => repo.handleStore.clear(),
+          run: async () => { answer = await run(target) },
+          landed: () => expect === undefined ? answer > 0 : answer === expect,
+        })
       }
-      results.push(result)
-      explain(result.id, {statements: () => work.explain(sql.statements())})
+    } finally {
+      work.close()
     }
-    return results
-  } finally {
-    work.close()
-    await releaseRepo(repo)
-    await graph.cleanup()
-  }
-}
+  })
 
 const openTodoIds = async (db: TestDb['db']): Promise<string[]> =>
   (await db.getAll<{id: string}>(`SELECT block_id AS id FROM block_types WHERE type = ? ORDER BY block_id LIMIT 300`, [TODO_TYPE]))

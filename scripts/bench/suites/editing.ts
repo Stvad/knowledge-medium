@@ -2,46 +2,46 @@
  * What the outline does for one keyboard gesture while a block is being edited:
  * the real keys, in the built app.
  *
- * `page` is an ordinary page and runs every gesture. `long` is the 1500-block
- * page as it opens and `scrolled` the same page once scrolled through, which
- * leaves its rows mounted; they run the gestures whose work grows with the rows
- * on screen (`rowsMounted`). A gesture in one block should leave every other
- * row unrendered, so `otherRows` names a subscription wider than the row it
- * serves.
+ * `page` is an ordinary page and runs every gesture, `vim` the same page in
+ * vim's normal mode. `scrolled` is the 1500-block page once scrolled through,
+ * which leaves its rows mounted; it runs the gestures whose work grows with the
+ * rows on screen (`mountedRows`). A gesture in one block should leave every
+ * other row unrendered, so `otherRows` names a subscription wider than the row
+ * it serves.
+ *
+ * `@first` is a gesture's first time since the app was loaded and `@again` the
+ * second, when what it needs is cached. A gesture whose counts vary by itself
+ * has no `@again`.
  */
 
 import type {Page} from 'playwright'
-import {measure} from '../core/measure.js'
-import type {CaseResult} from '../core/report.js'
 import type {Suite} from '../core/suite.js'
 import {BrowserProbe} from '../browser/browserProbe.js'
-import {withSession} from '../browser/session.js'
+import {editingBlock, withSession, type GestureOptions} from '../browser/session.js'
 import {RowRenderProbe} from './editing/rowRenders.js'
 
-/** The first visit to a row and the second. The report shows the larger count of
- *  the two, and both under `varied`. */
-const MAX_REPS = 2
 /** Short enough that a click in the middle of the row lands past its end. */
 const ROW_TEXT = 'A row being edited'
 const TYPED = 'the quick brown fox jumps over'
 const ROWS_DOWN = 20
-const SCROLL_STEP_PX = 900
 
-interface Gesture<T> {
-  id: string
+interface Gesture {
   what: string
-  prepare: (rep: number) => Promise<T>
-  /** The blocks the gesture is about. */
-  subjects: (prepared: T) => readonly string[]
-  act: (prepared: T, page: Page) => Promise<unknown>
+  /** `visit` counts the times the gesture was made before. */
+  prepare: (visit: number) => Promise<unknown>
+  /** The blocks the gesture is about, once prepared. */
+  subjects: () => readonly string[]
+  act: (page: Page) => Promise<unknown>
   /** Whether its result is in the DOM; see `GestureOptions.shown`. */
-  shown: (arg: string) => unknown
-  arg: (prepared: T) => string
+  shown: GestureOptions['shown']
+  arg: () => string
+  /** The block that has the caret afterwards, where `shown` does not say. */
+  caret?: () => string
+  /** Undoes the last repetition. */
+  after?: () => Promise<unknown>
+  /** See `MeasureOptions.steady`. */
+  steady?: (count: string) => boolean
 }
-
-const editingBlock = (id: string): unknown =>
-  document.activeElement?.closest('.cm-editor')
-  && document.activeElement.closest('[data-block-shell]')?.getAttribute('data-block-id') === id
 
 const editingAnother = (id: string): unknown => {
   const now = document.activeElement?.closest('.cm-editor')?.closest('[data-block-shell]')?.getAttribute('data-block-id')
@@ -74,26 +74,42 @@ const checkbox = (arg: string): unknown => {
 const completionOffers = (text: string): unknown =>
   document.querySelector('.cm-tooltip-autocomplete li')?.textContent?.includes(text)
 
-const editing: Suite = ({blocks, reps, only, explain}) => withSession(blocks, async session => {
+/** For a gesture that takes longer than the editor waits before it stores text
+ *  or caret: how many saves it makes, and what each reads again, varies. The
+ *  rows it touches do not. */
+const onScreen = (count: string): boolean => /^(otherRows|mountedRows|documentListens)$/.test(count)
+
+const editing: Suite = ({blocks, run, wanted}) => withSession(blocks, async session => {
   const {page, manifest} = session
   const probe = new BrowserProbe(session)
   const rowProbe = await RowRenderProbe.install(session)
-  const cases: CaseResult[] = []
-  const caseId = (id: string) => `editing/${id}`
 
-  const gesture = async <T>({id, what, prepare, subjects, act, shown, arg}: Gesture<T>): Promise<void> => {
-    if (!only(caseId(id))) return
-    cases.push(await measure<T>({
-      id: caseId(id), what, reps: Math.min(reps, MAX_REPS), warmup: 0, probes: [probe, rowProbe],
-      prepare: async rep => {
-        const prepared = await prepare(rep)
-        rowProbe.subjects = subjects(prepared)
-        return prepared
+  const measureGesture = async (id: string, {what, prepare, subjects, act, shown, arg, caret, after, steady}: Gesture): Promise<void> => {
+    let visit = 0
+    const options = {
+      steady,
+      probes: [probe, rowProbe],
+      prepare: async () => {
+        await prepare(visit++)
+        rowProbe.subjects = subjects()
       },
-      run: prepared => session.gesture(() => act(prepared, page), {shown, arg: arg(prepared)}),
+      run: () => session.gesture(() => act(page), {shown, arg: arg()}),
       settle: () => session.quiet(),
-    }))
-    explain(caseId(id), probe, rowProbe.notes())
+      landed: async () => Boolean(await page.evaluate(shown, arg())) && (!caret || Boolean(await page.evaluate(editingBlock, caret()))),
+    }
+    const first = await run({...options, id: `${id}@first`, what: `${what}, the first time`, reps: 1, warmup: 0})
+    const again = !steady && await run({...options, id: `${id}@again`, what, reps: 1, warmup: first ? 0 : 1})
+    if (first || again) await after?.()
+  }
+
+  /** Measures the gestures `--case` picks among `cases`, on what `open` opened. */
+  const measureOn = async <Opened>(
+    name: string, open: () => Promise<Opened>, cases: Record<string, (opened: Opened) => Gesture>,
+  ): Promise<void> => {
+    const picked = Object.entries(cases).filter(([id]) => wanted(`${name}/${id}@first`, `${name}/${id}@again`))
+    if (picked.length === 0) return
+    const opened = await open()
+    for (const [id, gesture] of picked) await measureGesture(`${name}/${id}`, gesture(opened))
   }
 
   /** The page's rows in document order, and those of them whose text has no
@@ -151,59 +167,45 @@ const editing: Suite = ({blocks, reps, only, explain}) => withSession(blocks, as
     }
   }
 
-  const type = (arm: string, row: string) => gesture({
-    id: `${arm}/type-30`,
+  /** A gesture made with the caret at the end of `row`, which keeps it. */
+  const inRow = (row: string) => ({subjects: () => [row], prepare: () => caretAtEnd(row), caret: () => row})
+
+  const type = (row: string): Gesture => ({
+    ...inRow(row),
     what: `Type ${TYPED.length} characters without a pause, then let the save land`,
-    prepare: () => caretAtEnd(row), subjects: () => [row],
     act: () => page.keyboard.type(TYPED), shown: editorEndsWith, arg: () => TYPED,
   })
 
-  const clickNewRow = (arm: string, [row, ...fresh]: readonly string[]) => gesture({
-    id: `${arm}/click-new-row`,
-    what: 'Click into a row not visited before, while another one is being edited',
-    prepare: async rep => {
-      await caretAtEnd(row)
-      return fresh[rep]
-    },
-    subjects: next => [row, next],
-    act: next => session.row(next).locator('.block-content').first().click(), shown: editingBlock, arg: next => next,
-  })
-
-  const enter = async (arm: string, row: string) => {
-    if (!only(caseId(`${arm}/enter`))) return
+  const enter = (row: string): Gesture => {
     const undo = () => page.evaluate(() => window.__omniliner!.repo!.undo())
-    let split = false
-    await gesture({
-      id: `${arm}/enter`,
+    return {
       what: 'Enter at the end of a row: a new row below, being edited',
-      prepare: async () => {
-        if (split) await undo()
-        split = true
+      prepare: async visit => {
+        if (visit > 0) await undo()
         await caretAtEnd(row)
       },
       subjects: () => [row],
       act: () => page.keyboard.press('Enter'), shown: editingAnother, arg: () => row,
-    })
-    await undo()
+      after: undo,
+    }
   }
 
-  const measurePage = async () => {
-    const arm = 'page'
+  const openPage = async () => {
     const {rows, plain} = await open(manifest.page)
-    const section = rows[0]
     // A plain row with a sibling above it to go under, and another to come from.
     const [row, other] = plain.filter(id => rows.indexOf(id) > 1)
-    const above = rows[rows.indexOf(row) - 1]
-    const inRow = {subjects: () => [row], prepare: () => caretAtEnd(row)}
-
-    await type(arm, row)
-    await gesture({
-      ...inRow, id: `${arm}/type-10-slowly`,
+    const at = rows.indexOf(row)
+    return {section: rows[0], row, other, above: rows[at - 1], down: rows.slice(at, at + ROWS_DOWN + 1)}
+  }
+  await measureOn('page', openPage, {
+    'type-30': ({row}) => type(row),
+    'type-10-slowly': ({row}) => ({
+      ...inRow(row),
       what: 'Type 10 characters 200 ms apart, so the caret is stored after each and the text once',
       act: () => page.keyboard.type(TYPED.slice(0, 10), {delay: 200}), shown: editorEndsWith, arg: () => TYPED.slice(0, 10),
-    })
-    await gesture({
-      id: `${arm}/click-another-row`,
+      steady: onScreen,
+    }),
+    'click-another-row': ({row, other}) => ({
       what: 'Click into a row visited before, while another one is being edited',
       prepare: async () => {
         await caretAtEnd(row)
@@ -211,125 +213,114 @@ const editing: Suite = ({blocks, reps, only, explain}) => withSession(blocks, as
       },
       subjects: () => [row, other],
       act: () => session.row(row).locator('.block-content').first().click(), shown: editingBlock, arg: () => row,
-    })
-    await enter(arm, row)
-    await gesture({
-      ...inRow, id: `${arm}/tab`,
+    }),
+    enter: ({row}) => enter(row),
+    tab: ({row, above}) => ({
+      ...inRow(row),
       what: 'Tab: the row being edited goes under the one above it',
       prepare: async () => {
         await caretAtEnd(row)
         if (await page.evaluate(drawnUnder, `${row}>${above}`)) await page.keyboard.press('Shift+Tab')
       },
       act: () => page.keyboard.press('Tab'), shown: drawnUnder, arg: () => `${row}>${above}`,
-    })
-    await gesture({
-      ...inRow, id: `${arm}/shift-tab`,
+    }),
+    'shift-tab': ({row, section}) => ({
+      ...inRow(row),
       what: 'Shift-Tab: and back out',
       prepare: async () => {
         await caretAtEnd(row)
         if (await page.evaluate(drawnUnder, `${row}>${section}`)) await page.keyboard.press('Tab')
       },
       act: () => page.keyboard.press('Shift+Tab'), shown: drawnUnder, arg: () => `${row}>${section}`,
-    })
-    await gesture({
-      ...inRow, id: `${arm}/todo-make`,
+    }),
+    'todo-make': ({row}) => ({
+      ...inRow(row),
       what: 'Mod-Enter: the row being edited becomes a todo',
       prepare: async () => {
         await setTodo(row, 'none')
         await caretAtEnd(row)
       },
       act: () => page.keyboard.press('ControlOrMeta+Enter'), shown: checkbox, arg: () => `${row}:false`,
-    })
-    await gesture({
-      ...inRow, id: `${arm}/todo-done`,
+      after: () => setTodo(row, 'none'),
+    }),
+    'todo-done': ({row}) => ({
+      ...inRow(row),
       what: 'Mod-Enter on an open todo: one property set',
       prepare: async () => {
         await setTodo(row, 'open')
         await caretAtEnd(row)
       },
       act: () => page.keyboard.press('ControlOrMeta+Enter'), shown: checkbox, arg: () => `${row}:true`,
-    })
-    await setTodo(row, 'none')
-    const inSection = (collapsed: boolean) => ({
-      subjects: () => [section],
+      after: () => setTodo(row, 'none'),
+    }),
+    collapse: ({row, section}) => ({
+      ...inRow(section),
+      what: 'Mod-Up: collapse the section being edited',
       prepare: async () => {
-        await setCollapsed(section, collapsed)
+        await setCollapsed(section, false)
         await caretAtEnd(section)
       },
-      arg: () => row,
-    })
-    await gesture({
-      ...inSection(false), id: `${arm}/collapse`,
-      what: 'Mod-Up: collapse the section being edited',
-      act: () => page.keyboard.press('ControlOrMeta+ArrowUp'), shown: notDrawn,
-    })
-    await gesture({
-      ...inSection(true), id: `${arm}/expand`,
+      act: () => page.keyboard.press('ControlOrMeta+ArrowUp'), shown: notDrawn, arg: () => row,
+      after: () => setCollapsed(section, false),
+    }),
+    expand: ({row, section}) => ({
+      ...inRow(section),
       what: 'Mod-Down: expand it again',
-      act: () => page.keyboard.press('ControlOrMeta+ArrowDown'), shown: drawn,
-    })
-    await gesture({
-      ...inRow, id: `${arm}/link-autocomplete`,
+      prepare: async () => {
+        await setCollapsed(section, true)
+        await caretAtEnd(section)
+      },
+      act: () => page.keyboard.press('ControlOrMeta+ArrowDown'), shown: drawn, arg: () => row,
+    }),
+    'link-autocomplete': ({row}) => ({
+      ...inRow(row),
       what: 'Type [[Topic-1 at 100 ms a key and wait for the offered pages',
       act: () => page.keyboard.type(' [[Topic-1', {delay: 100}), shown: completionOffers, arg: () => 'Topic-1',
-    })
-    const down = rows.slice(rows.indexOf(row), rows.indexOf(row) + ROWS_DOWN + 1)
-    await gesture({
-      id: `${arm}/arrow-down-20`,
+      steady: () => false,
+    }),
+    'arrow-down-20': ({row, down}) => ({
       what: `Arrow down through ${ROWS_DOWN} rows in edit mode, each press once the last one landed`,
       prepare: () => caretAtEnd(row), subjects: () => down,
-      act: () => arrowDown(down.slice(1), editingBlock),
-      shown: editingBlock, arg: () => down[ROWS_DOWN],
-    })
-  }
+      act: () => arrowDown(down.slice(1), editingBlock), shown: editingBlock, arg: () => down[ROWS_DOWN],
+      steady: onScreen,
+    }),
+  })
 
-  const measureLong = async () => {
-    const {plain} = await open(manifest.longPage)
-    const [row, ...fresh] = plain.slice(1)
-    await type('long', row)
-    await clickNewRow('long', [row, ...fresh])
-    await enter('long', row)
-    if (only(caseId('long/vim-down-20'))) {
-      await setVim(true)
-      const {rows} = await open(manifest.longPage)
-      const down = rows.slice(rows.indexOf(row), rows.indexOf(row) + ROWS_DOWN + 1)
-      await gesture({
-        id: 'long/vim-down-20',
-        what: `Arrow down through ${ROWS_DOWN} rows in vim normal mode, each press once the last one landed`,
-        prepare: () => session.row(row).locator('.block-content').first().click(),
-        subjects: () => down,
-        act: () => arrowDown(down.slice(1), focusedBlock),
-        shown: focusedBlock, arg: () => down[ROWS_DOWN],
-      })
-      await setVim(false)
-    }
-  }
+  await measureOn('vim', async () => {
+    await setVim(true)
+    return openPage()
+  }, {
+    'down-20': ({down}) => ({
+      what: `Arrow down through ${ROWS_DOWN} rows in vim normal mode, each press once the last one landed`,
+      prepare: () => session.row(down[0]).locator('.block-content').first().click(),
+      subjects: () => down,
+      act: () => arrowDown(down.slice(1), focusedBlock), shown: focusedBlock, arg: () => down[ROWS_DOWN],
+      steady: onScreen,
+      after: () => setVim(false),
+    }),
+  })
 
-  const measureScrolled = async () => {
-    const {plain} = await open(manifest.longPage)
-    const top = () => page.evaluate(() =>
-      document.querySelector('[data-panel-active="true"] [data-block-shell][data-block-id]')!.getBoundingClientRect().top)
-    await page.mouse.move(640, 500)
-    for (let from = Infinity, at = await top(); at < from; from = at, at = await top()) {
-      await page.mouse.wheel(0, SCROLL_STEP_PX)
-      await page.waitForTimeout(80)
-    }
+  let next = ''
+  await measureOn('scrolled', async () => {
+    const {plain: [, row, ...fresh]} = await open(manifest.longPage)
+    await session.scrollToEnd()
     await page.mouse.wheel(0, -1e6)
     await session.quiet()
-    // The long arm's rows are visited by now; these are further down.
-    const [row, ...fresh] = plain.slice(8)
-    await type('scrolled', row)
-    await clickNewRow('scrolled', [row, ...fresh])
-    await enter('scrolled', row)
-  }
-
-  const arms = {page: measurePage, long: measureLong, scrolled: measureScrolled}
-  const ids = ['type-30', 'type-10-slowly', 'click-another-row', 'click-new-row', 'enter', 'tab', 'shift-tab', 'todo-make',
-    'todo-done', 'collapse', 'expand', 'link-autocomplete', 'arrow-down-20', 'vim-down-20']
-  for (const [arm, run] of Object.entries(arms)) {
-    if (ids.some(id => only(caseId(`${arm}/${id}`)))) await run()
-  }
-  return cases
+    return {row, fresh}
+  }, {
+    'type-30': ({row}) => ({...type(row), steady: onScreen}),
+    'click-new-row': ({row, fresh}) => ({
+      what: 'Click into a row not visited before, while another one is being edited',
+      prepare: visit => {
+        next = fresh[visit]
+        return caretAtEnd(row)
+      },
+      subjects: () => [row, next],
+      act: () => session.row(next).locator('.block-content').first().click(), shown: editingBlock, arg: () => next,
+      steady: onScreen,
+    }),
+    enter: ({row}) => ({...enter(row), steady: onScreen}),
+  })
 })
 
 export default editing

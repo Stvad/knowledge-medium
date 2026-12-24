@@ -1,23 +1,21 @@
 /** Records a page load from inside the page, as `window.__boot`: what crossed to
  *  the database worker and when, and what had been spent when content painted. */
 
-import type {PageStatement, PageWork} from '../../browser/pageCounters.js'
+import type {PageWork} from '../../browser/pageCounters.js'
 
 /** One call to a worker and its reply. */
 export interface WireCall {
-  /** The worker method, such as `execute` or `requestAccess`. */
-  method: string
-  sql: string | null
-  start: number
+  from: number
   /** Null while the reply is outstanding. */
-  end: number | null
+  to: number | null
+  /** Whether it carried SQL, rather than asking for the connection. */
+  isStatement: boolean
 }
 
 export interface PaintedContent {
   /** Milliseconds from the navigation. */
   at: number
   work: PageWork
-  statements: PageStatement[]
   /** Rows whose text was in the document. */
   rows: number
 }
@@ -45,7 +43,7 @@ export const installBootRecorder = (): void => {
 
   // ── Worker calls. PowerSync speaks Comlink: a request carries an id its reply
   // repeats.
-  interface Request {id?: string; type?: string; path?: string[]; argumentList?: {value?: unknown}[]}
+  interface Request {id?: string; path?: string[]; argumentList?: {value?: unknown}[]}
   const pending = new WeakMap<object, Map<string, WireCall>>()
   const track = (endpoint: Worker | MessagePort, message: Request | null) => {
     if (typeof message?.id !== 'string' || !Array.isArray(message.path)) return
@@ -58,14 +56,13 @@ export const installBootRecorder = (): void => {
         const id = ((event as MessageEvent).data as Request | null)?.id
         const call = id === undefined ? undefined : byId.get(id)
         if (!call) return
-        call.end = performance.now()
+        call.to = performance.now()
         byId.delete(id!)
       })
     }
     // `execute(leaseToken, sql, params)`
-    const statement = message.argumentList?.[1]?.value
-    const sql = typeof statement === 'string' ? statement : null
-    const call: WireCall = {method: message.path.at(-1) ?? message.type ?? '?', sql, start: performance.now(), end: null}
+    const isStatement = typeof message.argumentList?.[1]?.value === 'string'
+    const call: WireCall = {from: performance.now(), to: null, isStatement}
     open.set(message.id, call)
     calls.push(call)
   }
@@ -97,9 +94,7 @@ export const installBootRecorder = (): void => {
   requestAnimationFrame(() => {
     whenPainted(1, () => { boot.titleAt = performance.now() })
     whenPainted(2, () => {
-      boot.content = {
-        at: performance.now(), work: window.__bench.read(), statements: window.__bench.statements(), rows: rowsWithText(),
-      }
+      boot.content = {at: performance.now(), work: window.__bench.read(), rows: rowsWithText()}
     })
   })
 }

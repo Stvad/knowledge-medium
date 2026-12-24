@@ -1,39 +1,50 @@
-/** Compares two reports: counts exactly, times against a noise band. */
+/** Compares two reports: counts exactly, everything else against a noise band. */
 
-import type {BenchReport, CaseResult} from './report.js'
+import {showCount, showNumber, type BenchReport, type CaseResult, type Spread} from './report.js'
 
-/** A median that moved less than this, or by under half a millisecond, is not
- *  reported: two runs of one build differ by about that much here. */
-const TIME_BAND = 0.3
-const TIME_FLOOR_MS = 0.5
+/** The least part by which a noisy figure must move, and the least time. */
+const NOISE_BAND = 0.3
+const NOISE_FLOOR_MS = 0.5
+
+type Range = readonly [least: number, most: number]
 
 export interface Change {
   id: string
   metric: string
-  before: number
-  after: number
-  kind: 'count' | 'time'
+  kind: 'count' | 'noisy'
+  before: Range
+  after: Range
 }
 
-const timeMoved = (before: number, after: number): boolean =>
-  Math.abs(after - before) > TIME_FLOOR_MS && Math.abs(after - before) > TIME_BAND * Math.min(before, after)
+const isTime = (metric: string): boolean => metric === 'ms' || metric.endsWith('Ms')
+
+/** Both the fastest and the typical repetition must move, and the same way:
+ *  load shifts the median alone. */
+const moved = (metric: string, before: Spread, after: Spread): boolean => {
+  const direction = (a: number, b: number): number => {
+    const by = Math.abs(b - a)
+    const matters = by > NOISE_BAND * Math.min(Math.abs(a), Math.abs(b)) && (!isTime(metric) || by > NOISE_FLOOR_MS)
+    return matters ? Math.sign(b - a) : 0
+  }
+  const typical = direction(before.median, after.median)
+  return typical !== 0 && typical === direction(before.min, after.min)
+}
+
+const namesIn = (...figures: object[]): Set<string> => new Set(figures.flatMap(Object.keys))
 
 const changesIn = (before: CaseResult, after: CaseResult): Change[] => {
   const changes: Change[] = []
-  for (const metric of new Set([...Object.keys(before.counts), ...Object.keys(after.counts)])) {
-    const [a, b] = [before.counts[metric] ?? 0, after.counts[metric] ?? 0]
-    const [low, high] = before.varied?.[metric] ?? [a, a]
-    if (b < low || b > high) changes.push({id: after.id, metric, before: a, after: b, kind: 'count'})
+  for (const metric of namesIn(before.counts, after.counts)) {
+    const [was, is] = [before.counts[metric] ?? [0, 0], after.counts[metric] ?? [0, 0]]
+    if (was[0] !== is[0] || was[1] !== is[1]) changes.push({id: after.id, metric, kind: 'count', before: was, after: is})
   }
-  // Both the fastest and the typical repetition must move: load shifts the
-  // median alone.
-  if (timeMoved(before.ms.median, after.ms.median) && timeMoved(before.ms.min, after.ms.min)
-    && Math.sign(after.ms.median - before.ms.median) === Math.sign(after.ms.min - before.ms.min)) {
-    changes.push({id: after.id, metric: 'ms', before: before.ms.median, after: after.ms.median, kind: 'time'})
-  }
-  for (const [metric, b] of Object.entries(after.gauges ?? {})) {
-    const a = before.gauges?.[metric]
-    if (a !== undefined && timeMoved(a, b)) changes.push({id: after.id, metric, before: a, after: b, kind: 'time'})
+  const [noisyBefore, noisyAfter] = [{ms: before.ms, ...before.gauges}, {ms: after.ms, ...after.gauges}] as Record<string, Spread>[]
+  const none: Spread = {min: 0, median: 0, p95: 0}
+  for (const metric of namesIn(noisyBefore, noisyAfter)) {
+    const [was, is] = [noisyBefore[metric] ?? none, noisyAfter[metric] ?? none]
+    if (moved(metric, was, is)) {
+      changes.push({id: after.id, metric, kind: 'noisy', before: [was.median, was.median], after: [is.median, is.median]})
+    }
   }
   return changes
 }
@@ -58,13 +69,24 @@ export const compareReports = (before: BenchReport, after: BenchReport): Compari
   }
 }
 
+/** Of the end that moved further. */
+const percent = ({before, after}: Change): string => {
+  const [a, b] = [0, 1].map(end => [before[end], after[end]]).sort(([a, b], [c, d]) => Math.abs(d - c) - Math.abs(b - a))[0]
+  return a === 0 ? 'new' : `${b >= a ? '+' : ''}${Math.round(100 * (b - a) / a)}%`
+}
+
 export const formatComparison = ({changes, missing, added}: Comparison): string => {
-  const show = (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(2)
-  const lines = changes.length === 0 ? ['No change outside the noise band.'] : [
-    '| case | metric | before | after | change |', '| --- | --- | ---: | ---: | ---: |',
-    ...changes.map(c => `| ${c.id} | ${c.metric}${c.kind === 'time' ? ' (noisy)' : ''} | ${show(c.before)} | ${show(c.after)} | ${c.before === 0 ? 'new' : `${c.after >= c.before ? '+' : ''}${Math.round(100 * (c.after - c.before) / c.before)}%`} |`),
-  ]
-  if (missing.length) lines.push('', `Only in the first report: ${missing.join(', ')}`)
-  if (added.length) lines.push('', `Only in the second report: ${added.join(', ')}`)
-  return lines.join('\n')
+  const table = (title: string, kind: Change['kind'], show: (value: Range) => string): string[] => {
+    const rows = changes.filter(change => change.kind === kind)
+    return rows.length === 0 ? [`${title}: no change.`] : [
+      `${title}:`, '', '| case | metric | before | after | change |', '| --- | --- | ---: | ---: | ---: |',
+      ...rows.map(c => `| ${c.id} | ${c.metric} | ${show(c.before)} | ${show(c.after)} | ${percent(c)} |`),
+    ]
+  }
+  return [
+    ...table('Counts', 'count', showCount), '',
+    ...table('Noisy figures, outside the band', 'noisy', ([median]) => showNumber(median)),
+    ...(missing.length ? ['', `Only in the first report: ${missing.join(', ')}`] : []),
+    ...(added.length ? ['', `Only in the second report: ${added.join(', ')}`] : []),
+  ].join('\n')
 }

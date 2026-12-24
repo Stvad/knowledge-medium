@@ -1,35 +1,49 @@
 import {describe, expect, it} from 'vitest'
-import {compareReports} from './compare.js'
+import {compareReports, formatComparison} from './compare.js'
 import {measure} from './measure.js'
-import type {BenchReport, CaseResult} from './report.js'
+import type {BenchReport, CaseResult, Spread} from './report.js'
+
+const spread = (min: number, median: number): Spread => ({min, median, p95: median * 2})
 
 const result = (overrides: Partial<CaseResult> = {}): CaseResult =>
-  ({id: 'writes/edit', what: '', reps: 5, ms: {min: 10, median: 12, p95: 20}, counts: {reads: 4}, ...overrides})
+  ({id: 'writes/edit', what: '', reps: 5, ms: spread(10, 12), counts: {reads: [4, 4]}, gauges: {}, ...overrides})
 
 const report = (cases: CaseResult[], params = {blocks: 20_000}): BenchReport =>
-  ({version: 1, commit: 'abc', dirty: false, node: 'v26', cpus: 12, load: [1, 1], params, cases})
+  ({version: 2, commit: 'abc', dirty: false, node: 'v26', cpus: 12, load: [1, 1], params, cases})
 
+const compare = (before: Partial<CaseResult>, after: Partial<CaseResult>) =>
+  compareReports(report([result(before)]), report([result(after)]))
 const changes = (before: Partial<CaseResult>, after: Partial<CaseResult>) =>
-  compareReports(report([result(before)]), report([result(after)])).changes.map(c => c.metric)
+  compare(before, after).changes.map(c => c.metric)
 
 describe('compareReports', () => {
   it('reports one extra statement, and a counter that appears or goes away', () => {
-    expect(changes({}, {counts: {reads: 5}})).toEqual(['reads'])
-    expect(changes({}, {counts: {reads: 4, txs: 1}})).toEqual(['txs'])
-    expect(changes({counts: {reads: 4, txs: 1}}, {})).toEqual(['txs'])
+    expect(changes({}, {counts: {reads: [5, 5]}})).toEqual(['reads'])
+    expect(changes({}, {counts: {reads: [4, 4], txs: [1, 1]}})).toEqual(['txs'])
+    expect(changes({counts: {reads: [4, 4], txs: [1, 1]}}, {})).toEqual(['txs'])
     expect(changes({}, {})).toEqual([])
   })
 
-  it('allows a count that varied between repetitions its own range', () => {
-    const varied = {counts: {reads: 4}, varied: {reads: [3, 6] as [number, number]}}
-    expect(changes(varied, {counts: {reads: 6}})).toEqual([])
-    expect(changes(varied, {counts: {reads: 7}})).toEqual(['reads'])
+  it('reports either end of a count\'s range moving, inside the other range or not', () => {
+    const range = (least: number, most: number) => ({counts: {reads: [least, most] as [number, number]}})
+    expect(changes(range(6, 6), range(6, 60))).toEqual(['reads'])
+    expect(changes(range(1, 43), range(1, 1))).toEqual(['reads'])
+    expect(changes(range(30, 120), range(120, 120))).toEqual(['reads'])
+    expect(changes(range(3, 6), range(3, 6))).toEqual([])
+    expect(formatComparison(compare(range(6, 6), range(6, 60)))).toContain('| writes/edit | reads | 6 | 6–60 | +900% |')
   })
 
-  it('reports a time only when the fastest repetition moved with the median', () => {
-    expect(changes({}, {ms: {min: 10, median: 40, p95: 90}})).toEqual([])
-    expect(changes({}, {ms: {min: 20, median: 25, p95: 40}})).toEqual(['ms'])
-    expect(changes({}, {ms: {min: 11, median: 13, p95: 40}})).toEqual([])
+  it('reports a noisy figure only when the fastest repetition moved with the median', () => {
+    expect(changes({}, {ms: spread(10, 40)})).toEqual([])
+    expect(changes({}, {ms: spread(20, 25)})).toEqual(['ms'])
+    expect(changes({}, {ms: spread(11, 13)})).toEqual([])
+    expect(changes({gauges: {heapMb: spread(20, 21)}}, {gauges: {heapMb: spread(40, 42)}})).toEqual(['heapMb'])
+  })
+
+  it('ignores a small move of a time, but not of any other gauge', () => {
+    expect(changes({ms: spread(0.1, 0.1)}, {ms: spread(0.4, 0.4)})).toEqual([])
+    expect(changes({gauges: {paintMs: spread(0.1, 0.1)}}, {gauges: {paintMs: spread(0.4, 0.4)}})).toEqual([])
+    expect(changes({gauges: {usPerCall: spread(0.1, 0.1)}}, {gauges: {usPerCall: spread(0.4, 0.4)}})).toEqual(['usPerCall'])
   })
 
   it('refuses reports that measured different graphs, and names cases in only one', () => {
@@ -49,8 +63,7 @@ describe('measure', () => {
       prepare: rep => { total += 100; return rep },
       run: rep => { total += rep },
     })
-    expect(measured.counts).toEqual({work: 3})
-    expect(measured.varied).toEqual({work: [2, 4]})
+    expect(measured.counts).toEqual({work: [2, 4]})
   })
 
   it('takes a counter some repetitions never report as zero there', async () => {
@@ -60,7 +73,10 @@ describe('measure', () => {
       probes: [{start: () => { rep++ }, stop: () => (rep === 2 ? {late: 5} : {}) as Record<string, number>}],
       run: () => {},
     })
-    expect(measured.varied).toEqual({late: [0, 5]})
-    expect(measured.counts).toEqual({late: 0})
+    expect(measured.counts).toEqual({late: [0, 5]})
+  })
+
+  it('refuses a case whose operation did not happen', async () => {
+    await expect(measure({id: 'x/y', what: '', reps: 1, run: () => {}, landed: () => false})).rejects.toThrow(/x\/y.*did not land/)
   })
 })

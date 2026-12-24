@@ -6,147 +6,99 @@
  *  the next one to send. */
 
 import {BrowserProbe} from '../browser/browserProbe.js'
-import {withSession, type BenchSession} from '../browser/session.js'
-import {measure, type MeasureOptions, type Probe} from '../core/measure.js'
-import type {CaseResult} from '../core/report.js'
+import {showsPage, withSession, type BenchSession} from '../browser/session.js'
+import {dropUnheldHandles} from '../core/handles.js'
+import type {MeasureOptions, Probe} from '../core/measure.js'
 import type {Suite} from '../core/suite.js'
-import {ReadWaves} from './navigation/readWaves.js'
 
 /** Rows of a unit page, its title included. */
 const PAGE_ROWS = 25
 /** Rows of the long page that fill the screen. */
 const SCREEN_ROWS = 25
-/** Backlink entries a tall screen shows. */
-const SCREEN_ENTRIES = 5
-/** Handles are dropped this long after their last use, so a page left longer
- *  ago than this is read again. */
-const HANDLES_COLLECTED_MS = 5_500
-
+/** A title and the first backlink: all some days of the smallest graph have. */
+const BACKLINK_ROWS = 2
 const TOUR_PAGES = 30
 
-/** The active panel shows `id` with at least `rows` real rows under it. */
-const showsRows = (arg: string): boolean => {
-  const {id, rows} = JSON.parse(arg) as {id: string; rows: number}
-  const shown = document.querySelectorAll('[data-panel-active="true"] [data-block-shell][data-block-id]')
-  return shown.length >= rows && shown[0].getAttribute('data-block-id') === id
-}
+/** What opening a page asks for repeats; which of those reads share a statement,
+ *  or find a row another one just cached, does not. */
+const asked = (count: string): boolean => /^(query\..*|handles\.loaderRuns|mountedRows|elements|txs|txStatements)$/.test(count)
 
-const goTo = (session: BenchSession, blockId: string, rows: number, target: 'active' | 'new-panel' = 'active'): Promise<number> =>
-  session.gesture(() => session.page.evaluate(async ([id, where]) => {
-    const {navigate} = await window.__bench.module<typeof import('@/utils/navigation.js')>('utils/navigation')
-    window.__bench.begin()
-    await navigate(window.__omniliner!.repo!, {target: where, blockId: id})
-  }, [blockId, target] as const), {shown: showsRows, arg: JSON.stringify({id: blockId, rows})})
-
-/** Unit pages the session has not opened, a new one each call. */
-const freshPages = async ({page, manifest}: BenchSession): Promise<() => {id: string; title: string}> => {
-  const pages = await page.evaluate(async not => (await window.__omniliner!.repo!.db.getAll<{id: string; title: string}>(
+/** Every unit page but the one the app starts on. */
+const unitPages = ({page, manifest}: BenchSession): Promise<{id: string; title: string}[]> =>
+  page.evaluate(not => window.__omniliner!.repo!.db.getAll<{id: string; title: string}>(
     `SELECT id, content AS title FROM blocks WHERE workspace_id = ? AND parent_id IS NULL AND deleted = 0
-       AND content LIKE 'Topic-%' AND id <> ? ORDER BY content`, [window.__omniliner!.repo!.activeWorkspaceId, not])), manifest.page)
-  let next = 0
-  return () => {
-    const page = pages[next++]
-    if (!page) throw new Error(`The graph has only ${pages.length} unit pages`)
-    return page
-  }
-}
+       AND content LIKE 'Topic-%' AND id <> ? ORDER BY content`, [window.__omniliner!.repo!.activeWorkspaceId, not]), manifest.page)
 
-/** `mountedRows`: real rows on the active panel once the gesture is over. Only
- *  those on screen and a margin around it are needed.
- *  `rowsReplaced`, where `keeps` is set: rows shown before whose elements are
- *  gone after, though the gesture left their page open. */
-class Rows implements Probe {
-  constructor(private readonly session: BenchSession, private readonly keeps = false) {}
+/** Rows shown before the gesture whose elements are gone after it, for one that
+ *  leaves their page open. */
+const rowsReplaced = ({page}: BenchSession): Probe => ({
+  start: () => page.evaluate(() => {
+    (window as unknown as {__benchRows: Element[]}).__benchRows = [...document.querySelectorAll('[data-block-shell][data-block-id]')]
+  }),
+  stop: async () => ({
+    rowsReplaced: await page.evaluate(() => (window as unknown as {__benchRows: Element[]}).__benchRows.filter(row => !row.isConnected).length),
+  }),
+})
 
-  async start(): Promise<void> {
-    await this.session.page.evaluate(() => {
-      (window as unknown as {__benchRows: Element[]}).__benchRows = [...document.querySelectorAll('[data-block-shell][data-block-id]')]
-    })
-  }
-
-  async stop(): Promise<Record<string, number>> {
-    const {mountedRows, rowsReplaced} = await this.session.page.evaluate(() => {
-      const seen = window as unknown as {__benchRows: Element[]}
-      const gone = seen.__benchRows.filter(row => !row.isConnected).length
-      seen.__benchRows = []
-      return {
-        mountedRows: document.querySelectorAll('[data-panel-active="true"] [data-block-shell][data-block-id]').length,
-        rowsReplaced: gone,
-      }
-    })
-    return this.keeps ? {mountedRows, rowsReplaced} : {mountedRows}
-  }
-}
-
-/** Whether a click reached the row it was aimed at. */
-class ClicksLost implements Probe {
-  constructor(private readonly session: BenchSession) {}
-
-  async start(): Promise<void> {
-    await this.session.page.evaluate(() => {
+/** Whether a click reached the row it was aimed at, which depends on what the
+ *  frame under it still covers. */
+const clicksLost = ({page}: BenchSession): Probe => {
+  let lost = 0
+  return {
+    start: () => page.evaluate(() => {
       const heard = window as unknown as {__benchClicks: Element[]}
       if (!heard.__benchClicks) addEventListener('pointerdown', event => heard.__benchClicks.push(event.target as Element), {capture: true})
       heard.__benchClicks = []
-    })
-  }
-
-  async stop(): Promise<Record<string, number>> {
-    const targets = await this.session.page.evaluate(() =>
-      (window as unknown as {__benchClicks: Element[]}).__benchClicks.map(target => target.closest('[data-block-shell]') !== null))
-    if (targets.length !== 1) throw new Error(`Expected one click, heard ${targets.length}`)
-    return {clicksLost: targets.filter(onRow => !onRow).length}
+    }),
+    stop: async () => {
+      const onRow = await page.evaluate(() =>
+        (window as unknown as {__benchClicks: Element[]}).__benchClicks.map(target => target.closest('[data-block-shell]') !== null))
+      if (onRow.length !== 1) throw new Error(`Expected one click, heard ${onRow.length}`)
+      lost = onRow[0] ? 0 : 1
+      return {}
+    },
+    gauges: () => ({clicksLost: lost}),
   }
 }
 
 /** What stays behind once a tour of the pages is over, as the change from the
  *  tour before it: a leak grows on every one. */
-class LeftBehind implements Probe {
-  private before?: Record<string, number>
-  private held: Record<string, number> = {}
-
-  constructor(private readonly session: BenchSession) {}
-
-  private async read(): Promise<Record<string, number>> {
-    const {heapMb, domNodes, listeners} = await this.session.retained()
-    const {handleCount, totalDeps} = await this.session.page.evaluate(() => window.__omniliner!.repo!.metrics().handleStoreInventory)
+const leftBehind = (session: BenchSession): Probe => {
+  let before: Record<string, number> | undefined
+  let held: Record<string, number> = {}
+  const read = async (): Promise<Record<string, number>> => {
+    await session.onHandles(dropUnheldHandles)
+    const {heapMb, domNodes, listeners} = await session.retained()
+    const {handleCount, totalDeps} = await session.page.evaluate(() => window.__omniliner!.repo!.metrics().handleStoreInventory)
     const counts = {domNodes, listeners, handles: handleCount, handleDeps: totalDeps}
-    this.held = {heapMb, ...counts}
+    held = {heapMb, ...counts}
     return counts
   }
-
-  async start(): Promise<void> { this.before ??= await this.read() }
-
-  async stop(): Promise<Record<string, number>> {
-    await this.session.page.waitForTimeout(HANDLES_COLLECTED_MS)
-    const [before, after] = [this.before!, await this.read()]
-    this.before = after
-    return Object.fromEntries(Object.entries(after).map(([name, value]) => [`${name}Left`, value - before[name]]))
+  return {
+    start: async () => { before ??= await read() },
+    stop: async () => {
+      const [then, now] = [before!, await read()]
+      before = now
+      return Object.fromEntries(Object.entries(now).map(([name, value]) => [`${name}Left`, value - then[name]]))
+    },
+    // The totals, so a zero change is not read as nothing counted.
+    gauges: () => held,
   }
-
-  /** The totals, so a zero change is not read as nothing counted. */
-  gauges(): Record<string, number> { return this.held }
 }
 
-const suite: Suite = ({blocks, reps, only, explain}) => withSession(blocks, async session => {
+const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(blocks, async session => {
   const {page, manifest} = session
   const probe = new BrowserProbe(session)
-  const waves = new ReadWaves(session)
-  const fresh = await freshPages(session)
-  const tour = [
-    ...manifest.days.slice(-4).map(([, id]) => ({id, rows: 1 + SCREEN_ENTRIES})),
-    {id: manifest.hubLarge, rows: 1 + SCREEN_ENTRIES},
-    ...Array.from({length: TOUR_PAGES - 5}, () => ({id: fresh().id, rows: PAGE_ROWS})),
-  ]
-  const results: CaseResult[] = []
-  const run = async <T>(options: Omit<MeasureOptions<T>, 'reps'> & {reps: number}): Promise<void> => {
-    const id = `navigation/${options.id}`
-    if (!only(id)) return
-    results.push(await measure({
-      warmup: 1, settle: () => session.quiet(), probes: [probe, waves, new Rows(session)], ...options, id, reps: Math.min(reps, options.reps),
-    }))
-    explain(id, probe)
-    explain(`${id}: waves`, {statements: () => waves.describe()})
+  const units = await unitPages(session)
+  let opened = 0
+  /** A unit page the session has not opened. */
+  const fresh = (): {id: string; title: string} => {
+    const unit = units[opened++]
+    if (!unit) throw new Error(`The graph has only ${units.length} unit pages`)
+    return unit
   }
+  const run = <T>(options: Omit<MeasureOptions<T>, 'settle'>): Promise<boolean> =>
+    measured({reps: 2, warmup: 1, settle: () => session.quiet(), probes: [probe], ...options})
 
   /** Leaves whatever a case left open: one panel, on the ordinary page. */
   const backToStart = async (): Promise<void> => {
@@ -154,64 +106,86 @@ const suite: Suite = ({blocks, reps, only, explain}) => withSession(blocks, asyn
       await close.click()
       await session.quiet()
     }
-    await goTo(session, manifest.page, PAGE_ROWS)
+    await session.navigate(manifest.page, {rows: PAGE_ROWS})
   }
-  const reload = () => session.boot(manifest.page, 'quiet').then(() => {})
-  const click = (name: 'Back' | 'Forward') =>
-    page.locator('[data-panel-active="true"]').getByRole('button', {name, exact: true}).click()
+
+  // These come first and once each: only the first visit since the app was
+  // loaded finds nothing cached.
+  const cold = {reps: 1, warmup: 0}
+  // How many rows mount, and which of their reads share a statement, follows
+  // the frames in which a page of rows as yet unmeasured fills the screen.
+  const filling = {...cold, steady: () => false}
+  await run({
+    ...filling, id: 'open-hub', what: 'Open the page with the most backlinks for the first time',
+    run: () => session.navigate(manifest.hubLarge, {rows: BACKLINK_ROWS}),
+  })
+  await run({
+    ...filling, id: 'open-long', what: 'Open a 1500-block page for the first time',
+    run: () => session.navigate(manifest.longPage, {rows: SCREEN_ROWS}),
+  })
+  if (wanted('scroll-long', 'reopen-long-scrolled')) {
+    await session.navigate(manifest.longPage, {rows: SCREEN_ROWS})
+    await session.quiet()
+    const scrolled = await run({
+      ...filling, id: 'scroll-long', what: 'Scroll the 1500-block page from top to bottom for the first time',
+      run: () => session.scrollToEnd(),
+      landed: () => page.evaluate(() => !document.querySelector('[data-panel-active="true"] [data-lazy-block-id]')),
+    })
+    if (!scrolled) await session.scrollToEnd()
+    await session.navigate(manifest.page, {rows: PAGE_ROWS})
+    await run({
+      ...cold, steady: asked, id: 'reopen-long-scrolled', what: 'Open the 1500-block page again after having scrolled through it',
+      run: () => session.navigate(manifest.longPage, {rows: SCREEN_ROWS}),
+    })
+  }
 
   await run({
-    id: 'open-page', what: 'Open an ordinary page for the first time', reps: 3,
+    steady: asked, id: 'open-page', what: 'Open an ordinary page for the first time',
     prepare: () => fresh().id,
-    run: id => goTo(session, id, PAGE_ROWS),
+    run: id => session.navigate(id, {rows: PAGE_ROWS}),
   })
   await run({
-    id: 'click-after-open', what: 'Click a row as soon as the page showing it is painted', reps: 3,
-    probes: [new ClicksLost(session)],
-    prepare: () => fresh().id,
-    run: async id => {
-      await goTo(session, id, PAGE_ROWS)
-      const {x, y} = (await page.locator('[data-panel-active="true"] .block-content').nth(4).boundingBox())!
-      await page.mouse.click(x + 2, y + 8)
-    },
-  })
-  await run({
-    id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped', reps: 3,
+    steady: asked, id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped',
     prepare: rep => manifest.days[rep][1],
-    run: id => goTo(session, id, 1 + SCREEN_ENTRIES),
+    run: id => session.navigate(id, {rows: BACKLINK_ROWS}),
   })
   await run({
-    id: 'back', what: 'Press Back to a page left a moment ago', reps: 2,
+    steady: asked, id: 'back', what: 'Press Back to a page left a moment ago',
     prepare: async () => {
-      await goTo(session, manifest.page, PAGE_ROWS)
+      await session.navigate(manifest.page, {rows: PAGE_ROWS})
       await session.quiet()
-      await goTo(session, manifest.hubSmall, 1)
+      await session.navigate(manifest.hubSmall)
     },
-    run: () => session.gesture(() => click('Back'), {shown: showsRows, arg: JSON.stringify({id: manifest.page, rows: PAGE_ROWS})}),
+    run: () => session.gesture(
+      () => page.locator('[data-panel-active="true"]').getByRole('button', {name: 'Back', exact: true}).click(),
+      showsPage(manifest.page, PAGE_ROWS)),
   })
-  await run({
-    id: 'second-panel', what: 'Open an ordinary page in a second panel', reps: 2,
-    probes: [probe, waves, new Rows(session, true)],
+  const split = await run({
+    steady: count => /^(mountedRows|elements|rowsReplaced)$/.test(count), id: 'second-panel', what: 'Open an ordinary page in a second panel',
+    probes: [probe, rowsReplaced(session)],
     prepare: async () => {
       await backToStart()
       return fresh().id
     },
-    run: id => goTo(session, id, PAGE_ROWS, 'new-panel'),
+    run: id => session.navigate(id, {rows: PAGE_ROWS, target: 'new-panel'}),
   })
-  if (results.at(-1)?.id === 'navigation/second-panel') await backToStart()
+  if (split) await backToStart()
 
-  const quickFind = '[data-quick-find-input]'
+  const quickFind = page.locator('[data-quick-find-input]')
+  const openQuickFind = async (text: string): Promise<void> => {
+    if (!await quickFind.count()) await page.keyboard.press('ControlOrMeta+p')
+    await quickFind.fill(text)
+  }
   await run({
-    id: 'quick-find-open', what: 'Press the quick find shortcut', reps: 2,
+    id: 'quick-find-open', what: 'Press the quick find shortcut',
     prepare: () => page.keyboard.press('Escape'),
     run: () => session.gesture(() => page.keyboard.press('ControlOrMeta+p'),
       {shown: () => document.activeElement?.matches('[data-quick-find-input]')}),
   })
   await run({
-    id: 'quick-find-type', what: 'Type a page title into quick find, up to its results', reps: 3,
+    id: 'quick-find-type', what: 'Type a page title into quick find, up to its results',
     prepare: async () => {
-      if (!await page.locator(quickFind).count()) await page.keyboard.press('ControlOrMeta+p')
-      await page.locator(quickFind).fill('')
+      await openQuickFind('')
       return fresh().title
     },
     run: title => session.gesture(() => page.keyboard.type(title), {
@@ -220,78 +194,52 @@ const suite: Suite = ({blocks, reps, only, explain}) => withSession(blocks, asyn
     }),
   })
   await run({
-    id: 'quick-find-select', what: 'Press Enter on a quick find result, up to the page it opens', reps: 3,
+    steady: asked, id: 'quick-find-select', what: 'Press Enter on a quick find result, up to the page it opens',
     prepare: async () => {
-      if (!await page.locator(quickFind).count()) await page.keyboard.press('ControlOrMeta+p')
-      const target = fresh()
-      await page.locator(quickFind).fill(target.title)
-      await page.locator('[data-quick-find-item][data-selected="true"]').filter({hasText: target.title}).waitFor()
-      return target.id
+      const {id, title} = fresh()
+      await openQuickFind(title)
+      await page.locator('[data-quick-find-item][data-selected="true"]').filter({hasText: title}).waitFor()
+      return id
     },
-    run: id => session.gesture(() => page.keyboard.press('Enter'), {shown: showsRows, arg: JSON.stringify({id, rows: PAGE_ROWS})}),
+    run: id => session.gesture(() => page.keyboard.press('Enter'), showsPage(id, PAGE_ROWS)),
   })
+  await page.keyboard.press('Escape')
+  await session.navigate(manifest.page, {rows: PAGE_ROWS})
   await run({
-    id: 'command-palette', what: 'Press the command palette shortcut', reps: 2,
-    prepare: () => page.keyboard.press('Escape'),
+    id: 'command-palette', what: 'Press the command palette shortcut with a block focused',
+    // What it lists depends on where the focus is.
+    prepare: async () => {
+      await page.keyboard.press('Escape')
+      await session.edit(manifest.pageChild)
+      await page.keyboard.press('Escape')
+    },
     run: () => session.gesture(() => page.keyboard.press('ControlOrMeta+k'), {shown: () => document.querySelector('[cmdk-item]')}),
   })
-  if (results.some(result => /quick-find|palette/.test(result.id))) await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
 
   await run({
-    id: 'open-hub', what: 'Open the page with the most backlinks after a reload', reps: 2, warmup: 0,
-    prepare: reload,
-    run: () => goTo(session, manifest.hubLarge, 1 + SCREEN_ENTRIES),
-  })
-  await run({
-    id: 'open-long', what: 'Open a 1500-block page after a reload', reps: 1, warmup: 0,
-    prepare: reload,
-    run: () => goTo(session, manifest.longPage, SCREEN_ROWS),
-  })
-  const scrollThrough = async (): Promise<void> => {
-    const pane = page.locator('[data-panel-active="true"] [data-panel-scrollport]')
-    await pane.hover()
-    const position = () => pane.evaluate(el => [el.scrollTop + el.clientHeight, el.scrollHeight])
-    for (let [bottom, height] = await position(); bottom < height - 1; [bottom, height] = await position()) {
-      await page.mouse.wheel(0, 800)
-      await page.waitForFunction(from => {
-        const el = document.querySelector('[data-panel-active="true"] [data-panel-scrollport]')!
-        return el.scrollTop + el.clientHeight > from
-      }, bottom)
-    }
-  }
-  let scrolled = false
-  await run({
-    id: 'scroll-long', what: 'Scroll the 1500-block page from top to bottom after a reload', reps: 1, warmup: 0,
-    prepare: async () => {
-      await reload()
-      await goTo(session, manifest.longPage, SCREEN_ROWS)
+    steady: asked, id: 'click-after-open', what: 'Click a row as soon as the page showing it is painted',
+    probes: [probe, clicksLost(session)],
+    prepare: () => fresh().id,
+    run: async id => {
+      await session.navigate(id, {rows: PAGE_ROWS})
+      const {x, y} = (await page.locator('[data-panel-active="true"] .block-content').nth(4).boundingBox())!
+      await page.mouse.click(x + 2, y + 8)
     },
+  })
+
+  const tour = [
+    ...manifest.days.slice(-4).map(([, id]) => ({id, rows: BACKLINK_ROWS})),
+    {id: manifest.hubLarge, rows: BACKLINK_ROWS},
+    ...units.slice(5 - TOUR_PAGES).map(({id}) => ({id, rows: PAGE_ROWS})),
+  ]
+  await run({
+    id: 'tour', what: `Visit the same ${tour.length} pages again, daily notes among them`, reps: 1,
+    probes: [leftBehind(session)],
     run: async () => {
-      await scrollThrough()
-      scrolled = true
+      for (const {id, rows} of tour) await session.navigate(id, {rows})
     },
   })
-  await run({
-    id: 'reopen-long-scrolled', what: 'Open the 1500-block page again after having scrolled through it', reps: 1, warmup: 0,
-    prepare: async () => {
-      if (!scrolled) {
-        await goTo(session, manifest.longPage, SCREEN_ROWS)
-        await scrollThrough()
-        scrolled = true
-      }
-      await goTo(session, manifest.page, PAGE_ROWS)
-      await page.waitForTimeout(HANDLES_COLLECTED_MS)
-    },
-    run: () => goTo(session, manifest.longPage, SCREEN_ROWS),
-  })
-  await run({
-    id: 'tour', what: `Visit the same ${TOUR_PAGES} pages again, daily notes among them`, reps: 1,
-    probes: [new LeftBehind(session)],
-    run: async () => {
-      for (const {id, rows} of tour) await goTo(session, id, rows)
-    },
-  })
-  return results
 })
 
-export default suite
+export default navigation

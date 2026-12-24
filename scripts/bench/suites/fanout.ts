@@ -4,40 +4,31 @@
  *
  *  The real app is mounted without a browser, so the handles are the ones an
  *  open page holds. Counts named `unchanged[query < dependency]` are reruns
- *  that found what they already had. The components are built without the React
- *  Compiler, so rows re-render that would not in the app: `commits` and the
- *  wall clock are not the app's. */
+ *  that found what they already had. `markdownParses`, `rendererPicks` and
+ *  `actionLists` count the costly calls a render makes. */
 
-import {randomUUID} from 'node:crypto'
-import type {Dependency} from '@/data/api'
+import {unified} from 'unified'
 import type {Block} from '@/data/block.js'
-import {HandleStore, LoaderHandle, type ChangeNotification} from '@/data/internals/handleStore.js'
-import {focusBlock, getBlockTypes, scrollTopProp} from '@/data/properties.js'
-import type {Repo} from '@/data/repo.js'
+import {focusBlock, getBlockTypes, peekFocusedBlockLocation, scrollTopProp} from '@/data/properties.js'
 import type {TestDb} from '@/data/test/createTestDb.js'
 import {insertDrawnBlock} from '@/data/structuralInsert.js'
+import {FacetRuntime, type Facet} from '@/facets/facet.js'
 import {backlinksViewProp, GROUPED_BACKLINKS_VIEW_ID} from '@/plugins/backlinks-view/prop.js'
 import {cycleTodoState} from '@/plugins/todo/actions.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
 import {panelRenderScopeId} from '@/utils/renderScope.js'
-import {measure, type Probe} from '../core/measure.js'
-import {repoProbe} from '../core/repoProbe.js'
-import {summarize, type CaseResult} from '../core/report.js'
-import {SqlProbe} from '../core/sqlProbe.js'
-import type {Suite, SuiteOptions} from '../core/suite.js'
-import {readRows, stageRows, type StoredRow} from '../fixture/cloneRows.js'
-import {openGraph, openRepo, releaseRepo, settleRepo, type GraphManifest} from '../fixture/graph.js'
+import {CallProbe} from '../core/measure.js'
+import type {Bench, Suite} from '../core/suite.js'
+import {cloneRows, readRows, stageRows, type StoredRow} from '../fixture/cloneRows.js'
+import {withRepo, type GraphManifest, type OpenRepo} from '../fixture/graph.js'
 import {installDom} from './fanout/dom.js'
 import type {MountedApp} from './fanout/mountApp.js'
 import {RerunProbe} from './fanout/rerunProbe.js'
 
 const ROWS_PER_PANEL = 40
-/** The counts repeat exactly, or nearly. */
-const MAX_REPS = 4
-/** Past the delay after which a handle nobody holds is dropped: until then it
- *  is still walked. */
-const HANDLES_COLLECTED_MS = 5_500
 const SYNCED_ROWS = 20
+/** Above every copy the graph itself holds. */
+const FIRST_ARRIVED_COPY = 0x8000
 
 interface Layout {
   /** One panel each. */
@@ -49,7 +40,8 @@ interface Layout {
 }
 
 const LAYOUTS: Record<string, Layout> = {
-  'one-panel': {pages: graph => [graph.page]},
+  // What the other panels add to the same edit.
+  'one-panel': {pages: graph => [graph.page], writes: ['edit-visible']},
   // The middle one is a daily note, which groups its backlinks.
   'three-panels': {pages: graph => [graph.page, graph.days[graph.days.length - 1][1], graph.longPage]},
   // The same source edit against hundreds of backlinks instead of a handful.
@@ -58,10 +50,8 @@ const LAYOUTS: Record<string, Layout> = {
 }
 
 interface OpenApp {
-  repo: Repo
+  repo: OpenRepo['repo']
   app: MountedApp
-  probes: Probe[]
-  sql: SqlProbe
   /** Rows of the leftmost panel's page. */
   row: Block
   todo: Block
@@ -69,11 +59,11 @@ interface OpenApp {
   source: Block
   /** A block no open page shows or links to. */
   stranger: Block
-  /** Stages rows as another device would send them: `edited` rows of a page
-   *  not open, or a `created` copy of that whole page. Then applies them. */
-  receive: (kind: 'edited' | 'created', rep: number) => Promise<void>
-  settle: () => Promise<void>
-  close: () => Promise<void>
+  /** Rows as another device would send them, not yet applied: `edited` rows of
+   *  a page not open, or a `created` copy of that whole page. */
+  arrive: (kind: 'edited' | 'created', rep: number) => Promise<void>
+  /** Whether the rows that arrived last are in the graph. */
+  applied: () => Promise<boolean>
 }
 
 const ensure = (landed: boolean, what: string): void => {
@@ -98,92 +88,80 @@ const distantRows = async (db: TestDb['db'], pageId: string): Promise<DistantRow
     .map(row => ({row, isText: subtree.get(String(row.id))! && row.id !== pageId}))
 }
 
-/** `rows` under fresh ids, with the page they belong to renamed. */
-const reminted = (rows: readonly StoredRow[], title: string): StoredRow[] => {
-  const ids = new Map(rows.map(row => [String(row.id), randomUUID()]))
-  const now = Date.now()
-  return rows.map(row => ({
-    ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string'
-      ? value.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, id => ids.get(id) ?? id).replaceAll('Topic-7-0', title)
-      : value])),
-    created_at: now, updated_at: now,
-  }))
+/** Counts calls the app makes for each render, until `stop`. */
+const countRenderWork = async (): Promise<{calls: CallProbe; stop: () => void}> => {
+  const {actionTransformsFacet, blockRenderersFacet} = await import('@/extensions/core.js')
+  const calls = new CallProbe()
+  // The work is in the facet's readers, one read each.
+  const readers = new Map<string, string>([[blockRenderersFacet.id, 'rendererPicks'], [actionTransformsFacet.id, 'actionLists']])
+  const {read} = FacetRuntime.prototype
+  FacetRuntime.prototype.read = function <Input, Output>(this: FacetRuntime, facet: Facet<Input, Output>, workspaceId?: string | null): Output {
+    const reader = readers.get(facet.id)
+    if (reader) calls.add(reader)
+    return read.call(this, facet as Facet<unknown, unknown>, workspaceId) as Output
+  }
+  const processor = Object.getPrototypeOf(unified) as {parse: (...args: unknown[]) => unknown}
+  const {parse} = processor
+  processor.parse = function (...args) {
+    calls.add('markdownParses')
+    return parse.apply(this, args)
+  }
+  return {calls, stop: () => { [FacetRuntime.prototype.read, processor.parse] = [read, parse] }}
 }
 
-const openApp = async (blocks: number, layout: string): Promise<OpenApp> => {
+const openApp = async ({db, repo, manifest}: OpenRepo, layout: Layout, reruns: RerunProbe) => {
   const {mountApp} = await import('./fanout/mountApp.js')
-  const graph = await openGraph(blocks)
-  const {workspaceId} = graph.manifest
-  const {pages: pagesOf, grouped} = LAYOUTS[layout]
-  const pages = pagesOf(graph.manifest)
-  const [reruns, sql] = [new RerunProbe(), new SqlProbe()]
-  const repo = openRepo(sql.wrap(reruns.wrap(graph.db)), workspaceId, {observer: true})
-  reruns.attach(repo)
-  await repo.whenPropertyDefinitionsReady(workspaceId)
-  const app = await mountApp(repo, workspaceId, pages)
-  const settle = async () => {
-    for (let quiet = 0, seen = -1; quiet < 2;) {
-      await settleRepo(repo)
-      quiet = !reruns.busy() && app.commits() === seen ? quiet + 1 : 0
-      seen = app.commits()
-    }
-  }
-  await settle()
-  if (grouped) {
+  const pages = layout.pages(manifest)
+  const app = await mountApp(repo, manifest.workspaceId, pages, async () => {
+    if (!layout.grouped) return
+    await repo.load(pages[0])
     await repo.block(pages[0]).set(backlinksViewProp, GROUPED_BACKLINKS_VIEW_ID)
-    await settle()
-  }
-  await new Promise(resolve => setTimeout(resolve, HANDLES_COLLECTED_MS))
+  })
+  const settle = () => app.settle(() => reruns.busy())
   await settle()
 
   const find = async (sqlText: string, ...params: unknown[]): Promise<Block> => {
-    const {id} = await graph.db.get<{id: string}>(sqlText, params)
+    const {id} = await db.get<{id: string}>(sqlText, params)
     await repo.load(id)
     return repo.block(id)
   }
   const child = (parent: string, content: string) =>
     find('SELECT id FROM blocks WHERE parent_id = ? AND deleted = 0 AND content LIKE ? ORDER BY order_key LIMIT 1', parent, content)
   const page = (name: string) => find('SELECT id FROM blocks WHERE content = ? AND parent_id IS NULL', name)
-  const distant = await distantRows(graph.db, (await page('Topic-7-0')).id)
-  const blocksToWrite = {
-    row: await child(graph.manifest.page, 'Topic-0-0 note 0%'),
-    todo: await child(graph.manifest.pageChild, 'Topic-0-0 note 4%'),
+  const distant = await distantRows(db, (await page('Topic-7-0')).id)
+  let arrived: StoredRow[] = []
+  const open: OpenApp = {
+    repo, app,
+    row: await child(manifest.page, 'Topic-0-0 note 0%'),
+    todo: await child(manifest.pageChild, 'Topic-0-0 note 4%'),
     source: await find('SELECT source_id AS id FROM block_references WHERE target_id = ? ORDER BY source_id LIMIT 1', pages[0]),
     stranger: await child((await page('Topic-3-0')).id, 'Topic-3-0 note 0%'),
-  }
-  let commits = 0
-  return {
-    repo, app, sql, settle, ...blocksToWrite,
-    probes: [sql, repoProbe(repo), reruns, {
-      start: () => { commits = app.commits() },
-      stop: () => {
-        const {handleCount, totalDeps, maxDeps} = repo.metrics().handleStoreInventory
-        return {commits: app.commits() - commits, 'open.handles': handleCount, 'open.deps': totalDeps, 'open.maxDeps': maxDeps}
-      },
-    }],
-    receive: async (kind, rep) => {
-      const rows: StoredRow[] = kind === 'edited'
+    arrive: async (kind, rep) => {
+      const now = Date.now()
+      arrived = kind === 'edited'
         ? distant.filter(({isText}) => isText).slice(0, SYNCED_ROWS).map(({row}) => ({
-          ...row, content: `${String(row.content)} (synced ${rep})`, updated_at: Date.now(),
+          ...row, content: `${String(row.content)} (synced ${rep})`, updated_at: now,
         }))
-        : reminted(distant.map(({row}) => row), `Arrived ${rep}`)
-      await stageRows(graph.db, rows)
-      await repo.flushSyncObserver()
-      const applied = await graph.db.getAll<{content: string}>('SELECT content FROM blocks WHERE id = ?', [rows[0].id])
-      ensure(applied[0]?.content === rows[0].content, 'The synced rows')
+        : cloneRows(distant.map(({row}) => row), 1, text => text.replaceAll('Topic-7-0', `Arrived ${rep}`), FIRST_ARRIVED_COPY + rep)
+          .rows.map(row => ({...row, created_at: now, updated_at: now}))
+      await stageRows(db, arrived)
     },
-    close: async () => {
-      app.unmount()
-      await releaseRepo(repo)
-      await graph.cleanup()
+    applied: async () => {
+      const now = new Map((await db.getAll<{id: string; content: string}>(
+        'SELECT id, content FROM blocks WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(arrived.map(({id}) => id))],
+      )).map(row => [row.id, row.content]))
+      return arrived.every(({id, content}) => now.get(String(id)) === content)
     },
   }
+  return {open, settle}
 }
 
 interface Write {
   what: string
   prepare?: (open: OpenApp, rep: number) => unknown
   run: (open: OpenApp, rep: number) => Promise<unknown>
+  /** Left out where `run` checks for itself. */
+  landed?: (open: OpenApp) => Promise<boolean>
 }
 
 const rowOf = (block: Block) => {
@@ -253,7 +231,11 @@ const WRITES: Record<string, Write> = {
   },
   'move-focus': {
     what: 'Move focus between two rows of a page',
-    run: async ({app, row, todo}, rep) => { await focusBlock(app.panels[0], (rep % 2 ? row : todo).id) },
+    run: async ({app: {panels: [panel]}, row, todo}, rep) => {
+      const {id} = rep % 2 ? row : todo
+      await focusBlock(panel, id)
+      ensure(peekFocusedBlockLocation(panel)?.blockId === id, 'The focus')
+    },
   },
   scroll: {
     what: 'Store where a panel is scrolled to',
@@ -264,97 +246,63 @@ const WRITES: Record<string, Write> = {
   },
   'sync-edits': {
     what: `Apply ${SYNCED_ROWS} synced edits to rows no open page shows`,
-    run: ({receive}, rep) => receive('edited', rep),
+    prepare: ({arrive}, rep) => arrive('edited', rep),
+    run: ({repo}) => repo.flushSyncObserver(),
+    landed: ({applied}) => applied(),
   },
   'sync-new-page': {
     what: 'Apply a page another device created, todos and all, that no open page links to',
-    run: ({receive}, rep) => receive('created', rep),
+    prepare: ({arrive}, rep) => arrive('created', rep),
+    run: ({repo}) => repo.flushSyncObserver(),
+    landed: ({applied}) => applied(),
   },
 }
 
-const CASES = Object.keys(LAYOUTS).map(layout => ({
-  layout, writes: (LAYOUTS[layout].writes ?? Object.keys(WRITES)).map(write => ({write, id: `fanout/${layout}/${write}`})),
-}))
-
-const measureLayout = async (
-  layout: string, writes: {write: string; id: string}[], {blocks, reps, explain}: SuiteOptions,
-): Promise<CaseResult[]> => {
-  const open = await openApp(blocks, layout)
-  try {
-    const cases: CaseResult[] = []
-    for (const {write, id} of writes) {
-      const {what, prepare, run} = WRITES[write]
-      cases.push(await measure<number>({
-        id, what, reps: Math.min(reps, MAX_REPS), warmup: 1, probes: open.probes, settle: open.settle,
-        prepare: async rep => {
-          await prepare?.(open, rep)
-          return rep
-        },
-        run: rep => run(open, rep),
-      }))
-      explain(id, open.sql)
+const measureLayout = async ({blocks, run}: Bench, name: string, writes: readonly string[], calls: CallProbe): Promise<void> =>
+  withRepo({blocks, observer: true}, async opened => {
+    const {repo, sql, probes} = opened
+    const reruns = new RerunProbe(repo, sql)
+    const {open, settle} = await openApp(opened, LAYOUTS[name], reruns)
+    const {app} = open
+    let commits = 0
+    try {
+      for (const write of writes) {
+        const {what, prepare, run: act, landed} = WRITES[write]
+        await run<number>({
+          id: `${name}/${write}`, what, reps: 4, warmup: 1, settle,
+          probes: [...probes, reruns, calls, {
+            start: () => { commits = app.commits() },
+            stop: () => {
+              const {handleCount, totalDeps, maxDeps} = repo.metrics().handleStoreInventory
+              return {commits: app.commits() - commits, 'open.handles': handleCount, 'open.deps': totalDeps, 'open.maxDeps': maxDeps}
+            },
+          }],
+          prepare: async rep => {
+            await prepare?.(open, rep)
+            return rep
+          },
+          run: rep => act(open, rep),
+          landed: landed && (() => landed(open)),
+        })
+      }
+    } finally {
+      app.unmount()
     }
-    return cases
-  } finally {
-    await open.close()
-  }
-}
+  })
 
-/** Handles as wide as an open row's, and a few as wide as a list's. */
-const WALKS = [
-  {handles: 250, deps: 4}, {handles: 1000, deps: 4}, {handles: 4000, deps: 4}, {handles: 1000, deps: 40},
-]
-const WALKS_PER_SAMPLE = 100
-
-const storeOf = async ({handles, deps}: typeof WALKS[number]): Promise<HandleStore> => {
-  const store = new HandleStore()
-  await Promise.all(Array.from({length: handles}, async (_, n) => {
-    const handle = store.getOrCreate(`h${n}`, () => new LoaderHandle<number>({
-      store, key: `h${n}`,
-      loader: async ctx => {
-        for (let d = 0; d < deps; d++) ctx.depend({kind: 'row', id: `h${n}-${d}`} satisfies Dependency)
-        return n
-      },
-    }))
-    handle.subscribe(() => {})
-    await handle.load()
-  }))
-  return store
-}
-
-/** The walk alone, for a change no handle depends on. */
-const measureWalks = async (id: string, {reps}: SuiteOptions): Promise<CaseResult> => {
-  const stores = await Promise.all(WALKS.map(storeOf))
-  const change: ChangeNotification = {rowIds: new Set(['nobody']), parentIds: new Set(['nobody']), workspaceIds: new Set(['ws'])}
-  const samples = WALKS.map((): number[] => [])
-  for (let rep = 0; rep < reps + 3; rep++) {
-    for (const [arm, store] of stores.entries()) {
-      const started = performance.now()
-      for (let n = 0; n < WALKS_PER_SAMPLE; n++) store.invalidate(change)
-      if (rep >= 3) samples[arm].push((performance.now() - started) / WALKS_PER_SAMPLE)
-    }
-  }
-  const matched = stores.reduce((sum, store) => sum + store.metrics.handlesMatched, 0)
-  if (matched) throw new Error('A walk that should match nothing matched')
-  for (const store of stores) store.clear()
-  return {
-    id, what: 'Walk every registered handle for one change none depends on, by handle and dependency count',
-    reps, ms: summarize(samples.flat()), counts: {},
-    gauges: Object.fromEntries(WALKS.map(({handles, deps}, arm) =>
-      [`${handles}x${deps}`, summarize(samples[arm]).median])),
-  }
-}
-
-const fanout: Suite = async options => {
-  const wanted = CASES.map(({layout, writes}) => ({layout, writes: writes.filter(({id}) => options.only(id))}))
+const fanout: Suite = async bench => {
+  const layouts = Object.entries(LAYOUTS)
+    .map(([name, {writes = Object.keys(WRITES)}]) => ({name, writes: writes.filter(write => bench.wanted(`${name}/${write}`))}))
     .filter(({writes}) => writes.length > 0)
-  const results: CaseResult[] = []
-  if (options.only('fanout/walk')) results.push(await measureWalks('fanout/walk', options))
-  if (wanted.length === 0) return results
+  if (layouts.length === 0) return
   const removeDom = await installDom({rowsPerPanel: ROWS_PER_PANEL})
   try {
-    for (const {layout, writes} of wanted) results.push(...await measureLayout(layout, writes, options))
-    return results
+    const {calls, stop} = await countRenderWork()
+    try {
+      for (const {name, writes} of layouts) await measureLayout(bench, name, writes, calls)
+    } finally {
+      stop()
+    }
   } finally {
     await removeDom()
   }

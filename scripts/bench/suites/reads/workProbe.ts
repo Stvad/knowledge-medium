@@ -10,32 +10,11 @@
  * own b-trees is not in the count; the rows it yields are.
  */
 
-import {execFileSync} from 'node:child_process'
-import {createRequire} from 'node:module'
-import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync} from 'node:fs'
-import {dirname, join} from 'node:path'
+import {join} from 'node:path'
 import Database from 'better-sqlite3'
-import type {PowerSyncDb} from '@/data/internals/commitPipeline.js'
 import type {Probe} from '../../core/measure.js'
-import {cacheRoot} from '../../core/cacheRoot.js'
-import {normalizeSql, type StatementTally} from '../../core/sqlProbe.js'
-
-const SOURCE = join(import.meta.dirname, 'stmtwork.c')
-const BUILD = join(cacheRoot('extensions'), 'stmtwork.dylib')
-
-/** Built to a private name first, so two runs never load half a file. The
- *  header is the one `better-sqlite3` vendors: Apple's omits the extension API. */
-const extension = (): string => {
-  if (existsSync(BUILD) && statSync(BUILD).mtimeMs >= statSync(SOURCE).mtimeMs) return BUILD
-  const header = join(dirname(createRequire(import.meta.url).resolve('better-sqlite3/package.json')), 'deps/sqlite3')
-  mkdirSync(dirname(BUILD), {recursive: true})
-  const partial = join(mkdtempSync(`${BUILD}-`), 'stmtwork')
-  const flags = process.platform === 'darwin' ? ['-dynamiclib', '-undefined', 'dynamic_lookup'] : ['-shared']
-  execFileSync('cc', ['-O2', '-fPIC', ...flags, `-I${header}`, SOURCE, '-o', partial])
-  renameSync(partial, BUILD)
-  rmSync(dirname(partial), {recursive: true})
-  return BUILD
-}
+import {sqliteExtension} from '../../core/sqliteExtension.js'
+import {normalizeSql, showTally, type SqlProbe} from '../../core/sqlProbe.js'
 
 interface Work {
   steps: number
@@ -44,33 +23,35 @@ interface Work {
   autoIndexed: number
 }
 
-const READS = new Set(['getAll', 'getOptional', 'get'])
-
+/** Counts what `sql` does, and the work under it. */
 export class WorkProbe implements Probe {
   private readonly db: Database.Database
   private readonly prepared = new Map<string, Database.Statement>()
   private readonly known = new Map<string, Work>()
   private issued: {sql: string; params: unknown[]}[] = []
-  private counting = false
 
-  constructor(dir: string) {
+  /** `dir` holds the database `sql` watches. */
+  constructor(dir: string, private readonly sql: SqlProbe) {
     this.db = new Database(join(dir, 'test.db'), {readonly: true})
-    this.db.loadExtension(extension())
+    this.db.loadExtension(sqliteExtension(join(import.meta.dirname, 'stmtwork.c')))
+    sql.onRead = ({sql: text}, params) => {
+      this.issued.push({sql: text, params: params.map(p => typeof p === 'boolean' ? Number(p) : p ?? null)})
+    }
   }
 
   start(): void {
     this.issued = []
-    this.counting = true
+    this.sql.start()
   }
 
   stop(): Record<string, number> {
-    this.counting = false
     const total: Work = {steps: 0, scanned: 0, sorts: 0, autoIndexed: 0}
     for (const {sql, params} of this.issued) {
       const work = this.work(sql, params)
       for (const key of Object.keys(total) as (keyof Work)[]) total[key] += work[key]
     }
     return {
+      ...this.sql.stop(),
       'sqlite.steps': total.steps,
       'sqlite.fullScanRows': total.scanned,
       'sqlite.sorts': total.sorts,
@@ -78,29 +59,14 @@ export class WorkProbe implements Probe {
     }
   }
 
-  /** The last repetition's `tallies`, each with its steps and query plan. */
-  explain(tallies: readonly StatementTally[]): StatementTally[] {
-    return tallies.map(tally => {
-      const reads = this.issued.filter(read => normalizeSql(read.sql) === tally.sql)
-      if (reads.length === 0) return tally
+  /** Each statement with its steps and query plan. */
+  explain(): string[] {
+    return this.sql.statements().flatMap(statement => {
+      const reads = this.issued.filter(read => normalizeSql(read.sql) === statement.sql)
+      if (reads.length === 0) return [showTally(statement)]
       const steps = reads.reduce((total, {sql, params}) => total + this.work(sql, params).steps, 0)
       const plan = this.db.prepare(`EXPLAIN QUERY PLAN ${reads[0].sql}`).all(...reads[0].params) as {detail: string}[]
-      return {...tally, detail: [`${steps} steps`, ...plan.map(row => row.detail)]}
-    })
-  }
-
-  /** `db`, with the reads sent through the returned handle recorded. */
-  wrap<Db extends PowerSyncDb>(db: Db): Db {
-    return new Proxy(db, {
-      get: (inner, key) => {
-        const value = Reflect.get(inner, key, inner) as unknown
-        if (typeof value !== 'function') return value
-        if (!READS.has(key as string)) return value.bind(inner) as unknown
-        return (sql: string, params: unknown[] = []) => {
-          if (this.counting) this.issued.push({sql, params: params.map(p => typeof p === 'boolean' ? Number(p) : p ?? null)})
-          return (value as (sql: string, params: unknown[]) => unknown).call(inner, sql, params)
-        }
-      },
+      return [showTally(statement), `    ${steps} steps`, ...plan.map(row => `    ${row.detail}`)]
     })
   }
 

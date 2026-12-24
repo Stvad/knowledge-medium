@@ -4,10 +4,10 @@
 
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {isEqual} from 'lodash-es'
-import type {PowerSyncDb} from '@/data/internals/commitPipeline.js'
 import {LoaderHandle, type ChangeNotification, type Loader} from '@/data/internals/handleStore.js'
 import type {Repo} from '@/data/repo.js'
 import type {Probe} from '../../core/measure.js'
+import type {SqlProbe} from '../../core/sqlProbe.js'
 
 type Counts = Record<string, number>
 
@@ -32,35 +32,24 @@ export class RerunProbe implements Probe {
   private counts: Counts = {}
   private inflight = 0
 
-  /** Hand the result to the Repo. */
-  wrap<Db extends PowerSyncDb>(db: Db): Db {
-    const count = (method: (sql: string, params?: unknown[]) => Promise<unknown>) =>
-      async (sql: string, params?: unknown[]) => {
-        const load = this.loading.getStore()
-        const result = await method(sql, params)
-        if (load) {
-          load.statements++
-          load.rows += Array.isArray(result) ? result.length : result ? 1 : 0
-        }
-        return result
-      }
-    return new Proxy(db, {
-      get: (inner, key) => {
-        const value = Reflect.get(inner, key, inner) as unknown
-        if (typeof value !== 'function') return value
-        const bound = value.bind(inner) as never
-        return key === 'getAll' || key === 'get' || key === 'getOptional' ? count(bound) : bound
-      },
-    })
-  }
-
-  /** Before the app mounts: a handle made earlier is not seen. */
-  attach({handleStore: store}: Repo): void {
+  /** `sql` watches the Repo's database. A handle the Repo already has is seen
+   *  from its next run on. */
+  constructor({handleStore: store}: Repo, sql: SqlProbe) {
+    sql.onRead = ({rows}) => {
+      const load = this.loading.getStore()
+      if (!load) return
+      load.statements++
+      load.rows += rows
+    }
     const getOrCreate = store.getOrCreate.bind(store)
     store.getOrCreate = (key, factory) => {
       const handle = getOrCreate(key, factory)
       if (handle instanceof LoaderHandle) this.observe(handle as LoaderHandle<unknown>)
       return handle
+    }
+    // Private to the store.
+    for (const handle of (store as unknown as {handles: Map<string, unknown>}).handles.values()) {
+      if (handle instanceof LoaderHandle) this.observe(handle as LoaderHandle<unknown>)
     }
     const invalidate = store.invalidate.bind(store)
     store.invalidate = change => {

@@ -4,16 +4,20 @@
 import type {PowerSyncDb} from '@/data/internals/commitPipeline.js'
 import type {Probe} from './measure.js'
 
-export interface StatementTally {
+/** `tx` inside a write transaction, `read` on the read connection. */
+type Lane = 'tx' | 'read'
+
+/** One answered statement. */
+export interface Statement {
   sql: string
-  /** `tx` inside a write transaction, `read` on the read connection. */
-  lane: 'tx' | 'read'
-  calls: number
   rows: number
   /** Issue to completion, queueing included. */
   ms: number
-  /** Lines printed under the statement, when a suite knows more about it. */
-  detail?: string[]
+}
+
+export interface StatementTally extends Statement {
+  lane: Lane
+  calls: number
 }
 
 const STATEMENT_METHODS = new Set(['execute', 'getAll', 'getOptional', 'get'])
@@ -25,6 +29,21 @@ export const normalizeSql = (sql: string): string => sql.replace(/\s+/g, ' ').tr
   .replace(/\((\s*\?\s*,?)+\)/g, '(?…)')
   .replace(/(\(\?…\)\s*,\s*)+\(\?…\)/g, '(?…)…')
 
+/** One tally for each lane and text, most calls first. */
+export const tally = (statements: Iterable<Statement & {lane: Lane}>): StatementTally[] => {
+  const tallies = new Map<string, StatementTally>()
+  for (const {lane, sql, rows, ms} of statements) {
+    const text = normalizeSql(sql)
+    const key = `${lane}\0${text}`
+    const seen = tallies.get(key) ?? {lane, sql: text, calls: 0, rows: 0, ms: 0}
+    tallies.set(key, {...seen, calls: seen.calls + 1, rows: seen.rows + rows, ms: seen.ms + ms})
+  }
+  return [...tallies.values()].sort((a, b) => b.calls - a.calls || b.ms - a.ms)
+}
+
+export const showTally = ({lane, calls, rows, ms, sql}: StatementTally): string =>
+  `${lane} ×${calls} rows=${rows} ${ms.toFixed(1)}ms  ${sql.slice(0, 300)}`
+
 const rowsOf = (result: unknown): number => {
   if (Array.isArray(result)) return result.length
   const rows = (result as {rows?: {length?: number}} | null)?.rows
@@ -32,13 +51,16 @@ const rowsOf = (result: unknown): number => {
 }
 
 export class SqlProbe implements Probe {
-  private tallies = new Map<string, StatementTally>()
+  /** Told of every statement on the read connection as it is answered, in the
+   *  async context that sent it. */
+  onRead?: (statement: Statement, params: readonly unknown[]) => void
+  private sent: (Statement & {lane: Lane})[] = []
   private transactions = 0
   private repeated = 0
   private counting = false
 
   start(): void {
-    this.tallies = new Map()
+    this.sent = []
     this.transactions = 0
     this.repeated = 0
     this.counting = true
@@ -46,25 +68,27 @@ export class SqlProbe implements Probe {
 
   stop(): Record<string, number> {
     this.counting = false
-    const sum = (lane: StatementTally['lane'], field: 'calls' | 'rows') =>
-      [...this.tallies.values()].filter(t => t.lane === lane).reduce((total, t) => total + t[field], 0)
     return {
       txs: this.transactions,
-      txStatements: sum('tx', 'calls'),
+      txStatements: this.sent.filter(({lane}) => lane === 'tx').length,
       /** Reads a transaction had already sent with the same values. */
       txRepeatedReads: this.repeated,
-      reads: sum('read', 'calls'),
-      rowsRead: sum('tx', 'rows') + sum('read', 'rows'),
+      reads: this.sent.filter(({lane}) => lane === 'read').length,
+      rowsRead: this.sent.reduce((total, {rows}) => total + rows, 0),
     }
   }
 
   /** The last repetition's statements, most calls first. */
   statements(): StatementTally[] {
-    return [...this.tallies.values()].sort((a, b) => b.calls - a.calls || b.ms - a.ms)
+    return tally(this.sent)
   }
 
-  private count<T extends object>(target: T, lane: StatementTally['lane']): T {
-    const sent = new Set<string>()
+  explain(): string[] {
+    return this.statements().map(showTally)
+  }
+
+  private count<T extends object>(target: T, lane: Lane): T {
+    const asked = new Set<string>()
     return new Proxy(target, {
       get: (inner, key) => {
         const value = Reflect.get(inner, key, inner) as unknown
@@ -73,12 +97,14 @@ export class SqlProbe implements Probe {
           return async (sql: string, params?: unknown[]) => {
             if (lane === 'tx' && this.counting && key !== 'execute') {
               const read = JSON.stringify([sql, params])
-              if (sent.has(read)) this.repeated++
-              sent.add(read)
+              if (asked.has(read)) this.repeated++
+              asked.add(read)
             }
             const started = performance.now()
             const result = await (value as Call).call(inner, sql, params)
-            this.record(lane, sql, rowsOf(result), performance.now() - started)
+            const statement = {sql, rows: rowsOf(result), ms: performance.now() - started}
+            if (this.counting) this.sent.push({...statement, lane})
+            if (lane === 'read') this.onRead?.(statement, params ?? [])
             return result
           }
         }
@@ -93,17 +119,6 @@ export class SqlProbe implements Probe {
         return value.bind(inner) as unknown
       },
     })
-  }
-
-  private record(lane: StatementTally['lane'], sql: string, rows: number, ms: number): void {
-    if (!this.counting) return
-    const text = normalizeSql(sql)
-    const key = `${lane}\0${text}`
-    const tally = this.tallies.get(key) ?? {sql: text, lane, calls: 0, rows: 0, ms: 0}
-    tally.calls++
-    tally.rows += rows
-    tally.ms += ms
-    this.tallies.set(key, tally)
   }
 
   /** `db`, with everything sent through the returned handle counted. Hand it to

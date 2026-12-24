@@ -9,15 +9,16 @@
  * into a second database. So every derived row, index entry and property child
  * is what the app itself would hold.
  *
+ * Two builds from one source hold the same block rows, so that counts agree
+ * between checkouts: ids, times and the jitter in order keys come from
+ * {@link reproducibleGenerators} and `fixJitter`, never from the machine.
+ *
  * The workspace is the local-only personal workspace of {@link BENCH_USER}, so
  * the same database file opens in a signed-in-locally browser tab.
- *
- * Built once per size and schema into the bench cache; later opens
- * copy it. `--rebuild` replaces it.
  */
 
 import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, cpSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {ChangeScope, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
@@ -28,17 +29,24 @@ import {ensureLocalPersonalWorkspace} from '@/data/workspaces.js'
 import {noteColdFirstSync} from '@/data/workspaceFirstSync.js'
 import type {Repo} from '@/data/repo.js'
 import {createTestDb, type TestDb} from '@/data/test/createTestDb.js'
-import {createTestRepo} from '@/data/test/createTestRepo.js'
+import {createTestRepo, type CreateTestRepoOptions} from '@/data/test/createTestRepo.js'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {staticDataExtensions} from '@/extensions/staticDataExtensions.js'
 import {openWorkspaceData} from '@/bootstrap/openWorkspaceData.js'
 import {dailyNoteBlockId, getOrCreateDailyNote} from '@/plugins/daily-notes/dailyNotes.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
-import {cacheRoot} from '../core/cacheRoot.js'
-import {cloneRows, readRows, stageRows, type StoredRow} from './cloneRows.js'
+import {cachedDir} from '../core/cache.js'
+import {holdHandles} from '../core/handles.js'
+import type {Probe} from '../core/measure.js'
+import {repoProbe, writeFootprintProbe} from '../core/repoProbe.js'
+import {SqlProbe} from '../core/sqlProbe.js'
+import {cloneRows, readRows, scatteredId, stageRows, type StoredRow} from './cloneRows.js'
+import {fixJitter} from './fixJitter.js'
 
 /** Bump when the shape built below changes: a cached graph is keyed on it. */
-const SHAPE = 2
+const SHAPE = 4
+/** The sizes one run of every suite opens. */
+const KEPT_GRAPHS = 3
 
 export const BENCH_USER = {id: 'bench-user', name: 'Bench'}
 
@@ -71,33 +79,84 @@ export interface GraphManifest {
 const isoDay = (back: number): string =>
   new Date(Date.parse(`${LAST_DAY}T00:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10)
 
-/** Deferred jobs start on `setTimeout(0)` in Node, and their drains wait only
- *  for jobs that have started. */
+/** Waits for what a Repo does by itself after a write, and drops what it puts
+ *  off for seconds, which would run in whichever case is open by then. */
 export const settleRepo = async (repo: Repo): Promise<void> => {
+  // Deferred jobs start on `setTimeout(0)` in Node, and their drains wait only
+  // for jobs that have started.
   for (let i = 0; i < 4; i++) {
     await new Promise(resolve => setTimeout(resolve, 5))
     await repo.awaitDeferredWork()
     await repo.awaitProcessors()
   }
+  repo.cancelDelayedProcessors()
+}
+
+type Generators = Pick<CreateTestRepoOptions, 'now' | 'newId' | 'newTxSeq'>
+
+/** Shared by every Repo of one build, whose ids must not meet. */
+const reproducibleGenerators = (): Generators => {
+  let [at, ids, txs] = [Date.parse(`${LAST_DAY}T12:00:00Z`), 0, 0]
+  return {now: () => ++at, newId: () => scatteredId(0xffff, ids++), newTxSeq: () => ++txs}
+}
+
+interface RepoOptions {
+  observer?: boolean
+  /** Instead of the app's own. */
+  generators?: Generators
 }
 
 /** A Repo wired as the app's, on the bench workspace. `db` may be wrapped. */
-export const openRepo = (db: TestDb['db'], workspaceId: string | null, options: {observer?: boolean} = {}): Repo => {
-  const {repo} = createTestRepo({db, user: BENCH_USER, appGenerators: true, startSyncObserver: false})
+export const openRepo = (db: TestDb['db'], workspaceId: string | null, {observer, generators}: RepoOptions = {}): Repo => {
+  const {repo} = createTestRepo({
+    db, user: BENCH_USER, startSyncObserver: false,
+    ...(generators ? {...generators, blockIdPolicy: 'canonical'} : {appGenerators: true}),
+  })
   repo.setFacetRuntime(resolveFacetRuntimeSync(staticDataExtensions))
   if (workspaceId) repo.setActiveWorkspaceId(workspaceId)
-  if (options.observer) repo.startSyncObserver()
+  if (observer) repo.startSyncObserver()
   return repo
 }
 
-/** The timers a Repo leaves armed would fire after its database closes. */
+/** Leaves nothing running that would use the database after it closes. */
 export const releaseRepo = async (repo: Repo): Promise<void> => {
   await settleRepo(repo)
-  repo.cancelDelayedProcessors()
   repo.stopSyncObserver()
 }
 
-const createPage = async (repo: Repo, tx: Tx, workspaceId: string, title: string, orderKey: string): Promise<string> => {
+/** A device's own personal workspace, just created, with its opening done. */
+export const openFreshWorkspace = async (db: TestDb['db'], generators?: Generators) => {
+  const repo = openRepo(db, null, {generators})
+  const {workspace: {id: workspaceId}} = await ensureLocalPersonalWorkspace(repo)
+  repo.setActiveWorkspaceId(workspaceId)
+  await Promise.all(await openWorkspaceData(repo, workspaceId))
+  await settleRepo(repo)
+  return {repo, workspaceId}
+}
+
+/** Applies `rows` as another device's first sync of the workspace does.
+ *  `noted` records it as one, as the app does before it starts: without that
+ *  the open's reconcile rescans every row. */
+export const receiveFirstSync = async (
+  db: TestDb['db'], workspaceId: string, rows: readonly StoredRow[], {generators, noted = true}: {generators?: Generators; noted?: boolean} = {},
+): Promise<Repo> => {
+  const seedRepo = openRepo(db, null, {generators})
+  await ensureLocalPersonalWorkspace(seedRepo)
+  await releaseRepo(seedRepo)
+  await stageRows(db, rows)
+  if (noted) await noteColdFirstSync(db, workspaceId)
+  // Not the active workspace until every row is in: a Repo at once mints the
+  // definitions it misses there, as many as it can before their own rows land.
+  const repo = openRepo(db, null, {observer: true, generators})
+  const release = repo.holdBulkSyncLoad(workspaceId)
+  await repo.flushSyncObserver()
+  release()
+  await repo.flushSyncObserver()
+  repo.setActiveWorkspaceId(workspaceId)
+  return repo
+}
+
+export const createPage = async (repo: Repo, tx: Tx, workspaceId: string, title: string, orderKey: string): Promise<string> => {
   const id = await tx.create({workspaceId, parentId: null, orderKey, content: title})
   await repo.addTypeInTx(tx, id, PAGE_TYPE)
   await tx.setProperty(id, aliasesProp, [title])
@@ -169,12 +228,8 @@ interface Template {
   manifest: Omit<GraphManifest, 'blocks'>
 }
 
-const buildTemplate = async (db: TestDb['db']): Promise<Template> => {
-  const repo = openRepo(db, null)
-  const {workspace: {id: workspaceId}} = await ensureLocalPersonalWorkspace(repo)
-  repo.setActiveWorkspaceId(workspaceId)
-  await Promise.all(await openWorkspaceData(repo, workspaceId))
-  await settleRepo(repo)
+const buildTemplate = async (db: TestDb['db'], generators: Generators): Promise<Template> => {
+  const {repo, workspaceId} = await openFreshWorkspace(db, generators)
 
   const days: [string, string][] = []
   for (let back = DAYS - 1; back >= 0; back--) {
@@ -205,24 +260,18 @@ const buildTemplate = async (db: TestDb['db']): Promise<Template> => {
   }
 }
 
-const buildGraph = async (blocks: number, into: string): Promise<void> => {
+/** Writes `test.db`, closed, and `manifest.json` into the directory `into`. */
+export const buildGraph = async (blocks: number, into: string): Promise<void> => {
+  const restoreJitter = fixJitter()
+  const generators = reproducibleGenerators()
   const first = await createTestDb()
   const second = await createTestDb()
   try {
-    const {unit, shared, manifest} = await buildTemplate(first.db)
+    const {unit, shared, manifest} = await buildTemplate(first.db, generators)
     const copies = Math.max(1, Math.round((blocks - shared.length) / unit.length))
     const {rows, idIn} = cloneRows(unit, copies, (text, copy) => text.replace(/Topic-(\d+)/g, `Topic-$1-${copy}`))
 
-    const seedRepo = openRepo(second.db, null)
-    await ensureLocalPersonalWorkspace(seedRepo)
-    await releaseRepo(seedRepo)
-    await stageRows(second.db, [...shared, ...rows])
-    await noteColdFirstSync(second.db, manifest.workspaceId)
-    const repo = openRepo(second.db, manifest.workspaceId, {observer: true})
-    const release = repo.holdBulkSyncLoad(manifest.workspaceId)
-    await repo.flushSyncObserver()
-    release()
-    await repo.flushSyncObserver()
+    const repo = await receiveFirstSync(second.db, manifest.workspaceId, [...shared, ...rows], {generators})
     await Promise.all(await openWorkspaceData(repo, manifest.workspaceId))
     await releaseRepo(repo)
     // Named here because a process that only copied its schema has not recorded
@@ -231,47 +280,90 @@ const buildGraph = async (blocks: number, into: string): Promise<void> => {
       resolveAnalyzeTables(resolveLocalSchemaContributions(staticDataExtensions)).map(table => table.name))
     const count = await second.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')
     await second.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-    const complete: GraphManifest = {
-      ...manifest, blocks: count.n, page: idIn(0, manifest.page), pageChild: idIn(0, manifest.pageChild),
-    }
     await second.db.close()
-    writeFileSync(join(second.dir, 'manifest.json'), JSON.stringify(complete))
-    rmSync(into, {recursive: true, force: true})
-    renameSync(second.dir, into)
+    cpSync(join(second.dir, 'test.db'), join(into, 'test.db'), {mode: constants.COPYFILE_FICLONE})
+    writeFileSync(join(into, 'manifest.json'), JSON.stringify({
+      ...manifest, blocks: count.n, page: idIn(0, manifest.page), pageChild: idIn(0, manifest.pageChild),
+    } satisfies GraphManifest))
   } finally {
+    restoreJitter()
     await first.cleanup()
     await second.cleanup()
   }
 }
 
-const schemaKey = async (): Promise<string> => {
+/** Of the schema the graph was written under, not of the code that wrote it. */
+export const graphKey = async (blocks: number): Promise<string> => {
   const {db, cleanup} = await createTestDb()
   try {
     const rows = await db.getAll<{sql: string}>('SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name')
-    return createHash('sha256').update(JSON.stringify([SHAPE, rows])).digest('hex').slice(0, 12)
+    return `${blocks}-${createHash('sha256').update(JSON.stringify([SHAPE, rows])).digest('hex').slice(0, 12)}`
   } finally {
     await cleanup()
   }
 }
 
-/** The closed directory of a graph of about `blocks` blocks: `test.db` and
- *  `manifest.json`. Do not open it in place; copies come from it. */
-export const graphDir = async (blocks: number, {rebuild = false} = {}): Promise<string> => {
-  const root = cacheRoot('graphs')
-  mkdirSync(root, {recursive: true})
-  const dir = join(root, `${blocks}-${await schemaKey()}`)
-  if (rebuild || !existsSync(join(dir, 'manifest.json'))) {
+/** The cached graph of about `blocks` blocks, which other runs may replace:
+ *  copy the directory before reading any of it, the manifest included. */
+export const cachedGraph = async (blocks: number): Promise<string> =>
+  cachedDir('graphs', await graphKey(blocks), KEPT_GRAPHS, async into => {
     console.error(`building a ${blocks}-block graph …`)
-    await buildGraph(blocks, dir)
-  }
-  return dir
-}
+    await buildGraph(blocks, into)
+  })
 
 export const readManifest = (dir: string): GraphManifest =>
   JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as GraphManifest
 
-/** A private copy of the graph. */
-export const openGraph = async (blocks: number, options?: {rebuild?: boolean}): Promise<Awaited<ReturnType<typeof createTestDb>> & {manifest: GraphManifest}> => {
-  const dir = await graphDir(blocks, options)
-  return {...await createTestDb({from: dir}), manifest: readManifest(dir)}
+export interface OpenGraph {
+  /** No probe counts what goes through this handle. */
+  db: TestDb['db']
+  dir: string
+  manifest: GraphManifest
 }
+
+/** Runs `body` on a private copy of the graph. */
+export const withGraph = async <T>(blocks: number, body: (graph: OpenGraph) => Promise<T>): Promise<T> => {
+  const {db, dir, cleanup} = await createTestDb({from: await cachedGraph(blocks)})
+  try {
+    return await body({db, dir, manifest: readManifest(dir)})
+  } finally {
+    await cleanup()
+  }
+}
+
+export interface OpenRepo extends OpenGraph {
+  repo: Repo
+  sql: SqlProbe
+  /** `sql`, the Repo's own counters, and what it left in the database. */
+  probes: readonly Probe[]
+  settle: () => Promise<void>
+}
+
+/** Leaves applying synced rows to `flushSyncObserver`: the observer's own timer
+ *  adds a look at its queue or does not, by when it fires. */
+const holdSyncTimer = (db: TestDb['db']): void => {
+  const onChange = db.onChange.bind(db) as (...args: unknown[]) => () => void
+  Object.assign(db, {
+    onChange: (handler: unknown, options?: {tables?: string[]}) =>
+      options?.tables?.includes('blocks_synced_changes') ? () => {} : onChange(handler, options),
+  })
+}
+
+/** Runs `body` with a Repo at rest on a private copy of the graph. */
+export const withRepo = <T>(
+  {blocks, observer}: {blocks: number; observer?: boolean}, body: (open: OpenRepo) => Promise<T>,
+): Promise<T> => withGraph(blocks, async graph => {
+  const {db, manifest: {workspaceId}} = graph
+  const sql = new SqlProbe()
+  holdSyncTimer(db)
+  const repo = openRepo(sql.wrap(db), workspaceId, {observer})
+  const settle = () => settleRepo(repo)
+  try {
+    holdHandles(repo.handleStore)
+    await repo.whenPropertyDefinitionsReady(workspaceId)
+    await settle()
+    return await body({...graph, repo, sql, settle, probes: [sql, repoProbe(repo), writeFootprintProbe(db)]})
+  } finally {
+    await releaseRepo(repo)
+  }
+})

@@ -3,9 +3,9 @@
 import type {Page} from 'playwright'
 import type {StartupPhase} from '@/utils/startupTimeline.js'
 import type {PageWork} from '../../browser/pageCounters.js'
+import {countWork, explainStatements, serialWaves} from '../../browser/browserProbe.js'
 import type {BenchSession} from '../../browser/session.js'
 import type {Probe} from '../../core/measure.js'
-import {normalizeSql, type StatementTally} from '../../core/sqlProbe.js'
 import type {WireCall} from './recorder.js'
 
 const LOAD_MS = 60_000
@@ -71,31 +71,20 @@ export const forgetApp = async (session: BenchSession): Promise<void> => {
   await cdp.send('Network.clearBrowserCache')
 }
 
-/** Calls answered before `until`, and how many times the page had none open and
- *  then sent one: the trips it waited out one after another. */
-const wire = (calls: readonly WireCall[], until: number) => {
-  const answered = calls.filter((call): call is WireCall & {end: number} => call.end !== null && call.end <= until)
-  let [waves, busyUntil] = [0, -Infinity]
-  for (const {start, end} of [...answered].sort((a, b) => a.start - b.start)) {
-    if (start >= busyUntil) waves++
-    busyUntil = Math.max(busyUntil, end)
-  }
-  return {trips: answered.length, waves, statements: answered.filter(call => call.sql !== null).length}
+/** What had been done when `when` came, `calls` being those answered by then. */
+const figures = (when: 'painted' | 'settled', work: PageWork, calls: readonly WireCall[], rows: number): Record<string, number> => {
+  const {counts: {rowsRead}, noisy: {commits, renders}} = countWork(work)
+  return Object.fromEntries(Object.entries({
+    workerTrips: calls.length,
+    serialTrips: serialWaves(calls).length,
+    statements: calls.filter(({isStatement}) => isStatement).length,
+    rowsRead, renders, commits, rows,
+  }).map(([name, value]) => [`${when}.${name}`, value]))
 }
-
-const worked = (when: string, work: PageWork, calls: ReturnType<typeof wire>): Record<string, number> => ({
-  [`${when}.workerTrips`]: calls.trips,
-  [`${when}.serialTrips`]: calls.waves,
-  [`${when}.statements`]: calls.statements,
-  [`${when}.rowsRead`]: work.rowsRead,
-  [`${when}.commits`]: work.commits,
-  [`${when}.renders`]: work.renders,
-})
 
 export class BootProbe implements Probe {
   private lastGauges: Record<string, number> = {}
-  private lastStatements: StatementTally[] = []
-  private readonly sizes = new Map<string, number>()
+  private painted!: PageWork
 
   constructor(private readonly session: BenchSession) {}
 
@@ -103,21 +92,18 @@ export class BootProbe implements Probe {
   start(): void {}
 
   async stop(): Promise<Record<string, number>> {
-    const {boot, end, marks, scripts, rows} = await this.session.page.evaluate(async () => {
+    const {boot, end, marks, rows} = await this.session.page.evaluate(async () => {
       const {getStartupTimeline} = await window.__bench.module<typeof import('@/utils/startupTimeline.js')>('utils/startupTimeline')
       const {marks} = getStartupTimeline()
-      const scripts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
-        // The bench itself imports the app's modules by their `src/` paths.
-        .filter(({name, startTime}) => name.endsWith('.js') && !name.includes('/src/') && startTime < window.__boot!.content!.at)
-        .map(({name}) => name)
       return {
-        boot: window.__boot!, end: window.__bench.read(), marks, scripts: [...new Set(scripts)],
+        boot: window.__boot!, end: window.__bench.read(), marks,
         rows: document.querySelectorAll('[data-panel-active="true"] .block-content').length,
       }
     })
     const {titleAt, content, calls, longTasks} = boot
     if (!content) throw new Error('Nothing was painted')
-    this.lastStatements = content.statements.map(s => ({...s, sql: normalizeSql(s.sql)})).sort((a, b) => b.ms - a.ms)
+    this.painted = content.work
+    const answered = calls.filter(call => call.to !== null)
     const {heapMb} = await this.session.retained()
     const phase = (from: StartupPhase, to: StartupPhase) => (marks[to] ?? NaN) - (marks[from] ?? NaN)
     const blocking = (tasks: typeof longTasks) => tasks.reduce((sum, {ms}) => sum + ms - 50, 0)
@@ -137,15 +123,9 @@ export class BootProbe implements Probe {
       blockingAfterPaintMs: blocking(longTasks.filter(({start}) => start > content.at)),
       heapMb,
     }
-    let bytes = 0
-    for (const url of scripts) bytes += await this.sizeOf(url)
     return {
-      ...worked('painted', content.work, wire(calls, content.at)),
-      ...worked('settled', end, wire(calls, Infinity)),
-      'painted.rows': content.rows,
-      'settled.rows': rows,
-      scriptFiles: scripts.length,
-      scriptKb: Math.round(bytes / 1000),
+      ...figures('painted', content.work, answered.filter(({to}) => to! <= content.at), content.rows),
+      ...figures('settled', end, answered, rows),
     }
   }
 
@@ -153,24 +133,15 @@ export class BootProbe implements Probe {
     return this.lastGauges
   }
 
-  /** What ran before content painted, slowest first. */
-  statements(): StatementTally[] {
-    return this.lastStatements
-  }
-
-  /** Asked of the server: a script answered from memory reports no size. */
-  private async sizeOf(url: string): Promise<number> {
-    const known = this.sizes.get(url)
-    if (known !== undefined) return known
-    const size = await this.session.page.evaluate(async from => (await (await fetch(from)).blob()).size, url)
-    this.sizes.set(url, size)
-    return size
+  /** What ran before content painted. */
+  explain(): string[] {
+    return explainStatements(this.painted)
   }
 }
 
-/** Characters of script the page holds once content has painted, and how many
- *  of them belong to functions that have run. */
-export const scriptUse = async ({page, cdp}: BenchSession): Promise<{total: number; run: number}> => {
+/** The scripts the page holds once content has painted, their characters, and
+ *  how many of those belong to functions that have run. */
+export const scriptUse = async ({page, cdp}: BenchSession): Promise<{files: number; total: number; run: number}> => {
   await cdp.send('Profiler.enable')
   await cdp.send('Profiler.startPreciseCoverage', {callCount: false, detailed: false})
   try {
@@ -178,7 +149,7 @@ export const scriptUse = async ({page, cdp}: BenchSession): Promise<{total: numb
     await page.reload({waitUntil: 'commit'})
     await painted(page)
     const {result} = await cdp.send('Profiler.takePreciseCoverage')
-    let [total, run] = [0, 0]
+    let [files, total, run] = [0, 0, 0]
     for (const {url, functions} of result) {
       if (!url.endsWith('.js') || url.includes('/src/')) continue
       const ranges = functions.flatMap(f => f.ranges)
@@ -188,10 +159,11 @@ export const scriptUse = async ({page, cdp}: BenchSession): Promise<{total: numb
       for (const {startOffset, endOffset, count} of ranges.sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset)) {
         ran.fill(count ? 1 : 0, startOffset, endOffset)
       }
+      files++
       total += size
       run += ran.reduce((sum, value) => sum + value, 0)
     }
-    return {total, run}
+    return {files, total, run}
   } finally {
     await cdp.send('Profiler.stopPreciseCoverage')
     await cdp.send('Profiler.disable')

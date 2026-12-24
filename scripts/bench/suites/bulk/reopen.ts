@@ -2,39 +2,41 @@
  *  what every ordinary start pays. */
 
 import {openWorkspaceData} from '@/bootstrap/openWorkspaceData.js'
-import {measure} from '../../core/measure.js'
+import type {Repo} from '@/data/repo.js'
 import {writeFootprintProbe} from '../../core/repoProbe.js'
-import type {CaseResult} from '../../core/report.js'
 import {SqlProbe} from '../../core/sqlProbe.js'
-import type {Suite} from '../../core/suite.js'
-import {openGraph, openRepo, releaseRepo, settleRepo} from '../../fixture/graph.js'
+import type {Bench} from '../../core/suite.js'
+import {openRepo, releaseRepo, withGraph} from '../../fixture/graph.js'
 
-export const reopenCases: Suite = async ({blocks, reps, only, explain}) => {
-  const results: CaseResult[] = []
+export const reopenCases = async ({blocks, wanted, run}: Bench): Promise<void> => {
   for (const size of [blocks / 4, blocks]) {
-    const id = `bulk/reopen-${size}`
-    if (!only(id)) continue
-    const graph = await openGraph(size)
-    try {
-      const {workspaceId} = graph.manifest
+    const id = `reopen-${size}`
+    if (!wanted(id)) continue
+    await withGraph(size, async ({db, manifest: {workspaceId, page}}) => {
       const sql = new SqlProbe()
-      results.push(await measure({
-        id,
-        what: `Open the workspace data of a ${size}-block graph that was opened before`,
-        reps: Math.min(3, reps),
-        warmup: 1,
-        probes: [sql, writeFootprintProbe(graph.db)],
-        run: async () => {
-          const repo = openRepo(sql.wrap(graph.db), workspaceId, {observer: true})
-          await Promise.all(await openWorkspaceData(repo, workspaceId))
-          await settleRepo(repo)
-          await releaseRepo(repo)
-        },
-      }))
-      explain(id, sql)
-    } finally {
-      await graph.cleanup()
-    }
+      let repo: Repo | undefined
+      const release = async () => {
+        if (repo) await releaseRepo(repo)
+        repo = undefined
+      }
+      try {
+        await run({
+          id,
+          what: `Open the workspace data of a ${size}-block graph that was opened before`,
+          reps: 3,
+          warmup: 1,
+          probes: [sql, writeFootprintProbe(db)],
+          run: async () => {
+            repo = openRepo(sql.wrap(db), workspaceId, {observer: true})
+            await Promise.all(await openWorkspaceData(repo, workspaceId))
+          },
+          // Its deferred passes are part of the open's work.
+          settle: release,
+          landed: async () => await db.getOptional('SELECT 1 FROM blocks WHERE id = ? AND deleted = 0', [page]) !== null,
+        })
+      } finally {
+        await release()
+      }
+    })
   }
-  return results
 }

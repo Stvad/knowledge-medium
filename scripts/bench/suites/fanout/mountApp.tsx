@@ -22,17 +22,24 @@ import {Login} from '@/components/Login.js'
 import {RepoContext} from '@/context/repo.js'
 import type {Repo} from '@/data/repo.js'
 import {setModePin} from '@/sync/keys/modePin.js'
+import {settleRepo} from '../../fixture/graph.js'
 
 export interface MountedApp {
   /** The rows holding each panel's focus and scroll state, left to right. */
   panels: readonly Block[]
   /** React commits so far. */
   commits: () => number
+  /** Resolves once the Repo is at rest, `busy` is false and React has stopped
+   *  committing. */
+  settle: (busy: () => boolean) => Promise<void>
   unmount: () => void
 }
 
-/** Opens `blockIds` side by side, one panel each. */
-export const mountApp = async (repo: Repo, workspaceId: string, blockIds: readonly string[]): Promise<MountedApp> => {
+/** Opens `blockIds` side by side, one panel each. `before` runs once the app's
+ *  properties are defined and nothing is rendered. */
+export const mountApp = async (
+  repo: Repo, workspaceId: string, blockIds: readonly string[], before: () => Promise<void>,
+): Promise<MountedApp> => {
   window.location.hash = `#${[workspaceId, ...blockIds].join('/')}`
   setModePin(repo.user.id, workspaceId, 'plaintext')
   // Its mounts open the app's own OPFS database. The override's definition is
@@ -45,6 +52,7 @@ export const mountApp = async (repo: Repo, workspaceId: string, blockIds: readon
   const overrides = new Map([['system:attachments', false]])
   await extensions.set(extensionsOverridesProp, overrides)
   writeOverridesCache(workspaceId, overrides)
+  await before()
   const layout = await prepareInitialLayout(repo, false)
   if (layout.kind !== 'ready') throw new Error(`The workspace opened ${layout.kind}`)
   const panels = await repo.query.childIds({id: layout.layoutSessionBlock.id, propertyChildren: 'none'}).load()
@@ -68,6 +76,13 @@ export const mountApp = async (repo: Repo, workspaceId: string, blockIds: readon
   return {
     panels: panels.map(id => repo.block(id)),
     commits: () => commits,
+    settle: async busy => {
+      for (let [quiet, seen] = [0, -1]; quiet < 2;) {
+        await settleRepo(repo)
+        quiet = !busy() && commits === seen ? quiet + 1 : 0
+        seen = commits
+      }
+    },
     unmount: () => { root.unmount(); host.remove() },
   }
 }

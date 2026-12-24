@@ -2,21 +2,20 @@
 
 import type {Repo} from '@/data/repo.js'
 
-export interface PageStatement {
-  sql: string
+/** One turn on a database connection. */
+export interface PageLock {
   lane: 'tx' | 'read'
-  calls: number
-  rows: number
-  ms: number
+  /** Asked for the connection, and gave it back; null while it is held. */
+  from: number
+  to: number | null
+  statements: {sql: string; rows: number; ms: number}[]
 }
 
+/** What the page did since `reset`. Times are `performance.now()`'s. */
 export interface PageWork {
-  txs: number
-  txStatements: number
-  reads: number
-  rowsRead: number
-  commits: number
-  renders: number
+  locks: PageLock[]
+  /** React commits, each with its component renders by name. */
+  commits: {at: number; renders: Record<string, number>}[]
   /** Main-thread tasks over 50 ms, and the part of each past 50 ms. */
   longTasks: number
   longTaskMs: number
@@ -28,15 +27,26 @@ export interface PageWork {
   quietMs: number | null
 }
 
+/** React's record of one component, as far as the counters read it. */
+export interface Fiber {
+  tag: number
+  flags: number
+  type: unknown
+  memoizedProps: {block?: {id?: unknown}; blockId?: unknown} | null
+  child: Fiber | null
+  sibling: Fiber | null
+  return: Fiber | null
+  alternate: Fiber | null
+}
+
 export interface PageBench {
   /** The app's own instance of `src/<path>`: the build emits every source module
    *  at its own path. */
   module<M>(path: string): Promise<M>
   reset(): void
   read(): PageWork
-  statements(): PageStatement[]
-  /** Component renders since `reset`, by component name. */
-  renders(): Record<string, number>
+  /** Called for every component render; `mounted` when the commit added it. */
+  onRender: ((fiber: Fiber, name: string, mounted: boolean) => void) | null
   /** Resolves once the app has nothing running and there has been no input, SQL,
    *  React commit or long task for `gapMs`. */
   quiet(gapMs: number, timeoutMs: number): Promise<void>
@@ -57,14 +67,13 @@ declare global {
 
 /** Runs before any of the page's own scripts. Sent to the page as source, so it
  *  can name nothing outside itself. */
-export const installPageCounters = (userId: string): void => {
+export const installPageCounters = ({userId, idleJobsMs}: {userId: string; idleJobsMs: number}): void => {
   // Not in frames, nor in the origin's other documents, where importing one of
   // the app's modules would start the app.
   if (window !== top || location.protocol !== 'http:' || location.pathname !== '/') return
 
-  let [commits, renderCount, txs] = [0, 0, 0]
-  let renders = new Map<string, number>()
-  let statements = new Map<string, PageStatement>()
+  let commits: PageWork['commits'] = []
+  let locks: PageLock[] = []
   let inFlight = 0
   let lastActivity = 0
   let tasks: {end: number; ms: number}[] = []
@@ -73,6 +82,13 @@ export const installPageCounters = (userId: string): void => {
   let paintedAt: number | null = null
   let shown: (() => unknown) | null = null
 
+  // Housekeeping the app leaves for a tab open that long would land in whichever
+  // case is running by then.
+  for (const name of ['setTimeout', 'setInterval'] as const) {
+    const set = window[name] as (...args: unknown[]) => number
+    Object.assign(window, {[name]: (run: unknown, ms = 0, ...args: unknown[]) => ms >= idleJobsMs ? 0 : set(run, ms, ...args)})
+  }
+
   // Built from text: vite-node rewrites an `import()` it can see into its own.
   const importUrl = new Function('url', 'return import(url)') as (url: string) => Promise<unknown>
   const appModule = <M>(path: string) => importUrl(`/src/${path}.js`) as Promise<M>
@@ -80,14 +96,6 @@ export const installPageCounters = (userId: string): void => {
   const touch = (at = performance.now()) => { lastActivity = Math.max(lastActivity, at) }
 
   // ── React: production builds report every commit to this hook.
-  interface Fiber {
-    tag: number
-    flags: number
-    type: unknown
-    child: Fiber | null
-    sibling: Fiber | null
-    alternate: Fiber | null
-  }
   /** Function, class, forward-ref, memo and simple-memo components. */
   const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15])
   const PERFORMED_WORK = 1
@@ -95,14 +103,15 @@ export const installPageCounters = (userId: string): void => {
     const component = type as {displayName?: string; name?: string; type?: unknown; render?: {name?: string}} | null
     return component?.displayName || component?.name || (component?.type ? nameOf(component.type) : component?.render?.name) || '(anonymous)'
   }
-  const countRenders = (root: Fiber) => {
+  const countRenders = (root: Fiber): Record<string, number> => {
+    const renders: Record<string, number> = {}
     const pending: {fiber: Fiber; mounted: boolean}[] = [{fiber: root, mounted: !root.alternate}]
     for (let next = pending.pop(); next; next = pending.pop()) {
       const {fiber, mounted} = next
       if (COMPONENT_TAGS.has(fiber.tag) && fiber.flags & PERFORMED_WORK) {
         const name = nameOf(fiber.type)
-        renderCount++
-        renders.set(name, (renders.get(name) ?? 0) + 1)
+        renders[name] = (renders[name] ?? 0) + 1
+        window.__bench.onRender?.(fiber, name, mounted)
       }
       // The same child list means React skipped everything below this fiber.
       if (!mounted && fiber.child === fiber.alternate?.child) continue
@@ -110,6 +119,7 @@ export const installPageCounters = (userId: string): void => {
         pending.push({fiber: child, mounted: !child.alternate})
       }
     }
+    return renders
   }
   Object.assign(window, {
     __REACT_DEVTOOLS_GLOBAL_HOOK__: {
@@ -117,8 +127,7 @@ export const installPageCounters = (userId: string): void => {
       supportsFiber: true,
       inject: () => 1,
       onCommitFiberRoot: (_renderer: number, root: {current: Fiber}) => {
-        commits++
-        countRenders(root.current)
+        commits.push({at: performance.now(), renders: countRenders(root.current)})
         touch()
       },
       onCommitFiberUnmount: () => {},
@@ -145,7 +154,7 @@ export const installPageCounters = (userId: string): void => {
     const rows = Array.isArray(result) ? result : (result as {rows?: {length?: number}} | null)?.rows
     return rows ? rows.length ?? 0 : result ? 1 : 0
   }
-  const counted = (context: object, lane: PageStatement['lane']): object => new Proxy(context, {
+  const counted = (context: object, {statements}: PageLock): object => new Proxy(context, {
     get: (inner, key) => {
       const value = Reflect.get(inner, key, inner) as unknown
       if (typeof value !== 'function') return value
@@ -153,13 +162,7 @@ export const installPageCounters = (userId: string): void => {
       return async (sql: string, ...rest: unknown[]) => {
         const at = performance.now()
         const result = await (value as (...args: unknown[]) => Promise<unknown>).call(inner, sql, ...rest)
-        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return result
-        const id = `${lane}\0${sql}`
-        const tally = statements.get(id) ?? {sql, lane, calls: 0, rows: 0, ms: 0}
-        tally.calls++
-        tally.rows += rowsOf(result)
-        tally.ms += performance.now() - at
-        statements.set(id, tally)
+        if (!/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) statements.push({sql, rows: rowsOf(result), ms: performance.now() - at})
         return result
       }
     },
@@ -172,11 +175,13 @@ export const installPageCounters = (userId: string): void => {
     for (const [name, lane] of [['readLock', 'read'], ['writeLock', 'tx']] as const) {
       const take = (Object.getOwnPropertyDescriptor(adapter, name)?.value as Lock | undefined ?? target[name]).bind(adapter)
       const lock: Lock = async (fn, options) => {
-        if (lane === 'tx') txs++
+        const turn: PageLock = {lane, from: performance.now(), to: null, statements: []}
+        locks.push(turn)
         inFlight++
         try {
-          return await take(context => fn(counted(context, lane)), options)
+          return await take(context => fn(counted(context, turn)), options)
         } finally {
+          turn.to = performance.now()
           inFlight--
           touch()
         }
@@ -244,27 +249,20 @@ export const installPageCounters = (userId: string): void => {
 
   window.__bench = {
     module: appModule,
+    onRender: null,
     reset() {
       flushTasks()
       flushFrames();
-      [commits, renderCount, txs, longFrames] = [0, 0, 0, 0]
-      renders = new Map()
-      statements = new Map()
-      tasks = []
+      [commits, locks, tasks, longFrames] = [[], [], [], 0]
       started = paintedAt = shown = watching = null
     },
     read() {
       flushTasks()
       flushFrames()
-      const of = (lane: PageStatement['lane']) => [...statements.values()].filter(s => s.lane === lane)
       const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
       return {
-        txs,
-        txStatements: sum(of('tx').map(s => s.calls)),
-        reads: sum(of('read').map(s => s.calls)),
-        rowsRead: sum([...statements.values()].map(s => s.rows)),
-        commits,
-        renders: renderCount,
+        // Copied: an open lock goes on changing.
+        locks: structuredClone(locks), commits: [...commits],
         longTasks: tasks.length,
         longTaskMs: sum(tasks.map(t => t.ms)),
         blockingMs: sum(tasks.map(t => t.ms - 50)),
@@ -273,8 +271,6 @@ export const installPageCounters = (userId: string): void => {
         quietMs: started !== null ? Math.max(0, lastActivity - started) : null,
       }
     },
-    statements: () => [...statements.values()],
-    renders: () => Object.fromEntries([...renders].sort((a, b) => b[1] - a[1])),
     quiet: (gapMs, timeoutMs) => {
       const deadline = performance.now() + timeoutMs
       const settle = async () => {

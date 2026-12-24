@@ -7,17 +7,18 @@
  * what a session measures is an ordinary later visit.
  */
 
-import {constants, cpSync, mkdtempSync, rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {basename, join} from 'node:path'
+import {constants, cpSync} from 'node:fs'
+import {join} from 'node:path'
 import Database from 'better-sqlite3'
 import {chromium, type BrowserContext, type CDPSession, type Locator, type Page} from 'playwright'
 import {dbFilenameForUser} from '@/data/localDbStorage.js'
-import type {StartupPhase} from '@/utils/startupTimeline.js'
-import {cacheRoot} from '../core/cacheRoot.js'
-import {BENCH_USER, graphDir, readManifest, type GraphManifest} from '../fixture/graph.js'
-import {appBuild, cachedDir, GRAPH_PATH, serveApp} from './appBuild.js'
-import {installPageCounters, type PageWork} from './pageCounters.js'
+import {CATCHUP_DEEP_IDLE, LAZY_DEEP_IDLE} from '@/utils/scheduleIdle.js'
+import {undoLast} from '../core/atExit.js'
+import {cachedDir, scratchDir, SYSTEM_TEMP} from '../core/cache.js'
+import {holdHandles} from '../core/handles.js'
+import {BENCH_USER, cachedGraph, graphKey, readManifest, type GraphManifest} from '../fixture/graph.js'
+import {appBuild, GRAPH_PATH, serveApp} from './appBuild.js'
+import {installPageCounters} from './pageCounters.js'
 
 /** OPFS and localStorage belong to an origin, port included, so a profile only
  *  works at the origin it was made for. The browser maps this one to whatever
@@ -25,12 +26,11 @@ import {installPageCounters, type PageWork} from './pageCounters.js'
 const HOST = 'km-bench.localhost'
 const ORIGIN = `http://${HOST}`
 
-const PROFILES = cacheRoot('profiles')
 const KEPT_PROFILES = 3
 
 const BOOT_MS = 60_000
-/** The app starts its deferred catch-up passes this long after boot. */
-const CATCH_UP_MS = 12_000
+/** Past the moment the app starts its deferred catch-up passes. */
+const CATCH_UP_MS = CATCHUP_DEEP_IDLE.minDelayMs + 2000
 /** Longer than the editor's save debounce (300 ms). */
 const QUIET_GAP_MS = 400
 
@@ -52,7 +52,10 @@ const launch = async (profile: string, port: number, workspaceId: string): Promi
     channel: 'chromium',
     viewport: {width: 1280, height: 900},
     args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1:${port}`],
+    // Chromium puts a socket there, whose path must be short.
+    env: {...process.env, TMPDIR: SYSTEM_TEMP},
   })
+  undoLast()
   await context.addInitScript(items => {
     if (location.protocol !== 'http:') return
     for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value)
@@ -63,7 +66,7 @@ const launch = async (profile: string, port: number, workspaceId: string): Promi
     // workspace. Without it the app asks for the workspace's key.
     [`kmp-e2ee-mode:${BENCH_USER.id}:${workspaceId}`]: 'plaintext',
   })
-  await context.addInitScript(installPageCounters, BENCH_USER.id)
+  await context.addInitScript(installPageCounters, {userId: BENCH_USER.id, idleJobsMs: LAZY_DEEP_IDLE.minDelayMs})
   return context
 }
 
@@ -86,8 +89,8 @@ const boot = async (page: Page, hash: string): Promise<void> => {
   }
 }
 
-const quiet = (page: Page, timeoutMs = 60_000): Promise<void> =>
-  page.evaluate(([gap, timeout]) => window.__bench.quiet(gap, timeout), [QUIET_GAP_MS, timeoutMs] as const)
+const quiet = (page: Page): Promise<void> =>
+  page.evaluate(gap => window.__bench.quiet(gap, 60_000), QUIET_GAP_MS)
 
 const caughtUp = async (page: Page): Promise<void> => {
   await page.waitForFunction(ms => performance.now() > ms, CATCH_UP_MS, {timeout: CATCH_UP_MS * 3})
@@ -99,21 +102,20 @@ const countBlocks = (page: Page): Promise<number> => page.evaluate(async () => {
   return n
 })
 
-/** Writes the graph where the app looks for its database, then boots on it once. */
+/** Writes the graph where the app looks for its database, boots on it once, and
+ *  leaves the graph's manifest beside it. */
 const primeProfile = async (profile: string, appDir: string, graph: string): Promise<void> => {
-  const manifest = readManifest(graph)
+  const scratch = scratchDir('seed')
+  cpSync(graph, scratch, {recursive: true, mode: constants.COPYFILE_FICLONE})
+  const manifest = readManifest(scratch)
+  const seed = join(scratch, 'test.db')
+  // The browser's VFSes keep their own log and cannot open a file whose
+  // header asks for SQLite's WAL.
+  const db = new Database(seed)
+  db.pragma('journal_mode = DELETE')
+  db.close()
   const cleanup = new Cleanup()
   try {
-    const scratch = mkdtempSync(join(tmpdir(), 'km-bench-seed-'))
-    cleanup.push(() => rmSync(scratch, {recursive: true, force: true}))
-    // The browser's VFSes keep their own log and cannot open a file whose
-    // header asks for SQLite's WAL.
-    const seed = join(scratch, 'seed.db')
-    cpSync(join(graph, 'test.db'), seed, {mode: constants.COPYFILE_FICLONE})
-    const db = new Database(seed)
-    db.pragma('journal_mode = DELETE')
-    db.close()
-
     const server = await serveApp(appDir, seed)
     cleanup.push(() => server.close())
     const context = await launch(profile, server.port, manifest.workspaceId)
@@ -133,14 +135,7 @@ const primeProfile = async (profile: string, appDir: string, graph: string): Pro
   } finally {
     await cleanup.run()
   }
-}
-
-export interface BootFacts {
-  /** Milliseconds from navigation to each startup phase the app marked. */
-  marks: Partial<Record<StartupPhase, number>>
-  /** Everything counted from the navigation to `until`. The SQL count starts when
-   *  the database is constructed, so it includes the schema work. */
-  work: PageWork
+  cpSync(join(scratch, 'manifest.json'), join(profile, 'manifest.json'))
 }
 
 export interface GestureOptions {
@@ -148,36 +143,45 @@ export interface GestureOptions {
    *  read the DOM only, never layout, and close over nothing. */
   shown: (arg: string) => unknown
   arg?: string
-  timeoutMs?: number
 }
 
-export interface ProfileEntry {
-  /** `function @ chunk:line:column`, a place in the built file under `tmp/bench-cache/builds`. */
-  name: string
-  selfMs: number
-  /** With everything it called. */
-  totalMs: number
-}
+const SCROLLPORT = '[data-panel-active="true"] [data-panel-scrollport]'
+
+/** The active panel shows `blockId` with at least `rows` real rows, its own
+ *  included. */
+export const showsPage = (blockId: string, rows: number): GestureOptions => ({
+  shown: arg => {
+    const {id, rows} = JSON.parse(arg) as {id: string; rows: number}
+    const shown = document.querySelectorAll('[data-panel-active="true"] [data-block-shell][data-block-id]')
+    return shown.length >= rows && shown[0].getAttribute('data-block-id') === id
+  },
+  arg: JSON.stringify({id: blockId, rows}),
+})
+
+/** The caret is in `id`'s own editor. For the page: see {@link GestureOptions}. */
+export const editingBlock = (id: string): unknown =>
+  document.activeElement?.closest('.cm-editor')
+  && document.activeElement.closest('[data-block-shell]')?.getAttribute('data-block-id') === id
 
 export class BenchSession {
   constructor(readonly page: Page, readonly cdp: CDPSession, readonly manifest: GraphManifest) {}
 
-  /** Loads the app afresh, by default on an ordinary page. `quiet` returns when
-   *  the boot's own work is done; `caughtUp` also waits out the catch-up passes
-   *  that start 10 s in, so they cannot land inside a measurement. */
-  async boot(blockId = this.manifest.page, until: 'panel' | 'quiet' | 'caughtUp' = 'caughtUp'): Promise<BootFacts> {
-    await boot(this.page, `#${this.manifest.workspaceId}/${blockId}`)
-    if (until === 'quiet') await this.quiet()
-    if (until === 'caughtUp') await caughtUp(this.page)
-    return this.page.evaluate(async () => {
-      const {getStartupTimeline} = await window.__bench.module<typeof import('@/utils/startupTimeline.js')>('utils/startupTimeline')
-      return {marks: getStartupTimeline().marks, work: window.__bench.read()}
-    })
+  /** Loads the app afresh on an ordinary page. Waits out the catch-up passes, so
+   *  they cannot land inside a measurement. */
+  async boot(): Promise<void> {
+    await boot(this.page, `#${this.manifest.workspaceId}/${this.manifest.page}`)
+    await this.onHandles(holdHandles)
+    await caughtUp(this.page)
+  }
+
+  /** Runs one of `core/handles.ts` on the page's query handles. */
+  async onHandles(act: typeof holdHandles): Promise<void> {
+    await this.page.evaluate(`(${act.toString()})(window.__omniliner.repo.handleStore)`)
   }
 
   /** Waits until nothing runs and nothing has for {@link QUIET_GAP_MS}. */
-  quiet(timeoutMs?: number): Promise<void> {
-    return quiet(this.page, timeoutMs)
+  quiet(): Promise<void> {
+    return quiet(this.page)
   }
 
   /** The first row showing `blockId` in the active panel, subtree included. */
@@ -187,34 +191,60 @@ export class BenchSession {
 
   /** Performs `act` and resolves when its result has been painted, with the
    *  milliseconds since its first pointer or key press. */
-  async gesture(act: () => unknown, {shown, arg = '', timeoutMs = 30_000}: GestureOptions): Promise<number> {
+  async gesture(act: () => unknown, {shown, arg = ''}: GestureOptions): Promise<number> {
     await this.page.evaluate(([source, value]) => {
       const test = (0, eval)(`(${source})`) as (arg: string) => unknown
       window.__bench.watch(() => test(value))
     }, [shown.toString(), arg] as const)
     await act()
-    return this.page.evaluate(ms => window.__bench.painted(ms), timeoutMs)
+    return this.page.evaluate(() => window.__bench.painted(30_000))
   }
 
-  /** Opens `blockId` in the active panel the way a followed link does. */
-  navigate(blockId: string): Promise<number> {
-    return this.gesture(() => this.page.evaluate(async id => {
+  /** Opens `blockId` the way a followed link does; resolves once `rows` of its
+   *  rows have painted, the page's own among them. */
+  navigate(blockId: string, {rows = 1, target = 'active'}: {rows?: number; target?: 'active' | 'new-panel'} = {}): Promise<number> {
+    return this.gesture(() => this.page.evaluate(async ([id, where]) => {
       const {navigate} = await window.__bench.module<typeof import('@/utils/navigation.js')>('utils/navigation')
       window.__bench.begin()
-      await navigate(window.__omniliner!.repo!, {target: 'active', blockId: id})
-    }, blockId), {
-      shown: id => document.querySelector(`[data-panel-active="true"] [data-block-shell]`)?.getAttribute('data-block-id') === id,
-      arg: blockId,
-    })
+      await navigate(window.__omniliner!.repo!, {target: where, blockId: id})
+    }, [blockId, target] as const), showsPage(blockId, rows))
+  }
+
+  /** Whether the active panel shows `blockId`, with at least `rows` rows. */
+  async shows(blockId: string, rows = 1): Promise<boolean> {
+    const {shown, arg} = showsPage(blockId, rows)
+    return Boolean(await this.page.evaluate(`(${shown.toString()})(${JSON.stringify(arg)})`))
   }
 
   /** Clicks into `blockId`'s text; resolves once its editor has the caret. */
   edit(blockId: string): Promise<number> {
     return this.gesture(() => this.row(blockId).locator('.block-content').first().click(), {
-      shown: id => document.activeElement?.closest('.cm-editor')
-        && document.activeElement.closest('[data-block-shell]')?.getAttribute('data-block-id') === id,
-      arg: blockId,
+      shown: editingBlock, arg: blockId,
     })
+  }
+
+  /** Scrolls the active panel to its end with the wheel, each turn once the rows
+   *  the last one brought into view are there: however fast the page is, every
+   *  row is mounted on the way. */
+  async scrollToEnd(): Promise<void> {
+    await this.page.locator(SCROLLPORT).hover()
+    for (let more = true; more;) {
+      await this.page.mouse.wheel(0, 800)
+      more = await this.page.evaluate(async selector => {
+        const pane = document.querySelector(selector)!
+        const inView = (element: Element) => {
+          const [view, box] = [pane.getBoundingClientRect(), element.getBoundingClientRect()]
+          return box.bottom > view.top && box.top < view.bottom
+        }
+        for (let [still, at] = [0, '']; still < 3;) {
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          const now = `${pane.scrollTop} ${pane.scrollHeight}`
+          still = now === at && ![...pane.querySelectorAll('[data-lazy-block-id]')].some(inView) ? still + 1 : 0
+          at = now
+        }
+        return pane.scrollTop + pane.clientHeight < pane.scrollHeight - 1
+      }, SCROLLPORT)
+    }
   }
 
   /** What stays allocated after garbage collection. */
@@ -225,56 +255,22 @@ export class BenchSession {
     const {nodes, jsEventListeners} = await this.cdp.send('Memory.getDOMCounters')
     return {heapMb: usedSize / 2 ** 20, domNodes: nodes, listeners: jsEventListeners}
   }
-
-  /** The functions the main thread spent the most time in while `act` ran, by
-   *  their own time or by the time under them. */
-  async profile(act: () => unknown, {by = 'selfMs', top = 25}: {by?: 'selfMs' | 'totalMs'; top?: number} = {}): Promise<ProfileEntry[]> {
-    await this.cdp.send('Profiler.enable')
-    await this.cdp.send('Profiler.setSamplingInterval', {interval: 200})
-    await this.cdp.send('Profiler.start')
-    await act()
-    const {profile: {nodes, samples = [], timeDeltas = []}} = await this.cdp.send('Profiler.stop')
-    const callers = new Map(nodes.flatMap(node => (node.children ?? []).map(child => [child, node.id] as const)))
-    const names = new Map(nodes.map(({id, callFrame: {functionName, url, lineNumber, columnNumber}}) =>
-      [id, `${functionName || '(anonymous)'} @ ${basename(url)}:${lineNumber + 1}:${columnNumber + 1}`]))
-    const entries = new Map<string, ProfileEntry>()
-    samples.forEach((sampled, i) => {
-      const ms = timeDeltas[i] / 1000
-      const stack = new Set<string>()
-      for (let id: number | undefined = sampled; id !== undefined; id = callers.get(id)) stack.add(names.get(id)!)
-      let self = true
-      for (const name of stack) {
-        const entry = entries.get(name) ?? {name, selfMs: 0, totalMs: 0}
-        if (self) entry.selfMs += ms
-        entry.totalMs += ms
-        entries.set(name, entry)
-        self = false
-      }
-    })
-    return [...entries.values()].sort((a, b) => b[by] - a[by]).slice(0, top)
-  }
 }
 
 /** Runs `run` in the app, booted and caught up on a private copy of the bench
- *  graph, and removes browser, server and profile however it ends. */
+ *  graph, and closes browser and server however it ends. */
 export const withSession = async <T>(blocks: number, run: (session: BenchSession) => Promise<T>): Promise<T> => {
-  const graph = await graphDir(blocks)
-  const manifest = readManifest(graph)
   const app = await appBuild()
-  const template = await cachedDir(PROFILES, `${basename(graph)}-${app.key}`, KEPT_PROFILES, async dir => {
+  const template = await cachedDir('profiles', `${await graphKey(blocks)}-${app.key}`, KEPT_PROFILES, async dir => {
+    const graph = await cachedGraph(blocks)
     console.error('priming a browser profile …')
     await primeProfile(dir, app.dir, graph)
   })
+  const profile = scratchDir('profile')
+  cpSync(template, profile, {recursive: true, mode: constants.COPYFILE_FICLONE})
+  const manifest = readManifest(profile)
   const cleanup = new Cleanup()
   try {
-    const profile = mkdtempSync(join(PROFILES, '.session-'))
-    const removeProfile = () => rmSync(profile, {recursive: true, force: true, maxRetries: 5})
-    process.once('exit', removeProfile)
-    cleanup.push(() => {
-      removeProfile()
-      process.off('exit', removeProfile)
-    })
-    cpSync(template, profile, {recursive: true, mode: constants.COPYFILE_FICLONE})
     const server = await serveApp(app.dir)
     cleanup.push(() => server.close())
     const context = await launch(profile, server.port, manifest.workspaceId)

@@ -15,7 +15,7 @@ await build({
     emptyOutDir: true,
     sourcemap: false,
     reportCompressedSize: false,
-    // Component and function names, for the render counts and CPU profiles.
+    // Component and function names, for the render counts.
     rollupOptions: {output: {keepNames: true}},
   },
 })
