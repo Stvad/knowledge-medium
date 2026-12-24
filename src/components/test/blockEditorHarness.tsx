@@ -53,6 +53,7 @@ export const mountEditor = async (db: TestDb['db'], content: string): Promise<Mo
     await tx.create({id: PANEL, workspaceId: WS, parentId: null, orderKey: 'a0', content: ''})
     await tx.create({id: BLOCK, workspaceId: WS, parentId: null, orderKey: 'b0', content})
   }, {scope: ChangeScope.BlockDefault, description: 'editor fixture'})
+  repo.undoManager.clear()
   await focusBlock(repo.block(PANEL), BLOCK, {edit: true, renderScopeId})
   const {container, unmount} = render(
     <RepoContext value={repo}>

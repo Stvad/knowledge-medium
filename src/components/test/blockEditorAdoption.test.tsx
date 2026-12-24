@@ -5,6 +5,7 @@
  * `blockEditorAdoption.fuzz.test.tsx`.
  */
 import { act, cleanup } from '@testing-library/react'
+import { ExternalChange } from '@uiw/react-codemirror'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { flushEditorContent } from '@/editor/contentFlush'
@@ -57,5 +58,14 @@ describe('what a mounted editor adopts from the store', () => {
     })
     expect(stored()).toBe('elsewhere')
     expect(view.state.doc.toString()).toBe('elsewhere')
+  })
+
+  it('leaves text a paste shows ahead of its own write', async () => {
+    const {view, writeElsewhere} = await mountEditor(sharedDb.db, 'first')
+    act(() => view.dispatch({
+      changes: {from: 5, insert: ' pasted'}, annotations: ExternalChange.of(true),
+    }))
+    await act(() => writeElsewhere('elsewhere'))
+    expect(view.state.doc.toString()).toBe('first pasted')
   })
 })
