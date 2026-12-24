@@ -1,1 +1,0 @@
-export{Rat as mergeProperties}from"../../chunks/app-DVGmK5kf.js";

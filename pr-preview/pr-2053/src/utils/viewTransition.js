@@ -1,1 +1,0 @@
-export{cX as withMoveTransition}from"../../chunks/app-DVGmK5kf.js";

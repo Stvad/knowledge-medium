@@ -1,1 +1,0 @@
-export{ZQ as staticDataExtensions}from"../../chunks/app-DVGmK5kf.js";

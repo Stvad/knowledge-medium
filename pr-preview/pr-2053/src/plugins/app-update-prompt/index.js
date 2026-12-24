@@ -1,1 +1,0 @@
-export{cR as appUpdatePromptExtension}from"../../../chunks/app-DVGmK5kf.js";

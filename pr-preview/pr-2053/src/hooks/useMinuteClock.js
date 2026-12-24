@@ -1,1 +1,0 @@
-export{fA as useMinuteClock}from"../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,0 @@
-export{S5 as aliasDataExtension}from"../../../chunks/app-DVGmK5kf.js";

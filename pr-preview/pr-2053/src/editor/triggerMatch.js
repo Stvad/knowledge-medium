@@ -1,1 +1,0 @@
-export{t2 as matchCharTrigger}from"../../chunks/app-DVGmK5kf.js";

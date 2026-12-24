@@ -1,1 +1,0 @@
-export{CB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,wB as openExtensionsSettings}from"../../chunks/app-DVGmK5kf.js";

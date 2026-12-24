@@ -1,1 +1,0 @@
-export{sZ as propertyShapeLabel}from"../../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,0 @@
-export{_R as checkForAppUpdate,vR as registerServiceWorker}from"../chunks/app-DVGmK5kf.js";

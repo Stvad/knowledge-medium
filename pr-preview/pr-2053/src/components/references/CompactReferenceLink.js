@@ -1,1 +1,0 @@
-export{OM as CompactReferenceLink}from"../../../chunks/app-DVGmK5kf.js";

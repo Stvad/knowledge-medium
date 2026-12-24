@@ -1,1 +1,0 @@
-export{wT as useIsReadOnly}from"../../chunks/app-DVGmK5kf.js";

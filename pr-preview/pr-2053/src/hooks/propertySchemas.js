@@ -1,1 +1,0 @@
-export{rZ as usePropertySchemas}from"../../chunks/app-DVGmK5kf.js";

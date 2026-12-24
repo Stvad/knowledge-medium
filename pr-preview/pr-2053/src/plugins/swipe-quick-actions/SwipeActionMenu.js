@@ -1,1 +1,0 @@
-export{vI as SwipeActionMenu}from"../../../chunks/app-DVGmK5kf.js";

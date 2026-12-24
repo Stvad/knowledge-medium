@@ -1,1 +1,0 @@
-export{Bh as contributorsPlugin}from"../../../chunks/app-DVGmK5kf.js";

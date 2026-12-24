@@ -1,1 +1,0 @@
-export{CK as BlockProperties}from"../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,0 @@
-export{Fb as LazyBlockEntry}from"../../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,0 @@
-export{FL as ExtensionPromptSurface,IL as extensionPromptsExtension}from"../../../chunks/app-DVGmK5kf.js";
