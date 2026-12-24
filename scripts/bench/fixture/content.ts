@@ -11,6 +11,9 @@
  *  name `Topic-0` or the last day, nor be the agent's, whose rows cost more to
  *  edit.
  *
+ *  Notes stay short enough not to wrap: `editing` leaves a row with one press of
+ *  an arrow key.
+ *
  *  Imports no plugin's `index.js`: that loads app modules, which `fanout` may
  *  do only once it has installed a DOM. */
 
@@ -44,7 +47,7 @@ export const EFFORT = 'Effort'
 
 const PROSE = [
   'Went through the draft again and moved the second section up front.',
-  'The **estimate** in the draft still looks low; add a week for review and `rollout`.',
+  'The **estimate** still looks low; add a week for review and `rollout`.',
   'Rough notes, not checked against the source yet.',
   'Ask whether the numbers include returns, and what changed since spring.',
 ]
@@ -224,7 +227,7 @@ const unitText = (calendar: Calendar, unit: number, n: number): string => {
   switch (n % 8) {
     case 1: return `See [[Topic-${skewed(at, UNITS - 1)}]] before the next round`
     case 3: return `[[Topic-${(unit + 2 * n) % UNITS}]]`
-    case 5: return `On [[${ago(calendar, (unit * 7 + n) % JOURNAL_IN_TEMPLATE)[0]}]] with ${area(at)}: ${prose}`
+    case 5: return `On [[${ago(calendar, (unit * 7 + n) % JOURNAL_IN_TEMPLATE)[0]}]]: the draft of ${area(at)} looks **thin**`
     case 7: return unit === 1 && n === 15 ? `Filed under [[${HUBS.hubSmall}]]`
       : `Filed under ${byAgent(unit) ? area(at) : `[[${HUBS.hubLarge}]]`}`
     default: return n === CARD && hasCard(unit) ? `What does draft ${unit} of ${area(at)} leave out?` : `Topic-${unit} note ${n}. ${prose}`

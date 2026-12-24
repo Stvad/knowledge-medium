@@ -119,9 +119,10 @@ const openApp = async ({db, repo, manifest}: OpenRepo, layout: Layout, reruns: R
   })
   const settle = () => app.settle(() => reruns.busy())
   await settle()
-  // Blank when an app module was loaded before the DOM was installed.
+  // Blank when an app module was loaded before the DOM was installed, by an
+  // earlier suite for one.
   const drawn = new Set([...document.querySelectorAll('[data-block-id]')].map(row => row.getAttribute('data-block-id')))
-  if (!pages.every(id => drawn.has(id))) throw new Error('A page is not on screen')
+  if (!pages.every(id => drawn.has(id))) throw new Error('A page is not on screen: run fanout by itself')
 
   const find = async (sqlText: string, ...params: unknown[]): Promise<Block> => {
     const {id} = await db.get<{id: string}>(sqlText, params)
