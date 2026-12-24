@@ -1,1 +1,1 @@
-export{mA as OPEN_RECENTS_ACTION_ID,hA as openRecentsPage}from"../../../chunks/app-C3-MIz8R.js";
+export{hA as OPEN_RECENTS_ACTION_ID,gA as openRecentsPage}from"../../../chunks/app-D9AeE1DX.js";

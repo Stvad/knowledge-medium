@@ -1,1 +1,1 @@
-export{_ht as deriveWorkspaceIdNamespace}from"../../../chunks/app-C3-MIz8R.js";
+export{xht as deriveWorkspaceIdNamespace}from"../../../chunks/app-D9AeE1DX.js";
