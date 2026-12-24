@@ -1,1 +1,1 @@
-export{ox as usePlaceSearch}from"../../../chunks/app-BSSLUBhD.js";
+export{ox as usePlaceSearch}from"../../../chunks/app-CXuO8jro.js";

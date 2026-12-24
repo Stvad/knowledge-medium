@@ -1,1 +1,1 @@
-export{lV as insertDrawnBlock}from"../../chunks/app-BSSLUBhD.js";
+export{lV as insertDrawnBlock}from"../../chunks/app-CXuO8jro.js";

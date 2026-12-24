@@ -1,1 +1,1 @@
-export{S0 as geoDataExtension}from"../../../chunks/app-BSSLUBhD.js";
+export{w0 as geoDataExtension}from"../../../chunks/app-CXuO8jro.js";

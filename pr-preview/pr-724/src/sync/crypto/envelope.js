@@ -1,1 +1,1 @@
-export{Got as ENVELOPE_PREFIX,Kot as GCM_TAG_BYTES,qot as NONCE_BYTES,Jot as SCHEMA_VERSION,Yot as decodeEnvelope,Xot as encodeEnvelope,Zot as hasEnvelopePrefix}from"../../../chunks/app-BSSLUBhD.js";
+export{Jot as ENVELOPE_PREFIX,Yot as GCM_TAG_BYTES,Xot as NONCE_BYTES,Zot as SCHEMA_VERSION,Qot as decodeEnvelope,$ot as encodeEnvelope,est as hasEnvelopePrefix}from"../../../chunks/app-CXuO8jro.js";

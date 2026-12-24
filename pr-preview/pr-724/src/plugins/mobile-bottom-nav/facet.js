@@ -1,1 +1,1 @@
-export{kD as mobileBottomNavItemsFacet}from"../../../chunks/app-BSSLUBhD.js";
+export{kD as mobileBottomNavItemsFacet}from"../../../chunks/app-CXuO8jro.js";

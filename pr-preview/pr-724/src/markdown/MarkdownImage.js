@@ -1,1 +1,1 @@
-export{mB as MarkdownImage}from"../../chunks/app-BSSLUBhD.js";
+export{mB as MarkdownImage}from"../../chunks/app-CXuO8jro.js";
