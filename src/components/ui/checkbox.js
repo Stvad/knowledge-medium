@@ -1,1 +1,1 @@
-export{JK as Checkbox}from"../../../chunks/app-k13A6c2Z.js";
+export{UK as Checkbox}from"../../../chunks/app-CgzyNs_L.js";

@@ -1,1 +1,1 @@
-export{GR as resolveAppRuntime,KR as resolveAppRuntimeSync}from"../../chunks/app-k13A6c2Z.js";
+export{BR as resolveAppRuntime,VR as resolveAppRuntimeSync}from"../../chunks/app-CgzyNs_L.js";

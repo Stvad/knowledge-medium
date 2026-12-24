@@ -1,1 +1,1 @@
-export{Q9 as Button}from"../../../chunks/app-k13A6c2Z.js";
+export{det as Button}from"../../../chunks/app-CgzyNs_L.js";

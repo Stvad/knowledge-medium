@@ -1,1 +1,1 @@
-export{LR as useOverrides}from"../../chunks/app-k13A6c2Z.js";
+export{MR as useOverrides}from"../../chunks/app-CgzyNs_L.js";

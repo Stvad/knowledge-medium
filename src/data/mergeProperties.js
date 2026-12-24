@@ -1,1 +1,1 @@
-export{Gat as mergeProperties}from"../../chunks/app-k13A6c2Z.js";
+export{iot as mergeProperties}from"../../chunks/app-CgzyNs_L.js";

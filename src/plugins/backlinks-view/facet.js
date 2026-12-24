@@ -1,1 +1,1 @@
-export{nx as backlinksViewFacet}from"../../../chunks/app-k13A6c2Z.js";
+export{rx as backlinksViewFacet}from"../../../chunks/app-CgzyNs_L.js";

@@ -1,1 +1,1 @@
-export{_x as remarkReferenceOccurrences}from"../../../../chunks/app-k13A6c2Z.js";
+export{vx as remarkReferenceOccurrences}from"../../../../chunks/app-CgzyNs_L.js";

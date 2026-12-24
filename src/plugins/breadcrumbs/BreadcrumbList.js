@@ -1,1 +1,1 @@
-export{zD as BreadcrumbList}from"../../../chunks/app-k13A6c2Z.js";
+export{BD as BreadcrumbList}from"../../../chunks/app-CgzyNs_L.js";

@@ -1,1 +1,1 @@
-export{PS as convertClipboardHtml}from"../../../chunks/app-k13A6c2Z.js";
+export{FS as convertClipboardHtml}from"../../../chunks/app-CgzyNs_L.js";
