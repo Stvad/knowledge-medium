@@ -61,10 +61,16 @@ const nameArb = (depth: number): fc.Arbitrary<Name> => {
     {weight: 1, arbitrary: groupPieceArb},
   ]
   if (depth > 0) {
+    // The `#` spelling is a tag inside the name, which the hashtag rewrite
+    // must leave as written, along with any tag after it.
     pieces.push({
       weight: 2,
-      arbitrary: nameArb(depth - 1).map(child => ({
-        text: `[[${child.text}]]`,
+      arbitrary: fc.tuple(
+        fc.constantFrom('', ' #'),
+        nameArb(depth - 1),
+        fc.constantFrom('', ' #t'),
+      ).map(([hash, child, tail]) => ({
+        text: `${hash}[[${child.text}]]${tail}`,
         inner: [child.text, ...child.inner],
       })),
     })
@@ -164,6 +170,17 @@ describe('roam page-token lists', () => {
         expect(nonStandardPageAliasValues(bag)).toEqual([dirty.trim()])
       }),
       fuzzParams(300),
+    )
+  }, fuzzTestTimeout())
+
+  it('reads separators alone as no list at all', () => {
+    fc.assert(
+      fc.property(fc.array(separatorArb, {maxLength: 3}).map(parts => parts.join('')), value => {
+        expect(parsePageTokenList(value)).toBeNull()
+        expect(nonStandardPageAliasValues({[ROAM_PAGE_ALIAS_PROP]: value}))
+          .toEqual(value.trim() ? [value.trim()] : [])
+      }),
+      fuzzParams(100),
     )
   }, fuzzTestTimeout())
 
@@ -267,6 +284,9 @@ describe('normalizeRoamPropertyValue', () => {
         .map(([l, s]) => l.text + s),
       fc.tuple(linkArb, fc.constantFrom('', ' ', ' and '), linkArb)
         .map(([a, sep, b]) => a.text + sep + b.text),
+      // Something between the label and the destination.
+      fc.tuple(labelArb, fc.constantFrom(' ', 'x', ':'), destinationArb)
+        .map(([label, between, destination]) => `[${label}]${between}${destination})`),
       // Unclosed destination.
       linkArb.map(l => l.text.slice(0, -1)),
     )

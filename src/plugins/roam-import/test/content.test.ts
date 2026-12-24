@@ -134,6 +134,11 @@ describe('rewriteRoamContent', () => {
     expect(content).toBe('[[a #[[b]] #c]] [[d]]')
   })
 
+  it('leaves a tag inside a page name alone when that page sits in a #[[page]]', () => {
+    const {content} = rewriteRoamContent('#[[a [[b #c]] d]]', new Map())
+    expect(content).toBe('#[[a [[b #c]] d]]')
+  })
+
   it('does not rewrite URL fragments in markdown link destinations', () => {
     const {content} = rewriteRoamContent(
       '[comments](https://vlad.roam.garden/post?#comments) #tag',
