@@ -214,19 +214,19 @@ describe('Block.load', () => {
     const b = new Block(env.repo, 'cached')
     expect(b.peek()).not.toBeUndefined()
 
-    let getOptionalCalls = 0
-    const origGetOptional = env.h.db.getOptional.bind(env.h.db)
-    env.h.db.getOptional = (async (sql: string, params?: unknown[]) => {
-      getOptionalCalls += 1
-      return origGetOptional(sql, params)
-    }) as typeof env.h.db.getOptional
+    let readCalls = 0
+    const origGetAll = env.h.db.getAll.bind(env.h.db)
+    env.h.db.getAll = (async (sql: string, params?: unknown[]) => {
+      readCalls += 1
+      return origGetAll(sql, params)
+    }) as typeof env.h.db.getAll
 
     try {
       const out = await b.load()
       expect(out?.id).toBe('cached')
-      expect(getOptionalCalls).toBe(0)
+      expect(readCalls).toBe(0)
     } finally {
-      env.h.db.getOptional = origGetOptional
+      env.h.db.getAll = origGetAll
     }
   })
 
@@ -267,12 +267,12 @@ describe('Block.load', () => {
       expect(env.cache.isMissing('r1')).toBe(true)
       expect(env.cache.getSnapshot('r1')).toBeUndefined()
 
-      let getOptionalCalls = 0
-      const origGetOptional = env.h.db.getOptional.bind(env.h.db)
-      env.h.db.getOptional = (async (sql: string, params?: unknown[]) => {
-        getOptionalCalls += 1
-        return origGetOptional(sql, params)
-      }) as typeof env.h.db.getOptional
+      let readCalls = 0
+      const origGetAll = env.h.db.getAll.bind(env.h.db)
+      env.h.db.getAll = (async (sql: string, params?: unknown[]) => {
+        readCalls += 1
+        return origGetAll(sql, params)
+      }) as typeof env.h.db.getAll
 
       try {
         const b = new Block(env.repo, 'r1')
@@ -281,9 +281,9 @@ describe('Block.load', () => {
         // marker — anyone who skips SQL here breaks sync convergence.
         expect(out?.id).toBe('r1')
         expect(out?.content).toBe('live')
-        expect(getOptionalCalls).toBeGreaterThanOrEqual(1)
+        expect(readCalls).toBeGreaterThanOrEqual(1)
       } finally {
-        env.h.db.getOptional = origGetOptional
+        env.h.db.getAll = origGetAll
       }
     })
 
@@ -299,12 +299,12 @@ describe('Block.load', () => {
       const cached = env.cache.getSnapshot('r2')
       expect(cached?.deleted).toBe(true)  // tombstone is in cache
 
-      let getOptionalCalls = 0
-      const origGetOptional = env.h.db.getOptional.bind(env.h.db)
-      env.h.db.getOptional = (async (sql: string, params?: unknown[]) => {
-        getOptionalCalls += 1
-        return origGetOptional(sql, params)
-      }) as typeof env.h.db.getOptional
+      let readCalls = 0
+      const origGetAll = env.h.db.getAll.bind(env.h.db)
+      env.h.db.getAll = (async (sql: string, params?: unknown[]) => {
+        readCalls += 1
+        return origGetAll(sql, params)
+      }) as typeof env.h.db.getAll
 
       try {
         const b = new Block(env.repo, 'r2')
@@ -312,9 +312,9 @@ describe('Block.load', () => {
         // Returns null — `!data` callers must keep working on tombstones.
         expect(out).toBeNull()
         // And the SQL round-trip happened (markMissing side-effect ran).
-        expect(getOptionalCalls).toBeGreaterThanOrEqual(1)
+        expect(readCalls).toBeGreaterThanOrEqual(1)
       } finally {
-        env.h.db.getOptional = origGetOptional
+        env.h.db.getAll = origGetAll
       }
     })
 
@@ -330,12 +330,12 @@ describe('Block.load', () => {
 
       // Phase 1: fail a load.
       const sqlError = new Error('boom')
-      const origGetOptional = env.h.db.getOptional.bind(env.h.db)
-      env.h.db.getOptional = (async () => { throw sqlError }) as typeof env.h.db.getOptional
+      const origGetAll = env.h.db.getAll.bind(env.h.db)
+      env.h.db.getAll = (async () => { throw sqlError }) as typeof env.h.db.getAll
       try {
         await expect(b.load()).rejects.toBe(sqlError)
       } finally {
-        env.h.db.getOptional = origGetOptional
+        env.h.db.getAll = origGetAll
       }
       expect(b.status()).toBe('error')
 

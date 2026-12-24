@@ -43,6 +43,7 @@ import { isActiveSearchFilter, type BlockSearchFilter } from '@/data/searchFilte
 import { queryableFieldsFacet } from '@/data/facets'
 import { refCodecKind } from './refProjection'
 import { ancestorWalk, type AncestorWalk } from './ancestorBatch'
+import { childRows, liveBlockRow, type ChildListing } from './blockReads'
 import {
   CHILDREN_IDS_SQL,
   CHILDREN_SQL,
@@ -104,13 +105,6 @@ import {
   typedBlocksStructureKey,
   typedBlocksTypeKey,
 } from '@/data/invalidation.js'
-
-export const SELECT_BLOCK_BY_ID_SQL = `
-  SELECT ${SELECT_BLOCK_COLUMNS_SQL}
-  FROM blocks
-  WHERE id = ?
-    AND deleted = 0
-`
 
 export const readLiveRowsForIds = async (
   db: Pick<ProcessorReadDb, 'getAll'>, workspaceId: string, ids: readonly string[],
@@ -994,23 +988,22 @@ const dependOnOutlineSkipParams = (ctx: QueryCtx): OutlineSkipParams => {
   return params
 }
 
+/** Every child, property field rows included. */
+export const ALL_CHILD_ROWS: ChildListing = {sql: CHILDREN_SQL, params: []}
+const ALL_CHILD_IDS: ChildListing = {sql: CHILDREN_IDS_SQL, params: []}
+
 /** The one statement choice for a child listing, so `core.children` and both
  *  `core.childIds` shapes cannot disagree about a view. */
-const childrenStatement = (
-  view: PropertyChildrenView,
-  shape: 'rows' | 'ids',
-  id: string,
-  ctx: QueryCtx,
-): [string, unknown[]] => {
+const childListing = (view: PropertyChildrenView, shape: 'rows' | 'ids', ctx: QueryCtx): ChildListing => {
   if (view === 'non-hidden') {
-    return [shape === 'rows' ? NON_HIDDEN_CHILDREN_SQL : NON_HIDDEN_CHILDREN_IDS_SQL,
-      [id, ...dependOnOutlineSkipParams(ctx)]]
+    return {sql: shape === 'rows' ? NON_HIDDEN_CHILDREN_SQL : NON_HIDDEN_CHILDREN_IDS_SQL,
+      params: dependOnOutlineSkipParams(ctx)}
   }
   if (view === 'none') {
-    return [shape === 'rows' ? VISIBLE_CHILDREN_SQL : VISIBLE_CHILDREN_IDS_SQL,
-      [id, ...dependOnRecognitionParams(ctx)]]
+    return {sql: shape === 'rows' ? VISIBLE_CHILDREN_SQL : VISIBLE_CHILDREN_IDS_SQL,
+      params: dependOnRecognitionParams(ctx)}
   }
-  return [shape === 'rows' ? CHILDREN_SQL : CHILDREN_IDS_SQL, [id]]
+  return shape === 'rows' ? ALL_CHILD_ROWS : ALL_CHILD_IDS
 }
 
 /** Direct children of `id`, ordered `(order_key, id)`. Returns EVERY child
@@ -1030,9 +1023,7 @@ export const childrenQuery = defineQuery<
   resultSchema: blockDataArraySchema,
   resolve: async ({id, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
-    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
-    const rows = await ctx.db.getAll<BlockRow>(sql, params)
-    return ctx.hydrateBlocks(asBlockRows(rows))
+    return ctx.hydrateBlocks(asBlockRows(await childRows(ctx.db, id, childListing(propertyChildren, 'rows', ctx))))
   },
 })
 
@@ -1065,9 +1056,9 @@ export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string},
     ctx.depend({kind: 'row', id: fieldId})
     ctx.depend({kind: 'parent-edge', parentId: ownerId})
     const recognition = dependOnRecognitionParams(ctx)
-    const ownerRows = await ctx.db.getAll<BlockRow>(SELECT_BLOCK_BY_ID_SQL, [ownerId])
-    const owner = ctx.hydrateBlocks(asBlockRows(ownerRows))[0] ?? null
-    if (!owner) return {owner, fields: []}
+    const ownerRow = await liveBlockRow(ctx.db, ownerId)
+    if (!ownerRow) return {owner: null, fields: []}
+    const [owner] = ctx.hydrateBlocks(asBlockRows([ownerRow]))
 
     const rows = await ctx.db.getAll<BlockRow>(`
       SELECT blocks.* FROM blocks
@@ -1109,12 +1100,9 @@ export const childIdsQuery = defineQuery<
   resolve: async ({id, hydrate = false, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
     if (!hydrate) {
-      const [sql, params] = childrenStatement(propertyChildren, 'ids', id, ctx)
-      const rows = await ctx.db.getAll<{id: string}>(sql, params)
-      return rows.map(r => r.id)
+      return (await childRows(ctx.db, id, childListing(propertyChildren, 'ids', ctx))).map(r => r.id)
     }
-    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
-    const rows = await ctx.db.getAll<BlockRow>(sql, params)
+    const rows = await childRows<BlockRow>(ctx.db, id, childListing(propertyChildren, 'rows', ctx))
     // declareRowDeps:false — result is the id list; per-row deps would
     // wake the handle on content/property edits that can't change the
     // id set. Hydration here is pure cache priming for the React hooks
@@ -1870,7 +1858,7 @@ export const firstChildByContentQuery = defineQuery<
   resultSchema: blockDataOrNullSchema,
   resolve: async ({parentId, content}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId})
-    const children = await ctx.db.getAll<{id: string}>(CHILDREN_IDS_SQL, [parentId])
+    const children = await childRows(ctx.db, parentId, ALL_CHILD_IDS)
     for (const child of children) ctx.depend({kind: 'row', id: child.id})
     const row = await ctx.db.getOptional<BlockRow>(
       SELECT_FIRST_CHILD_BY_CONTENT_SQL, [parentId, content],
