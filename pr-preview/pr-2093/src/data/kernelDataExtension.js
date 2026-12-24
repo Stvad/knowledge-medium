@@ -1,1 +1,1 @@
-export{bit as kernelDataExtension}from"../../chunks/app-CsPYDv06.js";
+export{bit as kernelDataExtension}from"../../chunks/app-C0qvt5is.js";

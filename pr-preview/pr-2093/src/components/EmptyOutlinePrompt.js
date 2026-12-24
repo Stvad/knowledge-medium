@@ -1,1 +1,1 @@
-export{VK as EmptyOutlinePrompt}from"../../chunks/app-CsPYDv06.js";
+export{VK as EmptyOutlinePrompt}from"../../chunks/app-C0qvt5is.js";

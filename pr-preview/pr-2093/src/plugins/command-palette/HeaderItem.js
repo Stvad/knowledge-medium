@@ -1,1 +1,1 @@
-export{DI as CommandPaletteHeaderItem}from"../../../chunks/app-CsPYDv06.js";
+export{DI as CommandPaletteHeaderItem}from"../../../chunks/app-C0qvt5is.js";

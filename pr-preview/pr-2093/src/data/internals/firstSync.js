@@ -1,1 +1,1 @@
-export{Eat as onFirstSync,Dat as onSyncSettled}from"../../../chunks/app-CsPYDv06.js";
+export{Eat as onFirstSync,Dat as onSyncSettled}from"../../../chunks/app-C0qvt5is.js";

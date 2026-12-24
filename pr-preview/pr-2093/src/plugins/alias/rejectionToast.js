@@ -1,1 +1,1 @@
-export{$S as aliasCollisionRejectionToast}from"../../../chunks/app-CsPYDv06.js";
+export{$S as aliasCollisionRejectionToast}from"../../../chunks/app-C0qvt5is.js";
