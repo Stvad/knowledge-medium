@@ -1,1 +1,1 @@
-export{ID as BreadcrumbRenderer}from"../../../chunks/app-CaPDbUXn.js";
+export{ID as BreadcrumbRenderer}from"../../../chunks/app-Dze2Wur9.js";

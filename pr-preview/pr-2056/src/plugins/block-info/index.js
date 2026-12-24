@@ -1,1 +1,1 @@
-export{$y as blockInfoPlugin}from"../../../chunks/app-CaPDbUXn.js";
+export{$y as blockInfoPlugin}from"../../../chunks/app-Dze2Wur9.js";

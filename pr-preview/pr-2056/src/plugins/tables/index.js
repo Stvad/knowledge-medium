@@ -1,1 +1,1 @@
-export{vo as tablesPlugin}from"../../../chunks/app-CaPDbUXn.js";
+export{vo as tablesPlugin}from"../../../chunks/app-Dze2Wur9.js";

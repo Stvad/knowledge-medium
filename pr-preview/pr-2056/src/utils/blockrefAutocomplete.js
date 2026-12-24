@@ -1,1 +1,1 @@
-export{kx as blockrefCompletionSource}from"../../chunks/app-CaPDbUXn.js";
+export{kx as blockrefCompletionSource}from"../../chunks/app-Dze2Wur9.js";

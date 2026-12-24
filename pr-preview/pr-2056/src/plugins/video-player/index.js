@@ -1,1 +1,1 @@
-export{Vw as videoPlayerPlugin}from"../../../chunks/app-CaPDbUXn.js";
+export{Vw as videoPlayerPlugin}from"../../../chunks/app-Dze2Wur9.js";
