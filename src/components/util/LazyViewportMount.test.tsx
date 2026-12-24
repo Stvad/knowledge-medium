@@ -185,7 +185,10 @@ describe('LazyViewportMount', () => {
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(HEIGHT)
       await showAndLeave('block:measured', 5000)
       renderLazy('block:measured')
-      expect(screen.getByTestId('placeholder').style.minHeight).toBe(`${HEIGHT}px`)
+      const placeholder = screen.getByTestId('placeholder')
+      expect(placeholder.style.minHeight).toBe(`${HEIGHT}px`)
+      // The placeholder's own parts may be taller than the item was.
+      expect(placeholder.parentElement!.style.height).toBe(`${HEIGHT}px`)
     })
   })
 

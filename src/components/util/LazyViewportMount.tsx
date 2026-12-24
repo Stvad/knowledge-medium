@@ -167,6 +167,7 @@ export function LazyViewportMount({
     )
   }
 
+  const measuredHeight = measuredHeights.get(cacheKey)
   return (
     // These mark WHERE this row is reserved while it waits. Same reason the
     // `blockId` prop is required at all: a deferred row must stay findable.
@@ -182,6 +183,9 @@ export function LazyViewportMount({
     // consumer must then ignore the slot rather than guess from its neighbours.
     <div
       ref={containerRef}
+      // Fixed here, because a placeholder's own parts (a skeleton line, padding)
+      // may add up to more than the row did. An estimate is not worth enforcing.
+      style={{height: measuredHeight}}
       data-lazy-block-id={blockId}
       data-lazy-render-scope-id={renderScopeId}
       // …and that a pointer landing anywhere in the reserved area belongs to
@@ -192,7 +196,7 @@ export function LazyViewportMount({
       {...{[BLOCK_SHELL_ATTRIBUTE]: 'true'}}
     >
       {renderPlaceholder({
-        reservedHeight: measuredHeights.get(cacheKey) ?? estimatedHeightPx,
+        reservedHeight: measuredHeight ?? estimatedHeightPx,
       })}
     </div>
   )
