@@ -149,9 +149,7 @@ const positionSchema = z.discriminatedUnion('kind', [
 ])
 
 /** Re-home `block` under `parentId` at `position`, computing the order
- *  key. The shared core of `core.move` (explicit placement) and
- *  `moveVertical`'s cross-parent edge case — both funnel their final write
- *  through here. `block.id` is excluded from the sibling list so a same-parent
+ *  key — the final write of indent and of the vertical moves. `block.id` is excluded from the sibling list so a same-parent
  *  move places the block relative to the OTHER siblings (and the tie-break
  *  re-key never moves the block out from under itself). */
 const relocateBlock = async (
@@ -423,14 +421,8 @@ export const insertChildren = defineMutator<InsertChildrenArgs, string[]>({
 
 // ──── move (explicit) ────
 
-interface MoveArgs {
+interface MoveArgs extends MoveTarget {
   id: string
-  parentId: string | null
-  position:
-    | { kind: 'first' }
-    | { kind: 'last' }
-    | { kind: 'after'; siblingId: string }
-    | { kind: 'before'; siblingId: string }
 }
 
 const moveSchema = z.object({
@@ -444,28 +436,7 @@ export const move = defineMutator<MoveArgs, void>({
   argsSchema: moveSchema,
   scope: ChangeScope.BlockDefault,
   describe: ({id, parentId}) => `move ${id} → ${parentId ?? 'root'}`,
-  apply: async (tx, args) => {
-    // Read the moving block first so we know which workspace's root
-    // siblings to enumerate when args.parentId is null. The block's
-    // workspace_id is immutable (server-side trigger enforces it), so
-    // it's also the destination workspace.
-    const self = await requireBlock(tx, args.id)
-    // A self-anchored move ("place X immediately before/after X") is a no-op
-    // ONLY when X already lives under the target parent — then it's genuinely
-    // already at its own position. We short-circuit here because `relocateBlock`
-    // excludes the moving block from the sibling list and would otherwise fail
-    // to find the anchor and throw. A self-anchored move to a DIFFERENT parent
-    // is incoherent (X isn't a sibling of itself there); let it fall through so
-    // the normal anchor-not-found lookup throws rather than silently dropping it.
-    if (
-      (args.position.kind === 'after' || args.position.kind === 'before') &&
-      args.position.siblingId === args.id &&
-      self.parentId === args.parentId
-    ) {
-      return
-    }
-    await relocateBlock(tx, self, args.parentId, args.position)
-  },
+  apply: (tx, {id, ...target}) => placeRun(tx, [id], target),
 })
 
 /** Where a batch of moved blocks lands: a parent (`null` = workspace root)
@@ -498,31 +469,40 @@ const rootsAmong = async (tx: Tx, ids: readonly string[]): Promise<string[]> => 
   return roots
 }
 
+/** Move `ids`, none inside another, to `target`, keeping their order. Their keys
+ *  come from one read of the destination's children. A run anchored on its own
+ *  first block, where that block already is, leaves it in place, so a drop that
+ *  changes nothing writes nothing. Anchored on it under another parent, it is
+ *  refused like any anchor that isn't there. */
+const placeRun = async (
+  tx: Tx,
+  ids: readonly string[],
+  {parentId, position}: MoveTarget,
+): Promise<void> => {
+  if (ids.length === 0) return
+  const first = await requireBlock(tx, ids[0])
+  const firstStays = 'siblingId' in position && position.siblingId === first.id && first.parentId === parentId
+  const moving = firstStays ? ids.slice(1) : ids
+  if (moving.length === 0) return
+  const keys = await orderKeysForInsert(
+    tx, parentId, first.workspaceId, firstStays ? {kind: 'after', siblingId: first.id} : position, moving.length, moving,
+  )
+  for (const [n, id] of moving.entries()) await tx.move(id, {parentId, orderKey: keys[n]})
+}
+
 /**
  * Move `ids` to `target` inside `tx`, keeping their order, and return the ones
  * moved: a block inside another of them goes along with it, still under its own
  * parent. Every user-facing move (the move command, drag-and-drop, a cut
  * completed by paste) lands through here, inside the caller's one tx.
- *
- * The run's order keys come from one read of the destination's children. A
- * run anchored on its own first block, where that block already is, leaves it
- * in place, so a drop that changes nothing writes nothing.
  */
 export const moveBlocksInTx = async (
   tx: Tx,
   ids: readonly string[],
-  {parentId, position}: MoveTarget,
+  target: MoveTarget,
 ): Promise<string[]> => {
   const roots = await rootsAmong(tx, ids)
-  if (roots.length === 0) return roots
-  const first = await requireBlock(tx, roots[0])
-  const firstStays = 'siblingId' in position && position.siblingId === first.id && first.parentId === parentId
-  const moving = firstStays ? roots.slice(1) : roots
-  if (moving.length === 0) return roots
-  const keys = await orderKeysForInsert(
-    tx, parentId, first.workspaceId, firstStays ? {kind: 'after', siblingId: first.id} : position, moving.length, moving,
-  )
-  for (const [n, id] of moving.entries()) await tx.move(id, {parentId, orderKey: keys[n]})
+  await placeRun(tx, roots, target)
   return roots
 }
 

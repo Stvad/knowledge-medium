@@ -45,7 +45,7 @@ import type { BlockData, Tx } from '@/data/api'
 import { makeBlockData } from '@/data/test/factories'
 import { keysImmediatelyAfter, keysImmediatelyBefore } from './orderKeyPlacement'
 import { keyBetween } from './orderKey'
-import { move, moveBlocksInTx, type InsertPosition, type MoveTarget } from './mutators'
+import { moveBlocksInTx, type InsertPosition, type MoveTarget } from './mutators'
 
 // ──── fake tx harness ────
 
@@ -251,7 +251,6 @@ const makeRowTx = (rows: readonly BlockData[]) => {
       calls.move++
       byId.set(id, {...byId.get(id)!, ...target})
     },
-    run: async (mutator: typeof move, args: Parameters<typeof move.apply>[1]) => mutator.apply(tx as unknown as Tx, args),
   }
   return {tx: tx as unknown as Tx, calls, childIds: (parentId: string | null) => childrenOf(parentId).map(row => row.id)}
 }
