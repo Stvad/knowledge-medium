@@ -9,10 +9,10 @@
  * raised by the PRODUCTION triggers in a real SQLite, not by an encoder written
  * here; the oracle is the values the generator wrote.
  *
- * A driver may put its own text around the message. Text after an alias message
- * is generated to start with a non-hex character, since the last field has no
- * terminator of its own; a parent-deleted id runs to the end of the message, so
- * only text before it is generated.
+ * A driver may put its own text around the message. Fields have no terminator of
+ * their own, so what may follow the last one is limited: after an alias message,
+ * text holding no whole hex pair at its start; after a parent-deleted id, only a
+ * further separated field.
  *
  * Aliases are well-formed Unicode: SQLite stores UTF-8, so a lone surrogate is
  * already replaced before any trigger sees it.
@@ -107,7 +107,7 @@ const aliasArb = fc.oneof(
 )
 
 const driverPrefixArb = fc.constantFrom('', 'SQLITE_CONSTRAINT_TRIGGER: ', 'Error code 1811: ', 'abc ')
-const driverSuffixArb = fc.constantFrom('', ' (code 1811)', ': constraint failed', '"', '\nabcdef')
+const driverSuffixArb = fc.constantFrom('', ' (code 1811)', ': constraint failed', '"', '\nabcdef', 'a wrapper')
 
 // ──── properties ────
 
@@ -127,8 +127,9 @@ describe('raise protocol (fuzz)', () => {
   it('recovers the id of the deleted parent', () => {
     fc.assert(fc.property(
       idArb.filter(id => id !== 'child'), fc.constantFrom<'insert' | 'update'>('insert', 'update'), driverPrefixArb,
-      (parentId, via, prefix) => {
-        const err = new Error(prefix + parentDeleted(parentId, via))
+      fc.constantFrom('', '\x1f', '\x1flater field'),
+      (parentId, via, prefix, laterField) => {
+        const err = new Error(prefix + parentDeleted(parentId, via) + laterField)
         expect(parseParentDeletedError(err)).toEqual({parentId})
         expect(parseAliasCollisionError(err)).toBeNull()
       },
