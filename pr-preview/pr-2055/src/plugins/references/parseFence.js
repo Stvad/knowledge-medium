@@ -1,1 +1,1 @@
-export{J1 as mergeReferrers,Y1 as wikilinkSourcesByContent}from"../../../chunks/app-3NJWXCtW.js";
+export{J1 as mergeReferrers,Y1 as wikilinkSourcesByContent}from"../../../chunks/app-DWZ5Ae4o.js";

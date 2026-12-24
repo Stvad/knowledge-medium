@@ -1,1 +1,1 @@
-export{ur as WOLF_THEME_ID,dr as applyWolfTheme,fr as syncWolfTheme}from"../../../chunks/app-3NJWXCtW.js";
+export{ur as WOLF_THEME_ID,dr as applyWolfTheme,fr as syncWolfTheme}from"../../../chunks/app-DWZ5Ae4o.js";

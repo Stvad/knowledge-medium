@@ -1,1 +1,1 @@
-export{Pxt as normalizeReferences}from"../../../chunks/app-3NJWXCtW.js";
+export{Pxt as normalizeReferences}from"../../../chunks/app-DWZ5Ae4o.js";

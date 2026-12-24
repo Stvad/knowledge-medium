@@ -1,1 +1,1 @@
-export{xbt as SYSTEM_AUTHOR_PREFIX,Sbt as isSystemAuthor,Cbt as systemAuthor}from"../../../chunks/app-3NJWXCtW.js";
+export{xbt as SYSTEM_AUTHOR_PREFIX,Sbt as isSystemAuthor,Cbt as systemAuthor}from"../../../chunks/app-DWZ5Ae4o.js";

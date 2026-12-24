@@ -1,1 +1,1 @@
-export{Zet as TypeTagger,Qet as applyTypeTagInTx,$et as prepareTypeTags}from"../../chunks/app-3NJWXCtW.js";
+export{Zet as TypeTagger,Qet as applyTypeTagInTx,$et as prepareTypeTags}from"../../chunks/app-DWZ5Ae4o.js";

@@ -1,1 +1,1 @@
-export{J8 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,Y8 as backlinksCountForBlockQuery}from"../../../../chunks/app-3NJWXCtW.js";
+export{J8 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,Y8 as backlinksCountForBlockQuery}from"../../../../chunks/app-DWZ5Ae4o.js";

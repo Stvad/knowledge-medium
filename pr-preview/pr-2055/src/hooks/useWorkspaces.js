@@ -1,1 +1,1 @@
-export{WX as useActiveWorkspaceId,GX as useMyWorkspaceRoles,KX as useWorkspaceMembers,qX as useWorkspaces}from"../../chunks/app-3NJWXCtW.js";
+export{WX as useActiveWorkspaceId,GX as useMyWorkspaceRoles,KX as useWorkspaceMembers,qX as useWorkspaces}from"../../chunks/app-DWZ5Ae4o.js";
