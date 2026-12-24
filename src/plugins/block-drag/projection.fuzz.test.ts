@@ -201,16 +201,19 @@ const flatten = (node: Node, depth = 0): {id: string; depth: number}[] => [
 const pointerArb = fc.record({
   row: fc.nat({max: 60}),
   // Fraction down the row's own line, or past it into what it renders below.
-  down: fc.double({min: 0, max: 0.999, noNaN: true}),
+  down: fc.integer({min: 0, max: 99}).map(n => n / 100),
   belowLine: rarely,
   // In indents from the root's column, so most land on or between real columns.
-  column: fc.double({min: -2, max: 7, noNaN: true}),
+  column: fc.integer({min: -200, max: 700}).map(n => n / 100),
   indent: fc.integer({min: 8, max: 60}),
 })
 
 describe('a drop applied to the outline', () => {
   it('lands in the pointed-at gap at the projected depth', () => {
-    const reached = {drops: 0, outdented: 0, nested: 0, pastDragged: 0, overDragged: 0, overDeferred: 0}
+    const reached = {
+      drops: 0, lowerHalf: 0, outdented: 0, between: 0, nested: 0,
+      pastDragged: 0, overDragged: 0, overDeferred: 0,
+    }
     fc.assert(
       fc.property(shapeArb, pointerArb, (shape, pointer) => {
         const {root, rows, dragged} = layOut(shape, pointer.indent)
@@ -239,6 +242,7 @@ describe('a drop applied to the outline', () => {
         if (onOwnLine) {
           const upper = y < (hit.top + hit.ownBottom) / 2 && k > 0
           expect((upper ? below : above)?.id).toBe(hit.id)
+          if (!upper && pointer.down >= 0.5) reached.lowerHalf++
         }
         expect([above.excluded, above.deferred, below?.excluded, below?.deferred])
           .toEqual([false, false, below ? false : undefined, below ? false : undefined])
@@ -295,6 +299,7 @@ describe('a drop applied to the outline', () => {
         reached.drops++
         if (depth < above.depth) reached.outdented++
         if (depth === above.depth + 1) reached.nested++
+        if (depth > (below?.depth ?? 1) && depth < above.depth + 1) reached.between++
         if (below && slot.below! - slot.above > 1) reached.pastDragged++
       }),
       fuzzParams(3000),
