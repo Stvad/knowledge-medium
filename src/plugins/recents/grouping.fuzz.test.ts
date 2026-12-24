@@ -6,6 +6,7 @@
  * What the Recents feed needs: every edit shows up exactly once, under a title
  * it really sits below in its own workspace, in an entry whose edits belong to
  * one session, newest first — and each entry has a render key of its own.
+ * Loose edits on a page read as one visit to it per session.
  *
  * Worlds are random parent maps (cycles and cross-workspace edges included,
  * both reachable through sync-applied writes). Every expectation is read off
@@ -15,7 +16,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import type {BlockData} from '@/data/api'
 import {PAGE_TYPE} from '@/data/blockTypes'
-import {typesProp} from '@/data/properties'
+import {getBlockTypes, typesProp} from '@/data/properties'
 import {fuzzParams, fuzzTestTimeout} from '@/test/fuzz'
 import {groupRecentActivity, recentGroupKey, type RecentActivityGroup} from './grouping'
 
@@ -144,6 +145,17 @@ describe('groupRecentActivity', () => {
         expect(groups.map(g => g.lastEditedAt))
           .toEqual(groups.map(g => g.lastEditedAt).sort((a, b) => b - a))
         if (new Set(groups.map(g => g.anchorId)).size < groups.length) seen.samePageTwice++
+
+        // An entry titled by a block nobody edited is a page gathering the
+        // edits beneath it: never another page's own edit, and one per session.
+        const isPageId = (id: string) => PAGE_TYPE === getBlockTypes(byId.get(id)!)[0]
+        const context = groups.filter(g => !g.anchorEdited)
+        for (const [i, newer] of context.entries()) {
+          expect(isPageId(newer.anchorId)).toBe(true)
+          expect(newer.memberIds.filter(isPageId)).toEqual([])
+          const older = context.slice(i + 1).find(g => g.anchorId === newer.anchorId)
+          if (older) expect(Math.min(...newer.memberIds.map(at)) - older.lastEditedAt).toBeGreaterThan(gap)
+        }
 
         for (const row of rows) {
           // A tree edited together reads as one entry.
