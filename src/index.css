@@ -497,12 +497,12 @@
     transition: background-color 150ms ease;
   }
 
+  /* No horizontal clip on a row or anything inside one: the pane clips once,
+     above its rows (`PanelRenderer`, which says why). */
   .block-body {
     @apply flex-1;
     min-width: 0; /* Prevents flex items from overflowing */
     max-width: 100%;
-    overflow-x: clip;
-    overflow-y: visible;
   }
 
   .block-bullet {
@@ -559,12 +559,10 @@
 
   .block-content {
     max-width: 100%;
-    overflow-x: clip;
-    overflow-y: visible;
     /* Break a token only when it can't fit on its own line (long URLs,
        identifiers) — normal prose still wraps at spaces and is never
-       split mid-word. Without this, an over-long word overflows into
-       `overflow-x: clip` and gets cut off instead of wrapping. */
+       split mid-word. Without this, an over-long word overflows the row
+       and the pane cuts it off instead of it wrapping. */
     overflow-wrap: break-word;
     word-break: normal;
   }

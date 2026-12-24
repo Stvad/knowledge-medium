@@ -400,7 +400,13 @@ export function PanelRenderer({block}: BlockRendererProps) {
           onFocusCapture={trackPanelFocus ? activatePanel : undefined}
           onScroll={scheduleScrollTopWrite}
         >
-          <div className="grid min-h-full">
+          {/* The pane's one horizontal clip, so wide content never scrolls the
+              scrollport sideways. It sits above the rows on purpose: a one-axis
+              clip on a row, or inside one, makes WebKit before the fix for its
+              bug 295662 give every composited row a viewport-sized backing
+              store, which kills a long page on iOS. `overflow-x: hidden` here
+              would make a second scroll container. */}
+          <div className="grid min-h-full overflow-x-clip">
             <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>

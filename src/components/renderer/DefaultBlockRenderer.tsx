@@ -345,7 +345,7 @@ const ExpandButton = ({block}: { block: Block }) => {
   // the box's left edge, so the gap before it matches the gap between pills;
   // the box's empty right part and the strips above and below it keep the tap
   // target near 32px without reaching left over the pill. It cannot reach
-  // right instead: `.block-content` clips horizontal overflow, hits included.
+  // right instead: the pane clips horizontal overflow, hits included.
   const sizeClass = isMobile
     ? 'relative h-6 w-6 justify-start before:absolute before:inset-x-0 before:-inset-y-1'
     : 'h-6 w-3'
