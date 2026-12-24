@@ -85,7 +85,7 @@ const inDatabaseOrder = (rows: readonly Sibling[]): Sibling[] => {
       VALUES (?, 'ws', ?, ?, '', '{}', '[]', 0, 0, 0, 'u', 'u', 0)`)
     for (const row of rows) insert.run(row.id, PARENT, row.orderKey)
     const byId = new Map(rows.map(row => [row.id, row]))
-    return db.prepare(CHILDREN_IDS_SQL).all(PARENT).map(({id}) => byId.get(id as string)!)
+    return db.prepare(CHILDREN_IDS_SQL).all(JSON.stringify([PARENT])).map(({id}) => byId.get(id as string)!)
   } finally {
     db.exec('ROLLBACK')
   }

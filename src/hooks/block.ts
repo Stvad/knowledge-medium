@@ -561,9 +561,9 @@ export const useManyParents = (blocks: readonly Block[]): ReadonlyMap<string, Bl
  *
  *  Why a surface wants it: a collapsed section unmounts its entries, the
  *  store disposes an unobserved handle after its GC window, and
- *  `LazyViewportMount` remembers which rows were mounted and brings them
- *  straight back — so without this a reopen paints every row without its
- *  breadcrumb and then grows a line under the rows below it. Call it
+ *  `LazyViewportMount` mounts the rows that were on screen at once on a
+ *  reopen — so without this those paint without their breadcrumb and then
+ *  grow a line, pushing down the rows below. Call it
  *  OUTSIDE the collapse branch; inside it is a no-op that looks like a
  *  fix.
  *

@@ -54,11 +54,11 @@ const arrive = (id: string, snap: SyncSnapshot) =>
 const newer = (row: BlockData, content: string): BlockData =>
   ({...row, content, updatedAt: row.updatedAt + 1})
 
-/** Run `arrival` (awaited) after the next call of `method` has read, before
- *  its caller sees the rows. */
-const arriveAfterNextRead = (method: 'getOptional' | 'getAll', arrival: () => unknown) => {
-  const original = repo.db[method].bind(repo.db) as (...a: unknown[]) => Promise<unknown>
-  vi.spyOn(repo.db, method).mockImplementationOnce((async (...args: unknown[]) => {
+/** Run `arrival` (awaited) after the next statement has read, before its caller
+ *  sees the rows. */
+const arriveAfterNextRead = (arrival: () => unknown) => {
+  const original = repo.db.getAll.bind(repo.db) as (...a: unknown[]) => Promise<unknown>
+  vi.spyOn(repo.db, 'getAll').mockImplementationOnce((async (...args: unknown[]) => {
     const rows = await original(...args)
     await arrival()
     return rows
@@ -68,7 +68,7 @@ const arriveAfterNextRead = (method: 'getOptional' | 'getAll', arrival: () => un
 describe('a cache write during a read', () => {
   it('leaves repo.load\'s row cached at the arrival\'s version', async () => {
     const {child} = await seedColdRepo()
-    arriveAfterNextRead('getOptional', () => arrive('child', {before: child, after: newer(child, 'after')}))
+    arriveAfterNextRead(() => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.load('child')
 
@@ -79,7 +79,7 @@ describe('a cache write during a read', () => {
     const {parent} = await seedColdRepo()
     await repo.load('child')
     // The ancestor walk is the next getAll after the row read.
-    arriveAfterNextRead('getAll', () => arrive('parent', {before: parent, after: newer(parent, 'renamed')}))
+    arriveAfterNextRead(() => arrive('parent', {before: parent, after: newer(parent, 'renamed')}))
 
     await repo.load('child', {ancestors: true})
 
@@ -89,7 +89,7 @@ describe('a cache write during a read', () => {
   it('leaves a repo.load child read cached at the arrival\'s version', async () => {
     const {child} = await seedColdRepo()
     await repo.load('parent')
-    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
+    arriveAfterNextRead(() => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.load('parent', {children: true})
 
@@ -98,7 +98,7 @@ describe('a cache write during a read', () => {
 
   it('keeps repo.load from reviving a row the arrival removed', async () => {
     const {child} = await seedColdRepo()
-    arriveAfterNextRead('getOptional', () => arrive('child', {before: child, after: null}))
+    arriveAfterNextRead(() => arrive('child', {before: child, after: null}))
 
     await repo.load('child')
 
@@ -109,7 +109,7 @@ describe('a cache write during a read', () => {
   it('keeps repo.load from marking missing a row the arrival created', async () => {
     const {parent} = await seedColdRepo()
     const created: BlockData = {...parent, id: 'late', parentId: 'parent', content: 'late'}
-    arriveAfterNextRead('getOptional', () => arrive('late', {before: null, after: created}))
+    arriveAfterNextRead(() => arrive('late', {before: null, after: created}))
 
     await repo.load('late')
 
@@ -119,7 +119,7 @@ describe('a cache write during a read', () => {
 
   it('leaves a query\'s row cached at the arrival\'s version', async () => {
     const {child} = await seedColdRepo()
-    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
+    arriveAfterNextRead(() => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.query.children({id: 'parent'}).load()
 
@@ -138,7 +138,7 @@ describe('a cache write during a read', () => {
       kernelDataExtension,
       queriesFacet.of(composed, {source: 'plugin'}),
     ]))
-    arriveAfterNextRead('getAll', () => arrive('child', {before: child, after: newer(child, 'after')}))
+    arriveAfterNextRead(() => arrive('child', {before: child, after: newer(child, 'after')}))
 
     await repo.runQuery('plugin:composedChildren', {id: 'parent'})
 
@@ -148,7 +148,7 @@ describe('a cache write during a read', () => {
   it('writes a local commit made after a recorded sync removal, not the removal', async () => {
     const {child} = await seedColdRepo()
     await repo.load('parent')
-    arriveAfterNextRead('getAll', async () => {
+    arriveAfterNextRead(async () => {
       arrive('child', {before: child, after: null})
       await repo.tx(tx => tx.update('child', {content: 'restored'}), {scope: 'block-default'})
     })
@@ -161,7 +161,7 @@ describe('a cache write during a read', () => {
 
   it('keeps repo.load from marking missing a row a local commit created', async () => {
     await seedColdRepo()
-    arriveAfterNextRead('getOptional', () => repo.tx(
+    arriveAfterNextRead(() => repo.tx(
       tx => tx.create({id: 'late', workspaceId: WS, parentId: 'parent', orderKey: 'a1', content: 'late'}),
       {scope: 'block-default'},
     ))
@@ -175,7 +175,7 @@ describe('a cache write during a read', () => {
     const {child} = await seedColdRepo()
     // A repair keeps updated_at, so the read's copy carries the same stamp.
     const repaired = {...child, referenceTargetId: 'parent'}
-    arriveAfterNextRead('getOptional', () => repo.cache.applyRepair(repaired))
+    arriveAfterNextRead(() => repo.cache.applyRepair(repaired))
 
     await repo.load('child')
 

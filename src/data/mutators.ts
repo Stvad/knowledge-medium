@@ -91,8 +91,8 @@ export type InsertPosition =
  *  `{before,after}` place the block EXACTLY adjacent to the anchor (between it
  *  and its neighbour on that side), breaking a tie by re-keying the run when one
  *  blocks the slot — so this MAY write to sibling rows (see `orderKeyPlacement`).
- *  Pass `excludeId` when relocating an EXISTING block (so it isn't treated as a
- *  sibling of itself / re-keyed by the move).
+ *  Pass `moving` when relocating EXISTING blocks (so they aren't treated as
+ *  siblings of themselves / re-keyed by the move).
  *
  *  Exported for deterministic-id creators (`getOrCreateTypedChild`), which
  *  insert through `tx.createOrGet` rather than this file's `createChild`
@@ -103,34 +103,39 @@ export const orderKeyForInsert = async (
   parentId: string | null,
   workspaceId: string,
   position: InsertPosition,
-  excludeId?: string,
-): Promise<string> => (await orderKeysForInsert(tx, parentId, workspaceId, position, 1, excludeId))[0]
+  moving?: readonly string[],
+): Promise<string> => (await orderKeysForInsert(tx, parentId, workspaceId, position, 1, moving))[0]
 
-/** {@link orderKeyForInsert} for a contiguous run of `n` new siblings, in
- *  ascending order — one sibling read for the whole run. */
+/** {@link orderKeyForInsert} for a contiguous run of `n` siblings, in
+ *  ascending order — one sibling read for the whole run. An anchor that is
+ *  itself `moving` stands for the place it leaves. */
 export const orderKeysForInsert = async (
   tx: Tx,
   parentId: string | null,
   workspaceId: string,
   position: InsertPosition,
   n: number,
-  excludeId?: string,
+  moving: readonly string[] = [],
 ): Promise<string[]> => {
   const all = await tx.childrenOf(parentId, workspaceId)
-  const siblings = excludeId === undefined ? all : all.filter(s => s.id !== excludeId)
+  const leaving = new Set(moving)
+  const siblings = all.filter(s => !leaving.has(s.id))
+  const atStart = () => keysBetween(null, siblings[0]?.orderKey ?? null, n)
 
-  if (position.kind === 'first') {
-    return keysBetween(null, siblings[0]?.orderKey ?? null, n)
-  }
+  if (position.kind === 'first') return atStart()
   if (position.kind === 'last') {
     return keysBetween(siblings.at(-1)?.orderKey ?? null, null, n)
   }
   // after / before — locate the anchor sibling and place exactly adjacent.
-  const ix = siblings.findIndex(s => s.id === position.siblingId)
-  if (ix < 0) {
+  const anchorIx = all.findIndex(s => s.id === position.siblingId)
+  if (anchorIx < 0) {
     throw new Error(
       `position.${position.kind === 'after' ? 'after' : 'before'} sibling ${position.siblingId} not found under ${parentId ?? 'root'}`,
     )
+  }
+  const ix = all.slice(0, anchorIx).filter(s => !leaving.has(s.id)).length
+  if (leaving.has(position.siblingId)) {
+    return ix === 0 ? atStart() : keysImmediatelyAfter(tx, parentId, siblings, ix - 1, n)
   }
   return position.kind === 'after'
     ? keysImmediatelyAfter(tx, parentId, siblings, ix, n)
@@ -145,9 +150,7 @@ const positionSchema = z.discriminatedUnion('kind', [
 ])
 
 /** Re-home `block` under `parentId` at `position`, computing the order
- *  key. The shared core of `core.move` (explicit placement) and
- *  `moveVertical`'s cross-parent edge case — both funnel their final write
- *  through here. `block.id` is excluded from the sibling list so a same-parent
+ *  key — the final write of indent and of the vertical moves. `block.id` is excluded from the sibling list so a same-parent
  *  move places the block relative to the OTHER siblings (and the tie-break
  *  re-key never moves the block out from under itself). */
 const relocateBlock = async (
@@ -156,7 +159,7 @@ const relocateBlock = async (
   parentId: string | null,
   position: InsertPosition,
 ): Promise<void> => {
-  const orderKey = await orderKeyForInsert(tx, parentId, block.workspaceId, position, block.id)
+  const orderKey = await orderKeyForInsert(tx, parentId, block.workspaceId, position, [block.id])
   await tx.move(block.id, {parentId, orderKey})
 }
 
@@ -420,14 +423,8 @@ export const insertChildren = defineMutator<InsertChildrenArgs, string[]>({
 
 // ──── move (explicit) ────
 
-interface MoveArgs {
+interface MoveArgs extends MoveTarget {
   id: string
-  parentId: string | null
-  position:
-    | { kind: 'first' }
-    | { kind: 'last' }
-    | { kind: 'after'; siblingId: string }
-    | { kind: 'before'; siblingId: string }
 }
 
 const moveSchema = z.object({
@@ -441,72 +438,74 @@ export const move = defineMutator<MoveArgs, void>({
   argsSchema: moveSchema,
   scope: ChangeScope.BlockDefault,
   describe: ({id, parentId}) => `move ${id} → ${parentId ?? 'root'}`,
-  apply: async (tx, args) => {
-    // Read the moving block first so we know which workspace's root
-    // siblings to enumerate when args.parentId is null. The block's
-    // workspace_id is immutable (server-side trigger enforces it), so
-    // it's also the destination workspace.
-    const self = await requireBlock(tx, args.id)
-    // A self-anchored move ("place X immediately before/after X") is a no-op
-    // ONLY when X already lives under the target parent — then it's genuinely
-    // already at its own position. We short-circuit here because `relocateBlock`
-    // excludes the moving block from the sibling list and would otherwise fail
-    // to find the anchor and throw. A self-anchored move to a DIFFERENT parent
-    // is incoherent (X isn't a sibling of itself there); let it fall through so
-    // the normal anchor-not-found lookup throws rather than silently dropping it.
-    if (
-      (args.position.kind === 'after' || args.position.kind === 'before') &&
-      args.position.siblingId === args.id &&
-      self.parentId === args.parentId
-    ) {
-      return
-    }
-    await relocateBlock(tx, self, args.parentId, args.position)
-  },
+  apply: (tx, {id, ...target}) => placeRun(tx, [id], target),
 })
 
 /** Where a batch of moved blocks lands: a parent (`null` = workspace root)
  *  plus the placement of the FIRST block within that parent's child list.
- *  Later blocks chain after it — see {@link moveBlocksInTx}. */
+ *  Later blocks follow it — see {@link moveBlocksInTx}. */
 export interface MoveTarget {
   parentId: string | null
   position: InsertPosition
 }
 
+/** `ids` without repeats and without any block inside another of them, as `tx`
+ *  sees the tree. */
+const rootsAmong = async (tx: Tx, ids: readonly string[]): Promise<string[]> => {
+  const picked = new Set(ids)
+  const roots: string[] = []
+  // Blocks known to be inside none of `picked`, so siblings share one walk.
+  const outside = new Set<string>()
+  for (const id of picked) {
+    const path = new Set([id])
+    let above = (await tx.get(id))?.parentId ?? null
+    // `path` stops the walk on a corrupt parent cycle.
+    while (above !== null && !picked.has(above) && !outside.has(above) && !path.has(above)) {
+      path.add(above)
+      above = (await tx.get(above))?.parentId ?? null
+    }
+    if (above !== null && above !== id && picked.has(above)) continue
+    roots.push(id)
+    for (const each of path) outside.add(each)
+  }
+  return roots
+}
+
+/** Move `ids`, none inside another, to `target`, keeping their order. Their keys
+ *  come from one read of the destination's children. A run anchored on its own
+ *  first block, where that block already is, leaves it in place, so a drop that
+ *  changes nothing writes nothing. Anchored on it under another parent, it is
+ *  refused like any anchor that isn't there. */
+const placeRun = async (
+  tx: Tx,
+  ids: readonly string[],
+  {parentId, position}: MoveTarget,
+): Promise<void> => {
+  if (ids.length === 0) return
+  const first = await requireBlock(tx, ids[0])
+  const firstStays = 'siblingId' in position && position.siblingId === first.id && first.parentId === parentId
+  const moving = firstStays ? ids.slice(1) : ids
+  if (moving.length === 0) return
+  const keys = await orderKeysForInsert(
+    tx, parentId, first.workspaceId, firstStays ? {kind: 'after', siblingId: first.id} : position, moving.length, moving,
+  )
+  for (const [n, id] of moving.entries()) await tx.move(id, {parentId, orderKey: keys[n]})
+}
+
 /**
- * Move `ids` to `target` inside `tx`, keeping their order. `ids` must be
- * roots: none may be a descendant of another, or it is pulled out of its
- * ancestor. Every user-facing move (the move command, drag-and-drop, a cut
+ * Move `ids` to `target` inside `tx`, keeping their order, and return the ones
+ * moved: a block inside another of them goes along with it, still under its own
+ * parent. Every user-facing move (the move command, drag-and-drop, a cut
  * completed by paste) lands through here, inside the caller's one tx.
- *
- * ## The ordering rule
- *
- * Only the FIRST block goes to the requested position; every later block
- * is placed `{kind: 'after'}` its predecessor. Reusing the requested
- * position for all N is the obvious loop and it is WRONG for two of the
- * four position kinds — it silently reverses the batch:
- *
- * | position          | naive loop (A,B,C) | chained (A,B,C) |
- * |-------------------|--------------------|-----------------|
- * | `last`            | A,B,C ✓            | A,B,C ✓         |
- * | `before X`        | A,B,C,X ✓          | A,B,C,X ✓       |
- * | `first`           | **C,B,A** ✗        | A,B,C ✓         |
- * | `after X`         | X,**C,B,A** ✗      | X,A,B,C ✓       |
- *
- * `first` and `after X` re-target the same slot every iteration and stack
- * up backwards; chaining is uniform, so no caller has to know which kind
- * is order-safe.
  */
 export const moveBlocksInTx = async (
   tx: Tx,
   ids: readonly string[],
   target: MoveTarget,
-): Promise<void> => {
-  let position = target.position
-  for (const id of ids) {
-    await tx.run(move, {id, parentId: target.parentId, position})
-    position = {kind: 'after', siblingId: id}
-  }
+): Promise<string[]> => {
+  const roots = await rootsAmong(tx, ids)
+  await placeRun(tx, roots, target)
+  return roots
 }
 
 // ──── setOrderKey (direct) ────

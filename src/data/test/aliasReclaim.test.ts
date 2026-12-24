@@ -199,16 +199,21 @@ describe('a revival yields a name taken while the block was dead (#883)', () => 
       await repo.awaitProcessors()
       const [seat] = await holders('Inbox')
       expect(seat).not.toBe(PAGE)
+      mintedSeat = seat
     })
+    let mintedSeat: string
 
-    it('undoes the delete', async () => {
+    it('undoes the delete, taking the name back from the untouched seat', async () => {
       expect(await repo.undo()).toBe(true)
-      expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page']})
+      expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page', 'Inbox']})
+      expect((await stored(mintedSeat)).deleted).toBe(true)
+      expect(await holders('Inbox')).toEqual([PAGE])
     })
 
-    it('restores the page', async () => {
+    it('restores the page, yielding the name to the seat', async () => {
       await repo.mutate.restore({id: PAGE})
       expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page']})
+      expect(await holders('Inbox')).toEqual([mintedSeat])
     })
   })
 })

@@ -12,6 +12,7 @@
 
 import {
   DeletedConflictError,
+  type BlockData,
   type ProcessorReadDb,
   type Tx,
   type TypeRegistrySnapshot,
@@ -24,6 +25,7 @@ import { keyAtEnd } from './orderKey'
 import { aliasesProp, addBlockTypeToProperties, getAliases, typesProp } from './properties'
 import { propertyDefinitionBlockId } from './definitionSeeds'
 import { PAGE_TYPE } from './blockTypes'
+import { deleteSubtreeInTx } from './subtreeDelete'
 
 /** Layer 1 args. */
 export interface CreateOrRestoreArgs {
@@ -474,4 +476,93 @@ export const ensureAliasTarget = async (
       await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: [alias]}, typeSnapshot)
     },
   })
+}
+
+// ──── Removing a seat nobody touched ────
+
+/** Is `child` a field row this workspace's own seat machinery generated?
+ *
+ *  BOTH terms are load-bearing. Without the `::` bit an ordinary
+ *  `((aliasesFieldId))` child — a user linking to the definition — reads as
+ *  machinery and is swept with the seat. Without the id check a `::` field row
+ *  for ANY OTHER definition does, and the seat is tombstoned while that row
+ *  stays live underneath it. */
+const isGeneratedSeatFieldRow = (
+  child: Pick<BlockData, 'referenceTargetId' | 'isFieldForm'>,
+  generatedFieldIds: ReadonlySet<string>,
+): boolean =>
+  child.isFieldForm === true
+  && child.referenceTargetId != null
+  && generatedFieldIds.has(child.referenceTargetId)
+
+/** Soft-delete the page at `id` if it is a seat this app minted that nobody
+ *  has touched since, and say whether it did. The one test for "may this page
+ *  go without anyone asking": a wrongly kept seat keeps its name until someone
+ *  drops or retypes it, a wrongly deleted one is somebody's page.
+ *
+ *  The seat's own generated properties (alias / types) materialize as hidden
+ *  field rows (docs/properties-as-blocks-migration.html §9) and go with it, or
+ *  they would dangle live under the tombstone.
+ *
+ *  Every check reads through `tx`, so a caller's own earlier verdict may be
+ *  stale: a queued user tx can rename the seat, link to it or nest a block
+ *  under it before the write lock is held. */
+export const reapUntouchedAliasSeat = async (
+  tx: Tx,
+  seats: AliasSeatNamespaces,
+  id: string,
+  workspaceId: string,
+): Promise<boolean> => {
+  const current = await tx.get(id)
+  if (current === null || current.deleted) return false
+  if (await tx.hasLiveReferrer(id, workspaceId)) return false
+  // Byte-identical to the machine seed, at a deterministic slot id for its OWN
+  // content: a rename moves the content off the slot-id namespace.
+  if (!matchesAliasSeatSeed(current)) return false
+  if (!isAliasSeatSlotId(seats, id, current.content, workspaceId)) return false
+
+  // A live child that isn't the seat's generated machinery is user content,
+  // and tombstoning its parent would strand it.
+  //
+  // FLIP-GATED, and that is the data-loss guard. Post-flip an edit to a
+  // generated value row reprojects into the seat's cell, so the seed match
+  // above sees the drift. Pre-flip the projection is dormant and nothing can
+  // vouch for the subtree, so ANY child blocks — the rows still occur there: a
+  // user can write `::((aliases-definition))` under a seat, and `blockMerge`'s
+  // pre-backfill catch-up mints them un-flipped by design. Do not enumerate the
+  // ways a user could have touched them instead: an incomplete list deletes an
+  // edit silently.
+  const generatedFieldIds = generatedSeatFieldIds(workspaceId)
+  const children = await tx.childrenOf(id, undefined)
+  if (children.length > 0 && !await tx.isPropertyChildBackedWorkspace(workspaceId)) return false
+  for (const child of children) {
+    if (!isGeneratedSeatFieldRow(child, generatedFieldIds)) return false
+    // A generated subtree is exactly field row → at most ONE leaf value child
+    // (§9 keeps value children visible, so a user can nest under one). A second
+    // value child, or a child under the value, is user content.
+    const values = await tx.childrenOf(child.id, undefined)
+    if (values.length > 1) return false
+    if (values.length === 1 && (await tx.childrenOf(values[0].id, undefined)).length > 0) return false
+  }
+
+  await tx.delete(id)
+  for (const child of children) await deleteSubtreeInTx(tx, child.id)
+  return true
+}
+
+/** Free every one of `names` that only an untouched seat holds, and say whether
+ *  any was: with a page deleted, re-parsing a `[[name]]` left behind mints an
+ *  empty one, which then stands in the way of the page coming back. */
+export const releaseUntouchedAliasSeats = async (
+  tx: Tx,
+  repo: Repo,
+  names: ReadonlyArray<{alias: string; workspaceId: string}>,
+): Promise<boolean> => {
+  let released = false
+  for (const {alias, workspaceId} of names) {
+    const holder = await tx.aliasLookup(alias, workspaceId)
+    const seats = await aliasSeatNamespacesInTx(tx, repo, workspaceId)
+    if (holder !== null && await reapUntouchedAliasSeat(tx, seats, holder.id, workspaceId)) released = true
+  }
+  return released
 }

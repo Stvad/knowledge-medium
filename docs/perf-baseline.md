@@ -1,5 +1,9 @@
 # Data-layer perf baseline (post-migration)
 
+> **Status:** superseded. The suites and commands named below are gone; the
+> current benchmarks are in [scripts/bench/](../scripts/bench/README.md).
+> The figures describe the data layer at `98c938f` and nothing later.
+
 Captured at the close of the data-layer redesign: kernel mutators +
 HandleStore + sync `Block` facade + `repo.query` dispatcher (Phase 4)
 + `cycleDetected` via row\_events tail (Phase 5) all merged on master.

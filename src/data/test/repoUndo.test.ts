@@ -22,7 +22,7 @@
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChangeScope, CycleError, ReadOnlyError } from '@/data/api'
+import { ChangeScope, CycleError, ReadOnlyError, type Tx } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import { aliasesProp } from '@/data/properties'
@@ -517,6 +517,45 @@ describe('replay ordering vs alias-uniqueness trigger', () => {
     const claimAfterRedo = await env.repo.db.getAll<{block_id: string}>(
       'SELECT block_id FROM block_aliases WHERE alias = ? ORDER BY block_id', ['alias-b'])
     expect(claimAfterRedo).toEqual([{block_id: a}])
+  })
+})
+
+describe('replay of a row whose alias another live row also claims', () => {
+  // Sync may deliver a second claimant. A replay that leaves the aliases as
+  // they are must not be refused for them: a refused entry stays on top of the
+  // stack and blocks every older one.
+  beforeEach(async () => {
+    await seedRoot(env.repo, 'other', 'other')
+    await env.repo.tx(tx => tx.create({
+      id: 'first', workspaceId: WS, parentId: null, orderKey: 'a1', content: 'Name', properties: {alias: ['Name']},
+    }), {scope: ChangeScope.BlockDefault})
+    await env.repo.db.writeTransaction(tx => tx.execute(
+      `INSERT INTO blocks (id, workspace_id, order_key, content, properties_json, references_json,
+         created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+       VALUES ('twin', ?, 'd0', 'Name', '{"alias":["Name"]}', '[]', 1, 1, 1, 'peer', 'peer', 0)`, [WS]))
+    env.repo.undoManager.clear()
+    await env.repo.tx(tx => tx.update('other', {content: 'older edit'}), {scope: ChangeScope.BlockDefault})
+  })
+
+  const twin = () => env.repo.db.get<Record<string, unknown>>(
+    `SELECT content, parent_id, order_key, properties_json, deleted FROM blocks WHERE id = 'twin'`)
+
+  it.each([
+    ['text edit', (tx: Tx) => tx.update('twin', {content: 'edited'})],
+    ['move', (tx: Tx) => tx.move('twin', {parentId: 'other', orderKey: 'a0'})],
+  ])('undoes and redoes a %s, and the older edit under it', async (_, write) => {
+    const before = await twin()
+    await env.repo.tx(write, {scope: ChangeScope.BlockDefault})
+    const after = await twin()
+    expect(after).not.toEqual(before)
+
+    expect(await env.repo.undo()).toBe(true)
+    expect(await twin()).toEqual(before)
+    expect(await env.repo.undo()).toBe(true)
+    expect(await readContent(env.repo, 'other')).toBe('other')
+    expect(await env.repo.redo()).toBe(true)
+    expect(await env.repo.redo()).toBe(true)
+    expect(await twin()).toEqual(after)
   })
 })
 

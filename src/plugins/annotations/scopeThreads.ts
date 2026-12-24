@@ -1,6 +1,6 @@
 import {z} from 'zod'
 import {defineQuery, type Schema} from '@/data/api'
-import {buildQualifiedBlockColumnsSql} from '@/data/blockSchema'
+import {SELECT_LIVE_BLOCKS_BY_ID_SQL} from '@/data/internals/blockReads'
 import {
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
   TYPED_BLOCKS_TYPE_CHANNEL,
@@ -44,14 +44,6 @@ const THREAD_PATHS_SQL = `
      WHERE up.live = 1 AND up.id != ? AND p.deleted = 0 AND up.depth < 100
   )
   SELECT thread_id, id, parent_id FROM up ORDER BY thread_id, depth
-`
-
-/** The live blocks of a JSON array of ids. */
-export const SELECT_LIVE_BLOCKS_SQL = `
-  SELECT ${buildQualifiedBlockColumnsSql('b')}
-    FROM json_each(?) j
-    JOIN blocks b ON b.id = j.value
-   WHERE b.deleted = 0
 `
 
 const scopeThreadsSchema: Schema<ScopeThread[]> = {parse: input => input as ScopeThread[]}
@@ -100,7 +92,7 @@ export const threadsInScopeQuery = defineQuery<{workspaceId: string; scopeId: st
     }
     if (paths.size === 0) return []
     const roots = ctx.hydrateBlocks(
-      await ctx.db.getAll<Record<string, unknown>>(SELECT_LIVE_BLOCKS_SQL, [JSON.stringify([...paths.keys()])]),
+      await ctx.db.getAll<Record<string, unknown>>(SELECT_LIVE_BLOCKS_BY_ID_SQL, [JSON.stringify([...paths.keys()])]),
     )
     return roots
       .filter(root => hasBlockType(root, THREAD_TYPE))
