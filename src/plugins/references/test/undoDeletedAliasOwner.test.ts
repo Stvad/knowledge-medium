@@ -177,7 +177,9 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
         await tx.create({id: theirs, workspaceId: WS, parentId: null, orderKey: 'a1', content, properties})
       }, elsewhere)
 
-      await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+      await expect(repo.undo()).rejects.toMatchObject({
+        code: 'alias.collision', meta: {collisionOrigin: 'undo', conflictingBlockId: theirs},
+      })
       expect(await newFoo()).toBe(theirs)
     })
   })
@@ -196,5 +198,94 @@ describe('undo of deleting a page that a rewritten block links to', {timeout: 20
 
     await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
     expect(await newFoo()).toBe(id)
+  })
+})
+
+/** Somebody edits a note while the page it names is deleted: the edit alone
+ *  gives the name to a new, empty page, and undoing the edit leaves the note
+ *  linked to it. */
+describe('undo past an edit to a note that names the deleted page', {timeout: 20_000}, () => {
+  describe.each([
+    ['property rows', true],
+    ['property cells only', false],
+  ])('%s', (_, childBacked) => {
+    beforeEach(() => open(childBacked))
+
+    const [INLINE, WHOLE] = Object.keys(MENTIONS)
+    it.each([
+      ['a link in a sentence', INLINE, 'also [[Foo]], edited'],
+      ['a whole-line link', WHOLE, '[[Foo]] edited'],
+    ])('restores the page and the links to it, repeatedly (%s)', async (_case, note, edited) => {
+      const before = await liveRows()
+      await write(tx => tx.update(OTHER, {content: 'an older edit'}))
+      const older = await liveRows()
+      await deleteSelection([FOO])
+      await write(tx => tx.update(note, {content: edited}))
+      const empty = await newFoo()
+
+      for (let round = 0; round < 2; round++) {
+        await undo()
+        expect((await liveRows()).find(row => row.id === note)?.references).toEqual([{id: empty, alias: 'Foo'}])
+        await undo()
+        expect(await liveRows()).toEqual(older)
+        expect(await repo.redo()).toBe(true)
+        await repo.awaitProcessors()
+        expect(await repo.redo()).toBe(true)
+        await repo.awaitProcessors()
+        expect(await newFoo()).toBe(empty)
+      }
+      await undo()
+      await undo()
+      await undo()
+      expect(await liveRows()).toEqual(before)
+    })
+
+    it('hands over links written after the empty page was created', async () => {
+      await deleteSelection([FOO])
+      await write(tx => tx.update(INLINE, {content: 'also [[Foo]], edited'}))
+      await newFoo()
+      const elsewhere = openRepo()
+      await write(async tx => {
+        await tx.update(OTHER, {content: '[[Foo]]'})
+        await tx.update(THIRD, {content: 'see [[Foo]] and [[Bar]]'})
+      }, elsewhere)
+      await undo()
+      await undo()
+
+      const rows = new Map((await liveRows()).map(row => [row.id, row]))
+      expect(rows.get(OTHER)).toMatchObject({content: '[[Foo]]', referenceTargetId: FOO, references: [{id: FOO, alias: 'Foo'}]})
+      expect(rows.get(THIRD)?.references.find(ref => ref.alias === 'Foo')?.id).toBe(FOO)
+      expect(await roots()).toEqual(['Bar'])
+    })
+
+    it.each<[string, (id: string) => Promise<unknown>]>([
+      ['a property', id => h.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET references_json = ? WHERE id = ?`,
+        [JSON.stringify([{id, alias: 'Foo', sourceField: 'about'}]), OTHER]))],
+      // As a row whose references are still to be derived.
+      ['a whole-line link by id', id => h.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET content = ?, reference_target_id = ? WHERE id = ?`, [`((${id}))`, id, OTHER]))],
+    ])('keeps the empty page when %s points at it as well', async (_case, link) => {
+      await deleteSelection([FOO])
+      await write(tx => tx.update(INLINE, {content: 'also [[Foo]], edited'}))
+      const id = await newFoo()
+      await link(id)
+      const kept = await liveRows()
+
+      await undo()
+      await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+      expect(await liveRows()).toEqual(kept.map(row => row.id === INLINE ? {...row, content: MENTIONS[INLINE]} : row))
+    })
+
+    it('hands over a whole-line link whose references are still to be derived', async () => {
+      await deleteSelection([FOO])
+      await write(tx => tx.update(INLINE, {content: 'also [[Foo]], edited'}))
+      const id = await newFoo()
+      await h.db.writeTransaction(tx => tx.execute(
+        `UPDATE blocks SET content = '[[Foo]]', reference_target_id = ? WHERE id = ?`, [id, OTHER]))
+      await undo()
+      await undo()
+      expect((await liveRows()).find(row => row.id === OTHER)?.referenceTargetId).toBe(FOO)
+    })
   })
 })

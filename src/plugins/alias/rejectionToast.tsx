@@ -74,13 +74,20 @@ export const aliasCollisionRejectionToast: RejectionToastContribution = {
     const displayTitle = conflictingBlockTitle.trim() === ''
       ? `"${alias}"`
       : `"${truncate(conflictingBlockTitle, 60)}"`
+    const isReplay = collisionOrigin === 'undo' || collisionOrigin === 'redo'
     // `collisionOrigin: 'create'` — the rejected block was created in the
     // rolled-back tx, so it no longer exists and there is nothing to
-    // merge from. Don't offer a merge that would fail.
-    const offerMerge = collisionOrigin !== 'create'
-    const message = offerMerge
-      ? `Alias "${alias}" is already used by ${displayTitle}. Your edit was reverted — try a different name or merge with the existing page.`
-      : `Alias "${alias}" is already used by ${displayTitle}. Nothing was created — try a different name.`
+    // merge from. Don't offer a merge that would fail. The block a refused
+    // undo or redo would restore is usually still deleted, and fails too.
+    const offerMerge = collisionOrigin !== 'create' && !isReplay
+    // No "rename that page and try again" for a replay: the rename would be the
+    // newest undo step, so the next undo takes it back.
+    const message = isReplay
+      ? `Can't ${collisionOrigin}: it would bring back the name "${alias}", but ${
+        displayTitle === `"${alias}"` ? 'another page' : `the page ${displayTitle}`} uses it now. Nothing was changed.`
+      : offerMerge
+        ? `Alias "${alias}" is already used by ${displayTitle}. Your edit was reverted — try a different name or merge with the existing page.`
+        : `Alias "${alias}" is already used by ${displayTitle}. Nothing was created — try a different name.`
     return createElement(AliasCollisionToast, {
       toastId,
       message,

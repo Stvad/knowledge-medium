@@ -20,6 +20,8 @@ import {
 import { derivedBlockId } from '@/data/derivedIds'
 import { aliasSeatNamespacesInTx, type AliasSeatNamespaces } from '@/data/aliasSeatNamespace'
 import type { Repo } from '@/data/repo'
+import type { TxImpl } from '@/data/internals/txEngine'
+import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
 import { keyAtEnd } from './orderKey'
 import { aliasesProp, addBlockTypeToProperties, getAliases, typesProp } from './properties'
 import { propertyDefinitionBlockId } from './definitionSeeds'
@@ -512,9 +514,20 @@ export const reapUntouchedAliasSeat = async (
   id: string,
   workspaceId: string,
 ): Promise<boolean> => {
+  if (await tx.hasLiveReferrer(id, workspaceId)) return false
+  return deleteSeatAsMinted(tx, seats, id, workspaceId)
+}
+
+/** {@link reapUntouchedAliasSeat} without its question about links, which the
+ *  caller has answered. */
+const deleteSeatAsMinted = async (
+  tx: Tx,
+  seats: AliasSeatNamespaces,
+  id: string,
+  workspaceId: string,
+): Promise<boolean> => {
   const current = await tx.get(id)
   if (current === null || current.deleted) return false
-  if (await tx.hasLiveReferrer(id, workspaceId)) return false
   // Byte-identical to the machine seed, at a deterministic slot id for its OWN
   // content: a rename moves the content off the slot-id namespace.
   if (!matchesAliasSeatSeed(current)) return false
@@ -549,19 +562,39 @@ export const reapUntouchedAliasSeat = async (
   return true
 }
 
-/** Free every one of `names` that only an untouched seat holds, and say whether
- *  any was: with a page deleted, re-parsing a `[[name]]` left behind mints an
- *  empty one, which then stands in the way of the page coming back. */
+/** Does `row` point at the block `id` only by writing its name, `[[alias]]`, in
+ *  its text? Such a link means whichever page has the name. One by id means that
+ *  block, and so does a property's value: it is stored as an id. */
+const linksOnlyByName = (row: BlockData, id: string, alias: string): boolean =>
+  row.references.every(ref => ref.id !== id || (ref.sourceField === undefined && ref.alias === alias))
+  && (row.referenceTargetId !== id || parseExactReferenceBlockContent(row.content)?.kind === 'alias')
+
+/** Free every one of `names` that only an untouched seat holds, for the block
+ *  that claims it back, and say whether any was: with a page deleted, re-parsing
+ *  a `[[name]]` left behind mints an empty one, which then stands in the way of
+ *  the page coming back. The links that brought the empty page about move to
+ *  the claimant. */
 export const releaseUntouchedAliasSeats = async (
-  tx: Tx,
+  tx: TxImpl,
   repo: Repo,
-  names: ReadonlyArray<{alias: string; workspaceId: string}>,
+  names: ReadonlyArray<{alias: string; workspaceId: string; attemptedBlockId: string}>,
 ): Promise<boolean> => {
   let released = false
-  for (const {alias, workspaceId} of names) {
+  for (const {alias, workspaceId, attemptedBlockId} of names) {
     const holder = await tx.aliasLookup(alias, workspaceId)
+    if (holder === null) continue
+    const links = await tx.rowsLinkedTo(holder.id, workspaceId)
+    if (!links.every(row => linksOnlyByName(row, holder.id, alias))) continue
     const seats = await aliasSeatNamespacesInTx(tx, repo, workspaceId)
-    if (holder !== null && await reapUntouchedAliasSeat(tx, seats, holder.id, workspaceId)) released = true
+    if (!await deleteSeatAsMinted(tx, seats, holder.id, workspaceId)) continue
+    for (const row of links) {
+      const references = row.references.map(ref => ref.id === holder.id ? {...ref, id: attemptedBlockId} : ref)
+      await tx.update(row.id, {references}, {skipMetadata: true})
+      if (row.referenceTargetId === holder.id) {
+        await tx.stampReferenceTarget(row.id, attemptedBlockId, row.isFieldForm ?? false)
+      }
+    }
+    released = true
   }
   return released
 }

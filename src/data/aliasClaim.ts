@@ -38,7 +38,7 @@ export const claimedAliases = async (tx: Tx, block: BlockData): Promise<string[]
 
 /** Closed set: the toast branches on these, and a typo in a free-form string
  *  would read as "no origin" and silently drop the merge offer. */
-export type AliasCollisionOrigin = 'create' | 'content-rename'
+export type AliasCollisionOrigin = 'create' | 'content-rename' | 'undo' | 'redo'
 
 export interface AliasClaimIntent {
   alias: string

@@ -92,6 +92,7 @@ import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL,
   SELECT_BLOCKS_BY_ALIAS_IN_WORKSPACE_SQL,
   readHasLiveReferrer,
+  SELECT_LIVE_ROWS_LINKED_TO_SQL,
   readLiveRowsForIds,
 } from './kernelQueries'
 import { jsonValuesEqual } from './jsonCanonical'
@@ -1569,6 +1570,13 @@ export class TxImpl implements Tx {
         && (current.referenceTargetId ?? null) !== (from.referenceTargetId ?? null)) resolved.push(current)
     }
     return resolved
+  }
+
+  /** Every live row that points at `targetId`, as it is now. */
+  async rowsLinkedTo(targetId: string, workspaceId: string): Promise<BlockData[]> {
+    const rows = await this.ctx.txDb.getAll<BlockRow>(
+      SELECT_LIVE_ROWS_LINKED_TO_SQL, [workspaceId, targetId, workspaceId, targetId])
+    return rows.map(parseBlockRow)
   }
 
   /** Refuse a replay that left a parent cycle: `applyRaw` skips `move`'s
