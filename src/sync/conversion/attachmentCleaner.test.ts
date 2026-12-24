@@ -306,6 +306,22 @@ describe('cleanAttachments: neither objects', () => {
     expect(report.left).toEqual([])
   })
 
+  it("a rerun still knows a sealed copy by its raw object's archived path, whatever the bundle archived at its keyed name", async () => {
+    const orphan = utf8('an orphan')
+    const junk = utf8('junk at the keyed name')
+    const store = createFakeAttachmentStorage()
+    await putRaw(store, orphan)
+    store.objects.set(await keyedName(orphan), junk)
+    const bundle = createFakeBundle(new Map([[await rawName(orphan), orphan], [await keyedName(orphan), junk]]))
+    expect((await clean(store, bundle)).proof).toEqual({kind: 'passed', unrecoverable: []})
+
+    const again = await clean(store, bundle)
+    expect(again.left).toEqual([])
+    expect(again.bundleFault).toBeNull()
+    expect(again.proof).toEqual({kind: 'passed', unrecoverable: []})
+    expect(await holdsKeyed(store, orphan)).toBe(true)
+  })
+
   it('keeps the genuine keyed copy listed beside a raw orphan', async () => {
     const store = createFakeAttachmentStorage()
     const orphan = utf8('an orphan with its copy already up')

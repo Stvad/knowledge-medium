@@ -263,7 +263,8 @@ const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /** The hash a path's last segment names, were it a raw name: a candidate for
- *  the keyed copy of each raw object this pass converts. */
+ *  the keyed copy of each raw object this pass converts, or, from a path the
+ *  bundle archived, an earlier run converted. */
 const hashNamedBy = (path: ObjectPath): string => CONTENT_HASH_PREFIX + path.slice(path.lastIndexOf('/') + 1)
 
 export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<CleanerReport> => {
@@ -417,7 +418,8 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
     const listing = await io.listObjects(signal)
     media = input.media ?? (await io.mediaBlocks())
     const mediaHashes = new Set(media.map(m => m.contentHash))
-    const keyedNames = await indexKeyedNames(new Set([...mediaHashes, ...listing.map(hashNamedBy)]), keys)
+    const rawCandidates = [...listing, ...(bundle?.archivedPaths ?? [])].map(hashNamedBy)
+    const keyedNames = await indexKeyedNames(new Set([...mediaHashes, ...rawCandidates]), keys)
     mediaNameByHash = new Map(
       [...keyedNames.hashByName].filter(([, hash]) => mediaHashes.has(hash)).map(([name, hash]) => [hash, name]),
     )
