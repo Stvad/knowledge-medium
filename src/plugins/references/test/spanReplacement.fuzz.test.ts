@@ -368,6 +368,10 @@ describe('span replacement, rendered', () => {
         const replacement = ladder(c)
         if (replacement === null) return
         fc.pre(!isInsideAnotherLink(c))
+        // An image's destination renders no reference; a name with a space in it
+        // keeps markdown from reading one there, so a rename can make an image.
+        const link = bracketedDisplayStart(c)
+        fc.pre(link === null || c.prefix[link - 1] !== '!')
         fc.pre(replacement.toTargetId !== null
           || (bracketsReadTheSame(c, replacement) && unmatchedBrackets(replacement.text) === ''))
         expectStillRendered(c, replacement)
