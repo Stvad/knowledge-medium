@@ -1,1 +1,1 @@
-export{nV as exampleExtensions,rV as insertExampleExtensionsUnder}from"../../chunks/app-CgzyNs_L.js";
+export{lV as exampleExtensions,uV as insertExampleExtensionsUnder}from"../../chunks/app-BWZ43pp1.js";

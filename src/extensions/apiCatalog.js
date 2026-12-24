@@ -1,1 +1,1 @@
-export{qg as extensionApiCatalog,Jg as extensionApiRuntimeExports}from"../../chunks/app-CgzyNs_L.js";
+export{Wg as extensionApiCatalog,Gg as extensionApiRuntimeExports}from"../../chunks/app-BWZ43pp1.js";

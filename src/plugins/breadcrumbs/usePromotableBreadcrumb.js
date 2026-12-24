@@ -1,1 +1,1 @@
-export{FD as usePromotableBreadcrumb}from"../../../chunks/app-CgzyNs_L.js";
+export{HD as usePromotableBreadcrumb}from"../../../chunks/app-BWZ43pp1.js";
