@@ -22,7 +22,7 @@ export interface ChangeSnapshotSide {
    *  writes. Type-level only: runtime values are full `BlockData`
    *  snapshots that already carry `content`. */
   content?: string
-  references?: ReadonlyArray<{ id: string; sourceField?: string }>
+  references?: ReadonlyArray<{ id: string; alias?: string; sourceField?: string }>
   /** Encoded property bag — same shape as `BlockData.properties`. Surfaced
    *  here so invalidation rules can diff per-property values without
    *  importing `BlockData`. The runtime values are full `BlockData`

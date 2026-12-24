@@ -24,7 +24,7 @@ import { LazyViewportMount } from '@/components/util/LazyViewportMount.js'
 import type { LazyViewportPlaceholderProps } from '@/components/util/LazyViewportMount.js'
 import type { BlockRenderer, BlockRendererProps } from '@/types.js'
 import { formatRelativeTime } from '@/utils/relativeTime.js'
-import { groupRecentActivity, type RecentActivityGroup } from './grouping.js'
+import { groupRecentActivity, recentGroupKey, type RecentActivityGroup } from './grouping.js'
 
 /** Rows scanned per page of the feed. Sized in ROWS, not entries,
  *  because one entry can absorb a whole imported tree — which is also
@@ -55,9 +55,6 @@ const RecentRowPlaceholder = ({reservedHeight}: LazyViewportPlaceholderProps) =>
   </div>
 )
 
-/** A page can host several sessions, so the anchor alone isn't unique. */
-const groupKey = (group: RecentActivityGroup) => `${group.anchorId}:${group.lastEditedAt}`
-
 interface RecentGroupRowProps {
   group: RecentActivityGroup
   now: number
@@ -65,7 +62,7 @@ interface RecentGroupRowProps {
 
 function RecentGroupRow({group, now}: RecentGroupRowProps) {
   const [expanded, setExpanded] = useState(false)
-  const key = groupKey(group)
+  const key = recentGroupKey(group)
   const visible = expanded ? group.memberIds : group.memberIds.slice(0, COLLAPSED_MEMBER_COUNT)
   const hidden = group.memberIds.length - visible.length
 
@@ -160,7 +157,7 @@ export function RecentsList({workspaceId}: RecentsListProps) {
         className="flex flex-col divide-y divide-border/40 border-t border-border/40"
       >
         {groups.map(group => (
-          <li key={groupKey(group)}>
+          <li key={recentGroupKey(group)}>
             <RecentGroupRow group={group} now={now}/>
           </li>
         ))}

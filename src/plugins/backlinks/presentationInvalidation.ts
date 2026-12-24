@@ -50,8 +50,11 @@ export const backlinkPresentationInvalidation: InvalidationRule = {
         }
         if (definitionChanged) emit(BACKLINK_PRESENTATION_CHANNEL, side.workspaceId)
       }
+      // A wikilink reads as a value once its edge carries the text's alias,
+      // which the reference parse stores in a later commit than the content.
       if (!placementChanged && before?.content === after?.content
-        && before?.referenceTargetId === after?.referenceTargetId) continue
+        && before?.referenceTargetId === after?.referenceTargetId
+        && jsonValuesEqual(before?.references, after?.references)) continue
       for (const side of [before, after]) {
         if (!side) continue
         for (const ref of side.references ?? []) {

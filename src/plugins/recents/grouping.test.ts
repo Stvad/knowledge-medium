@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BlockData } from '@/data/api'
 import { typesProp } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
-import { DEFAULT_SESSION_GAP_MS, groupRecentActivity } from './grouping'
+import { DEFAULT_SESSION_GAP_MS, groupRecentActivity, recentGroupKey } from './grouping'
 
 const MINUTE = 60 * 1000
 const T0 = 1_700_000_000_000
@@ -249,5 +249,21 @@ describe('groupRecentActivity', () => {
     expect(groupRecentActivity(rows, ancestorsById)).toHaveLength(1)
     expect(groupRecentActivity(rows, ancestorsById, {sessionGapMs: 5 * MINUTE})).toHaveLength(2)
     expect(DEFAULT_SESSION_GAP_MS).toBeGreaterThan(20 * MINUTE)
+  })
+
+  it('gives two entries under one page distinct keys when they were edited at the same instant', () => {
+    // `deep` cannot fold into `page` past `middle`, whose edit is another
+    // session, so it heads a second entry under the same page.
+    const {rows, ancestorsById} = world([
+      {id: 'page', page: true, ago: 1},
+      {id: 'child', parentId: 'page', ago: 1},
+      {id: 'middle', parentId: 'page', ago: 120},
+      {id: 'deep', parentId: 'middle', ago: 1},
+    ])
+
+    const groups = groupRecentActivity(rows, ancestorsById)
+
+    expect(groups.filter(g => g.anchorId === 'page' && g.lastEditedAt === T0 - MINUTE)).toHaveLength(2)
+    expect(new Set(groups.map(recentGroupKey)).size).toBe(groups.length)
   })
 })

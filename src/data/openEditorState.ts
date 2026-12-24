@@ -9,28 +9,39 @@ import type { Block } from './block'
 import type { EditorSelectionState } from './properties'
 import { CallbackSet } from '@/utils/callbackSet'
 
-const unsavedText = new WeakMap<Block, string>()
-
-/** What was last typed in an editor of `block` and is not saved yet. */
-export const unsavedEditorText = (block: Block): string | undefined => unsavedText.get(block)
-
-export const holdUnsavedEditorText = (block: Block, text: string): void => {
-  unsavedText.set(block, text)
+/** Text typed in an editor, from the keystroke until its own write is stored. */
+export interface TypedEdit {
+  readonly text: string
+  /** Set by {@link storeTypedEdit} alone. */
+  stored: boolean
 }
 
-/** `text` needs no carrying over any more. Named, because every editor of the
- *  block shares the entry, and newer text in it waits for a save of its own. */
-export const releaseUnsavedEditorText = (block: Block, text: string): void => {
-  if (unsavedText.get(block) === text) unsavedText.delete(block)
+const unstoredEdits = new WeakMap<Block, TypedEdit>()
+const editStoredListeners = new CallbackSet('editor-edit-stored')
+
+/** What was last typed in an editor of `block`, while the store lacks it. */
+export const unstoredEdit = (block: Block): TypedEdit | undefined => unstoredEdits.get(block)
+
+export const typeEdit = (block: Block, text: string): TypedEdit => {
+  const edit = {text, stored: false}
+  unstoredEdits.set(block, edit)
+  return edit
 }
 
-export const saveEditorText = async (block: Block, text: string): Promise<void> => {
+export const storeTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
   try {
-    await block.setContent(text)
+    await block.setContent(edit.text)
+    edit.stored = true
   } finally {
-    releaseUnsavedEditorText(block, text)
+    // Every editor of the block shares the entry: a newer edit in it, whoever
+    // typed it, waits for a write of its own.
+    if (unstoredEdits.get(block) === edit) unstoredEdits.delete(block)
   }
+  editStoredListeners.notify()
 }
+
+/** Runs `listener` after a typed edit of any block has been stored. */
+export const subscribeEditStored = (listener: () => void): (() => void) => editStoredListeners.add(listener)
 
 /** Per ui-state block, where its last editor left the caret. */
 const liveCarets = new WeakMap<Block, EditorSelectionState>()
