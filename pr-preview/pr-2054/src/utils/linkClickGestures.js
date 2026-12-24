@@ -1,1 +1,1 @@
-export{Lq as blockLinkClickIntent,Rq as formatLinkClickGesture,zq as linkClickActions,Bq as nativeLinkClickGesture}from"../../chunks/app-Cavsu2S4.js";
+export{Rq as blockLinkClickIntent,zq as formatLinkClickGesture,Bq as linkClickActions,Vq as nativeLinkClickGesture}from"../../chunks/app-BvLzbFEE.js";

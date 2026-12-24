@@ -1,1 +1,1 @@
-export{Kw as VideoNotesLayout,qw as VideoNotesRenderer,Jw as videoNotesLayoutContribution}from"../../../chunks/app-Cavsu2S4.js";
+export{Kw as VideoNotesLayout,qw as VideoNotesRenderer,Jw as videoNotesLayoutContribution}from"../../../chunks/app-BvLzbFEE.js";

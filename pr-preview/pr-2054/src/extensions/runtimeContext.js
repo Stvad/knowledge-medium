@@ -1,1 +1,1 @@
-export{fZ as AppRuntimeContextProvider,pZ as useAppRuntime}from"../../chunks/app-Cavsu2S4.js";
+export{pZ as AppRuntimeContextProvider,mZ as useAppRuntime}from"../../chunks/app-BvLzbFEE.js";

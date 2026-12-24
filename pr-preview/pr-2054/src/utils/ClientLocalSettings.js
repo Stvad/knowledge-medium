@@ -1,1 +1,1 @@
-export{FR as ClientLocalSettings,IR as clientLocalSettings}from"../../chunks/app-Cavsu2S4.js";
+export{IR as ClientLocalSettings,LR as clientLocalSettings}from"../../chunks/app-BvLzbFEE.js";

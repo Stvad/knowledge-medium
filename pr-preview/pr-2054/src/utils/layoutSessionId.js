@@ -1,1 +1,1 @@
-export{gpt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,_pt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,vpt as __resetLayoutSessionIdForTesting,ypt as getLayoutSessionId,bpt as isInstalledAppDisplayMode,xpt as readOrCreateLayoutSessionId}from"../../chunks/app-Cavsu2S4.js";
+export{_pt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,vpt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,ypt as __resetLayoutSessionIdForTesting,bpt as getLayoutSessionId,xpt as isInstalledAppDisplayMode,Spt as readOrCreateLayoutSessionId}from"../../chunks/app-BvLzbFEE.js";

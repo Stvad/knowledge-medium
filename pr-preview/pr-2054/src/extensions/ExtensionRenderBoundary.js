@@ -1,1 +1,1 @@
-export{PW as ExtensionRenderBoundary}from"../../chunks/app-Cavsu2S4.js";
+export{FW as ExtensionRenderBoundary}from"../../chunks/app-BvLzbFEE.js";

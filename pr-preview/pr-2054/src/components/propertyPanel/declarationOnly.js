@@ -1,1 +1,1 @@
-export{oZ as declarationOnlyDefinitionForName,sZ as declarationOnlyStatusText}from"../../../chunks/app-Cavsu2S4.js";
+export{sZ as declarationOnlyDefinitionForName,cZ as declarationOnlyStatusText}from"../../../chunks/app-BvLzbFEE.js";

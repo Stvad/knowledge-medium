@@ -1,1 +1,1 @@
-export{Nx as referenceCompletionRange}from"../../chunks/app-Cavsu2S4.js";
+export{Nx as referenceCompletionRange}from"../../chunks/app-BvLzbFEE.js";

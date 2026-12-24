@@ -1,1 +1,1 @@
-export{Zit as agree,Qit as pluralize}from"../../chunks/app-Cavsu2S4.js";
+export{Qit as agree,$it as pluralize}from"../../chunks/app-BvLzbFEE.js";

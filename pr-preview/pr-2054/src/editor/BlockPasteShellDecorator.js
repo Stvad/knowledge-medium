@@ -1,1 +1,1 @@
-export{hL as BlockPasteShellDecorator,gL as blockPasteShellDecorator}from"../../chunks/app-Cavsu2S4.js";
+export{gL as BlockPasteShellDecorator,_L as blockPasteShellDecorator}from"../../chunks/app-BvLzbFEE.js";

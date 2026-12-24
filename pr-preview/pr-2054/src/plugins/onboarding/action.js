@@ -1,1 +1,1 @@
-export{iN as INSERT_TUTORIAL_ACTION_ID,aN as insertTutorialAction,oN as insertTutorialIntoWorkspace,sN as openTutorialInActiveWorkspace}from"../../../chunks/app-Cavsu2S4.js";
+export{aN as INSERT_TUTORIAL_ACTION_ID,oN as insertTutorialAction,sN as insertTutorialIntoWorkspace,cN as openTutorialInActiveWorkspace}from"../../../chunks/app-BvLzbFEE.js";

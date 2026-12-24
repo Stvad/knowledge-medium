@@ -1,1 +1,1 @@
-export{h2 as DEFAULT_FIND_REPLACE_OPTIONS,g2 as buildContentSearchMatch,_2 as caseFoldingCodePoints,v2 as caseInsensitiveVariants,y2 as findLiteralMatches,b2 as previewForMatch,x2 as replaceLiteralMatches}from"../../../chunks/app-Cavsu2S4.js";
+export{g2 as DEFAULT_FIND_REPLACE_OPTIONS,_2 as buildContentSearchMatch,v2 as caseFoldingCodePoints,y2 as caseInsensitiveVariants,b2 as findLiteralMatches,x2 as previewForMatch,S2 as replaceLiteralMatches}from"../../../chunks/app-BvLzbFEE.js";
