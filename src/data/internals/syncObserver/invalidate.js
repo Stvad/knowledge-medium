@@ -1,1 +1,1 @@
-export{Jtt as applySyncInvalidation}from"../../../../chunks/app-DqUk2Vbc.js";
+export{Jtt as applySyncInvalidation}from"../../../../chunks/app-BwOvAU7K.js";

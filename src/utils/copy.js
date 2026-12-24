@@ -1,1 +1,1 @@
-export{aY as copyBlockIdsToClipboard,oY as copyBlockToClipboard,sY as copySelectedBlocksToClipboard,cY as cutBlockIdsToClipboard,lY as serializeBlock,uY as serializeSelectedBlocks,dY as writeTextToClipboard}from"../../chunks/app-DqUk2Vbc.js";
+export{aY as copyBlockIdsToClipboard,oY as copyBlockToClipboard,sY as copySelectedBlocksToClipboard,cY as cutBlockIdsToClipboard,lY as serializeBlock,uY as serializeSelectedBlocks,dY as writeTextToClipboard}from"../../chunks/app-BwOvAU7K.js";

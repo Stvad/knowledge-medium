@@ -1,1 +1,1 @@
-export{df as recurringEventsPlugin}from"../../../chunks/app-DqUk2Vbc.js";
+export{df as recurringEventsPlugin}from"../../../chunks/app-BwOvAU7K.js";

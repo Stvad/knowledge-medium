@@ -1,1 +1,1 @@
-export{Jbt as defineQuery}from"../../../chunks/app-DqUk2Vbc.js";
+export{Jbt as defineQuery}from"../../../chunks/app-BwOvAU7K.js";

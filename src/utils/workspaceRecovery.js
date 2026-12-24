@@ -1,1 +1,1 @@
-export{Ju as describeWorkspaceRematerialization,Yu as rematerializeWorkspaceWithFeedback}from"../../chunks/app-DqUk2Vbc.js";
+export{Ju as describeWorkspaceRematerialization,Yu as rematerializeWorkspaceWithFeedback}from"../../chunks/app-BwOvAU7K.js";

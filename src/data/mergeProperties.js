@@ -1,1 +1,1 @@
-export{Kot as mergeProperties}from"../../chunks/app-DqUk2Vbc.js";
+export{Kot as mergeProperties}from"../../chunks/app-BwOvAU7K.js";

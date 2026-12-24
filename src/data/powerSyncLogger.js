@@ -1,1 +1,1 @@
-export{net as powerSyncLogger}from"../../chunks/app-DqUk2Vbc.js";
+export{net as powerSyncLogger}from"../../chunks/app-BwOvAU7K.js";

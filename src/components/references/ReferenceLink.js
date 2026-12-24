@@ -1,1 +1,1 @@
-export{XM as ReferenceLink}from"../../../chunks/app-DqUk2Vbc.js";
+export{XM as ReferenceLink}from"../../../chunks/app-BwOvAU7K.js";

@@ -1,1 +1,1 @@
-export{Yh as byPlacement,Xh as fitColumn,Zh as placeCards}from"../../../chunks/app-DqUk2Vbc.js";
+export{Yh as byPlacement,Xh as fitColumn,Zh as placeCards}from"../../../chunks/app-BwOvAU7K.js";

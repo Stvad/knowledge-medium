@@ -1,1 +1,1 @@
-export{P_ as normalizeExtensionSource}from"../../chunks/app-DqUk2Vbc.js";
+export{P_ as normalizeExtensionSource}from"../../chunks/app-BwOvAU7K.js";
