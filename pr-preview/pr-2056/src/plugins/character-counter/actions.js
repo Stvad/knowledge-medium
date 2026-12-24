@@ -1,1 +1,1 @@
-export{ar as addWordCounterAction,or as counterActions}from"../../../chunks/app-C9-UeUrC.js";
+export{ar as addWordCounterAction,or as counterActions}from"../../../chunks/app-CaPDbUXn.js";
