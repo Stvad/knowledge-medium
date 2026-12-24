@@ -285,6 +285,9 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   const errors: CleanerError[] = []
   /** Paths whose current occupant this run proved a genuine keyed object. */
   const provenKeyed = new Set<ObjectPath>()
+  /** Every path a listing showed or this run placed, less those it deleted. One
+   *  missing from a later listing was taken away by something else. */
+  const seen = new Set<ObjectPath>()
   /** Every write and delete this run makes, so the proof can tell whether the
    *  folder changed after the listing it judged. */
   let changes = 0
@@ -298,9 +301,15 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
     changes++
     return io.writeObject(path, bytes)
   }
-  const removeStored = (path: ObjectPath) => {
+  const removeStored = async (path: ObjectPath) => {
     changes++
-    return io.deleteObject(path, signal)
+    await io.deleteObject(path, signal)
+    seen.delete(path)
+  }
+  const listStored = async (): Promise<readonly ObjectPath[]> => {
+    const listing = await io.listObjects(signal)
+    for (const path of listing) seen.add(path)
+    return listing
   }
 
   /** A listed object's bytes. A read that finds nothing at a path a listing just
@@ -342,6 +351,7 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
     }
     if (result.kind === 'verified') {
       settled.set(name, {kind: 'stays', placed: true})
+      seen.add(name)
       provenKeyed.add(name)
       return result
     }
@@ -415,7 +425,7 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   for (let pass = 1; pass <= MAX_PASSES; pass++) {
     signal?.throwIfAborted()
     onProgress?.({phase: 'listing', pass})
-    const listing = await io.listObjects(signal)
+    const listing = await listStored()
     media = input.media ?? (await io.mediaBlocks())
     const mediaHashes = new Set(media.map(m => m.contentHash))
     const rawCandidates = [...listing, ...(bundle?.archivedPaths ?? [])].map(hashNamedBy)
@@ -458,11 +468,11 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
    *  that is gone without its delete, and what may be raw. */
   const assess = (listing: readonly ObjectPath[]) => {
     const listed = new Set(listing)
-    const vanished = [...settled].filter(([path, s]) => s.kind !== 'removed' && !listed.has(path)).map(([path]) => path)
+    const vanished = [...seen].filter(path => !listed.has(path))
     return {listing, listed, vanished, rawRemaining: listing.filter(maybeRaw)}
   }
   signal?.throwIfAborted()
-  let view = assess(await io.listObjects(signal))
+  let view = assess(await listStored())
   const vanishedBeforeProof = view.vanished
   const changesAtFinal = changes
   const listed = view.listed
@@ -585,7 +595,7 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   // folder as they left it.
   if (changes !== changesAtFinal) {
     signal?.throwIfAborted()
-    view = assess(await io.listObjects(signal))
+    view = assess(await listStored())
   }
   // Either listing counts: a rebuild can put back what something else removed.
   const vanished = new Set([...vanishedBeforeProof, ...view.vanished])

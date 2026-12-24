@@ -628,6 +628,19 @@ describe('cleanAttachments: runs', () => {
     expect(report.proof).toMatchObject({kind: 'not-passed', unsettled: true})
   })
 
+  it("a listing that loses a media block's sealed copy never passes with the block unrecoverable", async () => {
+    const store = createFakeAttachmentStorage()
+    const photo = utf8('a photo')
+    store.media.push({blockId: 'block-1', contentHash: await hashOf(photo)})
+    store.objects.set(await keyedName(photo), await seal(photo))
+    const list = store.io.listObjects
+    let calls = 0
+    vi.spyOn(store.io, 'listObjects').mockImplementation(async signal => (calls++ === 0 ? list(signal) : []))
+    const report = await clean(store)
+    expect(await holdsKeyed(store, photo)).toBe(true)
+    expect(report.proof).toMatchObject({kind: 'not-passed', unsettled: true})
+  })
+
   it('a copy this run placed counts only if the final listing still holds it', async () => {
     const store = createFakeAttachmentStorage()
     const photo = utf8('a photo')
