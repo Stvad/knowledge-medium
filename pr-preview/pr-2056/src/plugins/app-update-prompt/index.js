@@ -1,0 +1,1 @@
+export{cR as appUpdatePromptExtension}from"../../../chunks/app-C9-UeUrC.js";

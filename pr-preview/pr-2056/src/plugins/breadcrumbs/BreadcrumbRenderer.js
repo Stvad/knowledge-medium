@@ -1,0 +1,1 @@
+export{ID as BreadcrumbRenderer}from"../../../chunks/app-C9-UeUrC.js";

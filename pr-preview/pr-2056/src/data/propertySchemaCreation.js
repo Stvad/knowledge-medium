@@ -1,0 +1,1 @@
+export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-C9-UeUrC.js";

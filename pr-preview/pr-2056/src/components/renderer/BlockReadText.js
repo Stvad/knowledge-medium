@@ -1,0 +1,1 @@
+export{jW as BlockReadText}from"../../../chunks/app-C9-UeUrC.js";

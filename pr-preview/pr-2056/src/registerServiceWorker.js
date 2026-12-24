@@ -1,0 +1,1 @@
+export{_R as checkForAppUpdate,vR as registerServiceWorker}from"../chunks/app-C9-UeUrC.js";

@@ -1,0 +1,1 @@
+export{VR as ClientLocalSettings,HR as clientLocalSettings}from"../../chunks/app-C9-UeUrC.js";

@@ -1,0 +1,1 @@
+export{wpt as getOrCreateKernelPage,Tpt as kernelPageBlockId}from"../../chunks/app-C9-UeUrC.js";

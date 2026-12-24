@@ -1,0 +1,1 @@
+export{JK as typePropertyGroups}from"../../chunks/app-C9-UeUrC.js";
