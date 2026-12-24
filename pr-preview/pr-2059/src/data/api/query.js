@@ -1,1 +1,1 @@
-export{Myt as defineQuery}from"../../../chunks/app-Dpob9q6t.js";
+export{Myt as defineQuery}from"../../../chunks/app-CaYZ5G-K.js";
