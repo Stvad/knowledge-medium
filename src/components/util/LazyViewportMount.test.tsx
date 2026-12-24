@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LazyViewportMount,
   __resetLazyMountCachesForTesting,
@@ -114,26 +114,82 @@ describe('LazyViewportMount — the slot a deferred row reserves', () => {
 })
 
 describe('LazyViewportMount', () => {
-  it('remounts a cache key immediately after it has mounted once', async () => {
-    vi.stubGlobal('IntersectionObserver', TestIntersectionObserver)
+  describe('an item shown before', () => {
+    const HEIGHT = 240
+    /** Mounts the item, scrolls it to `top`, and unmounts it there. */
+    const showAndLeave = async (cacheKey: string, top: number) => {
+      const view = renderLazy(cacheKey)
+      await act(async () => { TestIntersectionObserver.instances.at(-1)?.trigger(true) })
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+      leaveAt(view, top)
+    }
+    const leaveAt = (view: ReturnType<typeof renderLazy>, top: number) => {
+      // As a browser does, no box for an element already out of the document.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.isConnected ? new DOMRect(0, top, 100, HEIGHT) : new DOMRect()
+      })
+      view.unmount()
+      vi.restoreAllMocks()
+    }
 
-    const first = renderLazy('block:already-mounted')
-    expect(screen.getByTestId('placeholder')).toBeInTheDocument()
-    expect(screen.queryByTestId('child')).not.toBeInTheDocument()
-
-    await act(async () => {
-      TestIntersectionObserver.instances[0].trigger(true)
+    beforeEach(() => {
+      vi.stubGlobal('IntersectionObserver', TestIntersectionObserver)
+      vi.stubGlobal('innerHeight', 800)
     })
-    expect(screen.getByTestId('child')).toBeInTheDocument()
 
-    first.unmount()
-    TestIntersectionObserver.instances = []
+    it('is there at once when it was on screen as it unmounted', async () => {
+      await showAndLeave('block:in-view', 799)
+      renderLazy('block:in-view')
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+    })
 
-    renderLazy('block:already-mounted')
+    it.each([
+      ['above', -HEIGHT],
+      ['below', 800],
+    ])('waits for the viewport again when it had scrolled out %s', async (_where, top) => {
+      await showAndLeave('block:out-of-view', top)
+      renderLazy('block:out-of-view')
+      expect(screen.queryByTestId('child')).toBeNull()
 
-    expect(screen.getByTestId('child')).toBeInTheDocument()
-    expect(screen.queryByTestId('placeholder')).not.toBeInTheDocument()
-    expect(TestIntersectionObserver.instances).toHaveLength(0)
+      await act(async () => { TestIntersectionObserver.instances.at(-1)!.trigger(true) })
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+    })
+
+    it('goes by the last visit, not by an earlier one', async () => {
+      await showAndLeave('block:two-visits', 0)
+      await showAndLeave('block:two-visits', 5000)
+      renderLazy('block:two-visits')
+      expect(screen.queryByTestId('child')).toBeNull()
+    })
+
+    it('is not forgotten when a copy that never mounted goes away out of view', async () => {
+      const copy = renderLazy('block:two-panels')
+      await showAndLeave('block:two-panels', 0)
+      leaveAt(copy, 5000)
+      renderLazy('block:two-panels')
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+    })
+
+    it('waits again when it left the screen before it had mounted', () => {
+      leaveAt(renderLazy('block:never-mounted'), 0)
+      renderLazy('block:never-mounted')
+      expect(screen.queryByTestId('child')).toBeNull()
+    })
+
+    it('reserves the height it had while it waits', async () => {
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(private readonly measured: () => void) {}
+        observe() { this.measured() }
+        disconnect() {}
+      })
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(HEIGHT)
+      await showAndLeave('block:measured', 5000)
+      renderLazy('block:measured')
+      const placeholder = screen.getByTestId('placeholder')
+      expect(placeholder.style.minHeight).toBe(`${HEIGHT}px`)
+      // The placeholder's own parts may be taller than the item was.
+      expect(placeholder.parentElement!.style.height).toBe(`${HEIGHT}px`)
+    })
   })
 
   // `rootMargin` expands the ROOT's rect only — a scrolling ancestor in
