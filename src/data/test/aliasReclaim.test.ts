@@ -363,4 +363,24 @@ describe('undo replay yields only to a holder that keeps the name', () => {
     expect(await holders('foo')).toEqual(['b'])
     expect(await holders('bar')).toEqual(['a'])
   })
+
+  it('reports the name, not the missing parent, when a cycle blocks a page and its child', async () => {
+    await createPage('p', 'P', ['foo'])
+    await createPage('q', 'Q', ['bar'], 'a1')
+    await repo.tx(
+      tx => tx.create({id: 's', workspaceId: WS, parentId: 'p', orderKey: 'a0', content: 'S'}),
+      {scope: ChangeScope.BlockDefault},
+    )
+    await repo.tx(async tx => {
+      await tx.move('s', {parentId: null, orderKey: 'a2'})
+      await tx.delete('p')
+      await tx.setProperty('q', aliasesProp, ['foo'])
+      await tx.setProperty('s', aliasesProp, ['bar'])
+    }, {scope: ChangeScope.BlockDefault})
+
+    // p wants `foo` back from q, q wants `bar` back from s, and s goes back
+    // under p. Every holder lets go of its name in the same replay.
+    await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+    expect((await stored('p')).deleted).toBe(true)
+  })
 })
