@@ -1,1 +1,0 @@
-export{SL as BlockEmbed}from"../../../chunks/app-C0qvt5is.js";
