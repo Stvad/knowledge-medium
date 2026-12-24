@@ -1,1 +1,0 @@
-export{B6 as characterCounterDataExtension}from"../../../chunks/app-Dx6McZCU.js";

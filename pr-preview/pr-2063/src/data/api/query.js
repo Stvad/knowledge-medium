@@ -1,1 +1,0 @@
-export{qyt as defineQuery}from"../../../chunks/app-Dx6McZCU.js";

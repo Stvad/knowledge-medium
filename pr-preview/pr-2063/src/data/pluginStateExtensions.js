@@ -1,1 +1,0 @@
-export{I8 as pluginPrefsExtension,L8 as pluginUIStateExtension}from"../../chunks/app-Dx6McZCU.js";

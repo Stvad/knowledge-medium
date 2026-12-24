@@ -1,1 +1,0 @@
-export{dZ as propertyShapeLabel}from"../../../chunks/app-Dx6McZCU.js";

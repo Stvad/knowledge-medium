@@ -1,1 +1,0 @@
-export{lZ as PropertyShapeButton,uZ as PropertyShapeGlyph}from"../../../chunks/app-Dx6McZCU.js";

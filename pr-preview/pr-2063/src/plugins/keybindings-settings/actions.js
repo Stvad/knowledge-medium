@@ -1,1 +1,0 @@
-export{kF as openKeybindingsSettingsAction}from"../../../chunks/app-Dx6McZCU.js";

@@ -1,1 +1,0 @@
-export{y6 as contributorsDataExtension}from"../../../chunks/app-Dx6McZCU.js";

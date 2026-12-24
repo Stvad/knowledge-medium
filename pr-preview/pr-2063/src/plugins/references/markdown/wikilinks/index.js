@@ -1,1 +1,0 @@
-export{vx as wikilinkMarkdownExtension}from"../../../../../chunks/app-Dx6McZCU.js";

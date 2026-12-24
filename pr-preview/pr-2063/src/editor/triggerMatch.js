@@ -1,1 +1,0 @@
-export{a2 as matchCharTrigger}from"../../chunks/app-Dx6McZCU.js";

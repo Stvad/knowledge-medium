@@ -1,1 +1,0 @@
-export{EK as BlockProperties}from"../../chunks/app-Dx6McZCU.js";

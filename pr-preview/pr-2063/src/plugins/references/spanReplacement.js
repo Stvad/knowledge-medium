@@ -1,1 +1,0 @@
-export{F1 as preferredSpanReplacement}from"../../../chunks/app-Dx6McZCU.js";

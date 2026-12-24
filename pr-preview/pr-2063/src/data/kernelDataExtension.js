@@ -1,1 +1,0 @@
-export{vrt as kernelDataExtension}from"../../chunks/app-Dx6McZCU.js";

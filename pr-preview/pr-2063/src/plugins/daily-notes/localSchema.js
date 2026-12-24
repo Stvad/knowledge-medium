@@ -1,1 +1,0 @@
-export{I2 as dailyNotesLocalSchema}from"../../../chunks/app-Dx6McZCU.js";

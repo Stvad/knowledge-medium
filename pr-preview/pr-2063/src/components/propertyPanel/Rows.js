@@ -1,1 +1,0 @@
-export{DK as MetadataRow,OK as PropertySectionLabel}from"../../../chunks/app-Dx6McZCU.js";

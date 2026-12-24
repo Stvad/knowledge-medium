@@ -1,1 +1,0 @@
-export{lR as appUpdatePromptExtension}from"../../../chunks/app-Dx6McZCU.js";

@@ -1,1 +1,0 @@
-export{t$ as staticDataExtensions}from"../../chunks/app-Dx6McZCU.js";

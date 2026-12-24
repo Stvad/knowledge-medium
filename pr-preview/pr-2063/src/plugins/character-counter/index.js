@@ -1,1 +1,0 @@
-export{U6 as CHAR_COUNTER_TYPE,J6 as RAW_CHARACTER_COUNT_PROFILE_ID,Y6 as WORDS_COUNT_PROFILE_ID,K6 as WORD_COUNTER_TYPE,ir as charCountDisplay,X6 as charExcludeProp,Z6 as charLimitProp,Q6 as charProfileProp,$6 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-Dx6McZCU.js";

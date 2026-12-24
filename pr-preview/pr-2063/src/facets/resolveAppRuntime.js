@@ -1,1 +1,0 @@
-export{GR as resolveAppRuntime,KR as resolveAppRuntimeSync}from"../../chunks/app-Dx6McZCU.js";

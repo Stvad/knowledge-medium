@@ -1,1 +1,0 @@
-export{Fm as quotedInFooterContribution}from"../../../chunks/app-Dx6McZCU.js";

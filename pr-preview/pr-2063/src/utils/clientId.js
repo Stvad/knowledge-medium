@@ -1,1 +1,0 @@
-export{upt as deviceSurface,dpt as getClientId,fpt as getDeviceLabel,ppt as isClientIdPersistent,mpt as resetClientIdCache}from"../../chunks/app-Dx6McZCU.js";

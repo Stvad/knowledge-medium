@@ -1,1 +1,0 @@
-export{Bbt as CHANGE_SCOPE_POLICIES,Vbt as ChangeScope,Hbt as UI_STATE_SCOPES,Ubt as isChangeScope,Wbt as isUiStateScope,Gbt as policyForScope,Kbt as scopeAllowedInReadOnly,qbt as scopeIsUndoable,Jbt as scopePoliciesEquivalent,Ybt as scopeUploadsToServer,Xbt as sourceForScope}from"../../../chunks/app-Dx6McZCU.js";

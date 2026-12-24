@@ -1,1 +1,0 @@
-export{fX as prefersReducedMotion}from"../../chunks/app-Dx6McZCU.js";

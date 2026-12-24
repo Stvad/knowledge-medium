@@ -1,1 +1,0 @@
-export{IS as attachmentsPlugin}from"../../../chunks/app-Dx6McZCU.js";

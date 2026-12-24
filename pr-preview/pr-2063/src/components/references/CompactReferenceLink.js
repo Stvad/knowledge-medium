@@ -1,1 +1,0 @@
-export{kM as CompactReferenceLink}from"../../../chunks/app-Dx6McZCU.js";
