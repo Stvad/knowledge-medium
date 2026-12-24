@@ -119,6 +119,46 @@ describe('moveBlocksTo', () => {
     expect(await childIds('dest')).toEqual([])
   })
 
+  it.each(['before', 'after'] as const)('writes nothing for a block dropped %s itself', async kind => {
+    await seed('src', null)
+    await seed('c1', 'src')
+    // Tied with c1, which placing anything beside c1 would re-key.
+    await repo.tx(async tx => {
+      const {orderKey} = (await tx.get('c1'))!
+      await tx.create({id: 'c2', workspaceId: WS, parentId: 'src', orderKey, content: 'c2'})
+    }, {scope: ChangeScope.BlockDefault})
+    repo.undoManager.clear()
+
+    await moveBlocksTo(repo, ['c1'], {parentId: 'src', position: {kind, siblingId: 'c1'}})
+
+    expect(depths()).toEqual({ undo: 0, redo: 0 })
+    expect(await childIds('src')).toEqual(['c1', 'c2'])
+  })
+
+  it('leaves the first block as it is when the run is dropped beside it', async () => {
+    await seed('src', null)
+    for (const id of ['c1', 'c2', 'c3']) await seed(id, 'src')
+    const before = repo.block('c1').peekRaw()
+
+    await moveBlocksTo(repo, ['c1', 'c3'], {parentId: 'src', position: {kind: 'after', siblingId: 'c1'}})
+
+    expect(await childIds('src')).toEqual(['c1', 'c3', 'c2'])
+    expect(repo.block('c1').peekRaw()).toEqual(before)
+  })
+
+  it('refuses an anchor that is not under the destination, even one that is moving', async () => {
+    await seed('dest', null)
+    await seed('src', null)
+    await seed('c1', 'src')
+    await seed('c2', 'src')
+
+    for (const siblingId of ['c1', 'c2']) {
+      await expect(moveBlocksTo(repo, ['c1', 'c2'], {parentId: 'dest', position: {kind: 'after', siblingId}}))
+        .rejects.toThrow(`${siblingId} not found under dest`)
+    }
+    expect(await childIds('src')).toEqual(['c1', 'c2'])
+  })
+
   it('refuses to move a block into its own descendant', async () => {
     await seed('a', null)
     await seed('b', 'a')
