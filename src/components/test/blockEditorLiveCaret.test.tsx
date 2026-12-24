@@ -13,6 +13,7 @@ import { ChangeScope, type User } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
+import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 import { editorSelection, focusBlock, isEditingProp, requestEditorFocus, setIsEditing } from '@/data/properties'
 import { outlineRenderScopeId } from '@/utils/renderScope'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
@@ -176,6 +177,27 @@ describe('an open editor against what is stored of it', () => {
     cleanup()
     await settled()
     expect(repo.block(ROW).peek()?.content).toBe('start one two')
+  })
+
+  it('a remounted editor has what was typed after a save that has landed', async () => {
+    const {remount} = await mount()
+    type(' one')
+    flushPendingEditorContent()
+    type(' two')
+    await settled()
+    expect(repo.block(ROW).peek()?.content).toBe('start one')
+
+    remount()
+    expect([text(), caret()]).toEqual(['start one two', 'start one two'.length])
+  })
+
+  it('a refocus that places no caret keeps the live one', async () => {
+    const {remount} = await mount()
+    type(' one')
+    await act(() => focusBlock(repo.block('panel'), ROW, {edit: true, renderScopeId: SCOPE}))
+
+    remount()
+    expect(caret()).toBe('start one'.length)
   })
 
   it('an editor opened after the save reads the block, not what was once typed', async () => {
