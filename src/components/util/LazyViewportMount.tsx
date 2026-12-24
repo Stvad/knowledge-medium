@@ -9,11 +9,11 @@ import { registerPendingLazyMount } from './lazyMountRegistry.js'
  *  last known size for the same item, reducing layout shuffle. */
 const measuredHeights = new Map<string, number>()
 
-/** The items that were on screen when they last unmounted. Those start mounted,
- *  so coming back to a page shows the same view in its first frame and the
- *  scroll restore finds its anchor row there. Only those: an item that merely
- *  mounted at some point goes through the observer again, or a page read to its
- *  end would mount whole on every later visit. */
+/** The items whose content was on screen when it last unmounted. Those start
+ *  mounted, so coming back to a page shows the same view in its first frame and
+ *  the scroll restore finds its anchor row there. Only those: an item that
+ *  merely mounted at some point goes through the observer again, or a page read
+ *  to its end would mount whole on every later visit. */
 const onScreenWhenLeft = new Set<string>()
 
 const isOnScreen = (el: HTMLElement): boolean => {
@@ -95,15 +95,18 @@ export function LazyViewportMount({
   )
   const containerRef = useRef<HTMLDivElement | null>(null)
 
-  // A layout effect: its cleanup still finds the element in the document.
+  // A layout effect: its cleanup still finds the element in the document. Only
+  // for mounted content: the same page in another panel leaves placeholders,
+  // which say nothing of what this one showed.
   useLayoutEffect(() => {
+    if (!mounted) return
     const el = containerRef.current
     if (!el) return
     return () => {
       if (isOnScreen(el)) onScreenWhenLeft.add(cacheKey)
       else onScreenWhenLeft.delete(cacheKey)
     }
-  }, [cacheKey])
+  }, [mounted, cacheKey])
 
   useEffect(() => {
     if (mounted) return

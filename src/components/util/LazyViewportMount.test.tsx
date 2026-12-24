@@ -121,6 +121,9 @@ describe('LazyViewportMount', () => {
       const view = renderLazy(cacheKey)
       await act(async () => { TestIntersectionObserver.instances.at(-1)?.trigger(true) })
       expect(screen.getByTestId('child')).toBeInTheDocument()
+      leaveAt(view, top)
+    }
+    const leaveAt = (view: ReturnType<typeof renderLazy>, top: number) => {
       // As a browser does, no box for an element already out of the document.
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         return this.isConnected ? new DOMRect(0, top, 100, HEIGHT) : new DOMRect()
@@ -156,6 +159,20 @@ describe('LazyViewportMount', () => {
       await showAndLeave('block:two-visits', 0)
       await showAndLeave('block:two-visits', 5000)
       renderLazy('block:two-visits')
+      expect(screen.queryByTestId('child')).toBeNull()
+    })
+
+    it('is not forgotten when a copy that never mounted goes away out of view', async () => {
+      const copy = renderLazy('block:two-panels')
+      await showAndLeave('block:two-panels', 0)
+      leaveAt(copy, 5000)
+      renderLazy('block:two-panels')
+      expect(screen.getByTestId('child')).toBeInTheDocument()
+    })
+
+    it('waits again when it left the screen before it had mounted', () => {
+      leaveAt(renderLazy('block:never-mounted'), 0)
+      renderLazy('block:never-mounted')
       expect(screen.queryByTestId('child')).toBeNull()
     })
 
