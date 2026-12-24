@@ -1,1 +1,1 @@
-export{cs as tableRowVerbs}from"../../../chunks/app-Du9yWJM9.js";
+export{ls as tableRowVerbs}from"../../../chunks/app-DPiCS1G8.js";

@@ -1,0 +1,1 @@
+export{X$ as onboardingDataExtension}from"../../../chunks/app-DPiCS1G8.js";

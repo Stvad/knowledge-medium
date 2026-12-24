@@ -1,0 +1,1 @@
+export{QL as ConsentDialog,$L as textReview}from"../../chunks/app-DPiCS1G8.js";
