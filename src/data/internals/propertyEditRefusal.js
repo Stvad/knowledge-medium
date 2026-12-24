@@ -1,1 +1,1 @@
-export{Bot as PropertyEditRefusedError}from"../../../chunks/app-CJaCOgQY.js";
+export{Vot as PropertyEditRefusedError}from"../../../chunks/app-k13A6c2Z.js";

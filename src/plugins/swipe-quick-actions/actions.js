@@ -1,1 +1,1 @@
-export{zI as DEFAULT_QUICK_ACTION_ITEMS,BI as SWIPE_RIGHT_BLOCK_ACTION_ID,VI as isQuickActionItem,HI as quickActionItemsFacet}from"../../../chunks/app-CJaCOgQY.js";
+export{zI as DEFAULT_QUICK_ACTION_ITEMS,BI as SWIPE_RIGHT_BLOCK_ACTION_ID,VI as isQuickActionItem,HI as quickActionItemsFacet}from"../../../chunks/app-k13A6c2Z.js";

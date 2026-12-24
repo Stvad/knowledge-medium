@@ -1,1 +1,1 @@
-export{QB as ensureMetricsConsoleHook}from"../../chunks/app-CJaCOgQY.js";
+export{QB as ensureMetricsConsoleHook}from"../../chunks/app-k13A6c2Z.js";

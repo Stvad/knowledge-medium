@@ -1,1 +1,1 @@
-export{UW as ExtensionRenderBoundary}from"../../chunks/app-CJaCOgQY.js";
+export{UW as ExtensionRenderBoundary}from"../../chunks/app-k13A6c2Z.js";
