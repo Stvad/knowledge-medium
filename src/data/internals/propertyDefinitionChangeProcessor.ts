@@ -98,7 +98,7 @@ import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetada
 import { isResolvableFieldDefinition } from './propertySchemaResolution'
 import { presetConfigProp, presetIdProp, propertyDefaultProp } from '@/data/properties'
 import { peekRowProperty, storedPropertyValue } from '@/data/rowProperty'
-import { materializePropertyChildrenForExistingRow, projectFieldValue } from './propertyChildrenProcessor'
+import { materializePropertyChildrenForExistingRow, projectFieldRowValues, projectFieldValue } from './propertyChildrenProcessor'
 import { projectedRefsForField } from './refProjection'
 import { inlineJsonPath, jsonPathForProperty } from './typedBlockQuery'
 import { jsonValuesEqual } from './jsonCanonical'
@@ -121,7 +121,6 @@ import {
 } from './graphBackfillClaim'
 import { PROPERTY_CELL_BACKFILL_ID } from './propertyCellBackfill'
 import {
-  childContentsToEncodedPropertyValue,
   convertValueChildContent,
   valueChildContentToEncoded,
   fieldRowValues,
@@ -824,8 +823,8 @@ const valuesLostBy = (
   const held = projectedValueCount(change.beforeSchema, projectFieldValue(change.beforeSchema, perFieldRow, stored))
   if (held === 0) return 0
   const heldIds = new Set(rowsHeldByCell(change.beforeSchema, perFieldRow).map(row => row.id))
-  const carried = childContentsToEncodedPropertyValue(change.schema, unionValuesAcrossFieldRows(
-    change.schema, canonicalized.map(rows => rows.filter(row => heldIds.has(row.id)))), undefined)
+  const carried = projectFieldRowValues(
+    change.schema, canonicalized.map(rows => rows.filter(row => heldIds.has(row.id))), undefined)
   const lost = Math.max(0, held - projectedValueCount(change.schema, carried))
   if (lost > 0 || memberCodecOf(change.schema.codec) !== undefined) return lost
   // A scalar has room for one row, so another row's value there hides this one.
@@ -911,8 +910,7 @@ const applyToParent = async (
       continue
     }
     if (change.conversion && !childBacked) {
-      const projected = childContentsToEncodedPropertyValue(change.beforeSchema,
-        unionValuesAcrossFieldRows(change.beforeSchema, perFieldRow), undefined)
+      const projected = projectFieldRowValues(change.beforeSchema, perFieldRow, undefined)
       if (!jsonValuesEqual(storedPropertyValue(parent.properties, change.oldName), projected)) {
         recordRefusal(refusals, change.fieldId, parentId, 'stored cell and field rows disagree')
         continue
@@ -920,7 +918,7 @@ const applyToParent = async (
     }
     const canonicalized: CanonicalValueRow[][] = []
     for (const values of perFieldRow) {
-      const group: Array<Pick<BlockData, 'id' | 'content' | 'referenceTargetId'>> = []
+      const group: CanonicalValueRow[] = []
       for (const value of values) {
         // A RENAME touches no encoding, so there is nothing to convert: the
         // stored text is already what this codec writes, and re-spelling it
@@ -1006,7 +1004,7 @@ const applyToParent = async (
     // `valuesLostBy` counts them and the edit refuses instead.
     const stored = storedPropertyValue(parent.properties, change.oldName)
     const projected = change.encodingChanged
-      ? childContentsToEncodedPropertyValue(change.schema, unionValuesAcrossFieldRows(change.schema, canonicalized), undefined)
+      ? projectFieldRowValues(change.schema, canonicalized, undefined)
       : projectFieldValue(change.schema, canonicalized, stored)
     const lost = valuesLostBy(change, perFieldRow, canonicalized, projected, stored)
     if (lost > 0) {

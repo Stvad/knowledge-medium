@@ -718,6 +718,8 @@ describe('pinned rewrites inside a [display]([[alias]]) wrapper', () => {
     expect(rewriteWikilinks('[[Paris]]([[United States]])', 'United States', '[[France]]'))
       .toBe('[[Paris]] ([[France]])')
     // Already one link to markdown, or still none: only the name changes.
+    expect(rewriteWikilinks('[[Paris]]([[United States]])', 'United States', '[[New France]]'))
+      .toBe('[[Paris]]([[New France]])')
     expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New]]')).toBe('[[z]]([[New]])')
     expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New one]]')).toBe('[[z]]([[New one]])')
     expect(rewriteWikilinks('[d]([[Old one]])', 'Old one', '[[New]]')).toBe('[d]([[New]])')
