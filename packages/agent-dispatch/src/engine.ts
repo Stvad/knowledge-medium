@@ -158,11 +158,11 @@ const CODEX_SESSION_PREFIX = 'codex:'
  *  property that any MCP `update_block` caller — including a
  *  prompt-injected run — can write. A planted value like
  *  `codex:-c=tools.web_search="live"` would de-prefix to a `-c` flag and
- *  inject live codex config on the next follow-up. Real session/thread
- *  ids are UUID/token-shaped, so anything with a leading dash or a
- *  non-`[A-Za-z0-9_-]` char is rejected (→ fresh thread) before it can
- *  reach argv. */
-const SESSION_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/
+ *  inject live codex config on the next follow-up. Both CLIs also accept a
+ *  session's NAME there, which would resume one of the operator's own
+ *  sessions by a guessed title. Both issue UUIDs, so anything else is
+ *  rejected (→ fresh thread) before it can reach argv. */
+const SESSION_ID_SHAPE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 const storedSessionFor = (executor: 'claude' | 'codex', sessionId: string | null): string | null =>
   sessionId && executor === 'codex' ? `${CODEX_SESSION_PREFIX}${sessionId}` : sessionId

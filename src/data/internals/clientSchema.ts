@@ -1046,8 +1046,8 @@ export const CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL = `
 /** True for a property definition row of a UI-state scope (`UI_STATE_SCOPES`),
  *  read from its own cell as `parsePropertyDefinitionMetadata` reads it. The
  *  key is a frozen seed name (`seedIdentityLedger.ts`). No `json_valid` guard:
- *  the alias and type triggers already fail any write that would store a
- *  malformed cell. */
+ *  local writes serialize the cell themselves, and the sync materializer's
+ *  upsert refuses a malformed one. */
 const uiStateScopedDefinitionSql = (definitionRef: string): string =>
   `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"')
     IN (${UI_STATE_SCOPES.map(scope => `'${scope}'`).join(', ')})`

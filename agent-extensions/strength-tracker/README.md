@@ -96,7 +96,7 @@ extension's install identity — keep the filename when updating an install.
 
 ```sh
 pnpm agent --profile <profile> install-extension --verify "agent-extensions/strength-tracker/dist/Strength Tracker.js"
-pnpm agent --profile <profile> enable-extension "Strength Tracker"
+pnpm agent --profile <profile> enable-extension "Strength Tracker" --hash <sourceHash from the install>
 ```
 
 Two commands, because starting a session and reading the log are different
