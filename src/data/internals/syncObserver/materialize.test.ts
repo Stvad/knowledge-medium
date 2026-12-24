@@ -527,6 +527,87 @@ describe('materializeStagingRows — quarantine (undecryptable)', () => {
   })
 })
 
+describe('materializeStagingRows — quarantine (JSON the index triggers cannot read)', () => {
+  const copyDeps = { getMaterializability: constMat('copy'), getCek: noKey }
+
+  /** Stage `d` with `json` in its properties column, as a direct writer can. */
+  const stageWithProperties = (d: BlockData, json: string) =>
+    stageRow(d, stagingCiphertextParams(d, {
+      content: d.content, properties_json: json, references_json: '[]',
+    }))
+
+  // The second is valid JSON to `JSON.parse`; only SQLite refuses the nesting.
+  it.each([
+    ['unparseable', '{'],
+    ['nested past SQLite\'s limit', `{"x":${'['.repeat(1500)}${']'.repeat(1500)}}`],
+  ])('applies the rest of the window when one row\'s JSON is %s', async (_, json) => {
+    await stageRow(blockData({ id: 'a' }))
+    await stageWithProperties(blockData({ id: 'bad' }), json)
+    await stageRow(blockData({ id: 'z' }))
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['a', 'bad', 'z'], removed: [] }, copyDeps,
+    )
+    warn.mockRestore()
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(out.applied).toEqual(['a', 'z'])
+    expect([...out.snapshots.keys()]).toEqual(['a', 'z'])
+    expect([...out.resolved].sort()).toEqual(['a', 'z'])
+    expect((await allBlocks()).map(row => row.id)).toEqual(['a', 'z'])
+    expect(await needsApply('bad')).toBe(1)
+    expect(await needsApply('a')).toBe(0)
+  })
+
+  it('keeps the local version, and reports the flag it raises on an already-settled row', async () => {
+    await seedLocalBlock(blockData({ id: 'bad', content: 'good version' }))
+    await stageWithProperties(blockData({ id: 'bad', content: 'x', updatedAt: 1700000000001 }), '{')
+    await env.db.execute('UPDATE blocks_synced SET needs_apply = 0 WHERE id = ?', ['bad'])
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+    warn.mockRestore()
+
+    expect(out.reflagged).toEqual(['bad'])
+    expect(out.resolved).toEqual([])
+    expect(await needsApply('bad')).toBe(1)
+    expect((await allBlocks()).map(row => row.content)).toEqual(['good version'])
+  })
+
+  it('applies the row once valid bytes arrive', async () => {
+    await stageWithProperties(blockData({ id: 'bad' }), '{')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+    warn.mockRestore()
+
+    await stageRow(blockData({ id: 'bad', content: 'repaired', updatedAt: 1700000000001 }))
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+
+    expect(out.applied).toEqual(['bad'])
+    expect(await needsApply('bad')).toBe(0)
+  })
+
+  it('fails the whole window on any other write error, leaving every row flagged', async () => {
+    await stageRow(blockData({ id: 'a' }))
+    await stageRow(blockData({ id: 'b' }))
+    await env.db.execute(`
+      CREATE TRIGGER test_disk_full BEFORE INSERT ON blocks WHEN NEW.id = 'b'
+      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`)
+    try {
+      await expect(materializeStagingRows(
+        env.db, { upserted: ['a', 'b'], removed: [] }, copyDeps,
+      )).rejects.toThrow(/disk is full/)
+    } finally {
+      await env.db.execute('DROP TRIGGER test_disk_full')
+    }
+
+    expect(await allBlocks()).toEqual([])
+    expect(await needsApply('a')).toBe(1)
+    expect(await needsApply('b')).toBe(1)
+  })
+})
+
 describe('materializeStagingRows — chunked staging reads', () => {
   it('materializes more ids than the IN-clause chunk size (no bound-parameter overflow)', async () => {
     const ids = Array.from({ length: 5 }, (_, i) => `c${i}`)

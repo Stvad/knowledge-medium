@@ -185,6 +185,26 @@ describe('blocksSyncedObserver — drain', () => {
   })
 })
 
+describe('blocksSyncedObserver — a row another member wrote badly', () => {
+  it('does not hold back rows from other workspaces, in its window or after it', async () => {
+    const { observer } = start({ getMaterializability: constMat('copy') })
+    const bad = data({ id: 'bad', workspaceId: 'ws-shared' })
+    await put(bad, stagingCiphertextParams(bad, {
+      content: 'x', properties_json: '{', references_json: '[]',
+    }))
+    await put(data({ id: 'mine' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await observer.flush()
+    await put(data({ id: 'mine-later' }))
+    await observer.flush()
+    warn.mockRestore()
+
+    expect((await blocks()).map(row => row.id)).toEqual(['mine', 'mine-later'])
+    expect(await queueLen()).toBe(0)
+    expect(await unapplied('ws-shared')).toEqual(['bad'])
+  })
+})
+
 describe('blocksSyncedObserver — defer + drainWorkspace', () => {
   it('leaves an un-keyed e2ee row in staging, then materializes it on drainWorkspace', async () => {
     const plain = data({ id: 'e1', workspaceId: 'ws-e2ee', content: 'locked' })

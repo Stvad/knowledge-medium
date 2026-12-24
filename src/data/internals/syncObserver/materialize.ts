@@ -40,6 +40,7 @@ import {
 import { normalizeReferences, type BlockData } from '@/data/api'
 import { PENDING_UPLOAD_IDS_SQL } from '@/data/pendingUploadsSql.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
+import type { TxDb } from '@/data/internals/txEngine.js'
 import { syncBulkLoadScope } from '@/data/internals/clientSchema.js'
 import { devAssertionsEnabled } from '@/data/internals/devAssertions.js'
 import { buildInClause, MAX_IDS_PER_IN_CLAUSE } from '@/data/internals/sqlBinds.js'
@@ -80,6 +81,35 @@ const upsertBlocksSql = (count: number): string => `
   VALUES ${Array.from({length: count}, () => `(${PLACEHOLDERS})`).join(', ')}
   ON CONFLICT(id) DO UPDATE SET ${UPDATE_ASSIGNMENTS}
 `
+
+/** Upsert `rows`, returning the ids the index triggers could not read.
+ *
+ *  The server stores the JSON columns as opaque text, so any writer of a shared
+ *  workspace can sync JSON the triggers' `json_each` raises on. One such row must
+ *  not fail the window: the drain queue is shared by every workspace.
+ *
+ *  The triggers are the judge, not a check in front of them: SQLite also refuses
+ *  JSON that `JSON.parse` accepts (deep nesting, a non-JSON string where an
+ *  object belongs). Every other error propagates, so a full disk or a closed
+ *  connection retries the window rather than setting rows aside. A failed
+ *  statement undoes itself and leaves the transaction open. */
+const upsertReadableRows = async (
+  tx: Pick<TxDb, 'execute'>, rows: readonly BlockRow[],
+): Promise<string[]> => {
+  try {
+    await tx.execute(upsertBlocksSql(rows.length), rows.flatMap(blockRowParams))
+    return []
+  } catch (error) {
+    if (!/malformed JSON/i.test(String(error))) throw error
+    if (rows.length === 1) {
+      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unreadable:`, error)
+      return [rows[0]!.id]
+    }
+    const unreadable: string[] = []
+    for (const row of rows) unreadable.push(...await upsertReadableRows(tx, [row]))
+    return unreadable
+  }
+}
 
 const DELETE_BLOCK_SQL = 'DELETE FROM blocks WHERE id = ?'
 
@@ -187,7 +217,8 @@ export interface MaterializeOutcome {
    *  exactly the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
-   *  well-formed-but-invalid). Left staged; deliberately do NOT wedge the
+   *  well-formed-but-invalid), or whose JSON the index triggers cannot read
+   *  ({@link upsertReadableRows}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
   /** Ids hard-deleted from `blocks`. */
@@ -617,9 +648,19 @@ export const materializeStagingRows = async (
 
     // Keep per-row triggers, ordering, and the authoritative in-tx gates, but
     // send several rows per SQLite worker round trip under the bind ceiling.
+    const unreadable: string[] = []
     for (let i = 0; i < rowsToWrite.length; i += ROWS_PER_UPSERT) {
-      const rows = rowsToWrite.slice(i, i + ROWS_PER_UPSERT)
-      await tx.execute(upsertBlocksSql(rows.length), rows.flatMap(blockRowParams))
+      unreadable.push(...await upsertReadableRows(tx, rowsToWrite.slice(i, i + ROWS_PER_UPSERT)))
+    }
+    for (const id of unreadable) {
+      // Undo what the passes above recorded for a row that was then not written.
+      quarantined.push(id)
+      snapshots.delete(id)
+      applied.splice(applied.indexOf(id), 1)
+      const cleared = resolved.indexOf(id)
+      if (cleared >= 0) resolved.splice(cleared, 1)
+      else reflagged.push(id)
+      await tx.execute(setNeedsApplySql(1, 1), [stagedNow.get(id)!.rowid])
     }
 
     // Resolve against this window's complete alias index before invalidation.
