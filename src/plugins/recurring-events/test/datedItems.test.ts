@@ -63,3 +63,17 @@ it('lets a bulk reschedule move the reminder, never the event’s own day', asyn
 
   expect(await schedulableBacklinks({repo, workspaceId: WS, targetIds}, repo.facetRuntime!).load()).toEqual([reminder])
 })
+
+it('never moves the event itself, even when its text is only a date', async () => {
+  const event = await repo.tx(async tx => {
+    await tx.create({id: 'page', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Alex'})
+    return createTypedChild(repo, tx, {
+      parentId: 'page', content: '[[March 12th, 2027]]', types: [RECURRING_EVENT_TYPE], properties: [],
+    })
+  }, {scope: ChangeScope.BlockDefault})
+  await repo.awaitProcessors()
+  const targetIds = [dailyNoteBlockId(WS, '2027-03-12')]
+  expect(await repo.query['backlinks.forBlock']({workspaceId: WS, id: targetIds[0]!}).load()).toEqual([event])
+
+  expect(await schedulableBacklinks({repo, workspaceId: WS, targetIds}, repo.facetRuntime!).load()).toEqual([])
+})
