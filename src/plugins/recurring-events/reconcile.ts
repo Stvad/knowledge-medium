@@ -113,8 +113,7 @@ const ensureReminder = async (
   const written = redatableDay(reminder)
   if (written === undefined) return
   // One already due keeps its day, or it would move on every morning.
-  const wanted = planned > today ? planned : written > today ? today : written
-  if (wanted !== written) await redate(tx, reminder, wanted)
+  await redate(tx, reminder, planned > today ? planned : written > today ? today : written)
 }
 
 export const reconcileEvent = (repo: Repo, eventId: string, today: string): Promise<void> =>
