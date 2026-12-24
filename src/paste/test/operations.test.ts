@@ -6,6 +6,7 @@ import { kernelDataExtension } from '@/data/kernelDataExtension'
 import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { recordTxStatements } from '@/data/test/txStatements'
 import { isCollapsedProp } from '@/data/properties'
 import { Repo } from '@/data/repo'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
@@ -940,4 +941,47 @@ describe('resolvePasteWithMediaCapture', () => {
     const r = await resolvePasteWithMediaCapture(runtime, req({ text: 'kept', files }), { repo, workspaceId: 'ws' })
     expect(r?.text).toBe('kept')
   })
+})
+
+describe('a paste writes its blocks together', () => {
+  /** `lines` top-level lines, each with one child, as clipboard text. */
+  const outline = (lines: number): string =>
+    Array.from({length: lines}, (_, n) => `- line ${n}\n  - under ${n}`).join('\n')
+
+  const pasteText = (lines: number, target: string) =>
+    pasteMultilineText(outline(lines), env.repo.block(target), env.repo)
+  const pasteInEditor = (lines: number, target: string) =>
+    pasteEditModeMultilineText(
+      planEditModeMultilinePaste(outline(lines), 'Target', {from: 6})!, env.repo.block(target), env.repo)
+
+  it.each([['block', pasteText], ['editor', pasteInEditor]] as const)(
+    '%s paste: the statements do not grow with the lines', async (_, paste) => {
+      env.repo.setActiveWorkspaceId(WS)
+      await createBlock('root', 'Root', null, 'a0')
+      const statementsFor = async (lines: number): Promise<number> => {
+        const target = `target-${lines}`
+        await createBlock(target, 'Target', 'root', `a${lines}`)
+        const statements = await recordTxStatements(sharedDb.db, () => paste(lines, target))
+        expect(statements.some(sql => sql.includes('INSERT INTO blocks'))).toBe(true)
+        return statements.length
+      }
+      expect(await statementsFor(30)).toBe(await statementsFor(5))
+    })
+
+  it.each([['block', pasteText], ['editor', pasteInEditor]] as const)(
+    '%s paste: one undo removes it and one redo brings it back', async (_, paste) => {
+      env.repo.setActiveWorkspaceId(WS)
+      await createBlock('root', 'Root', null, 'a0')
+      await createBlock('target', 'Target', 'root', 'a0')
+      const tree = () => sharedDb.db.getAll(
+        'SELECT id, parent_id, order_key, content, properties_json FROM blocks WHERE deleted = 0 ORDER BY id')
+      const before = await tree()
+      await paste(8, 'target')
+      const pasted = await tree()
+      expect(pasted.length).toBeGreaterThan(before.length + 10)
+      await env.repo.undo()
+      expect(await tree()).toEqual(before)
+      await env.repo.redo()
+      expect(await tree()).toEqual(pasted)
+    })
 })

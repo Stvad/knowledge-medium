@@ -18,7 +18,9 @@ import {
 import {
   parseReferences,
   rewriteBlockRefs,
-  rewriteWikilinks,
+  isStrandedAlias,
+  rewriteWikilinksMulti,
+  wikilinkRewriteTo,
   type SpanReplacement,
 } from './referenceParser.ts'
 import { preferredSpanReplacement } from './spanReplacement.ts'
@@ -194,13 +196,9 @@ const retargetReferenceContent = (
   let next = rewriteBlockRefs(content, fromId, intoId)
   for (const [fromAlias, replacement] of aliasReplacements) {
     if (replacement === null) continue
-    next = rewriteWikilinks(next, fromAlias, replacement.text, {
-      skipEmbeds: replacement.toTargetId !== null,
-      // Pinned only: lets the splice widen over a `[display]([[alias]])`
-      // wrapper rather than turning it into a plain markdown link (see
-      // `linkFormWrapperAround`).
-      pinnedTargetId: replacement.toTargetId ?? undefined,
-    })
+    next = rewriteWikilinksMulti(next, new Map([[fromAlias, wikilinkRewriteTo(
+      replacement.text, replacement.toTargetId !== null, {label: replacement.refAlias, targetId: intoId},
+    )]]))
   }
   return next
 }
@@ -287,25 +285,24 @@ const retargetSource = async (
       event.intoId,
       aliasReplacements,
     )
-  // Aliases this merge MEANT to rewrite whose span is still standing in
-  // the rewritten content. Two ways in, one treatment:
+  // Aliases this merge MEANT to rewrite whose edge the rewritten content does
+  // not support. Three ways in, one treatment:
   //   - the replacement could not be rendered at all (`null`), so the span
   //     still reads `[[alias]]`;
   //   - the replacement is the PINNED form, which deliberately steps over
   //     `![[alias]]` page embeds (splicing it under a leading `!` yields a
-  //     markdown image — see `rewriteWikilinks`), so the embed survives.
-  // Either way `normalizeReferences` gives every occurrence of one alias a
+  //     markdown image — see `rewriteWikilinks`), so the embed survives;
+  //   - every span was pinned because the new name would have misread there.
+  // In each case `normalizeReferences` gives every occurrence of one alias a
   // SINGLE entry, and no single entry can describe both a span pinned to
   // `intoId` and a surviving embed that now late-binds to a fresh seat.
-  // Retargeting it announces a backlink the content does not support;
-  // retaining it alongside the retargeted one (which this used to do)
-  // announces both, one of them onto the tombstoned merge source. Drop it
-  // and let the re-parse own the rebind — dropping the entry is itself
+  // Drop it and let the re-parse own the rebind — dropping the entry is itself
   // what schedules that re-parse.
   const remaining = new Set(parseReferences(nextContent).map(mark => mark.alias))
-  const strandedAliases = new Set(
-    [...aliasReplacements.keys()].filter(alias => remaining.has(alias)),
-  )
+  const strandedAliases = new Set([...aliasReplacements]
+    .filter(([alias, replacement]) => isStrandedAlias(
+      remaining, alias, replacement?.toTargetId === null ? replacement.refAlias : null))
+    .map(([alias]) => alias))
   const nextReferences = retargetReferences(
     current.references, event.fromId, event.intoId,
     aliasReplacements, strandedAliases, retargetableFields,

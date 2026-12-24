@@ -2159,8 +2159,8 @@ describe('Dep dedup at registration', () => {
       new LoaderHandle<string>({
         store, key: 'q',
         loader: async (ctx) => {
-          // Same dep declared three times — mirrors manyAncestors walking
-          // up to a shared workspace-root id from multiple source ids.
+          // Same dep declared three times — mirrors a resolver walking up to
+          // a shared root from multiple source ids.
           ctx.depend({ kind: 'row', id: 'r1' })
           ctx.depend({ kind: 'row', id: 'r1' })
           ctx.depend({ kind: 'row', id: 'r1' })

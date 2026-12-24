@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ChangeScope } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { createLargeGraphPlanner, createUnanalyzedPlanner } from '@/data/test/largeGraphPlanner'
+import { PROPERTY_VALUE_ROWS_SQL } from './kernelQueries'
 
 let db: TestDb
 beforeAll(async () => { db = await createTestDb() })
@@ -157,3 +159,19 @@ describe('core.propertyRows', () => {
     } finally { unsubscribe() }
   })
 })
+
+it('looks a value row\'s children up by parent, with and without stats', async () => {
+  const seeksByParent = (plan: readonly string[]): boolean =>
+    plan.some(detail => /^SEARCH nested USING (COVERING )?INDEX idx_blocks_parent_order \(parent_id=\?\)/.test(detail))
+  const params = ['field', 'ws']
+  const [large, unanalyzed] = [await createLargeGraphPlanner(), await createUnanalyzedPlanner()]
+  try {
+    expect(await large.plan(PROPERTY_VALUE_ROWS_SQL, params)).toSatisfy(seeksByParent)
+    await unanalyzed.expectPinned({
+      sql: PROPERTY_VALUE_ROWS_SQL, params, pin: ' INDEXED BY idx_blocks_parent_order', unpinned: '', check: seeksByParent,
+    })
+  } finally {
+    await large.cleanup()
+    await unanalyzed.cleanup()
+  }
+}, 30_000)

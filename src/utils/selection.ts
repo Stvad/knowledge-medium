@@ -70,6 +70,11 @@ const pathFromRoot = (repo: Repo, id: string): BlockData[] | null => {
   return null
 }
 
+/** Loads the ancestor chains the cache doesn't already hold whole. */
+const loadAncestors = async (ids: readonly string[], repo: Repo): Promise<void> => {
+  await Promise.all(ids.filter(id => !pathFromRoot(repo, id)).map(id => repo.load(id, {ancestors: true})))
+}
+
 /** Whether `a` renders before `b` in their tree: an ancestor before its
  *  descendants, siblings as every children query sorts them (order key,
  *  then id). Blocks in different trees have no order. */
@@ -92,7 +97,7 @@ export async function insertInDocumentOrder(
   id: string,
   repo: Repo,
 ): Promise<string[]> {
-  await Promise.all([id, ...ids].map(each => repo.load(each, {ancestors: true})))
+  await loadAncestors([id, ...ids], repo)
   const path = pathFromRoot(repo, id)
   const index = path
     ? ids.findIndex(other => {
@@ -112,8 +117,7 @@ export async function validateSelectionHierarchy(
   selectedIds: string[],
   repo: Repo,
 ): Promise<string[]> {
-  // Hydrate ancestor chains for all selected ids — cheap if cached.
-  await Promise.all(selectedIds.map(id => repo.load(id, {ancestors: true})))
+  await loadAncestors(selectedIds, repo)
 
   const validatedIds = new Set<string>()
   for (const id of selectedIds) {
@@ -263,8 +267,9 @@ export async function stepInSelectionBoundary(
   }
 }
 
-/** Inclusive drawn range in document order. An unreachable anchor or a
- *  foreign-result boundary leaves the current selection alone. */
+/** Inclusive drawn range in document order, empty for an unreachable anchor or
+ *  a foreign-result boundary. It can hold a block with its descendants:
+ *  `commitSelectionRange` applies the hierarchy rule. */
 export async function getBlocksInRange(
   startBlockId: string,
   endBlockId: string,
@@ -286,8 +291,7 @@ export async function getBlocksInRange(
     }
   }
   const forward = await collect(nextDrawnStep)
-  const range = forward ?? (await collect(previousDrawnStep))?.reverse() ?? []
-  return validateSelectionHierarchy(range, repo)
+  return forward ?? (await collect(previousDrawnStep))?.reverse() ?? []
 }
 
 /** Extends selection to include blocks in range between current

@@ -18,8 +18,9 @@
  * A SEPARATE ENTRY, NOT PART OF index.css
  * Its only consumer is dynamically-loaded extensions, which cannot render
  * before the DB opens — well after first paint — and it dwarfs the rest of the
- * stylesheet. extensionUtilitiesCss.ts loads it on demand: the extension
- * compile path starts the load and the runtime apply waits for it.
+ * stylesheet. extensionUtilitiesCss.ts loads it on demand: the first extension
+ * to load starts it and the runtime apply waits for it. With none, it is never
+ * loaded, so the app's own UI must not use a class only this file has.
  *
  * BUILD SHAPE
  * This entry keeps automatic content detection, so it re-emits every utility
