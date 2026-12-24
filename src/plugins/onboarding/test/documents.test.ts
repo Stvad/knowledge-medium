@@ -3,22 +3,22 @@ import { describe, expect, it } from 'vitest'
 import { HTML_DOCUMENT_TYPE } from '@/data/blockTypes'
 import { hasScripts } from '@/plugins/html-document/useDocumentScripts'
 import { renderKeys } from '../documents/cheatSheet'
-import { tutorialOutline, type TutorialNode, type TutorialVariant } from '../outline'
+import { handbookOutline, tutorialOutline, type TutorialNode } from '../outline'
 
 const htmlDocumentsIn = (nodes: readonly TutorialNode[]): string[] =>
   nodes.flatMap(node => [
-    ...(node.type === HTML_DOCUMENT_TYPE ? [node.content] : []),
+    ...(node.types?.includes(HTML_DOCUMENT_TYPE) ? [node.content] : []),
     ...htmlDocumentsIn(node.children ?? []),
   ])
 
-describe.each<TutorialVariant>(['default', 'vim'])('the %s tutorial\'s HTML documents', variant => {
+describe('the seeded HTML documents', () => {
   // A document with scripts renders behind a "Run scripts" offer; the
-  // diagrams and cheat sheet must show on first open.
-  it('hold scripts only in the one demo that is there to show the prompt', () => {
-    const documents = htmlDocumentsIn(tutorialOutline(variant))
-    expect(documents.length).toBeGreaterThan(1)
-    expect(documents.filter(hasScripts).map(source => source.match(/<title>(.*?)<\/title>/)?.[1]))
-      .toEqual(['Focus timer'])
+  // diagrams and cheat sheets must show on first open.
+  it('hold scripts only in the demos that are there to show the prompt', () => {
+    const documents = htmlDocumentsIn([...tutorialOutline(), ...handbookOutline()])
+    expect(documents.length).toBeGreaterThan(4)
+    expect(new Set(documents.filter(hasScripts).map(source => source.match(/<title>(.*?)<\/title>/)?.[1])))
+      .toEqual(new Set(['Focus timer']))
   })
 })
 

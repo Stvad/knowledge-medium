@@ -12,20 +12,26 @@ import {
 } from '@/plugins/diagnostics/facet.js'
 import {
   ChangeScope, seedType, seedProperty, definePropertyEditorOverride,
-  type PropertyEditorProps,
+  type PropertyEditorProps, type Tx,
 } from '@/data/api/index.js'
 import { extensionPropertySeedKey, extensionTypeSeedKey } from '@/extensions/dynamicExtensionSeeds.js'
-import { getPluginPrefsBlock } from '@/data/stateBlocks.js'
+import { getPluginPrefsBlock, pluginPrefsBlockUnder, preferencesRootId } from '@/data/stateBlocks.js'
 import { pluginBlockId } from '@/extensions/pluginIds.js'
 import { propertyEditorOverridesFacet, definitionSeedsFacet, typeSeedsFacet } from '@/data/facets.js'
+import { DeletedConflictError } from '@/data/api/errors.js'
+import { createToggleStore } from '@/utils/toggleStore.js'
+import { CallbackSet } from '@/utils/callbackSet.js'
+import { abortableSleep } from '@/utils/abortableSleep.js'
 import { showError, showInfo, showSuccess } from '@/utils/toast.js'
 import { useRepo } from '@/context/repo.js'
+import type { Block } from '@/data/block.js'
+import type { Repo } from '@/data/repo.js'
 import { useHandle } from '@/hooks/block.js'
 import type { BlockRenderer } from '@/types.js'
-import { keyAtEnd, keysBetween } from '@/data/orderKey.js'
+import { keyAtEnd, keysBetween, originalSiblingKeys } from '@/data/orderKey.js'
 import { createOrRestoreTargetBlock } from '@/data/targets.js'
 import { addBlockTypeToProperties, showPropertiesProp } from '@/data/properties.js'
-import { dailyNoteBlockId, getOrCreateDailyNote, todayIso } from '@/plugins/daily-notes/index.js'
+import { getOrCreateDailyNoteInTx, todayIso } from '@/plugins/daily-notes/dailyNotes.js'
 import {
   computePromotedFromChildren,
   ensurePromotedPropertySchemas,
@@ -41,7 +47,6 @@ import { Button } from '@/components/ui/button.js'
 import { Input } from '@/components/ui/input.js'
 import { Label } from '@/components/ui/label.js'
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import * as matrixSdk from 'https://esm.sh/matrix-js-sdk@38.0.0?bundle'
 
 // ---------------------------------------------------------------------------
 // constants
@@ -58,37 +63,24 @@ const POLL_ERROR_DELAY_MS = 5_000
 // their writes instead of duplicating the message. Picked once; never change.
 const MATRIX_NS = '9839e327-a96a-4974-acb1-128fc44878b8'
 
-// secret — lives only in localStorage, never in a synced block or toast output
-const TOKEN_KEY = 'knowledge-medium:matrix:token:v1'
-// per-client long-poll cursor — device/server specific, must NOT sync, so it
-// stays in localStorage. Key + JSON shape are kept byte-identical to the
-// pre-refactor `.js` so an upgrading client resumes from its existing /sync
-// position with no gap and no migration.
-const NEXT_BATCH_PREFIX = 'knowledge-medium:matrix-messages:state:v1'
-// one-time migration marker (per workspace) — see migrateEventNamespace.
-const MIGRATION_FLAG_PREFIX = 'knowledge-medium:matrix:migrated:event-ns:v1'
+const STOPPED_PREFIX = 'knowledge-medium:matrix:stopped:v1:'
+const TOKEN_PREFIX = 'knowledge-medium:matrix:token:v2:'
+// Pre-binding storage is read only by setup and the legacy config migration.
+const LEGACY_TOKEN_KEY = 'knowledge-medium:matrix:token:v1'
+const LEGACY_BATCH_PREFIX = 'knowledge-medium:matrix-messages:state:v1:'
+const legacyNextBatchKey = ({baseUrl, roomId}: Pick<MatrixDestination, 'baseUrl' | 'roomId'>) => LEGACY_BATCH_PREFIX + baseUrl + ':' + roomId
 // pre-refactor config blob (homeserver/room/autoStart/token in one localStorage
 // JSON) + a per-device flag for the one-time carry-over (see migrateLegacyConfig).
 const LEGACY_CONFIG_KEY = 'knowledge-medium:matrix-messages:config:v1'
 const LEGACY_CONFIG_FLAG = 'knowledge-medium:matrix:legacy-config-migrated:v1'
 
-// Setup-dialog visibility — a typed module store, NOT a window CustomEvent.
-// The connect action / header button flip it; the mounted dialog reads it
-// with useSyncExternalStore (the mechanism the app's own DialogHost uses).
-let setupOpen = false
-const setupListeners = new Set<() => void>()
-const setSetupOpen = (next: boolean) => {
-  setupOpen = next
-  setupListeners.forEach((notify) => notify())
-}
-const subscribeSetupOpen = (notify: () => void) => {
-  setupListeners.add(notify)
-  return () => setupListeners.delete(notify)
-}
+const setupDialog = createToggleStore('matrix-setup')
 
-// Genuine broadcast: wakes the running ingest effect to restart (not a
-// dialog/toggle), so it stays a window CustomEvent.
-const RESTART_EVENT = 'matrix:ingest:restart'
+// An explicit restart also wakes a poll waiting for a recovered cursor.
+const restartRequests = new CallbackSet('matrix-restart')
+const storageChanges = new CallbackSet('matrix-storage')
+const pollErrors = new CallbackSet<[message: string]>('matrix-poll-error')
+const requestRestart = () => restartRequests.notify()
 
 // ---------------------------------------------------------------------------
 // properties — config lives on the per-plugin prefs block; the access token
@@ -122,7 +114,7 @@ export const autoStartProp = seedProperty({
   changeScope: ChangeScope.BlockDefault,
 })
 // UI hint mirrored onto the prefs block so the settings panel can render
-// connectivity without subscribing to localStorage or the poll loop.
+// connectivity alongside the credential stored on this device.
 const connectedHintProp = seedProperty({
   seedKey: extensionPropertySeedKey('connected'),
   revision: 1,
@@ -194,54 +186,145 @@ const matrixMessageType = seedType({
   properties: [eventIdProp, eventRoomProp, eventUrlProp, eventAuthorProp, eventTimestampProp],
 })
 
-// Mapping for the one-time rename of the legacy `matrix:*` event-metadata
-// keys onto the reserved `matrix-event:*` namespace.
-const EVENT_KEY_RENAMES: ReadonlyArray<readonly [string, string]> = [
-  ['matrix:eventId', eventIdProp.name],
-  ['matrix:roomId', eventRoomProp.name],
-  ['matrix:url', eventUrlProp.name],
-  ['matrix:author', eventAuthorProp.name],
-  ['matrix:timestamp', eventTimestampProp.name],
-]
+const checkpointProp = seedProperty({
+  seedKey: extensionPropertySeedKey('checkpoint-next-batch'),
+  revision: 1,
+  name: 'matrix-checkpoint:nextBatch',
+  preset: 'string',
+  defaultValue: '',
+  changeScope: ChangeScope.BlockDefault,
+})
+const checkpointType = seedType({
+  seedKey: extensionTypeSeedKey('checkpoint'),
+  revision: 1,
+  id: 'matrix-checkpoint',
+  label: 'Matrix room checkpoint',
+  hideFromCompletion: true,
+  properties: [homeserverProp, roomIdProp, checkpointProp],
+})
 
 // ---------------------------------------------------------------------------
 // config / secret storage
 
-const normalizeBaseUrl = (value: string): string => value.replace(/\/+$/, '')
+const httpsUrl = (value: string): URL | null => {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
 
-const loadToken = (): string | null => window.localStorage.getItem(TOKEN_KEY)
-const saveToken = (t: string) => window.localStorage.setItem(TOKEN_KEY, t)
-const clearToken = () => window.localStorage.removeItem(TOKEN_KEY)
+const originWithoutPath = (url: URL | null) => url?.pathname === '/' ? url.origin : ''
 
-interface MatrixConfig {
+interface MatrixDestination {
+  workspaceId: string
   baseUrl: string
   roomId: string
+}
+
+const destinationKey = ({workspaceId, baseUrl, roomId}: MatrixDestination) =>
+  JSON.stringify([workspaceId, baseUrl, roomId])
+export const tokenKey = (destination: MatrixDestination) =>
+  TOKEN_PREFIX + destinationKey(destination)
+export const stoppedKey = (destination: MatrixDestination) =>
+  STOPPED_PREFIX + destinationKey(destination)
+export const nextBatchKey = (destination: MatrixDestination) =>
+  `knowledge-medium:matrix-messages:state:v2:${destinationKey(destination)}`
+
+const loadToken = (destination: MatrixDestination) => localStorage.getItem(tokenKey(destination))
+const pendingToken = () => localStorage.getItem(LEGACY_TOKEN_KEY)
+
+const storageKeys = (prefix: string): string[] => {
+  const storage = localStorage
+  const keys: string[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i)
+    if (key?.startsWith(prefix)) keys.push(key)
+  }
+  return keys
+}
+
+const legacyCheckpoint = ({baseUrl, roomId}: MatrixDestination): string | null => {
+  const storage = localStorage
+  const current = storage.getItem(legacyNextBatchKey({baseUrl, roomId}))
+  if (decodeNextBatch(current)) return current
+
+  // The v1 key retains the server spelling (including its path). Split at
+  // the Matrix room ID so an origin match cannot also match a room suffix.
+  for (const key of storageKeys(LEGACY_BATCH_PREFIX)) {
+    const pair = key.slice(LEGACY_BATCH_PREFIX.length)
+    const separator = pair.indexOf(':!')
+    if (separator < 0 || pair.slice(separator + 1) !== roomId) continue
+    if (httpsUrl(pair.slice(0, separator))?.origin !== baseUrl) continue
+    const raw = storage.getItem(key)
+    if (decodeNextBatch(raw)) return raw
+  }
+  return null
+}
+
+const eligibleLegacyToken = (destination: MatrixDestination) => {
+  const token = pendingToken()
+  if (!token) return null
+  if (legacyCheckpoint(destination)) return token
+  const legacy = readLegacyConfig()
+  return legacy?.roomId === destination.roomId &&
+    httpsUrl(legacy.baseUrl)?.origin === destination.baseUrl &&
+    (!legacy.accessToken || legacy.accessToken === token) ? token : null
+}
+
+const clearLegacyTokens = () => {
+  const legacy = readLegacyConfig()
+  if (legacy?.accessToken) {
+    delete legacy.accessToken
+    localStorage.setItem(LEGACY_CONFIG_KEY, JSON.stringify(legacy))
+  }
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
+}
+
+const bindToken = (destination: MatrixDestination, token: string, bindLegacy: boolean) => {
+  const storage = localStorage
+  const checkpointKey = nextBatchKey(destination)
+  if (bindLegacy && storage.getItem(checkpointKey) === null) {
+    const cursor = legacyCheckpoint(destination)
+    if (cursor !== null) storage.setItem(checkpointKey, cursor)
+  }
+  storage.setItem(tokenKey(destination), token)
+  clearLegacyTokens()
+}
+
+const forgetDeviceTokens = () => {
+  if (!window.confirm('Forget all Matrix tokens in this browser across all workspaces?')) return
+  for (const key of storageKeys(TOKEN_PREFIX)) localStorage.removeItem(key)
+  clearLegacyTokens()
+  requestRestart()
+  setupDialog.close()
+  showInfo('Removed Matrix tokens from this device.')
+}
+
+interface MatrixConfig extends MatrixDestination {
   accessToken: string
   autoStart: boolean
 }
-interface MatrixConfigCandidate {
-  baseUrl: string
-  roomId: string
+interface MatrixConfigCandidate extends MatrixDestination {
   accessToken: string | null
   autoStart: boolean
 }
-type MatrixConfigState =
-  | {kind: 'no-workspace'}
-  | {kind: 'candidate', config: MatrixConfigCandidate}
-
 const prefsBlock = (repo: any) => {
   const workspaceId = repo.activeWorkspaceId
   if (!workspaceId) return null
   return getPluginPrefsBlock(repo, workspaceId, repo.user, matrixChatPrefsType)
 }
 
-const loadConfig = async (repo: any): Promise<MatrixConfigState> => {
-  const prefs = await prefsBlock(repo)
-  if (!prefs) return {kind: 'no-workspace'}
-  const baseUrl = normalizeBaseUrl(prefs.get(homeserverProp))
-  const roomId = prefs.get(roomIdProp)
-  const accessToken = loadToken()
-  return {kind: 'candidate', config: {baseUrl, roomId, accessToken, autoStart: prefs.get(autoStartProp)}}
+const destinationFromPrefs = (prefs: Block): MatrixDestination => ({
+  workspaceId: prefs.data.workspaceId,
+  baseUrl: originWithoutPath(httpsUrl(prefs.get(homeserverProp))),
+  roomId: prefs.get(roomIdProp),
+})
+
+const loadConfig = (prefs: Block): MatrixConfigCandidate => {
+  const destination = destinationFromPrefs(prefs)
+  return {...destination, accessToken: loadToken(destination), autoStart: prefs.get(autoStartProp) && !localStorage.getItem(stoppedKey(destination))}
 }
 
 const MATRIX_DIAGNOSTIC_ID = 'matrix-chat-client'
@@ -312,38 +395,105 @@ const matrixDiagnosticSource: DiagnosticSourceContribution = {
 // ---------------------------------------------------------------------------
 // long-poll cursor (localStorage)
 
-const nextBatchKey = (config: Pick<MatrixConfig, 'baseUrl' | 'roomId'>): string =>
-  `${NEXT_BATCH_PREFIX}:${normalizeBaseUrl(config.baseUrl)}:${config.roomId}`
+const validBatch = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
-// `{nextBatch, savedAt}` JSON, matching the pre-refactor `.js` byte-for-byte so
-// an upgrading client's existing cursor is read transparently.
-const loadNextBatch = (config: MatrixConfig): string | null => {
-  const raw = window.localStorage.getItem(nextBatchKey(config))
+const syncPosition = (body: {next_batch?: unknown} | null | undefined): string => {
+  if (!validBatch(body?.next_batch)) throw new Error('Matrix returned an invalid sync position.')
+  return body.next_batch
+}
+
+const decodeNextBatch = (raw: string | null): string | null => {
   if (!raw) return null
   try {
     const state = JSON.parse(raw)
-    return typeof state?.nextBatch === 'string' ? state.nextBatch : null
+    return validBatch(state?.nextBatch) ? state.nextBatch : null
   } catch {
     return null
   }
 }
 
-const saveNextBatch = (config: MatrixConfig, nextBatch: string) =>
-  window.localStorage.setItem(nextBatchKey(config), JSON.stringify({nextBatch, savedAt: Date.now()}))
+const loadNextBatch = (config: MatrixConfig) => decodeNextBatch(localStorage.getItem(nextBatchKey(config)))
 
-const clearNextBatch = (config: Pick<MatrixConfig, 'baseUrl' | 'roomId'>) =>
-  window.localStorage.removeItem(nextBatchKey(config))
+// Preserve the v1 {nextBatch, savedAt} shape so setup can copy a checkpoint verbatim.
+const saveNextBatch = (config: MatrixConfig, nextBatch: string) =>
+  localStorage.setItem(nextBatchKey(config), JSON.stringify({nextBatch, savedAt: Date.now()}))
+
+export const checkpointId = (config: MatrixDestination) =>
+  pluginBlockId(config.workspaceId, MATRIX_NS, 'checkpoint:' + destinationKey(config))
+
+const readCheckpoint = (db: Pick<Tx['readDb'], 'getOptional'>, config: MatrixDestination) =>
+  db.getOptional<{deleted: number, position: unknown}>(
+    `SELECT deleted, json_extract(properties_json, '$."${checkpointProp.name}"') AS position FROM blocks WHERE id = ?`,
+    [checkpointId(config)],
+  )
+
+const checkpointPosition = (row: Awaited<ReturnType<typeof readCheckpoint>>) =>
+  row && !row.deleted && validBatch(row.position) ? row.position : null
+
+const syncGapReason = async (repo: Repo, workspaceId: string, tx?: Tx) => {
+  const gap = await repo.workspaceViewGap(workspaceId, tx)
+  if (gap) return gap.reason
+  // A cold connection can report idle before its first download starts.
+  const status = (repo.db as {currentStatus?: {connected: boolean, hasSynced?: boolean}}).currentStatus
+  return status?.connected && !status.hasSynced ? 'The first workspace download has not completed.' : null
+}
+
+const undeleteCheckpoint = 'Undelete the Matrix room checkpoint block to resume from it.'
+
+const advanceCheckpoint = (repo: Repo, config: MatrixConfig, position: string, verify: () => void) =>
+  repo.tx(async tx => {
+    const counts = await tx.readDb.get<{pending: number, rejected: number}>(
+      'SELECT (SELECT count(*) FROM ps_crud) AS pending, (SELECT count(*) FROM ps_crud_rejected) AS rejected',
+    )
+    // A rejected Matrix message the user dismissed can be skipped by the next writer.
+    if (counts.pending || counts.rejected) return counts
+    const id = checkpointId(config)
+    const {inserted} = await tx.createOrGet({
+      id, workspaceId: config.workspaceId, parentId: null, orderKey: 'a0', content: 'Matrix room checkpoint',
+      properties: addBlockTypeToProperties({
+        [homeserverProp.name]: config.baseUrl, [roomIdProp.name]: config.roomId, [checkpointProp.name]: position,
+      }, checkpointType.id),
+    }, {systemMint: true}).catch(error => {
+      if (error instanceof DeletedConflictError) throw new Error(undeleteCheckpoint)
+      throw error
+    })
+    if (!inserted) await tx.setProperty(id, checkpointProp, position)
+    verify()
+    return null
+  }, {scope: ChangeScope.BlockDefault, skipUndo: true, description: 'Advance Matrix room checkpoint'})
+
+export const startFresh = async (repo: Repo, config: MatrixConfig, signal: AbortSignal, client = createMatrixClient(config)) => {
+  const requireNewRoom = async (tx?: Tx) => {
+    const gap = await syncGapReason(repo, config.workspaceId, tx)
+    if (gap) throw new Error(`Waiting for sync before starting fresh. ${gap}`)
+    const db = tx?.readDb ?? repo.db
+    const checkpoint = await readCheckpoint(db, config)
+    if (checkpoint?.deleted) throw new Error(undeleteCheckpoint)
+    if (checkpoint || loadNextBatch(config)) throw new Error('This room already has a Matrix position. Resume ingest.')
+    if (await db.getOptional(
+      `SELECT 1 FROM blocks WHERE workspace_id = ? AND (
+         (json_extract(properties_json, '$."matrix-event:room"') = ? AND EXISTS (
+           SELECT 1 FROM json_each(properties_json, '$.types') WHERE value = 'matrix-message'))
+         OR (json_extract(properties_json, '$."matrix:roomId"') = ?
+           AND json_extract(properties_json, '$."matrix:eventId"') IS NOT NULL)
+       ) LIMIT 1`,
+      [config.workspaceId, config.roomId, config.roomId],
+    )) throw new Error('This room already has ingested Matrix messages. Recover its saved position to resume.')
+    signal.throwIfAborted()
+    if (repo.activeWorkspaceId !== config.workspaceId || loadToken(config) !== config.accessToken) {
+      throw new Error('The Matrix destination or device credential changed.')
+    }
+  }
+  await requireNewRoom()
+  const position = syncPosition(await fetchMatrixSync(config, null, signal, client))
+  await repo.tx(async tx => {
+    await requireNewRoom(tx)
+    saveNextBatch(config, position)
+  }, {scope: ChangeScope.BlockDefault, skipUndo: true, description: 'Start Matrix ingest from now'})
+}
 
 // ---------------------------------------------------------------------------
 // matrix sync
-
-const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const timeout = window.setTimeout(resolve, ms)
-  signal.addEventListener('abort', () => {
-    window.clearTimeout(timeout)
-    reject(new DOMException('Aborted', 'AbortError'))
-  }, {once: true})
-})
 
 const syncFilter = (config: MatrixConfig) => ({
   room: {
@@ -366,24 +516,62 @@ const buildSyncQueryParams = (config: MatrixConfig, since: string | null) => {
   return queryParams
 }
 
-const createMatrixClient = (config: MatrixConfig) =>
-  matrixSdk.createClient({
-    baseUrl: normalizeBaseUrl(config.baseUrl),
-    accessToken: config.accessToken,
-  })
+interface MatrixClient {
+  get: (path: string, query: Record<string, string>, signal: AbortSignal) => Promise<any>
+}
 
-const fetchMatrixSync = (config: MatrixConfig, since: string | null, signal: AbortSignal, matrixClient: any) =>
-  matrixClient.http.authedRequest(
-    'GET',
-    '/sync',
-    buildSyncQueryParams(config, since),
-    undefined,
-    {abortSignal: signal},
-  )
+const createMatrixClient = (config: MatrixConfig): MatrixClient => ({
+  async get(path, query, signal) {
+    const url = new URL(`/_matrix/client/v3${path}`, config.baseUrl)
+    url.search = new URLSearchParams(query).toString()
+    const response = await fetch(url, {
+      signal,
+      headers: {Accept: 'application/json', Authorization: `Bearer ${config.accessToken}`},
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-cache',
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      const details = [body?.errcode, body?.error].filter(part => typeof part === 'string' && part)
+      throw Object.assign(
+        new Error(`Matrix HTTP ${response.status}${details.length ? `: ${details.join(': ')}` : ''}`),
+        {httpStatus: response.status},
+      )
+    }
+    return response.json()
+  },
+})
 
-const roomEventsFromSync = (syncBody: any, roomId: string): any[] => {
-  const events = syncBody?.rooms?.join?.[roomId]?.timeline?.events
-  return Array.isArray(events) ? events : []
+const fetchMatrixSync = (config: MatrixConfig, since: string | null, signal: AbortSignal, client: MatrixClient) =>
+  client.get('/sync', buildSyncQueryParams(config, since), signal)
+
+// /messages returns newest first. Reverse the complete interval so appending a
+// recovered page never puts it after the more recent page fetched before it.
+const fetchGapEvents = async (
+  config: MatrixConfig, start: unknown, since: string, signal: AbortSignal,
+  matrixClient: MatrixClient, verifyWorkspace: () => void,
+): Promise<any[]> => {
+  if (typeof start !== 'string' || !start) throw new Error('Matrix history has an invalid starting token')
+  const events: any[] = []
+  const visited = new Set<string>()
+  let from = start
+  while (from !== since) {
+    verifyWorkspace()
+    if (visited.has(from)) throw new Error('Matrix history pagination repeated a token')
+    visited.add(from)
+    const page = await matrixClient.get(
+      `/rooms/${encodeURIComponent(config.roomId)}/messages`,
+      {from, to: since, dir: 'b', filter: JSON.stringify({types: ['m.room.message']}), limit: '100'},
+      signal,
+    )
+    if (!Array.isArray(page?.chunk)) throw new Error('Matrix history page has no chunk')
+    for (const event of page.chunk) events.push(event)
+    if (page.end === undefined) break
+    if (typeof page.end !== 'string' || !page.end) throw new Error('Matrix history page has an invalid end token')
+    from = page.end
+  }
+  return events.reverse()
 }
 
 const eventTimestamp = (event: any): number => {
@@ -394,54 +582,42 @@ const eventTimestamp = (event: any): number => {
 // ---------------------------------------------------------------------------
 // message text → markdown
 
-const escapeRegex = (value: unknown) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-const unwrapLinks = (value: unknown): string => {
-  let text = String(value ?? '')
-  text = text.replace(
+const unwrapLinks = (value: unknown): string =>
+  String(value ?? '').replace(
     /\[(.*?)]\(https:\/\/roamresearch\.com\/#\/app\/[^/]+\/page\/[a-zA-Z-_0-9]+?\)/g,
     '$1',
   )
 
-  const origin = window.location?.origin
-  if (origin) {
-    text = text.replace(new RegExp(`\\[(.*?)]\\(${escapeRegex(origin)}\\/[^)]*\\)`, 'g'), '$1')
-  }
+// MXC server names can include a port or a bracketed IPv6 address.
+const mxcPath = /^(?:\[[\dA-Fa-f:.]{2,45}]|[A-Za-z\d.-]{1,255})(?::\d{1,5})?\/[\w-]+$/
 
-  return text
-}
+export const mxcToHttpUrl = (mxcUrl: unknown, baseUrl: string): string => {
+  if (typeof mxcUrl !== 'string') return ''
+  if (!mxcUrl.startsWith('mxc://')) return mxcUrl
 
-const mxcToHttpUrl = (mxcUrl: unknown, matrixClient: any): string => {
-  if (typeof mxcUrl !== 'string' || !mxcUrl.startsWith('mxc://')) return (mxcUrl as string) || ''
-
-  return matrixClient.mxcUrlToHttp(
-    mxcUrl,
-    undefined,
-    undefined,
-    undefined,
-    false,
-    true,
-    false,
-  ) || ''
+  const path = mxcUrl.slice(6)
+  if (mxcPath.exec(path)?.[0] !== path) return ''
+  // Stored links need to work without exposing the device's access token.
+  return new URL(`/_matrix/media/v3/download/${path}?allow_redirect=true`, baseUrl).href
 }
 
 const getMediaLabel = (content: any, fallback: string): string =>
   String(content.body || content.filename || fallback).trim() || fallback
 
-const getMessageText = (event: any, matrixClient: any): string => {
+const getMessageText = (event: any, baseUrl: string): string => {
   const content = event.content && typeof event.content === 'object' ? event.content : {}
   const msgtype = typeof content.msgtype === 'string' ? content.msgtype : 'm.room.message'
 
   if (msgtype === 'm.audio') {
-    return `{{[[audio]]: ${mxcToHttpUrl(content.url, matrixClient)} }}`
+    return `{{[[audio]]: ${mxcToHttpUrl(content.url, baseUrl)} }}`
   }
 
   if (msgtype === 'm.image') {
-    return `![${getMediaLabel(content, 'image')}](${mxcToHttpUrl(content.url, matrixClient)})`
+    return `![${getMediaLabel(content, 'image')}](${mxcToHttpUrl(content.url, baseUrl)})`
   }
 
   if (msgtype === 'm.file' || msgtype === 'm.video') {
-    return `[${getMediaLabel(content, msgtype)}](${mxcToHttpUrl(content.url, matrixClient)})`
+    return `[${getMediaLabel(content, msgtype)}](${mxcToHttpUrl(content.url, baseUrl)})`
   }
 
   if (msgtype === 'm.emote') return `* ${unwrapLinks(content.body)}`
@@ -452,6 +628,14 @@ interface BlockDef {
   content: string
   children?: BlockDef[]
   properties?: Record<string, unknown>
+}
+
+interface MessageNode extends BlockDef {
+  /** Local schemas can drop different bullets during promotion. IDs and sibling
+   *  order use the pre-promotion path so every writer agrees on surviving nodes. */
+  parsedPath: number[]
+  originalSiblingCount: number
+  children?: MessageNode[]
 }
 
 const isListItem = (line: string) => /^(\s*)-\s+/.test(line)
@@ -577,7 +761,7 @@ interface PromotionWalk {
   diagnostics: string[]
 }
 
-const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, path: number[] = []): BlockDef[] =>
+const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, path: number[] = []): MessageNode[] =>
   blocks.flatMap((block, index) => {
     const blockPath = [...path, index]
     const children = Array.isArray(block.children) ? block.children : []
@@ -595,8 +779,10 @@ const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, p
     walk.diagnostics.push(...promotion.diagnostics)
 
     const promotedChildren = withPromotedMatrixProperties(children, walk, blockPath)
-    const next: BlockDef = {
+    const next: MessageNode = {
       ...block,
+      parsedPath: blockPath,
+      originalSiblingCount: blocks.length,
       properties: mergeProperties(block.properties, promotion.promoted),
       children: promotedChildren.length ? promotedChildren : undefined,
     }
@@ -634,10 +820,10 @@ const flattenBlockDefs = (blocks: BlockDef[]): BlockDef[] =>
 
 const createBlocksFromEvent = (
   event: any,
-  matrixClient: any,
+  baseUrl: string,
   repo: any,
-): {tree: BlockDef[]; diagnostics: string[]} => {
-  const text = getMessageText(event, matrixClient)
+): {tree: MessageNode[]; diagnostics: string[]} => {
+  const text = getMessageText(event, baseUrl)
   const walk: PromotionWalk = {
     options: matrixPromotionOptions(repo),
     bubbled: new Set<string>(),
@@ -654,34 +840,30 @@ const createBlocksFromEvent = (
 // ---------------------------------------------------------------------------
 // write the message into today's daily note
 
-// Deterministic id for a node of a message tree, keyed by the matrix event id
-// and the node's index path within that message. `[0]` is the message root
-// (the single elected-first block under the day's tag block); `[0, 1]` is its
-// second child, and so on. Same event + same path → same id on every device.
-const messageNodeId = (workspaceId: string, eventId: string, path: number[]): string =>
+/** Uses MessageNode.parsedPath: `[0]` is the message root, `[0, 1]` its second child as written. */
+export const messageNodeId = (workspaceId: string, eventId: string, path: number[]): string =>
   pluginBlockId(workspaceId, MATRIX_NS, `event:${eventId}:${path.join('.')}`)
 
+type TreeWriter = Pick<Tx, 'create'>
+
+const checkedTreeWriter = (tx: Tx, verifyWorkspace: () => void): TreeWriter => ({
+  create: (...args) => {
+    verifyWorkspace()
+    return tx.create(...args)
+  },
+})
+
 const createBlockTree = async (
-  tx: any,
+  tx: TreeWriter,
   workspaceId: string,
   parentId: string,
-  blockDefinitions: BlockDef[],
+  blockDefinitions: MessageNode[],
+  orderKeys: string[],
   eventId: string,
   rootProperties?: Record<string, unknown>,
-  path: number[] = [],
 ): Promise<void> => {
-  if (!blockDefinitions.length) return
-
-  const existingChildren = await tx.childrenOf(parentId, workspaceId)
-  const orderKeys = keysBetween(
-    existingChildren.at(-1)?.orderKey ?? null,
-    null,
-    blockDefinitions.length,
-  )
-
-  for (const [index, block] of blockDefinitions.entries()) {
-    const nodePath = [...path, index]
-    const isMessageRoot = path.length === 0 && index === 0
+  for (const block of blockDefinitions) {
+    const isMessageRoot = block.parsedPath.length === 1
     const merged = mergeProperties(isMessageRoot ? rootProperties : undefined, block.properties)
     // The message root is marked as a `matrix-message` block so its event
     // metadata renders under that type in the property panel. addBlockType…
@@ -692,16 +874,17 @@ const createBlockTree = async (
       : merged
 
     const id = await tx.create({
-      id: messageNodeId(workspaceId, eventId, nodePath),
+      id: messageNodeId(workspaceId, eventId, block.parsedPath),
       workspaceId,
       parentId,
-      orderKey: orderKeys[index],
+      orderKey: orderKeys[block.parsedPath.at(-1)!],
       content: block.content,
       properties,
     })
 
-    if (Array.isArray(block.children) && block.children.length) {
-      await createBlockTree(tx, workspaceId, id, block.children, eventId, undefined, nodePath)
+    if (block.children?.length) {
+      const childKeys = originalSiblingKeys(block.children[0].originalSiblingCount)
+      await createBlockTree(tx, workspaceId, id, block.children, childKeys, eventId)
     }
   }
 }
@@ -717,11 +900,13 @@ const ensureMatrixTagBlock = async (
   workspaceId: string,
   dailyId: string,
   iso: string,
+  verifyWorkspace: () => void,
 ): Promise<string> => {
   const dailyChildren = await tx.childrenOf(dailyId, workspaceId)
   const existing = dailyChildren.find((child: any) => child.content.trim() === TAG_BLOCK_CONTENT)
   if (existing) return existing.id
 
+  verifyWorkspace()
   const {id} = await createOrRestoreTargetBlock(tx, {
     id: pluginBlockId(workspaceId, MATRIX_NS, `tag:${iso}`),
     workspaceId,
@@ -732,23 +917,34 @@ const ensureMatrixTagBlock = async (
   return id
 }
 
-/** `'deferred'` means nothing was written and the caller MUST NOT advance the
- *  sync cursor — Matrix only offers an event once, so treating a deferral as
- *  handled loses the message permanently. `'done'` covers both a successful
- *  ingest and a deliberate skip (no event id, already ingested). */
-type IngestOutcome = 'done' | 'deferred'
+// The type index covers live rows. A deleted message keeps its stored type and
+// metadata in its bag even though the index entry disappears.
+// Keep property matches type-scoped because only a cursor predating the key rename can replay an untyped legacy tombstone.
+const handledEvent = (
+  db: Pick<Tx['readDb'], 'getOptional'>, workspaceId: string, eventId: string,
+) => db.getOptional(
+  `SELECT 1 FROM blocks WHERE id = ? AND workspace_id = ?
+   UNION ALL
+   SELECT 1 FROM (
+     SELECT b.properties_json FROM block_types t JOIN blocks b ON b.id = t.block_id
+     WHERE t.workspace_id = ? AND t.type = 'matrix-message'
+     UNION ALL
+     SELECT properties_json FROM blocks WHERE workspace_id = ? AND deleted = 1
+       AND EXISTS (SELECT 1 FROM json_each(properties_json, '$.types') WHERE value = 'matrix-message')
+   ) WHERE ? IN (json_extract(properties_json, '$."matrix-event:id"'), json_extract(properties_json, '$."matrix:eventId"'))
+   LIMIT 1`,
+  [messageNodeId(workspaceId, eventId, [0]), workspaceId, workspaceId, workspaceId, eventId],
+)
 
-const appendMatrixMessage = async (repo: any, config: MatrixConfig, event: any, matrixClient: any): Promise<IngestOutcome> => {
+export const appendMatrixMessage = async (
+  repo: any, config: MatrixConfig, event: any, verifyWorkspace: () => void,
+): Promise<void> => {
   const eventId = typeof event.event_id === 'string' ? event.event_id : null
-  // Unprocessable forever, not deferrable — must not hold the cursor.
-  if (!eventId) return 'done'
-
-  const workspaceId = repo.activeWorkspaceId
-  if (!workspaceId) throw new Error('Matrix message ingest requires an active workspace')
-
+  if (!eventId) return
+  const {workspaceId} = config
+  verifyWorkspace()
+  if (await handledEvent(repo.db, workspaceId, eventId)) return
   const iso = todayIso(new Date(eventTimestamp(event)))
-  await getOrCreateDailyNote(repo, workspaceId, iso)
-  const dailyId = dailyNoteBlockId(workspaceId, iso)
 
   // Promotion INVENTS property names from message text (`key:: value`), so no
   // code seed can declare them. Mint their definitions BEFORE the write:
@@ -756,42 +952,28 @@ const appendMatrixMessage = async (repo: any, config: MatrixConfig, event: any, 
   // key that lands definition-less is skipped by property migration forever
   // (#501). Built out here so the same tree is registered and then written.
   const {tree: messageTree, diagnostics: promotionDiagnostics} =
-    createBlocksFromEvent(event, matrixClient, repo)
+    createBlocksFromEvent(event, config.baseUrl, repo)
   for (const note of promotionDiagnostics) console.warn('[matrix] promotion:', note)
-  // `addSchema` targets whatever workspace is ACTIVE, while the write below
-  // targets the `workspaceId` captured above. A switch during the awaits
-  // already behind us would register these names into the new workspace and
-  // write the message into the old one — polluting one and leaving the other
-  // definition-less. Ingest is idempotent (deterministic message ids), so
-  // bailing here just defers this event to the next poll.
-  if (repo.activeWorkspaceId !== workspaceId) return 'deferred'
+  verifyWorkspace()
   const promotionNotes = await ensurePromotedPropertySchemas(repo, flattenBlockDefs(messageTree))
   for (const note of promotionNotes) console.warn('[matrix] promoted property:', note)
-  if (repo.activeWorkspaceId !== workspaceId) return 'deferred'
 
-  await repo.tx(async (tx: any) => {
-    const tagBlockId = await ensureMatrixTagBlock(tx, workspaceId, dailyId, iso)
-
-    // Idempotency + cross-device de-duplication. The message root carries a
-    // deterministic id derived from the (workspace, matrix event id). A row
-    // already at that id — live OR tombstoned — means this event was already
-    // ingested (here or, post-sync, on another device) or deliberately
-    // deleted, so leave it be. Creation is atomic, so a present root implies
-    // the whole tree is present; absence implies none of its nodes exist.
-    const rootId = messageNodeId(workspaceId, eventId, [0])
-    if (await tx.get(rootId)) return
-
-    // Legacy guard: messages ingested before deterministic ids carry random
-    // ids but the same `matrix-event:id` property. This event would have
-    // landed under the same day's tag block, so a match there means skip.
-    const messageChildren = await tx.childrenOf(tagBlockId, workspaceId)
-    if (messageChildren.some((child: any) => child.properties?.[eventIdProp.name] === eventId)) return
+  await repo.tx(async (tx: Tx) => {
+    if (await handledEvent(tx.readDb, workspaceId, eventId)) return
+    verifyWorkspace()
+    const dailyId = await getOrCreateDailyNoteInTx(tx, repo.snapshotTypeRegistries(), workspaceId, iso)
+    const tagBlockId = await ensureMatrixTagBlock(tx, workspaceId, dailyId, iso, verifyWorkspace)
+    const lastChild = await tx.readDb.getOptional<{order_key: string}>(
+      'SELECT order_key FROM blocks WHERE parent_id = ? AND deleted = 0 ORDER BY order_key DESC, id DESC LIMIT 1',
+      [tagBlockId],
+    )
 
     await createBlockTree(
-      tx,
+      checkedTreeWriter(tx, verifyWorkspace),
       workspaceId,
       tagBlockId,
       messageTree,
+      keysBetween(lastChild?.order_key ?? null, null, messageTree.length),
       eventId,
       {
         [eventIdProp.name]: eventId,
@@ -802,60 +984,6 @@ const appendMatrixMessage = async (repo: any, config: MatrixConfig, event: any, 
       },
     )
   }, {scope: ChangeScope.BlockDefault, description: 'matrix message ingest'})
-  return 'done'
-}
-
-// ---------------------------------------------------------------------------
-// one-time migration: rename legacy `matrix:*` event metadata onto the
-// reserved `matrix-event:*` namespace. Runs once per workspace, scoped to the
-// active workspace, idempotent (per-row recheck + localStorage marker). The
-// discriminator is the camelCased `matrix:eventId`, which only the ingest sets
-// — content promotion lowercases keys, so it can never produce it.
-
-const migrationFlagKey = (workspaceId: string) => `${MIGRATION_FLAG_PREFIX}:${workspaceId}`
-
-const migrateEventNamespace = async (repo: any): Promise<void> => {
-  const workspaceId = repo.activeWorkspaceId
-  if (!workspaceId || repo.isReadOnly) return
-  if (window.localStorage.getItem(migrationFlagKey(workspaceId))) return
-
-  // Candidate roots: carry the legacy key but not the new one yet. The JSON
-  // paths are fixed literals (no user input), so inlining them is safe.
-  const candidates = await repo.db.getAll(
-    `SELECT id FROM blocks
-       WHERE workspace_id = ?
-         AND deleted = 0
-         AND json_extract(properties_json, '$."matrix:eventId"') IS NOT NULL
-         AND json_extract(properties_json, '$."matrix-event:id"') IS NULL`,
-    [workspaceId],
-  ) as Array<{id: string}>
-
-  const BATCH = 200
-  for (let i = 0; i < candidates.length; i += BATCH) {
-    const batch = candidates.slice(i, i + BATCH)
-    await repo.tx(async (tx: any) => {
-      for (const {id} of batch) {
-        const block = await tx.get(id)
-        if (!block || block.deleted) continue
-        // Re-check inside the tx — a concurrent ingest may have raced us.
-        if (block.properties['matrix:eventId'] === undefined) continue
-        if (block.properties[eventIdProp.name] !== undefined) continue
-
-        const next: Record<string, unknown> = {...block.properties}
-        for (const [oldKey, newKey] of EVENT_KEY_RENAMES) {
-          if (!(oldKey in next)) continue
-          if (!(newKey in next)) next[newKey] = next[oldKey]
-          delete next[oldKey]
-        }
-        await tx.update(id, {properties: addBlockTypeToProperties(next, MATRIX_MESSAGE_TYPE)})
-      }
-    }, {scope: ChangeScope.BlockDefault, description: 'matrix: migrate event metadata namespace'})
-  }
-
-  window.localStorage.setItem(migrationFlagKey(workspaceId), new Date().toISOString())
-  if (candidates.length > 0) {
-    showInfo(`Matrix: migrated ${candidates.length} message(s) to the matrix-event namespace.`)
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -866,36 +994,38 @@ const migrateEventNamespace = async (repo: any): Promise<void> => {
 // Per-device (the source is localStorage), idempotent via a flag, and it never
 // clobbers a token or config the user has already set on this device/workspace.
 
-const migrateLegacyConfig = async (repo: any): Promise<void> => {
-  if (window.localStorage.getItem(LEGACY_CONFIG_FLAG)) return
+const readLegacyConfig = () => {
+  try {
+    return JSON.parse(localStorage.getItem(LEGACY_CONFIG_KEY) ?? 'null')
+  } catch {
+    return null
+  }
+}
 
-  const raw = window.localStorage.getItem(LEGACY_CONFIG_KEY)
-  if (raw) {
-    let legacy: any = null
-    try { legacy = JSON.parse(raw) } catch { legacy = null }
-    if (legacy && typeof legacy === 'object') {
-      if (typeof legacy.accessToken === 'string' && legacy.accessToken && !loadToken()) {
-        saveToken(legacy.accessToken)
+const migrateLegacyConfig = async (repo: any): Promise<void> => {
+  if (localStorage.getItem(LEGACY_CONFIG_FLAG)) return
+  const legacy = readLegacyConfig()
+  if (legacy && typeof legacy === 'object') {
+    if (typeof legacy.accessToken === 'string' && legacy.accessToken && !pendingToken()) {
+      localStorage.setItem(LEGACY_TOKEN_KEY, legacy.accessToken)
+    }
+    // Seed the prefs block only when this workspace was never configured
+    // (empty roomId), so a fresh config on this workspace is never stomped.
+    const prefs = await prefsBlock(repo)
+    if (prefs && !prefs.get(roomIdProp)) {
+      if (typeof legacy.baseUrl === 'string' && legacy.baseUrl) {
+        await prefs.set(homeserverProp, legacy.baseUrl)
       }
-      // Seed the prefs block only when this workspace was never configured
-      // (empty roomId), so a fresh config on this workspace is never stomped.
-      const prefs = await prefsBlock(repo)
-      if (prefs && !prefs.get(roomIdProp)) {
-        if (typeof legacy.baseUrl === 'string' && legacy.baseUrl) {
-          await prefs.set(homeserverProp, normalizeBaseUrl(legacy.baseUrl))
-        }
-        if (typeof legacy.roomId === 'string' && legacy.roomId) {
-          await prefs.set(roomIdProp, legacy.roomId)
-        }
-        if (typeof legacy.autoStart === 'boolean') {
-          await prefs.set(autoStartProp, legacy.autoStart)
-        }
-        if (legacy.roomId && loadToken()) await prefs.set(connectedHintProp, true)
+      if (typeof legacy.roomId === 'string' && legacy.roomId) {
+        await prefs.set(roomIdProp, legacy.roomId)
+      }
+      if (typeof legacy.autoStart === 'boolean') {
+        await prefs.set(autoStartProp, legacy.autoStart)
       }
     }
   }
 
-  window.localStorage.setItem(LEGACY_CONFIG_FLAG, new Date().toISOString())
+  localStorage.setItem(LEGACY_CONFIG_FLAG, new Date().toISOString())
 }
 
 // ---------------------------------------------------------------------------
@@ -903,8 +1033,7 @@ const migrateLegacyConfig = async (repo: any): Promise<void> => {
 
 // Transient failures clear on the next poll, so they should stay out of the
 // user's face — log them, reflect them in diagnostics, but don't toast.
-// This covers network blips (fetch rejects with a TypeError; matrix-js-sdk may
-// rewrap it as a ConnectionError) and server-side conditions that the
+// This covers network blips and server-side conditions that the
 // long-poll naturally rides out (429 rate-limit, 5xx). Actionable errors —
 // a bad/expired token, a malformed request — fall through to the loud path.
 const RETRYABLE_MESSAGE_RE = /failed to fetch|fetch failed|network ?error|load failed/i
@@ -912,60 +1041,82 @@ const RETRYABLE_MESSAGE_RE = /failed to fetch|fetch failed|network ?error|load f
 const isRetryableError = (error: unknown): boolean => {
   if (error instanceof TypeError) return true
   const name = (error as {name?: unknown})?.name
-  if (name === 'ConnectionError' || name === 'AbortError') return true
+  if (name === 'AbortError') return true
   const status = (error as {httpStatus?: unknown})?.httpStatus
   if (typeof status === 'number') return status === 429 || status >= 500
   const message = error instanceof Error ? error.message : String(error)
   return RETRYABLE_MESSAGE_RE.test(message)
 }
 
-const pollLoop = async (repo: any, config: MatrixConfig, signal: AbortSignal, matrixClient: any): Promise<void> => {
-  let nextBatch = loadNextBatch(config)
-  // `toasted` gates the one-per-streak toast (loud, actionable errors only);
-  // `degraded` tracks whether a warning is currently shown so recovery clears it.
+export const pollLoop = async (repo: any, config: MatrixConfig, signal: AbortSignal, matrixClient = createMatrixClient(config)): Promise<void> => {
+  let nextBatch: string | null = null
+  let needsCheckpoint = false
+  let heldPolls = 0
   let toasted = false
-  let degraded = false
   clearMatrixDiagnostic()
 
-  while (!signal.aborted) {
+  const stopped = new Error('Matrix poll stopped')
+  const isCurrent = () => !signal.aborted && repo.activeWorkspaceId === config.workspaceId
+  const verifyWorkspace = () => {
+    if (!isCurrent()) throw stopped
+  }
+  while (isCurrent()) {
     try {
+      if (!nextBatch) {
+        const shared = checkpointPosition(await readCheckpoint(repo.db, config))
+        nextBatch = loadNextBatch(config) ?? shared
+        // An existing baseline can replay the tail after a restart. Idle restarts need no graph write.
+        needsCheckpoint = !shared
+        if (!nextBatch) {
+          const gap = await syncGapReason(repo, config.workspaceId)
+          verifyWorkspace()
+          if (gap) {
+            setMatrixDiagnostic(matrixWarningDiagnostic('Matrix ingest is waiting for sync', gap))
+            await abortableSleep(POLL_ERROR_DELAY_MS, signal).catch(() => undefined)
+            continue
+          }
+          throw new Error(`No valid Matrix position. Resume the original writer or, for a new room, choose Start fresh. ${undeleteCheckpoint}`)
+        }
+      }
+      verifyWorkspace()
       const syncBody = await fetchMatrixSync(config, nextBatch, signal, matrixClient)
-      const events = nextBatch ? roomEventsFromSync(syncBody, config.roomId) : []
-
-      // A deferral must STOP the batch and leave the cursor where it is.
-      // `next_batch` is saved below for the whole batch, and Matrix offers an
-      // event exactly once — so advancing past a message we chose not to
-      // write loses it permanently rather than retrying it.
-      let deferred = false
-      for (const event of events) {
-        if (event?.type !== 'm.room.message') continue
-        if (await appendMatrixMessage(repo, config, event, matrixClient) === 'deferred') {
-          deferred = true
-          break
+      const timeline = syncBody?.rooms?.join?.[config.roomId]?.timeline
+      if (timeline && !Array.isArray(timeline.events)) throw new Error('Matrix timeline has no events array')
+      const newBatch = syncPosition(syncBody)
+      // With no prev_batch, page from this sync's upper bound. The overlap
+      // with its timeline is safe because each message is checked by identity.
+      const gap = timeline?.limited
+        ? await fetchGapEvents(config, timeline.prev_batch === undefined ? newBatch : timeline.prev_batch, nextBatch, signal, matrixClient, verifyWorkspace)
+        : null
+      for (const batch of [gap ?? [], timeline?.events ?? []]) {
+        for (const event of batch) {
+          if (event?.type === 'm.room.message') {
+            await appendMatrixMessage(repo, config, event, verifyWorkspace)
+            needsCheckpoint = true
+          }
         }
       }
 
-      const newBatch = syncBody?.next_batch
-      if (deferred) {
-        // Back off rather than re-fetching the same batch immediately — the
-        // condition that deferred us (a workspace switch) is user-paced.
-        console.warn('[matrix-messages] deferring batch; sync cursor held')
-        await sleep(POLL_ERROR_DELAY_MS, signal).catch(() => undefined)
-        continue
-      }
-      if (typeof newBatch === 'string') {
-        nextBatch = newBatch
-        saveNextBatch(config, newBatch)
-      }
-      if (degraded) {
-        degraded = false
-        toasted = false
+      verifyWorkspace()
+      saveNextBatch(config, newBatch)
+      nextBatch = newBatch
+      const held = needsCheckpoint ? await advanceCheckpoint(repo, config, newBatch, verifyWorkspace) : null
+      verifyWorkspace()
+      needsCheckpoint = Boolean(held)
+      heldPolls = held ? heldPolls + 1 : 0
+      if (held && heldPolls >= 3) {
+        setMatrixDiagnostic(matrixWarningDiagnostic('Matrix checkpoint held', `Pending uploads: ${held.pending}. Rejected uploads: ${held.rejected}. Ingest continues on this device.`))
+      } else if (gap) {
+        setMatrixDiagnostic({
+          severity: 'ok', summary: 'Matrix history gap recovered', detail: `History events checked: ${gap.length}.`,
+        })
+      } else if (matrixDiagnosticSnapshot?.severity === 'warning') {
         clearMatrixDiagnostic()
       }
+      toasted = false
     } catch (error) {
-      if (signal.aborted) return
+      if (error === stopped || !isCurrent()) return
       const message = error instanceof Error ? error.message : String(error)
-      degraded = true
       if (isRetryableError(error)) {
         console.warn('[matrix-messages] transient poll error (will retry):', message)
         setMatrixDiagnostic(retryErrorMatrixDiagnostic(message))
@@ -976,10 +1127,10 @@ const pollLoop = async (repo: any, config: MatrixConfig, signal: AbortSignal, ma
         // seconds and we don't want to bury the user in toasts.
         if (!toasted) {
           toasted = true
-          showError(`Matrix ingest error: ${message}`)
+          pollErrors.notify(message)
         }
       }
-      await sleep(POLL_ERROR_DELAY_MS, signal).catch(() => undefined)
+      await abortableSleep(POLL_ERROR_DELAY_MS, signal).catch(() => undefined)
     }
   }
 }
@@ -993,134 +1144,171 @@ export const matrixIngestEffect = {
   id: 'matrix-chat-client.ingest',
   start: ({repo}: {repo: any}) => {
     let currentAbort: AbortController | null = null
-    let cancelled = false
+    let unsubscribePrefs = () => {}
+    let workspaceId: string | null = null
+    let generation = 0
 
-    const startPoll = async () => {
+    const stop = () => {
+      generation++
+      unsubscribePrefs()
       currentAbort?.abort()
-      currentAbort = null
-      if (cancelled) return
+    }
 
-      const configState = await loadConfig(repo).catch(() => ({kind: 'no-workspace'} as const))
-      if (configState.kind === 'no-workspace') {
+    const startPoll = () => {
+      stop()
+      workspaceId = repo.activeWorkspaceId
+      const started = generation
+      if (!workspaceId) {
         clearMatrixDiagnostic()
         return
       }
 
-      const config = configState.config
-      if (!config.autoStart) {
-        clearMatrixDiagnostic()
-        return
+      const prefs = pluginPrefsBlockUnder(repo, preferencesRootId(repo, workspaceId), matrixChatPrefsType)
+      let previousFingerprint: string | undefined
+      const refresh = () => {
+        if (started !== generation) return
+        const config = prefs.peek() ? loadConfig(prefs) : null
+        const fingerprint = JSON.stringify(config)
+        if (fingerprint === previousFingerprint) return
+        previousFingerprint = fingerprint
+        currentAbort?.abort()
+        if (!config) {
+          setMatrixDiagnostic(unconfiguredMatrixDiagnostic)
+          return
+        }
+        if (!config.autoStart) {
+          clearMatrixDiagnostic()
+          return
+        }
+        if (!config.baseUrl || !config.roomId) {
+          setMatrixDiagnostic(unconfiguredMatrixDiagnostic)
+          return
+        }
+        if (!config.accessToken) {
+          setMatrixDiagnostic(missingTokenMatrixDiagnostic)
+          return
+        }
+        const activeConfig = {...config, accessToken: config.accessToken}
+        const abort = new AbortController()
+        currentAbort = abort
+        void pollLoop(repo, activeConfig, abort.signal).catch(error => {
+          if (!abort.signal.aborted) console.error('[matrix-messages]', error)
+        })
       }
 
-      if (!config.baseUrl || !config.roomId) {
-        setMatrixDiagnostic(unconfiguredMatrixDiagnostic)
-        return
+      const unsubscribeDevice = storageChanges.add(refresh)
+      const unsubscribeBlock = prefs.subscribe(refresh)
+      unsubscribePrefs = () => {
+        unsubscribeBlock()
+        unsubscribeDevice()
       }
-
-      if (!config.accessToken) {
-        setMatrixDiagnostic(missingTokenMatrixDiagnostic)
-        return
-      }
-
-      const activeConfig: MatrixConfig = {
-        ...config,
-        accessToken: config.accessToken,
-      }
-
-      const abort = new AbortController()
-      currentAbort = abort
-      const matrixClient = createMatrixClient(activeConfig)
-      void pollLoop(repo, activeConfig, abort.signal, matrixClient).catch(error => {
-        if (!abort.signal.aborted) console.error('[matrix-messages]', error)
+      void prefs.load().then(refresh, error => {
+        if (started === generation) setMatrixDiagnostic(hardErrorMatrixDiagnostic(String(error)))
       })
     }
 
-    const onRestart = () => { void startPoll() }
-    window.addEventListener(RESTART_EVENT, onRestart)
-
-    void (async () => {
-      try {
-        await migrateLegacyConfig(repo)
-      } catch (error) {
-        console.error('[matrix-messages] legacy-config migration', error)
-      }
-      try {
-        await migrateEventNamespace(repo)
-      } catch (error) {
-        console.error('[matrix-messages] migration', error)
-      }
-      await startPoll()
-    })()
+    const unsubscribe = repo.client.onActingAsChange(() => {
+      if (repo.activeWorkspaceId !== workspaceId) startPoll()
+    })
+    const unsubscribeRestart = restartRequests.add(startPoll)
+    startPoll()
 
     return () => {
-      cancelled = true
-      window.removeEventListener(RESTART_EVENT, onRestart)
-      currentAbort?.abort()
-      currentAbort = null
+      unsubscribeRestart()
+      unsubscribe()
+      stop()
     }
   },
 }
-
-const requestRestart = () => window.dispatchEvent(new CustomEvent(RESTART_EVENT))
 
 // ---------------------------------------------------------------------------
 // setup dialog (homeserver / room / token)
 
 const MatrixSetupDialog = () => {
   const repo = useRepo()
-  const open = useSyncExternalStore(subscribeSetupOpen, () => setupOpen)
+  const open = useSyncExternalStore(setupDialog.subscribe, setupDialog.isOpen)
   const [homeserver, setHomeserver] = useState('https://matrix.org')
   const [roomId, setRoomId] = useState('')
   const [token, setToken] = useState('')
+  const [workspace, setWorkspace] = useState<{id: string, name: string} | null>(null)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    void migrateLegacyConfig(repo).catch(error => console.error('[matrix-messages] legacy-config migration', error))
+    const onStorage = ({key}: StorageEvent) => {
+      if (key === null || key.startsWith(TOKEN_PREFIX) || key.startsWith(STOPPED_PREFIX)) storageChanges.notify()
+    }
+    window.addEventListener('storage', onStorage)
+    const unsubscribeError = pollErrors.add(message => showError(`Matrix ingest error: ${message}`))
+    return () => {
+      unsubscribeError()
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [repo])
 
   // Load current prefs into the form each time the dialog opens.
   useEffect(() => {
     if (!open) return
     setToken('')
+    setWorkspace(null)
     let cancelled = false
     void (async () => {
       try {
         const prefs = await prefsBlock(repo)
-        if (!cancelled && prefs) {
+        if (!prefs) return
+        const id = prefs.data.workspaceId
+        const row = await repo.db.getOptional<{name: string}>('SELECT name FROM workspaces WHERE id = ?', [id])
+        if (!row) throw new Error('Missing workspace')
+        if (!cancelled) {
+          setWorkspace({id, name: row.name})
           setHomeserver(prefs.get(homeserverProp) || 'https://matrix.org')
           setRoomId(prefs.get(roomIdProp) || '')
         }
       } catch {
-        // fall back to defaults
+        if (!cancelled) showError('Could not load Matrix settings.')
       }
     })()
     return () => { cancelled = true }
   }, [open, repo])
 
-  const save = async () => {
+  const url = httpsUrl(homeserver)
+  const baseUrl = originWithoutPath(url)
+  const destination = workspace && baseUrl && roomId.trim()
+    ? {workspaceId: workspace.id, baseUrl, roomId: roomId.trim()} : null
+  const save = async (bindPending: boolean) => {
     setSaving(true)
     try {
-      const prefs = await prefsBlock(repo)
-      if (!prefs) {
-        showError('No active workspace')
+      if (!destination || destination.workspaceId !== repo.activeWorkspaceId) {
+        showError('Choose an HTTPS homeserver and room in the active workspace.')
         return
       }
-      const tokenToUse = token || loadToken()
-      if (!tokenToUse) {
+      const prefs = await getPluginPrefsBlock(repo, destination.workspaceId, repo.user, matrixChatPrefsType)
+      const selectedToken = bindPending ? eligibleLegacyToken(destination) : token
+      if (!selectedToken && (bindPending || !loadToken(destination))) {
         showError('An access token is required.')
         return
       }
-      await prefs.set(homeserverProp, normalizeBaseUrl(homeserver))
-      await prefs.set(roomIdProp, roomId.trim())
-      await prefs.set(autoStartProp, true)
+      await repo.tx(async tx => {
+        await tx.setProperty(prefs.id, homeserverProp, baseUrl)
+        await tx.setProperty(prefs.id, roomIdProp, destination.roomId)
+        await tx.setProperty(prefs.id, autoStartProp, true)
+      }, {scope: ChangeScope.BlockDefault, description: 'configure Matrix ingest'})
       await prefs.set(connectedHintProp, true)
-      if (token) saveToken(token)
-      requestRestart()
+      if (repo.activeWorkspaceId !== destination.workspaceId) throw new Error('The active workspace changed. Reopen Matrix settings.')
+      if (bindPending && eligibleLegacyToken(destination) !== selectedToken) throw new Error('The saved device token changed. Reopen Matrix settings.')
+      if (selectedToken) bindToken(destination, selectedToken, bindPending)
+      resumeDevice(destination)
       showSuccess('Matrix connected.')
-      setSetupOpen(false)
+      setupDialog.close()
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error))
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setSetupOpen}>
+    <Dialog open={open} onOpenChange={setupDialog.set}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Connect Matrix</DialogTitle>
@@ -1139,6 +1327,8 @@ const MatrixSetupDialog = () => {
               disabled={saving}
               placeholder='https://matrix.org'
             />
+            {homeserver && !url && <span>Enter an HTTPS homeserver URL.</span>}
+            {url && !baseUrl && <span>Enter the homeserver origin without a path.</span>}
           </div>
           <div className='flex flex-col gap-1'>
             <Label htmlFor='mx-room'>Room ID</Label>
@@ -1158,13 +1348,21 @@ const MatrixSetupDialog = () => {
               onChange={e => setToken(e.target.value)}
               disabled={saving}
               type='password'
-              placeholder={loadToken() ? 'leave blank to keep saved token' : 'paste token'}
+              placeholder={destination && loadToken(destination) ? 'leave blank to keep saved token' : 'paste token'}
             />
           </div>
+          {destination && workspace && <p className="break-all">Destination: {destination.baseUrl} · {destination.roomId} · workspace {workspace.name}</p>}
         </div>
+        {pendingToken() && <p>On the original workspace, bind the saved device token to keep its room position. Saving a pasted token uses this workspace’s position. Both clear the old unscoped credentials.</p>}
+        <Button variant='ghost' disabled={saving} onClick={forgetDeviceTokens}>Forget all Matrix tokens on this device</Button>
         <DialogFooter>
-          <Button variant='ghost' onClick={() => setSetupOpen(false)} disabled={saving}>Cancel</Button>
-          <Button onClick={save} disabled={!roomId || saving}>
+          <Button variant='ghost' onClick={setupDialog.close} disabled={saving}>Cancel</Button>
+          {open && destination && !token && eligibleLegacyToken(destination) && (
+            <Button variant='outline' disabled={saving} onClick={() => void save(true)}>
+              Bind saved device token
+            </Button>
+          )}
+          <Button onClick={() => void save(false)} disabled={!destination || saving}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </DialogFooter>
@@ -1176,10 +1374,25 @@ const MatrixSetupDialog = () => {
 // ---------------------------------------------------------------------------
 // property editors (rendered on the prefs block's property panel)
 
-const ConnectedEditor = ({value, onChange}: PropertyEditorProps<boolean>) => {
-  const repo = useRepo()
-  const tokenPresent = loadToken() != null
-  const connected = value && tokenPresent
+const subscribeCredential = (notify: () => void) => {
+  const offRestart = restartRequests.add(notify)
+  const offStorage = storageChanges.add(notify)
+  return () => {
+    offRestart()
+    offStorage()
+  }
+}
+
+const resumeDevice = (destination: MatrixDestination) => {
+  localStorage.removeItem(stoppedKey(destination))
+  requestRestart()
+}
+
+const ConnectedEditor = ({value, onChange, block}: PropertyEditorProps<boolean>) => {
+  const prefs = block as Block
+  const destination = useHandle(prefs) && destinationFromPrefs(prefs)
+  const tokenPresent = useSyncExternalStore(subscribeCredential, () => Boolean(destination && loadToken(destination)))
+  const connected = value && destination && tokenPresent
   return (
     <div className='flex items-center gap-2'>
       <span>{connected ? 'Connected ✓' : 'Not connected'}</span>
@@ -1189,7 +1402,7 @@ const ConnectedEditor = ({value, onChange}: PropertyEditorProps<boolean>) => {
             variant='outline'
             size='sm'
             onClick={() => {
-              clearToken()
+              localStorage.removeItem(tokenKey(destination))
               onChange(false)
               requestRestart()
               showInfo('Matrix disconnected.')
@@ -1199,13 +1412,13 @@ const ConnectedEditor = ({value, onChange}: PropertyEditorProps<boolean>) => {
         : (
           <Button
             size='sm'
-            onClick={() => setSetupOpen(true)}
+            onClick={setupDialog.open}
           >Connect…</Button>
           )}
       <Button
         variant='outline'
         size='sm'
-        onClick={() => { void repo; requestRestart() }}
+        onClick={() => resumeDevice(destinationFromPrefs(prefs))}
         disabled={!tokenPresent}
       >Restart ingest</Button>
     </div>
@@ -1247,7 +1460,7 @@ const connectAction = {
   id: 'matrix.connect',
   description: 'Matrix: connect / change token',
   context: ActionContextTypes.GLOBAL,
-  handler: () => { setSetupOpen(true) },
+  handler: setupDialog.open,
 }
 
 const startAction = {
@@ -1256,31 +1469,47 @@ const startAction = {
   context: ActionContextTypes.GLOBAL,
   handler: async ({uiStateBlock}: {uiStateBlock: any}) => {
     const prefs = await prefsBlock(uiStateBlock.repo)
-    if (prefs) await prefs.set(autoStartProp, true)
-    requestRestart()
+    if (!prefs) return
+    const destination = destinationFromPrefs(prefs)
+    await prefs.set(autoStartProp, true)
+    resumeDevice(destination)
   },
 }
 
 const stopAction = {
   id: 'matrix.stop',
-  description: 'Matrix: stop message ingest',
-  context: ActionContextTypes.GLOBAL,
-  handler: async ({uiStateBlock}: {uiStateBlock: any}) => {
-    const prefs = await prefsBlock(uiStateBlock.repo)
-    if (prefs) await prefs.set(autoStartProp, false)
-    requestRestart()
-  },
-}
-
-const resetPositionAction = {
-  id: 'matrix.reset-position',
-  description: 'Matrix: reset message ingest position',
+  description: 'Matrix: stop message ingest on this device',
   context: ActionContextTypes.GLOBAL,
   handler: async ({uiStateBlock}: {uiStateBlock: any}) => {
     const prefs = await prefsBlock(uiStateBlock.repo)
     if (!prefs) return
-    clearNextBatch({baseUrl: prefs.get(homeserverProp), roomId: prefs.get(roomIdProp)})
+    localStorage.setItem(stoppedKey(destinationFromPrefs(prefs)), '1')
     requestRestart()
+  },
+}
+
+const startFreshAction = {
+  id: 'matrix.reset-position',
+  description: 'Matrix: Start fresh from now (new room)',
+  context: ActionContextTypes.GLOBAL,
+  handler: async ({uiStateBlock}: {uiStateBlock: any}) => {
+    const repo = uiStateBlock.repo
+    const prefs = await prefsBlock(repo)
+    if (!prefs) return
+    const candidate = loadConfig(prefs)
+    if (!candidate.accessToken) {
+      showError(missingTokenMatrixDiagnostic.detail!)
+      return
+    }
+    const config = {...candidate, accessToken: candidate.accessToken}
+    try {
+      if (!window.confirm('Start Matrix ingest from now? Earlier messages will be skipped.')) return
+      await startFresh(repo, config, new AbortController().signal)
+      requestRestart()
+      showSuccess('Matrix ingest started from now.')
+    } catch (error) {
+      showError(error instanceof Error ? error.message : String(error))
+    }
   },
 }
 
@@ -1379,6 +1608,8 @@ const matrixAudioGutterItem: BlockGutterItemContribution = ctx =>
 export default [
   typeSeedsFacet.of(matrixChatPrefsType, {source}),
   typeSeedsFacet.of(matrixMessageType, {source}),
+  typeSeedsFacet.of(checkpointType, {source}),
+  definitionSeedsFacet.of(checkpointProp, {source}),
 
   definitionSeedsFacet.of(homeserverProp, {source}),
   definitionSeedsFacet.of(roomIdProp, {source}),
@@ -1406,5 +1637,5 @@ export default [
   actionsFacet.of(connectAction, {source}),
   actionsFacet.of(startAction, {source}),
   actionsFacet.of(stopAction, {source}),
-  actionsFacet.of(resetPositionAction, {source}),
+  actionsFacet.of(startFreshAction, {source}),
 ]

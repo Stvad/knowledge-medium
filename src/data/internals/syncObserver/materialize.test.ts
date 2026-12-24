@@ -674,6 +674,31 @@ describe('materializeStagingRows — Phase-1/Phase-2 TOCTOU re-gate', () => {
     expect(await needsApply('b1')).toBe(1)
   })
 
+  it('judges nothing at a rowid another staged row took over in the window', async () => {
+    // Phase 2 re-reads staging by the rowids Phase 1 saw, and SQLite reuses a
+    // rowid: a row inserted after the highest one is deleted takes its rowid.
+    // A rowid is a place, not a version — only the row found there decides.
+    const rowidOf = async (id: string) =>
+      (await env.db.get<{r: number}>('SELECT rowid AS r FROM blocks_synced WHERE id = ?', [id])).r
+    await stageRow(blockData({ id: 'b1', content: 'v1' }))
+    const b1Rowid = await rowidOf('b1')
+
+    const out = await materializeStagingRows(
+      racingDb(env.db, async () => {
+        await env.db.execute(`DELETE FROM blocks_synced WHERE id = 'b1'`)
+        await stageRow(blockData({ id: 'b2', content: 'v1' }))
+      }),
+      { upserted: ['b1'], removed: [] },
+      { getMaterializability: constMat('copy'), getCek: noKey },
+    )
+
+    expect(await rowidOf('b2'), 'precondition: b2 took b1\'s rowid').toBe(b1Rowid)
+    expect(out.applied).toEqual([])
+    expect(out.resolved).toEqual([])
+    expect(await allBlocks()).toEqual([])
+    expect(await needsApply('b2'), 'b2 was never judged').toBe(1)
+  })
+
   it('writes nothing when a racing write makes the local row the staged one in the window', async () => {
     await seedLocalBlock(blockData({ content: 'local v1', updatedAt: 200 }))
     await stageRow(blockData({ content: 'server v2', updatedAt: 300 }))

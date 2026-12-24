@@ -1,3 +1,4 @@
+import {chunk as chunksOf} from 'lodash-es'
 import {ChangeScope, type BlockData} from '@/data/api'
 import {derivedBlockId} from '@/data/derivedIds'
 import {isPropertySeedKey, type AnyPropertySeedDeclaration} from '@/data/propertySeeds'
@@ -41,11 +42,22 @@ import type {ParkHandle} from '@/data/internals/idleMarkerJobs'
  * for the UUID workspace ids this codebase mints.) */
 export const DEFINITION_SEED_NS = '737c2e9d-f3e9-4c99-94ef-e1cbec920e30'
 
+/** Entries never expire: the id of a (workspace, seed key) pair is frozen, and
+ *  there is one per seed per workspace. */
+const definitionBlockIds = new Map<string, string>()
+
 /** The raw deterministic formula, shared by both kinds. Private and unguarded:
  * the grammar checks live in the two public entry points so there is exactly one
  * hash expression to keep in sync. */
-const definitionBlockId = (workspaceId: string, seedKey: string): string =>
-  derivedBlockId({namespace: DEFINITION_SEED_NS, key: `${workspaceId}:${seedKey}`})
+const definitionBlockId = (workspaceId: string, seedKey: string): string => {
+  const key = `${workspaceId}:${seedKey}`
+  let id = definitionBlockIds.get(key)
+  if (id === undefined) {
+    id = derivedBlockId({namespace: DEFINITION_SEED_NS, key})
+    definitionBlockIds.set(key, id)
+  }
+  return id
+}
 
 export const propertyDefinitionBlockId = (workspaceId: string, seedKey: string): string => {
   if (!isPropertySeedKey(seedKey)) {
@@ -432,22 +444,29 @@ interface SeedMaterializationConfig<S extends {readonly seedKey: string; readonl
   readonly stillMaterializable?: (seed: S) => boolean
 }
 
+/** Every other write, a keystroke's included, queues behind the transaction in
+ *  flight, and one seed is about twenty rows: its definition, then a field row
+ *  and value rows for each of the definition's own properties. Raising this makes
+ *  typing in a new workspace wait longer. */
+const SEEDS_PER_TX = 4
+
 /** Isolated create/restore-only seed materialization pass — the ONE copy of the
  * discipline both kinds run over the shared deterministic-id namespace. Callers
  * supply the exact declarations visible to their runtime and a concrete
- * workspace; production trigger/access-gate wiring intentionally lands in a
- * later sub-slice.
+ * workspace; `Repo.scheduleWorkspaceSeedMaterialization` owns the trigger and the
+ * access gate.
  *
  * Never repairs payloads: live stale rows only log, a tombstone restore
  * preserves its existing bag. The batched probe validates every occupied
- * deterministic id before entering the write transaction; one poisoned id
- * intentionally aborts the whole batch rather than partially materializing a
- * declaration set whose identity is suspect. Missing definitions are minted
- * beneath the deterministic parent page — which the pass ensures exists first
- * (`config.ensureParent`), so it doesn't depend on bootstrap having created it —
- * in one Automation transaction with pristine systemMint timestamps. The kind's
- * specifics (id / parent / ensure / content / bag / label / pre-filter) come
- * through `config`. */
+ * deterministic id before the first write; one poisoned id intentionally aborts
+ * the whole pass rather than materializing part of a declaration set whose
+ * identity is suspect. Missing definitions are minted beneath the deterministic
+ * parent page — which the pass ensures exists first (`config.ensureParent`), so
+ * it doesn't depend on bootstrap having created it — with pristine systemMint
+ * timestamps, `SEEDS_PER_TX` to an Automation transaction. Seeds are independent
+ * of each other, so a pass that stops between batches leaves a valid subset and
+ * the next pass creates the rest. The kind's specifics (id / parent / ensure /
+ * content / bag / label / pre-filter) come through `config`. */
 const materializeSeeds = async <S extends {readonly seedKey: string; readonly revision: number}>(
   repo: Repo,
   workspaceId: string,
@@ -493,13 +512,8 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
   })
   if (pending.length === 0) return {created: 0, restored: 0, skippedReadOnly: false}
 
-  // The probe above awaited; if the generation aborted since (the user switched
-  // workspaces — `setActiveWorkspaceId` aborts it), don't ensure the page or open
-  // the write tx. `repo.tx` pins writes by the row's own workspace, so materializing
-  // here would create backing blocks in the workspace the user just left, past the
-  // caller's pre-probe abort check. The write is idempotent and scope-correct, but
-  // the active-workspace guard exists to not do it — so honor the abort at the last
-  // point before the tx.
+  // `ensureParent` ignores the signal, so without this an abort during the probe
+  // would still create the page in the workspace the user just left.
   if (signal?.aborted) return {created: 0, restored: 0, skippedReadOnly: false}
 
   // Ensure the parent system page exists before minting children. `tx.create`
@@ -516,65 +530,48 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
   let created = 0
   let restored = 0
   const parentId = config.parentFor(workspaceId)
-  await repo.tx(async tx => {
-    // `ensureParent` (and `repo.tx`'s own tx_context setup) awaited since the check
-    // above; a switch-away can land in that window. Early-out here so an aborted
-    // generation skips even the read-only revalidation below (whose asserts would
-    // otherwise log a spurious non-abort failure); the atomic write guard is the
-    // second recheck, immediately before the write loop.
-    if (signal?.aborted) return
-    const currentById = new Map<string, Awaited<ReturnType<typeof tx.get>>>()
-    // Revalidate the complete declaration set under the same write lock before
-    // the first mutation. The outside batch is only a fast no-work probe; it
-    // cannot authorize a partial write if another actor poisons a previously
-    // valid deterministic id between the probe and this transaction.
-    for (const seed of materializable) {
-      const id = config.idFor(workspaceId, seed.seedKey)
-      const current = await tx.get(id)
-      if (current) {
-        assertSeedWorkspace(config.label, id, workspaceId, current.workspaceId)
-        assertSeedProvenance(config.label, id, workspaceId, seed.seedKey, current.properties)
+  for (const batch of chunksOf(pending, SEEDS_PER_TX)) {
+    // A switch-away or a demotion to viewer can land in `ensureParent` or in any
+    // earlier batch, and ends the pass.
+    if (signal?.aborted || repo.isReadOnly) break
+    await repo.tx(async tx => {
+      for (const seed of batch) {
+        const id = config.idFor(workspaceId, seed.seedKey)
+        // Revalidate under the write lock: the probe is only a fast no-work check,
+        // and another actor can write this deterministic id after it. A throw rolls
+        // the batch back.
+        const current = await tx.get(id)
+        if (current) {
+          assertSeedWorkspace(config.label, id, workspaceId, current.workspaceId)
+          assertSeedProvenance(config.label, id, workspaceId, seed.seedKey, current.properties)
+        }
+        // Asked again after the awaits above. `isReadOnly` because the seed write is
+        // `ChangeScope.Automation`, which `scopeAllowedInReadOnly` PERMITS: a viewer
+        // would otherwise get backing rows and enqueue RLS-rejected writes.
+        if (signal?.aborted || repo.isReadOnly) return
+        // Declaration recheck (scheduled path): the seed array was snapshotted before
+        // the awaits above; if a facet change since removed this seed or made it
+        // contested, skip it. create/restore-only can't undo a write, so a stale
+        // create would strand a retired row the registry republishes as a phantom.
+        if (config.stillMaterializable && !config.stillMaterializable(seed)) continue
+        if (current && !current.deleted) continue
+        if (current?.deleted) {
+          await tx.restore(id, undefined, {skipMetadata: true})
+          restored += 1
+          continue
+        }
+        await tx.create({
+          id,
+          workspaceId,
+          parentId,
+          orderKey: 'a0',
+          content: config.contentFor(seed),
+          properties: config.propertiesFor(seed, workspaceId),
+        }, {systemMint: true})
+        created += 1
       }
-      currentById.set(id, current)
-    }
-    // The revalidation reads above are each awaited; a switch-away OR a role
-    // demotion can land during one of them. Recheck once more here — the last
-    // read-only point before the write loop — so neither writes anything. This is
-    // the atomic guard: the write loop below is the mutation unit (returning from
-    // inside it would commit the partial writes already made), so this is the
-    // correct final checkpoint, not a per-write check.
-    //
-    // `repo.isReadOnly`: the top-of-fn check and the access gate both ran before
-    // these awaits, but the seed write is `ChangeScope.Automation`, which
-    // `scopeAllowedInReadOnly` PERMITS — so a flip to viewer mid-pass would
-    // otherwise create/restore backing rows for a viewer and enqueue RLS-rejected
-    // writes. Re-read it at the last moment.
-    if (signal?.aborted || repo.isReadOnly) return
-    for (const seed of materializable) {
-      const id = config.idFor(workspaceId, seed.seedKey)
-      // Declaration recheck (scheduled path): the seed array was snapshotted before
-      // the awaits above; if a facet change since removed this seed or made it
-      // contested, skip it. create/restore-only can't undo a write, so a stale
-      // create would strand a retired row the registry republishes as a phantom.
-      if (config.stillMaterializable && !config.stillMaterializable(seed)) continue
-      const current = currentById.get(id) ?? null
-      if (current && !current.deleted) continue
-      if (current?.deleted) {
-        await tx.restore(id, undefined, {skipMetadata: true})
-        restored += 1
-        continue
-      }
-      await tx.create({
-        id,
-        workspaceId,
-        parentId,
-        orderKey: 'a0',
-        content: config.contentFor(seed),
-        properties: config.propertiesFor(seed, workspaceId),
-      }, {systemMint: true})
-      created += 1
-    }
-  }, {scope: ChangeScope.Automation, description: config.txDescription})
+    }, {scope: ChangeScope.Automation, description: config.txDescription})
+  }
 
   return {created, restored, skippedReadOnly: false}
 }

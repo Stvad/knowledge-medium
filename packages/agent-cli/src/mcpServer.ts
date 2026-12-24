@@ -20,7 +20,7 @@ import { z } from 'zod'
 import { createBridgeClient, type BridgeClient, withContributorId } from './client.js'
 import { parseContributorSelection } from './config.js'
 import { createBridgeGraph, type BridgeGraph } from './graph.js'
-import { mediaContentBase64, mimeFromFilename, readMediaFileBase64 } from './mediaFile.js'
+import { ADD_MEDIA_MIME_HELP, addMediaMime, mediaContentBase64, readMediaFileBase64 } from './mediaFile.js'
 import { type KmMcpToolName, MCP_SERVER_NAME } from './mcpShared.js'
 import {
   addCommentCommandSchema,
@@ -34,6 +34,7 @@ import {
   readMediaCommandSchema,
   readMediaResultSchema,
   TODO_WRITE_HELP,
+  DAY_PROPERTY_WRITE_HELP,
   toDisplayJson,
   WRITE_TARGET_HELP,
 } from './protocol.js'
@@ -58,11 +59,11 @@ export const KM_MCP_INSTRUCTIONS = `Knowledge Medium is an outliner: everything 
 
 Addressing: get_block, subtree, backlinks, grouped_backlinks and search's \`under\` take a block as its id, a page name, or a date (today, yesterday, 2026-06-18) for that day's daily note. The write tools' id fields take an id, never a name; a write target (append_markdown's target, create_block's parentId) also takes a [[Page name]] or a date, creating that page or daily note when missing.
 
-The views (get_block, subtree, backlinks, grouped_backlinks, search) and sql_query are bounded and say so (page and daily_note are lookups that return the matched block whole): an outline line is \`- content  key:: value  ^id\`, the block's id after the ^, \`(+N children)\` marks children not expanded, \`…[+N chars]\` marks cut text (get_block reads it a page at a time: pass its nextContentOffset as contentOffset until that is null), and a cut-off list ends with the offset to continue from. References show what the app shows: \`↳ ((id)) "…"\` after a line is the text that reference displays (not part of the block's content), and in subtree an embed (!((id)), ![[Page]]) expands into rows marked (embedded) that carry the embedded blocks' own ids, so an edit through one changes that block; expandRefs: false prints content only. Pass format: "json" for structured output.
+The views (get_block, subtree, backlinks, grouped_backlinks, search) and sql_query are bounded and say so (page and daily_note are lookups that return the matched block whole): an outline line is \`- content  key:: value  ^id\`, the block's id after the ^, \`(+N children)\` marks children not expanded, \`…[+N chars]\` marks cut text (get_block reads it a page at a time: pass its nextContentOffset as contentOffset until that is null), and a cut-off list ends with the offset to continue from. References show what the app shows: \`↳ ((id)) "…"\` after a line is the text that reference displays (not part of the block's content), and in subtree an embed (!((id)), ![[Page]]) expands into rows marked (embedded) that carry the embedded blocks' own ids, so an edit through one changes that block; expandRefs: false prints content only. Pass format: "json" for structured output: there a ref property lists refs as {id, value?, properties?}, where value is what the target stands for (a daily note's day, e.g. 2026-11-30), and targetProperties names more properties to read off each target; both are display strings, absent when the target has none.
 
 Start with subtree on a page name or "today" for an overview, search for text (filters: types, under, includeExtensions), backlinks / grouped_backlinks for what references something. guide indexes the data model (guide with a topic reads one section); sql_query is the escape hatch (read-only, rows capped). A media block (type media, shown in notes as ((id))) holds only metadata: read_media returns the image or file itself, subtree on the Assets page lists them (if that name shows no Assets type, it is another page: select from block_types where type = 'media'), and backlinks shows where one is used.
 
-Writing: append_markdown writes an outline in one call; edit_block changes one passage of a block; pass update_block the block's exact content as expectedContent so a concurrent edit of it is refused rather than overwritten. A block link in content is ((id)) or [label](((id))), with the id as printed after the ^; content that links an id no live block of the workspace has is refused.
+Writing: append_markdown writes an outline in one call; edit_block changes one passage of a block; pass update_block the block's exact content as expectedContent so a concurrent edit of it is refused rather than overwritten. A block link in content is ((id)) or [label](((id))), with the id as printed after the ^; content that links an id no live block of the workspace has is refused. In create_block and update_block, calendar expressions can be used for properties that reference only daily notes. ${DAY_PROPERTY_WRITE_HELP}
 
 Contributor setup: use list_contributors and create_contributor to discover or create page-backed identities from a new MCP connection. These tools do not change this server's attribution choice; configure contributorId on GraphMcpServerOptions or AGENT_RUNTIME_CONTRIBUTOR_ID for writes.`
 
@@ -215,10 +216,7 @@ export const createGraphMcpServer = (options: GraphMcpServerOptions = {}): McpSe
       filename: addMediaCommandSchema.shape.filename.describe(
         'The block\'s content. Required with content; a path defaults to the file\'s own name',
       ),
-      mime: addMediaCommandSchema.shape.mime.describe(
-        'MIME type, for bytes that are no recognised image or PDF (those are typed by their bytes). Default: image/svg+xml '
-        + 'for a .svg filename, else application/octet-stream, which shows as a download',
-      ),
+      mime: addMediaCommandSchema.shape.mime.describe(ADD_MEDIA_MIME_HELP),
       workspaceId: addMediaCommandSchema.shape.workspaceId,
     },
     // Not destructive to the graph, but it cannot be recalled: a hint to clients that decide from annotations whether to ask.
@@ -234,7 +232,7 @@ export const createGraphMcpServer = (options: GraphMcpServerOptions = {}): McpSe
       throw new Error(`add_media needs an absolute path; got ${filePath}.`)
     }
     const name = filename || path.basename(filePath!)
-    const type = mime ?? mimeFromFilename(name)
+    const type = addMediaMime(name, mime)
     await beforeWrite({type: 'add_media', ...(filePath !== undefined ? {path: filePath} : {}), filename: name, mime: type, workspaceId})
     return json(await client.runCommand({
       type: 'add-media',

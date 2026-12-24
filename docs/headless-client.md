@@ -90,8 +90,8 @@ A tab is safe to write from because the app shell around the Repo does several t
 
 ## 7. Boot
 
-1. **Lock** the state directory with the pidfile helper `agent-dispatch` already has (stale-pid detection, so a SIGKILL does not block the restart). **[read]** `headless login` takes the same lock, so it never runs beside the daemon.
-2. **Device storage.** The process is started with `--localstorage-file` pointing into the state directory (mode 0700; the file is created 0644 **[measured]**). `window` is provided after the app's module graph loads, as the eval shim does, because the mode-pin module looks for `window.localStorage`. **[read]**
+1. **Lock** the state directory with the pidfile helper `agent-dispatch` already has (stale-pid detection, so a SIGKILL does not block the restart). **[read]** `headless login` and `headless storage set` take the same lock as the daemon.
+2. **Device storage.** The process is started with `--localstorage-file` pointing into the state directory (mode 0700; the file is created 0644 **[measured]**). After the app's module graph loads, the host provides `window.localStorage` for the mode-pin module. **[read]**
 3. **Sign in.** Restore and refresh the session. An absent session or permanent refusal exits non-zero naming the `login` subcommand. A retryable transport failure reuses a still-valid stored session, keeping warm-boot health available behind the checkpoint gate. With an expired token and no connection, restart once connectivity returns. A `SIGNED_OUT` event shuts down a running host. The installed auth-js preserves the session on a permanently refused proactive refresh while the access token is valid. After expiry the same refusal clears storage and emits `SIGNED_OUT`. **[measured]** against a fake transport, with the rotated session restored in a second Node process.
 4. **Read the workspace key** (encrypted only; [§8](#8-identity-secrets-invariants)). An unreadable key exits here, before anything connects.
 5. **Open the database**, await `waitForReady()`, sample the sync status's `lastSyncedAt`, then run client-schema initialisation. Sampling before ready would read `undefined` and take the persisted value's arrival for a server answer. **[read]**
@@ -161,7 +161,7 @@ No key-delivery endpoint: it would put the key on a server, which is what end-to
 - *always:* `health`, `ping`, `rematerialize-workspace`, `rejected-uploads`.
 - *writable* (served once the gate is open and the host may upload: configured writable, member role editor or owner, no stale-queue hold; otherwise refused with which of those failed): `retry-rejected-upload`; `add-media`, which stores bytes and queues their upload before its transaction ([Media](#media)).
 - *open* (served once the gate is open): read-only `sql` (also applied to SQL inside watcher definitions), `get-block`, `get-subtree`, `view-*`, `backlinks`, `grouped-backlinks`, `page`, `daily-note`, `search`, `comments`, `recent-changes`, `block-history`, `data-model`, `resolve-block-id`, `list-contributors`, `describe-runtime`, `runtime-summary`, `watch-events`, `read-media`; and the block writes `create-block`, `update-block`, `edit-block`, `move-block`, `delete-block`, `restore-block`, `append-markdown`, `reconcile-markdown-subtree`, `create-page`, `add-comment`, `create-contributor`.
-- *refused:* `eval` (it runs with the daemon's OS privileges and could read the key file or run the key command); the extension verbs and `audit-extension` (they compile through the page's importmap and blob URLs); `run-action`; `run-backfill`, `audit-properties`.
+- *refused:* `eval` (it runs with the daemon's OS privileges and could read the key file or run the key command); the extension verbs and `audit-extension` (grants are configured on the host); `run-action`; `run-backfill`, `audit-properties`.
 
 The write-enabled profile serves the listed write verbs via the shared command layer. The default profile provides the read subset. **[read]** An agent with a shell on the same machine as the same OS user can still read the key file or run the key command; run the daemon as its own user if that matters.
 
@@ -197,13 +197,13 @@ The write-enabled profile serves the listed write verbs via the shared command l
 
 **`packages/agent-dispatch`:** the pidfile helper's "already running" message takes the daemon's name instead of hard-coding its own. **[read]** A README note on the headless profile. `packages/agent-cli` gains the `rejected-uploads` and `retry-rejected-upload` verbs; a tab serves them too, without the host's upload checks.
 
-**New, in `scripts/headless/`:** entry point, boot, the read gate, `login`, the verb table. It calls `startBridgeLoop` directly, as the eval host does, and reuses the eval host's `window`/`document` shim (which leaves an existing `localStorage` alone **[read]**). The host wires the watcher event transport on admission. Registering a watcher over the bridge requires a writable token. **[read]**
+**New, in `scripts/headless/`:** entry point, boot, the read gate, `login`, the verb table. It calls `startBridgeLoop` directly, as the eval host does. The headless process has `window.localStorage` and no global `document`. The host wires the watcher event transport on admission. Registering a watcher over the bridge requires a writable token. **[read]**
 
 **Device storage needs no code.** Node 26 persists `localStorage` across processes under `--localstorage-file`, with `window` and `document` still undefined. **[measured]** on this machine's Node; Node labels Web Storage experimental. If that proves fragile the fallback is a file-backed `Storage` of some forty lines with a write-temp-then-rename.
 
-**Config.** One file: state directory, workspace id, the workspace's mode (`e2ee` or `plaintext`), exactly one of `keyFile` or `keyCommand` when encrypted, bridge profile, optional boolean `writable` (default false), and optional `preferencesPage`, a user page's block id (#1809). Per-user preferences that read verbs consult, such as `grouped-backlinks`' grouping defaults and `backlinks`' daily-note filter, resolve from that page; unset, they resolve from the host account's own page, which has none. `preferencesRootId` in `src/data/stateBlocks.ts` decides this for every preference read a served verb makes; a tab's root is its own user page. Preference and UI-state writes still go to the host account's own page, and the host never writes the configured one. The extension enable-intent read stays on the host's own page, since the loader and the toggle verbs use it. Before opening workspace data the gate refuses a `preferencesPage` that is not a live user page of the configured workspace (its id must be the user page derived from the user it names), so the host serves nothing instead of quietly reading defaults. The refusal reaches callers as the gate's fixed `Could not open workspace data`, with the detail in the host's log, and is re-checked on each wake until the page qualifies. *Test:* `scripts/headless/preferencesPage.test.ts` runs the same `grouped-backlinks` and daily-note `backlinks --filter effective` calls through a tab and through a host pointed at that tab's user page, checks they agree where the defaults would not, and checks the configured page's rows and the upload queue after host-side preference and UI-state writes. **[measured]** The bridge URL and secret come from `agent-cli`'s `bridgeUrl()` / `bridgeSecret()`, and the host's token lives in `agent-cli`'s token store under its profile (`loadStoredToken` / `writeStoredToken`), where the CLIs already look. **[read]** The operator supervises both processes under one OS user. The owner procedure below uses systemd user units or temporary launchd jobs.
+**Config.** One file: state directory, workspace id, the workspace's mode (`e2ee` or `plaintext`), exactly one of `keyFile` or `keyCommand` when encrypted, bridge profile, optional boolean `writable` (default false), and optional `preferencesPage`, a user page's block id (#1809). Per-user preferences that read verbs consult, such as `grouped-backlinks`' grouping defaults and `backlinks`' daily-note filter, resolve from that page; unset, they resolve from the host account's own page, which has none. `preferencesRootId` in `src/data/stateBlocks.ts` decides this for every preference read a served verb makes; a tab's root is its own user page. Preference and UI-state writes still go to the host account's own page, and the host never writes the configured one. The optional `extensions` allowlist supplies the host’s grants independently of per-user enable intent. See [granting an extension](#granting-an-extension). Before opening workspace data the gate refuses a `preferencesPage` that is not a live user page of the configured workspace (its id must be the user page derived from the user it names), so the host serves nothing instead of quietly reading defaults. The refusal reaches callers as the gate's fixed `Could not open workspace data`, with the detail in the host's log, and is re-checked on each wake until the page qualifies. *Test:* `scripts/headless/preferencesPage.test.ts` runs the same `grouped-backlinks` and daily-note `backlinks --filter effective` calls through a tab and through a host pointed at that tab's user page, checks they agree where the defaults would not, and checks the configured page's rows and the upload queue after host-side preference and UI-state writes. **[measured]** The bridge URL and secret come from `agent-cli`'s `bridgeUrl()` / `bridgeSecret()`, and the host's token lives in `agent-cli`'s token store under its profile (`loadStoredToken` / `writeStoredToken`), where the CLIs already look. **[read]** The operator supervises both processes under one OS user. The owner procedure below uses systemd user units or temporary launchd jobs.
 
-**Seeds.** Eleven static plugins register seeds only on the app side **[measured]**, and installed extensions cannot load in Node (Babel plus blob-URL imports **[read]**), so the host's seed set is narrower than a tab's. The host uses `staticDataExtensions` without the React `kernelValuePresetsExtension`. When a local seed is missing, the data layer uses the synced definition and a registered preset to reconstruct the property's codec. When that behavior is unavailable, creates and changes to the value are refused in both cell and child-backed storage. Content edits preserve the value and its references. The merged missing-seed tests exercise both paths in `src/plugins/agent-runtime/test/missingSeedWrites.test.ts`. No seed relocation is needed. **[measured]**
+**Seeds.** Eleven static plugins register seeds only on the app side **[measured]**, so the static seed set on the host is narrower than a tab’s. The host uses `staticDataExtensions` and adds seeds from locally granted extensions while admitted and writable. When a local seed is missing, the data layer uses the synced definition and a registered preset to reconstruct the property's codec. When that behavior is unavailable, creates and changes to the value are refused in both cell and child-backed storage. Content edits preserve the value and its references. The merged missing-seed tests exercise both paths in `src/plugins/agent-runtime/test/missingSeedWrites.test.ts`. No seed relocation is needed. **[measured]**
 
 **Untouched:** Supabase, the sync rules.
 
@@ -250,11 +250,16 @@ pnpm headless login "$config"
 
 Enter the dedicated member's email and emailed code at the prompts. The daemon and login take the same lock, so stop the daemon before repeating login. With the default loopback bridge configuration, the two foreground commands are `pnpm agent:server` and `pnpm headless run "$config"`. Run the following from the checkout to supervise them during a Linux scratch run. The two transient user units use the same OS user's agent-cli settings. Use an existing supervised bridge if it already owns the configured port.
 
+To set a device-local storage key while the daemon is stopped, run `pnpm headless storage set "$config" <key>`. Enter one line at the hidden prompt or supply it on stdin.
+
+Set `TZ` in the host service environment to the owner's IANA time zone. The host uses it to choose the local date for `daily-note today`. Replace the example below with the owner's zone, then check `host.timeZone` in `health` after startup. Health reports the effective zone or the current UTC offset if the process cannot resolve a zone name.
+
 ```sh
+export TZ=America/Los_Angeles
 systemd-run --user --unit=km-scratch-bridge --working-directory="$PWD" \
   --setenv=PATH --property=Restart=on-failure "$(command -v node)" packages/agent-cli/dist/server.js
 systemd-run --user --unit=km-scratch-host --working-directory="$PWD" \
-  --setenv=PATH --setenv=VITE_SUPABASE_URL --setenv=VITE_SUPABASE_ANON_KEY --setenv=VITE_POWERSYNC_URL \
+  --setenv=PATH --setenv=TZ --setenv=VITE_SUPABASE_URL --setenv=VITE_SUPABASE_ANON_KEY --setenv=VITE_POWERSYNC_URL \
   --property=Restart=on-abnormal "$(command -v node)" scripts/headless/launch.ts run "$config"
 systemctl --user status km-scratch-bridge km-scratch-host
 journalctl --user -u km-scratch-host -n 30
@@ -278,7 +283,7 @@ pnpm agent --profile headless-scratch health
 systemctl --user stop km-scratch-host km-scratch-bridge
 ```
 
-For a macOS scratch run, launch the same two foreground programs as temporary user jobs from the checkout. The job arguments below pass only the three public client settings. For a private scratch bridge, choose an unused loopback port and pass the same port to both jobs and the CLI.
+For a macOS scratch run, launch the same two foreground programs as temporary user jobs from the checkout. Export the owner's `TZ` as above. For a private scratch bridge, choose an unused loopback port and pass the same port to both jobs and the CLI.
 
 ```sh
 export AGENT_RUNTIME_PORT=18787
@@ -291,7 +296,7 @@ scratch_job() {
 }
 scratch_job org.knowledge-medium.scratch-bridge "$(command -v node)" packages/agent-cli/dist/server.js
 scratch_job org.knowledge-medium.scratch-host /usr/bin/env \
-  "VITE_SUPABASE_URL=$VITE_SUPABASE_URL" "VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY" \
+  "TZ=$TZ" "VITE_SUPABASE_URL=$VITE_SUPABASE_URL" "VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY" \
   "VITE_POWERSYNC_URL=$VITE_POWERSYNC_URL" "$(command -v node)" scripts/headless/launch.ts run "$config"
 pnpm agent --profile headless-scratch health
 launchctl kill SIGTERM "$domain/org.knowledge-medium.scratch-host"
@@ -352,6 +357,19 @@ pnpm agent --profile headless-scratch health
 ```
 
 Confirm the queue drains, checkpoint application resumes, and the peer sees the intended edits. Production-scale sync time, memory, file size and dispatch cutover belong to slices 2 and 4.
+
+### Granting an extension
+
+1. Review the extension source at a trusted commit. The code can read the workspace key and session and act as the daemon’s OS user. Review code fetching or evaluation, static-plugin re-exports, browser globals and each HTTPS import’s URL and SHA-256 pin.
+2. Install the reviewed revision as an extension block in the workspace. Copy the file from the reviewed commit to a location writable only by the operator and readable by the daemon. Use that file for the grant. The daemon’s effective user must own both the config and the reviewed file. The daemon refuses either file if its group or others can write to it. The block’s synced contents are used for drift detection.
+3. Set `"writable": true` on a host with an editor or owner membership. Add the block ID and reviewed file to the config. Relative paths resolve beside that config.
+
+   ```json
+   "extensions": [{"block": "<extension block id>", "file": "reviewed/example.tsx"}]
+   ```
+
+4. Restart the host. Use `pnpm agent --profile <profile> health` to check `host.extensions` for `running` and the configured extension’s effect IDs. A cold cache fetches the pinned module over HTTPS. A corrupt cache entry refuses the extension. Stop the daemon, remove that digest’s file in `<stateDir>/extension-imports/`, then restart to fetch and verify it again.
+5. For `update-available`, review the new revision at a trusted commit, install that copy and restart. The old reviewed code runs until then. To revoke the grant, remove its config entry and restart.
 
 ## 12. Later
 

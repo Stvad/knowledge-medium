@@ -9,8 +9,7 @@
 
 import { CompletionContext, CompletionResult } from '@codemirror/autocomplete'
 import { acceptCompletionInsert } from '@/editor/contentFlush.js'
-import { constrainedReferenceRange } from '@/editor/referenceCompletionRange.js'
-import { completionQueryEnd } from '@/utils/codemirrorCompletion.js'
+import { referenceCompletionRange } from '@/editor/referenceCompletionRange.js'
 
 export interface BlockSearchHit {
   id: string
@@ -25,37 +24,17 @@ const stripWhitespace = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 export function blockrefCompletionSource(options: BlockrefAutocompleteOptions) {
   return async (context: CompletionContext): Promise<CompletionResult | null> => {
-    const {state} = context
-    // End of the query region, not necessarily the caret — see
-    // `completionQueryEnd` for the wrapped-selection case.
-    const pos = completionQueryEnd(context)
-    const line = state.doc.lineAt(pos)
-    const lineText = line.text
-    const linePos = pos - line.from
+    const range = referenceCompletionRange(context, '(')
+    if (!range) return null
+    const {from, to, query, closed, targetTypes} = range
+    if (query.length === 0 && !context.explicit && targetTypes.length === 0) return null
 
-    const beforeCursor = lineText.slice(0, linePos)
-    const afterCursor = lineText.slice(linePos)
-
-    // Match the most recent `((` before the cursor, capturing whatever was
-    // typed since. The negative pattern `[^)]*?` keeps us from spanning
-    // across an already-closed `((id))` earlier on the line.
-    const openMatch = beforeCursor.match(/\(\(([^)]*?)$/)
-    if (!openMatch) return null
-
-    const filter = openMatch[1]
-    const startPos = line.from + openMatch.index! + 2
-    const constrained = constrainedReferenceRange(context, startPos, '))')
-    if (filter.length === 0 && !context.explicit && !constrained) return null
-    const closingExists = constrained && constrained.end > pos
-      ? true
-      : afterCursor.startsWith('))')
-
-    const hits = await options.searchBlocks(filter, constrained?.types ?? [])
+    const hits = await options.searchBlocks(query, targetTypes)
     if (hits.length === 0) return null
 
     return {
-      from: startPos,
-      to: constrained?.end ?? pos,
+      from,
+      to,
       filter: false,
       options: hits.map(hit => {
         const label = stripWhitespace(hit.content) || hit.id
@@ -66,7 +45,7 @@ export function blockrefCompletionSource(options: BlockrefAutocompleteOptions) {
           // The cursor lands after '))', whether inserted or already there.
           apply: (view, _, from, to) => acceptCompletionInsert(
             view,
-            {from, to, insert: closingExists ? hit.id : `${hit.id}))`},
+            {from, to, insert: closed ? hit.id : `${hit.id}))`},
             from + hit.id.length + 2,
           ),
           type: 'variable',

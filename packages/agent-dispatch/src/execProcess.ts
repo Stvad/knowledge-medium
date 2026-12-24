@@ -6,6 +6,7 @@
  * *shapes* differ) — this only owns the process plumbing they share.
  */
 import { spawn as nodeSpawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 
 export type SpawnImpl = typeof nodeSpawn
@@ -21,8 +22,9 @@ export interface RunJsonlProcessOptions {
   timeoutMs: number
   /** Called with decoded stdout text as it arrives (StringDecoder-fed,
    *  so a multibyte char split across chunks never decodes as U+FFFD
-   *  garbage). Feed this straight into the caller's line parser. */
-  onStdoutText: (text: string) => void
+   *  garbage). Returning false immediately kills a child that violated its
+   *  output protocol. */
+  onStdoutText: (text: string) => boolean | void
   /** Abort the run on demand (the UI Stop action, via the engine): kills
    *  the child the same way the timeout does. Independent of `timedOut` —
    *  the caller reads `signal.aborted` to tell a cancel from a timeout. */
@@ -56,7 +58,9 @@ export const runJsonlProcess = async (options: RunJsonlProcessOptions): Promise<
   const stdoutDecoder = new StringDecoder('utf8')
   const stderrDecoder = new StringDecoder('utf8')
   let stderr = ''
-  child.stdout?.on('data', (chunk: Buffer) => options.onStdoutText(stdoutDecoder.write(chunk)))
+  child.stdout?.on('data', (chunk: Buffer) => {
+    if (options.onStdoutText(stdoutDecoder.write(chunk)) === false) child.kill('SIGKILL')
+  })
   child.stderr?.on('data', (chunk: Buffer) => { stderr += stderrDecoder.write(chunk) })
 
   // SIGTERM, then SIGKILL after a grace period if it's still alive —
@@ -84,7 +88,16 @@ export const runJsonlProcess = async (options: RunJsonlProcessOptions): Promise<
   }
 
   const exitCode = await new Promise<number | null>((resolve, reject) => {
-    child.on('error', reject)
+    // Node reports a missing cwd as `spawn <bin> ENOENT`, like a missing
+    // binary. A binary off PATH is a transient the engine defers; a missing
+    // cwd is a config error that never recovers, so it is named here.
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' && options.cwd && !existsSync(options.cwd)) {
+        reject(new Error(`working directory does not exist: ${options.cwd}`, {cause: error}))
+        return
+      }
+      reject(error)
+    })
     child.on('close', code => resolve(code))
   }).finally(() => {
     clearTimeout(timer)

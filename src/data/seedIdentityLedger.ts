@@ -93,6 +93,9 @@ export type FrozenPropertySeed = readonly [
 
 export type FrozenTypeSeed = readonly [seedKey: string, id: string]
 
+/** User-created day definitions persist this preset id and an optional ref value. */
+export const FROZEN_DAY_PRESET = {id: 'day', codecType: 'ref'} as const
+
 export const FROZEN_PROPERTY_SEEDS: readonly FrozenPropertySeed[] = [
   ['system:agent-dispatch-companion/property/activity', 'agent:activity', 'string', 'string'],
   ['system:agent-dispatch-companion/property/activity-at', 'agent:activity-at', 'number', 'number'],
@@ -103,10 +106,13 @@ export const FROZEN_PROPERTY_SEEDS: readonly FrozenPropertySeed[] = [
   ['system:agent-dispatch-companion/property/executor', 'agent:executor', 'string', 'string'],
   ['system:agent-dispatch-companion/property/reply', 'agent:reply', 'boolean', 'boolean'],
   ['system:agent-dispatch-companion/property/resume-options', 'agent:resume-options', 'optional-json', 'object'],
+  ['system:agent-dispatch-companion/property/retry-after', 'agent:retry-after', 'number', 'number'],
+  ['system:agent-dispatch-companion/property/retry-at', 'agent:retry-at', 'number', 'number'],
   ['system:agent-dispatch-companion/property/session', 'agent:session', 'string', 'string'],
   ['system:agent-dispatch-companion/property/status', 'agent:status', 'string', 'string'],
   ['system:agent-dispatch-companion/property/updated-at', 'agent:updated-at', 'number', 'number'],
   ['system:agent-dispatch-companion/property/watcher', 'agent:watcher', 'string', 'string'],
+  ['system:agent-dispatch-companion/property/watcher-kind', 'agent:watcher-kind', 'string', 'string'],
   ['system:agent-runtime/property/subtree-key', 'agent:subtreeKey', 'string', 'string'],
   ['system:annotations/property/margin-open', 'annotation:marginOpen', 'boolean', 'boolean'],
   ['system:annotations/property/margin-share', 'annotation:marginShare', 'optional-number', 'number'],
@@ -125,6 +131,7 @@ export const FROZEN_PROPERTY_SEEDS: readonly FrozenPropertySeed[] = [
   ['system:backlinks/property/daily-note-backlinks-predicates', 'dailyNotes:backlinksPredicates', 'backlinks:predicates', 'backlinks:predicates'],
   ['system:backlinks/property/predicates', 'backlinks:predicates', 'backlinks:predicates', 'backlinks:predicates'],
   ['system:block-tagging/property/tags-config', 'blockTagging:tagsConfig', 'blockTagging:tagsConfig', 'blockTagging:tagsConfig'],
+  ['system:character-counter/property/exclude', 'char:exclude', 'string', 'string'],
   ['system:character-counter/property/limit', 'char:limit', 'optional-number', 'number'],
   ['system:character-counter/property/profile', 'char:profile', 'optional-string', 'string'],
   ['system:character-counter/property/scope', 'char:scope', 'strict-enum', 'enum'],
@@ -132,6 +139,7 @@ export const FROZEN_PROPERTY_SEEDS: readonly FrozenPropertySeed[] = [
   ['system:contributors/property/attribution-editors', 'attribution:editors', 'refList', 'refList'],
   ['system:contributors/property/contributor-for', 'contributor:for', 'optional-ref', 'ref'],
   ['system:contributors/property/contributor-kind', 'contributor:kind', 'strict-enum', 'enum'],
+  ['system:contributors/property/contributor-picture', 'contributor:picture', 'optional-ref', 'ref'],
   ['system:contributors/property/contributor-role', 'contributor:role', 'optional-string', 'string'],
   ['system:daily-notes/property/date', 'daily-note:date', 'date', 'date'],
   ['system:extensions-settings/property/overrides', 'extensions:overrides', 'extensions:overrides', 'extensions:overrides'],
@@ -192,6 +200,8 @@ export const FROZEN_PROPERTY_SEEDS: readonly FrozenPropertySeed[] = [
   ['system:kernel-data/property/types', 'types', 'string-list', 'list'],
   ['system:kernel-data/property/user-id', 'user:id', 'string', 'string'],
   ['system:keybindings-settings/property/overrides', 'keybindings:overrides', 'keybindings:overrides', 'keybindings:overrides'],
+  ['system:onboarding/property/practice', 'tutorial:practice', 'string', 'string'],
+  ['system:onboarding/property/step-id', 'tutorial:stepId', 'string', 'string'],
   ['system:quick-find/property/recent-block-ids', 'recentBlockIds', 'string-list', 'list'],
   ['system:srs-rescheduling/property/archived', 'archived', 'boolean', 'boolean'],
   ['system:srs-rescheduling/property/factor', 'factor', 'number', 'number'],
@@ -249,6 +259,9 @@ export const FROZEN_TYPE_SEEDS: readonly FrozenTypeSeed[] = [
   ['system:kernel-data/type/system:migration-claim', 'system:migration-claim'],
   ['system:kernel-data/type/user', 'user'],
   ['system:keybindings-settings/type/keybindings-prefs', 'keybindings-prefs'],
+  ['system:onboarding/type/lesson', 'tutorial:lesson'],
+  ['system:onboarding/type/practice', 'tutorial:practice'],
+  ['system:onboarding/type/step', 'tutorial:step'],
   ['system:quick-find/type/quick-find-ui-state', 'quick-find-ui-state'],
   ['system:srs-rescheduling/type/srs-sm2.5', 'srs-sm2.5'],
   ['system:srs-review/type/srs-review-deck', 'srs-review-deck'],

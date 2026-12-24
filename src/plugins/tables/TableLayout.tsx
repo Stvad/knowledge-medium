@@ -5,10 +5,11 @@ import {
 import { BlockChildren, BlockComponent } from '@/components/BlockComponent'
 import { LazyBlockComponent } from '@/components/LazyBlockComponent'
 import { BlockFrame } from '@/components/renderer/DefaultBlockRenderer'
+import { CompactReferenceLink } from '@/components/references/CompactReferenceLink'
 import { CollapsibleContent } from '@/components/ui/collapsible'
 import { NestedBlockContextProvider, useBlockContext } from '@/context/block'
 import { PropertyDisplayScopeContext, PropertyFieldRowContext, PropertyRowListingContext } from '@/context/propertyDisplay'
-import { type AnyPropertySchema, type BlockData, type TypedBlockQuery } from '@/data/api'
+import { decodeRefId, isRefCodec, type AnyPropertySchema, type BlockData, type TypedBlockQuery } from '@/data/api'
 import type { Block } from '@/data/block'
 import { useIsActivePanel, useUIStateBlock } from '@/data/globalState'
 import { isPropertyValueEditable } from '@/data/internals/propertyValueEdits'
@@ -27,8 +28,9 @@ import { CELL_CONTEXT_KEY, GRID_CONTEXT_KEY, LIST_CONTEXT_KEY, ROW_CONTEXT_KEY, 
 import { ColumnHeaders, ColumnToolbar, type ResizePreview } from './ColumnHeaders'
 import { ROW_CAP, canAddRow, useColumns, useRowIds, useViewIds, type TableColumn } from './model'
 import { AddQueryButton, OutsideQuery, QueryErrors, QueryFields, useEditingIn, useHeldWhile, useLiveRows } from './QueryUi'
+import { useTableQueryFacets, type TableQueryFacets } from './query/registrations'
 import { useTableQuery, type TableQuery } from './query/source'
-import { isSortable, sortOrder, useQueryableFieldNames, useViewSort, writeSort, type ViewSort } from './sort'
+import { columnSortKeys, sortOrder, useViewSort, writeSort, type ViewSort } from './sort'
 import { notesAmong } from './childrenViews'
 import { registerGrid, tableRenderScopeId } from './registry'
 import { useIsMobile } from '@/utils/react'
@@ -42,13 +44,14 @@ interface TableState {
   hasQuery: boolean
   columns: readonly TableColumn[]
   schemas: readonly (AnyPropertySchema | undefined)[]
-  editable: readonly boolean[]
   /** The first column that shows the row's own text, -1 for none. */
   contentColumn: number
   /** Rows made here that the query does not select. */
   unmatched: ReadonlySet<string>
   /** The rows drawn. */
   rows: ReadonlySet<string>
+  /** The hosts whose grids are being drawn here: this one and those around it. */
+  hosts: ReadonlySet<string>
 }
 
 /** Set on the grid's root from the columns' widths; header and rows read them. */
@@ -84,15 +87,20 @@ const formatStored = (value: unknown): string =>
     : typeof value === 'object' ? JSON.stringify(value)
     : String(value)
 
-/** The value as `properties_json` stores it, for cells that draw no rows. */
-const StoredValue = ({properties, schema}: {properties: BlockData['properties'] | undefined; schema: AnyPropertySchema}) => {
-  const text = properties ? formatStored(storedPropertyValue(properties, schema.name)) : ''
+/** The value from the property bag, for cells that draw no value rows. */
+const StoredValue = ({row, properties, schema}: {
+  row: Block; properties: BlockData['properties'] | undefined; schema: AnyPropertySchema
+}) => {
+  const stored = properties && storedPropertyValue(properties, schema.name)
+  const targetId = isRefCodec(schema.codec) ? decodeRefId(schema.codec, stored) : undefined
+  if (targetId) return <CompactReferenceLink owner={row} targetId={targetId}/>
+  const text = formatStored(stored)
   return text ? <span className="block truncate text-muted-foreground" title={text}>{text}</span> : null
 }
 
-const ReadOnlyCell = ({row, schema}: {row: Block; schema: AnyPropertySchema}) => {
+const StoredCell = ({row, schema}: {row: Block; schema: AnyPropertySchema}) => {
   const properties = useHandle(row, {selector: data => data?.properties})
-  return <StoredValue properties={properties} schema={schema}/>
+  return <StoredValue row={row} properties={properties} schema={schema}/>
 }
 
 /** The block context a cell draws its blocks in: rooted at `scopeRootId`, out
@@ -114,7 +122,7 @@ const CellScope = ({scopeRootId, fieldRowId, schema, outline, children}: {
   )
 }
 
-const EditableCell = ({row, fieldId, schema}: {row: Block; fieldId: string; schema: AnyPropertySchema}) => {
+const PropertyBlockCell = ({row, fieldId, schema}: {row: Block; fieldId: string; schema: AnyPropertySchema}) => {
   const cell = useHandle(row.repo.query.propertyRows({ownerId: row.id, fieldId}), {selector: rows => rows && {
     properties: rows.owner?.properties,
     fieldRowIds: rows.fields.filter(({values}) => values.length > 0).map(({field}) => field.id),
@@ -123,7 +131,7 @@ const EditableCell = ({row, fieldId, schema}: {row: Block; fieldId: string; sche
   }})
   if (!cell) return null
   const {values} = cell
-  if (values.length === 0) return <StoredValue properties={cell.properties} schema={schema}/>
+  if (values.length === 0) return <StoredValue row={row} properties={cell.properties} schema={schema}/>
   // A list's members are drawn as the outline draws a field row's children:
   // bulleted blocks that split, merge, nest and show their own children. The
   // field row is their scope root and is not drawn (see `./keys`).
@@ -170,6 +178,11 @@ const Cell = ({row, index, sticky, isContent, children}: {
   const {controller} = useContext(TableContext)!
   const click = (event: MouseEvent<HTMLDivElement>) => {
     if (!isOwnEvent(event)) return
+    // A warning icon acts on click but is not a cell control: without this, keys keep going to the old row.
+    if (event.target instanceof Element && event.target.closest('[data-invalid-property-value]')) {
+      controller.focusCell(row.id, index, false)
+      return
+    }
     // Controls, links and editors keep their click; so does the row's own
     // text, which edits in place.
     if (isContent || isInteractive(event.target) || inOwnList(event.target, event.currentTarget)) {
@@ -223,12 +236,13 @@ const RowText = ({row}: {row: Block}) => {
   return <span className="block truncate">{content}</span>
 }
 
-const ValueCellBody = ({row, column, schema, editable}: {
-  row: Block; column: TableColumn; schema: AnyPropertySchema | undefined; editable: boolean
+const ValueCellBody = ({row, column, schema}: {
+  row: Block; column: TableColumn; schema: AnyPropertySchema | undefined
 }) => {
+  const {childBacked} = useContext(PropertyDisplayScopeContext)
   if (!schema) return <span data-table-error="true" title="This column’s property cannot be found.">⚠</span>
-  if (!editable) return <ReadOnlyCell row={row} schema={schema}/>
-  return <EditableCell row={row} fieldId={column.fieldId!} schema={schema}/>
+  if (!childBacked || !isPropertyValueEditable(schema)) return <StoredCell row={row} schema={schema}/>
+  return <PropertyBlockCell row={row} fieldId={column.fieldId!} schema={schema}/>
 }
 
 const UNMATCHED_TITLE = 'Not selected by the query. It stays here while the table is open.'
@@ -250,7 +264,7 @@ const RowNotes = ({row}: {row: Block}) => {
 }
 
 const TableRowLayout: BlockLayout = ({block, Header, Shell, Controls, Content}) => {
-  const {columns, schemas, editable, contentColumn, unmatched} = useContext(TableContext)!
+  const {columns, schemas, contentColumn, unmatched} = useContext(TableContext)!
   const outside = unmatched.has(block.id)
   const FrozenControls = useMemo(() => function FrozenControls() {
     // The frame's 4px gap to the frozen first column is painted too, or scrolled cells show through it.
@@ -268,7 +282,7 @@ const TableRowLayout: BlockLayout = ({block, Header, Shell, Controls, Content}) 
             <Cell key={column.id} row={block} index={index} sticky={index === 0} isContent={index === contentColumn}>
               {column.fieldId === null
                 ? index === contentColumn ? <Content/> : <RowText row={block}/>
-                : <ValueCellBody row={block} column={column} schema={schemas[index]} editable={editable[index]!}/>}
+                : <ValueCellBody row={block} column={column} schema={schemas[index]}/>}
             </Cell>
           ))}
         </div>
@@ -351,12 +365,13 @@ interface GridProps {
  *  never flashes as empty. */
 const TableGrid = (props: GridProps) => {
   const viewIds = useViewIds(props.host, props.workspaceId)
-  const query = useTableQuery(props.host, props.workspaceId)
+  const facets = useTableQueryFacets(props.workspaceId)
+  const query = useTableQuery(props.host, props.workspaceId, facets)
   if (viewIds === undefined || query === undefined) return null
   if (viewIds.length === 0) return <p className="py-1 text-sm text-muted-foreground">
     This table has no view. Show it as an outline and turn it into a table again to add one.
   </p>
-  return <TableView {...props} viewIds={viewIds} query={query}/>
+  return <TableView {...props} viewIds={viewIds} query={query} facets={facets}/>
 }
 
 const NO_COLUMNS: readonly TableColumn[] = []
@@ -377,13 +392,13 @@ const useColumnDefinitions = (repo: Block['repo'], workspaceId: string, columns:
 type ColumnSchema = AnyPropertySchema | undefined
 
 /** Hidden columns are drawn nowhere but in the toolbar, which shows them again. */
-const TableView = (props: GridProps & {viewIds: readonly string[]; query: TableQuery | null}) => {
+const TableView = ({facets, ...props}: GridProps & {viewIds: readonly string[]; query: TableQuery | null; facets: TableQueryFacets}) => {
   const viewId = props.viewIds[0]!
   const all = useColumns(props.host, props.workspaceId, viewId)
   const {schemas, names} = useColumnDefinitions(props.host.repo, props.workspaceId, all ?? NO_COLUMNS)
   const sort = useViewSort(props.host.repo.block(viewId))
-  const fieldNames = useQueryableFieldNames(props.host.repo, props.workspaceId)
-  const order = useMemo(() => sortOrder(sort, all ?? NO_COLUMNS, schemas, fieldNames), [all, fieldNames, schemas, sort])
+  const sortKeys = columnSortKeys(props.host.repo, props.workspaceId, schemas, facets)
+  const order = sortOrder(sort, all ?? NO_COLUMNS, sortKeys)
   const split = useMemo(() => {
     const shown = {columns: [] as TableColumn[], schemas: [] as ColumnSchema[], names: [] as string[]}
     const hidden = {columns: [] as TableColumn[], names: [] as string[]}
@@ -407,14 +422,15 @@ const TableView = (props: GridProps & {viewIds: readonly string[]; query: TableQ
     hidden={split.hidden.columns} hiddenNames={split.hidden.names}
     hasContentColumn={all.some(column => column.fieldId === null)}/>
   if (split.shown.columns.length === 0) return <><NoColumns/>{toolbar}</>
+  const sortable = all.flatMap((column, index) => column.hidden ? [] : [sortKeys[index] !== undefined])
   return <TableBody {...props} columns={split.shown.columns} schemas={split.shown.schemas}
-    names={split.shown.names} toolbar={toolbar} viewId={viewId} sort={sort} order={order}/>
+    names={split.shown.names} toolbar={toolbar} viewId={viewId} sort={order && sort} order={order} sortable={sortable}/>
 }
 
 const NoColumns = () => <p className="py-1 text-sm text-muted-foreground">This table shows no columns.</p>
 
 const TableBody = ({
-  host, renderScopeId, parentRenderScopeId, workspaceId, query, columns, schemas, names, toolbar, viewId, viewIds, sort, order,
+  host, renderScopeId, parentRenderScopeId, workspaceId, query, columns, schemas, names, toolbar, viewId, viewIds, sort, order, sortable,
 }: GridProps & {
   query: TableQuery | null
   viewIds: readonly string[]
@@ -425,6 +441,7 @@ const TableBody = ({
   viewId: string
   sort: ViewSort | undefined
   order: TypedBlockQuery['order'] | undefined
+  sortable: readonly boolean[]
 }) => {
   const uiStateBlock = useUIStateBlock()
   const repo = host.repo
@@ -457,19 +474,17 @@ const TableBody = ({
     return new Set(created.filter(id => !live.has(id)))
   }, [created, selected])
   const shown = useMemo(() => rowIds?.slice(0, ROW_CAP) ?? [], [rowIds])
-  const editable = useMemo(() => columns.map((column, index) => !repo.isReadOnly &&
-    (column.fieldId === null || (childBacked && isPropertyValueEditable(schemas[index])))),
-  [childBacked, columns, repo.isReadOnly, schemas])
   const gridColumns = useMemo<GridColumn[]>(() => columns.map((column, index) => ({
     id: column.id,
     fieldId: column.fieldId,
-    editable: editable[index]!,
+    editable: !repo.isReadOnly && (column.fieldId === null || (childBacked && isPropertyValueEditable(schemas[index]))),
     list: schemas[index] !== undefined && !isSingleValueProperty(schemas[index]),
-  })), [columns, editable, schemas])
+  })), [childBacked, columns, repo.isReadOnly, schemas])
 
   useLayoutEffect(() => { if (rowIds) controller.setRows(shown, rowIds.length) }, [controller, rowIds, shown])
   useLayoutEffect(() => { controller.setQuery(query?.parsed.terms ?? null) }, [controller, query])
-  useLayoutEffect(() => { controller.setSorted(order !== undefined) }, [controller, order])
+  const sorted = order !== undefined
+  useLayoutEffect(() => { controller.setSorted(sorted) }, [controller, sorted])
   useLayoutEffect(() => { controller.setColumns(gridColumns) }, [controller, gridColumns])
   useLayoutEffect(() => {
     controller.setSurfaces(rowsDisplayScope, outlineSurfaceOf({
@@ -517,10 +532,10 @@ const TableBody = ({
     return () => observer.disconnect()
   }, [])
   const contentColumn = columns.findIndex(column => column.fieldId === null)
-  const table = useMemo<TableState>(() => ({controller, hasQuery: query !== null, columns, schemas, editable, contentColumn, unmatched, rows: rowSet}),
-    [controller, query, columns, schemas, editable, contentColumn, unmatched, rowSet])
-  const fieldNames = useQueryableFieldNames(repo, workspaceId)
-  const sortable = useMemo(() => schemas.map(schema => isSortable(schema, fieldNames)), [fieldNames, schemas])
+  const hostsAround = useContext(TableContext)?.hosts
+  const hosts = useMemo(() => new Set([...hostsAround ?? [], host.id]), [hostsAround, host.id])
+  const table = useMemo<TableState>(() => ({controller, hasQuery: query !== null, columns, schemas, contentColumn, unmatched, rows: rowSet, hosts}),
+    [controller, query, columns, schemas, contentColumn, unmatched, rowSet, hosts])
   const onSort = useCallback((next: ViewSort | undefined) => {
     void writeSort(repo, viewId, next).catch(error => console.error('[tables] sort failed', error))
   }, [repo, viewId])
@@ -579,10 +594,19 @@ const TableRow = ({id, renderScopeId}: {id: string; renderScopeId: string}) => {
   )
 }
 
+const InsideItself = () => <p data-table-inside-itself="true" className="py-1 text-sm text-muted-foreground">
+  Rows not repeated here: this table is inside one of its own rows.
+</p>
+
+/** A row can hold its own table (the query selects a block around it, directly
+ *  or through another table or an embed); there it draws a note, not a second
+ *  grid. Not `BlockRefAncestorsProvider`: an embed OF the table lists the
+ *  table's id there, so the table would refuse to draw in its own embed. */
 const TableHostLayout: BlockLayout = ({block, Header, Shell, Controls, Content, Properties, BelowContent, Footer}) => {
   const workspaceId = useWorkspaceId(block)
   const parentRenderScopeId = useBlockContext().renderScopeId ?? ''
   const renderScopeId = tableRenderScopeId(parentRenderScopeId, block.id)
+  const insideItself = useContext(TableContext)?.hosts.has(block.id) === true
   return (
     <BlockFrame block={block} Header={Header} Shell={Shell} Controls={Controls}>
       <div className="block-body min-w-0 grow">
@@ -592,7 +616,7 @@ const TableHostLayout: BlockLayout = ({block, Header, Shell, Controls, Content, 
         {/* The grid stands where the children would, so it collapses with them. */}
         <CollapsibleContent>
           <QueryFields host={block}/>
-          {workspaceId && <TableGrid key={renderScopeId} host={block} renderScopeId={renderScopeId}
+          {insideItself ? <InsideItself/> : workspaceId && <TableGrid key={renderScopeId} host={block} renderScopeId={renderScopeId}
             parentRenderScopeId={parentRenderScopeId} workspaceId={workspaceId}/>}
         </CollapsibleContent>
         <Footer/>

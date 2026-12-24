@@ -84,6 +84,14 @@ afterEach(() => {
 })
 
 describe('link context menus', () => {
+  it('cost nothing per key press until one is used', () => {
+    renderLinks()
+    const listen = vi.spyOn(document, 'addEventListener')
+    fireEvent.keyDown(document.body, {key: 'a'})
+    expect(listen).not.toHaveBeenCalled()
+    listen.mockRestore()
+  })
+
   it.each([
     ['Page link', 'page-target'],
     ['Block reference', 'ref-target'],
@@ -245,12 +253,12 @@ describe('link context menus', () => {
   it('returns keyboard focus to the link when its menu is dismissed with Escape', async () => {
     renderLinks()
     const link = screen.getByText('Page link')
-    link.focus()
+    act(() => link.focus())
     expect(document.activeElement).toBe(link)
     fireEvent.keyDown(link, {key: 'ContextMenu'})
     fireEvent.contextMenu(link)
     const menu = await screen.findByRole('menu')
-    await vi.waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    await vi.waitFor(() => expect(within(menu).getByRole('menuitem', {name: /Open in main panel/})).toHaveFocus())
     fireEvent.keyDown(document.activeElement!, {key: 'Escape'})
     await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     await vi.waitFor(() => expect(document.activeElement).toBe(link))

@@ -294,11 +294,11 @@
      reference sits inside a block surface, and can itself hold an embed that
      is a block surface again. */
   .markdown-content {
-    /* `em` so the gutter scales with the surrounding text. The container
-       clips its overflow and an `outside` marker is drawn in this gutter, so
-       a wider marker loses its leading digits: 2em fits `100.`, and a start
-       past that is accepted as clipped rather than paid for with an `inside`
-       marker, which would misalign every wrapped line. */
+    /* `em` so the gutter scales with the surrounding text. An `outside`
+       marker is drawn in this gutter, so a wider marker runs out of it to the
+       left: 2em fits `100.`, and a start past that is accepted as overlapping
+       what sits there rather than paid for with an `inside` marker, which
+       would misalign every wrapped line. */
     --markdown-list-gutter: 2em;
     --markdown-list-bullet: disc;
     --markdown-list-number: decimal;
@@ -497,12 +497,12 @@
     transition: background-color 150ms ease;
   }
 
+  /* No one-axis clip (`overflow-x: clip`) on a row or anything inside one:
+     the pane clips once, above its rows (`PanelRenderer`, which says why). */
   .block-body {
     @apply flex-1;
     min-width: 0; /* Prevents flex items from overflowing */
     max-width: 100%;
-    overflow-x: clip;
-    overflow-y: visible;
   }
 
   .block-bullet {
@@ -515,15 +515,6 @@
 
   .block-bullet.has-children:hover {
     @apply text-foreground;
-  }
-
-  .page {
-    @apply p-2 md:p-4;
-    width: 100%;
-    box-sizing: border-box;
-    max-width: 100vw;
-    overflow-x: clip;
-    overflow-y: visible;
   }
 
   .block-properties.hidden {
@@ -559,12 +550,10 @@
 
   .block-content {
     max-width: 100%;
-    overflow-x: clip;
-    overflow-y: visible;
     /* Break a token only when it can't fit on its own line (long URLs,
        identifiers) — normal prose still wraps at spaces and is never
-       split mid-word. Without this, an over-long word overflows into
-       `overflow-x: clip` and gets cut off instead of wrapping. */
+       split mid-word. Without this, an over-long word overflows the row
+       instead of wrapping. */
     overflow-wrap: break-word;
     word-break: normal;
   }
@@ -614,11 +603,6 @@
     z-index: 20;
   }
 
-  .tm-block[data-editing='true'] .block-body,
-  .tm-block[data-editing='true'] .block-content {
-    overflow: visible;
-  }
-
   /* The block gutter (`BlockGutter.tsx`). The host writes the top-right
      cluster's width and the text's line height; the defaults reset both for
      every nested host. */
@@ -660,10 +644,8 @@
   [data-gutter-header][data-gutter-flow] {
     padding-right: var(--km-gutter-top-right-w);
   }
-  /* Flow: the registered text keeps its first line clear of the top-right
-     cluster. The same float in read (markdown) and edit (CodeMirror) mode;
-     each kind of text has room for this one first-line spacer. */
-  .markdown-content[data-gutter-flow]::before,
+  /* The registered text keeps its first line clear of the top-right cluster. */
+  .block-read-text[data-gutter-flow]::before,
   [data-gutter-flow] > .cm-editor > .cm-scroller > .cm-content > .cm-line:first-child::before {
     content: '';
     float: right;

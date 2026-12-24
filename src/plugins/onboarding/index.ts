@@ -8,15 +8,22 @@
  */
 import { systemToggle } from '@/facets/togglable.js'
 import { actionsFacet, workspaceLandingFacet } from '@/extensions/core.js'
-import { blockHeaderFacet } from '@/extensions/blockInteraction.js'
+import {
+  blockBelowContentFacet,
+  blockChildrenFooterFacet,
+  blockGutterItemsFacet,
+  blockHeaderFacet,
+} from '@/extensions/blockInteraction.js'
 import type { AppExtension } from '@/facets/facet.js'
 import type { Repo } from '@/data/repo'
 import { onboardingLanding } from './landing.ts'
 import { insertTutorialAction } from './action.ts'
 import { tutorialBannerHeader } from './TutorialBanner.tsx'
+import { onboardingDataExtension } from './dataExtension.ts'
+import { lessonCountContribution, lessonFooterContribution, stepExtrasContribution } from './LessonProgress.tsx'
 
-// The seeded tutorial tags demo blocks with the todo / char-counter /
-// word-counter / srs / place / map / html-document types, and starts its demo
+// The seeded pages tag demo blocks with the todo / char-counter /
+// word-counter / srs / place / map / html-document types, and start their demo
 // comment threads through the annotations plugin. The seed runs at bootstrap
 // (before the app runtime is applied), so it reads those types from
 // `repo.snapshotTypeRegistries()` — which is populated from
@@ -31,23 +38,20 @@ export const onboardingPlugin = ({ repo }: { repo: Repo }): AppExtension =>
     id: 'system:onboarding',
     name: 'Onboarding',
     description:
-      'Seeds the starter Tutorial pages and a [[Tutorial]] bullet into a brand-new workspace, and adds an "Open tutorial" command for any workspace.',
+      'Seeds the interactive tutorial, the handbook and a link to the tutorial into a brand-new workspace, and adds an "Open tutorial" command for any workspace.',
   }).of([
+    onboardingDataExtension,
     // Higher precedence than daily-notes (default) so it seeds before the
     // daily-notes resolver lands; returns null to defer the landing target.
     workspaceLandingFacet.of(onboardingLanding, { source: 'onboarding', precedence: 10 }),
     actionsFacet.of(insertTutorialAction({ repo }), { source: 'onboarding' }),
     // Prominent entry point, scoped to the daily note the app lands on —
-    // the seeded `[[Tutorial]]` bullet scrolls away with the day's writing,
+    // the seeded tutorial link scrolls away with the day's writing,
     // and the palette action is undiscoverable for the user who needs it
     // most. Self-gates so every other block pays no header cost; the banner
     // itself renders nothing once dismissed.
     blockHeaderFacet.of(tutorialBannerHeader, { source: 'onboarding' }),
+    blockBelowContentFacet.of(stepExtrasContribution, { source: 'onboarding' }),
+    blockGutterItemsFacet.of(lessonCountContribution, { source: 'onboarding' }),
+    blockChildrenFooterFacet.of(lessonFooterContribution, { source: 'onboarding' }),
   ])
-
-export { seedTutorial } from './seed.ts'
-export {
-  TUTORIAL_DEFAULT_TITLE,
-  TUTORIAL_VIM_TITLE,
-  EXTENSIONS_PAGE_TITLE,
-} from './outline.ts'

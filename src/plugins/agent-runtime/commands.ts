@@ -29,7 +29,8 @@ import { resolveBlockRef, runViewCommand } from './agentViews/index.ts'
 import { boundSqlRows, limitedSelectSql, MAX_SQL_ROWS } from './agentViews/sqlRows.ts'
 import { watchEventsRegistry } from './watchEvents.ts'
 import { agentTxOptions, runAgentMutator } from './agentWrites.ts'
-import { refuseDanglingBlockRefs } from './blockRefTargets.ts'
+import { resolveAgentDayProperties } from './dayPropertyInputs.ts'
+import { markDanglingReplyLinks, refuseDanglingBlockRefs } from './blockRefTargets.ts'
 import { getAssetResolver } from '@/plugins/attachments/assetResolver.js'
 import { captureMediaFromFiles } from '@/plugins/attachments/assetUpload.js'
 import { CHOOSE_CONTRIBUTOR_MESSAGE } from '@/plugins/contributors/processor.js'
@@ -55,7 +56,7 @@ import { readRuntimeActions } from '@/extensions/runtimeActions.js'
 import { invokeAction } from '@/shortcuts/actionDispatch.js'
 import type { BaseShortcutDependencies } from '@/shortcuts/types.js'
 import { refreshAppRuntime } from '@/facets/runtimeEvents.js'
-import { dynamicExtensionsExtension } from '@/extensions/dynamicExtensions.js'
+import { dynamicExtensionsExtension, isExtensionContribution } from '@/extensions/dynamicExtensions.js'
 import { resolveAppRuntime } from '@/facets/resolveAppRuntime.js'
 import { combineFacetContributions, type FacetContribution } from '@/facets/facet.js'
 import { applyToggle, isEnabled, type Overrides } from '@/facets/togglable.js'
@@ -70,6 +71,7 @@ import {
   revokeExtensionApproval,
 } from '@/extensions/compileExtensionModule.js'
 import { findExtensionBlock } from '@/extensions/extensionLookup.js'
+import { normalizeExtensionSource } from '@/extensions/normalizeExtensionSource.js'
 import {
   definitionSeedsFacet,
   queriesFacet,
@@ -278,16 +280,6 @@ const serializeVerificationError = (blockId: string, error: Error) => ({
   name: error.name,
   message: error.message,
 })
-
-// Dynamic extension contributions are tagged with `block:<id>...`
-// sources (see prefixContributionSource in dynamicExtensions.ts). We
-// match the prefix so we capture both the bare `block:<id>` form and
-// any nested `block:<id>/<inner-source>` from enables chains.
-const isExtensionContribution = (source: unknown, blockId: string): boolean => {
-  if (typeof source !== 'string') return false
-  const prefix = `block:${blockId}`
-  return source === prefix || source.startsWith(`${prefix}/`)
-}
 
 /** One extension's contributions, resolved on their own.
  *
@@ -951,15 +943,16 @@ const createRuntimeBlock = async (
     const parentRef = input.parentId
     // A [[page]] / date parent is created when missing; one undo entry for both.
     const id = await repo.undoGroup(async repo => {
+      const workspaceId = repo.activeWorkspaceId
       const parent = await resolveAgentTarget(repo, parentRef, 'create-block')
-      return runAgentMutator(repo, 'create-block', createChild, {
+      return repo.tx(async tx => tx.run(createChild, createChild.argsSchema.parse({
         parentId: parent.id,
         content,
-        properties,
+        properties: workspaceId ? await resolveAgentDayProperties(repo, tx, workspaceId, properties) : properties,
         references,
         position: mapPosition(input.position),
         id: explicitId,
-      })
+      })), agentTxOptions('create-block'))
     })
     return withGrainWarnings(repo, await repo.load(id), properties)
   }
@@ -976,7 +969,7 @@ const createRuntimeBlock = async (
       parentId: null,
       orderKey: (input.data?.orderKey as string | undefined) ?? 'a0',
       content,
-      properties,
+      properties: await resolveAgentDayProperties(repo, tx, workspaceId, properties),
       references,
     })
   }, agentTxOptions('create-block'))
@@ -994,13 +987,13 @@ const SUBTREE_KEY_PROP = 'agent:subtreeKey'
  *  parsed with the app's own paste parser (`parseMarkdownToBlocks`) so the
  *  split matches "paste as markdown" exactly; `shape:'block'` keeps it one
  *  block. Every block is tagged `SUBTREE_KEY_PROP=key` plus `properties`
- *  (the daemon passes `agent:reply`).
+ *  (the daemon passes `agent:reply`, which flags dangling links inline).
  *
  *  Idempotent by `key`: the tagged blocks are made to carry the parsed
  *  tree's content/parentage by a positional (pre-order) reconcile — update
  *  the block at each position, re-parent it if its parent drifted, create
- *  new tail nodes (appended contiguously with the reply's existing nodes —
- *  see `appendKey`), and (only on `final`) delete trailing tagged blocks
+ *  new tail nodes (contiguous with the reply's existing nodes — see
+ *  `keyForNext`), and (only on `final`) delete trailing tagged blocks
  *  with no parsed counterpart. So re-sending the same markdown is a no-op
  *  and a growing markdown (a live stream) just extends the tail — no
  *  duplication, safe to retry. This unifies "stream the reply" and "split
@@ -1044,39 +1037,37 @@ const reconcileMarkdownSubtree = async (
     }
     await collect(parentId)
 
-    // Cursor per real parent for APPENDING new nodes. To keep the subtree
-    // CONTIGUOUS, new nodes slot right after the parent's last child ALREADY
-    // TAGGED with this key (a prior reconcile's node) and BEFORE that node's
-    // next sibling — so a block the user inserted after a streamed root
-    // mid-run can't split the reply around unrelated content. When the parent
-    // has no tagged child yet (a fresh reply, or a freshly-created reply
-    // parent), append after its last child so the reply lands after existing
-    // content. `keyBetween` needs a strictly-greater upper bound, so a tie
-    // between the anchor and its next sibling falls back to open-ended append.
-    const cursorByParent = new Map<string, {after: string | null, before: string | null}>()
-    const appendKey = async (realParentId: string): Promise<string> => {
-      let cursor = cursorByParent.get(realParentId)
-      if (!cursor) {
-        const children = await tx.childrenOf(realParentId, workspaceId)
-        let anchor = -1
-        for (let j = children.length - 1; j >= 0; j -= 1) {
-          if (children[j].properties?.[SUBTREE_KEY_PROP] === key) { anchor = j; break }
-        }
-        cursor = anchor === -1
-          ? {after: children.at(-1)?.orderKey ?? null, before: null}
-          : {after: children[anchor].orderKey, before: children[anchor + 1]?.orderKey ?? null}
-        cursorByParent.set(realParentId, cursor)
+    const trailing = final ? existing.slice(parsed.length) : []
+    if (properties?.['agent:reply'] === true) {
+      // Links to a pruned node's owned property rows can still go stale
+      // when subtree deletion removes them.
+      const prunedIds = new Set(trailing.map(row => row.id))
+      await markDanglingReplyLinks(tx, workspaceId, parsed, prunedIds)
+    }
+
+    // Where the next node goes under each real parent: right after the last
+    // node placed there, so siblings follow the text's order, and before
+    // whatever comes next, so a block the user added after the reply can't
+    // split it. Under a parent with no node placed yet, after its last child:
+    // the reply lands after existing content.
+    const slotByParent = new Map<string, {after: string | null, before?: string | null}>()
+    const keyForNext = async (realParentId: string): Promise<string> => {
+      let slot = slotByParent.get(realParentId)
+      if (slot?.before === undefined) {
+        const keys = (await tx.childrenOf(realParentId, workspaceId)).map(child => child.orderKey)
+        const after = slot?.after ?? keys.at(-1) ?? null
+        // Strictly greater: `keyBetween` has no room between equal keys.
+        slot = {after, before: after === null ? null : keys.find(orderKey => orderKey > after) ?? null}
       }
-      const upper = cursor.before !== null && (cursor.after === null || cursor.before > cursor.after)
-        ? cursor.before
-        : null
-      const orderKey = keyBetween(cursor.after, upper)
-      cursor.after = orderKey
+      const orderKey = keyBetween(slot.after, slot.before ?? null)
+      slotByParent.set(realParentId, {...slot, after: orderKey})
       return orderKey
     }
 
     const idMap = new Map<string, string>()          // parsed id → real id
-    const blockProps = {...(properties ?? {}), [SUBTREE_KEY_PROP]: key}
+    const blockProps = parsed.length > existing.length
+      ? {...await resolveAgentDayProperties(repo, tx, workspaceId, properties), [SUBTREE_KEY_PROP]: key}
+      : undefined
 
     for (let i = 0; i < parsed.length; i += 1) {
       const node = parsed[i]
@@ -1085,8 +1076,8 @@ const reconcileMarkdownSubtree = async (
 
       if (match) {
         // Reconcile the block already at this pre-order position: update its
-        // content, and re-parent it (to the end of the new parent's run) only
-        // if its PARENT drifted. Its own order key is left alone — a no-op on
+        // content, and re-parent it (after the node before it in the text) only
+        // if its PARENT drifted. Otherwise its order key is left alone — a no-op on
         // the common append-only stream (stable prefix, growing tail); and a
         // deliberate boundary otherwise, so a user block wedged between two
         // matched reply nodes isn't evicted just to close the gap (see the
@@ -1096,7 +1087,9 @@ const reconcileMarkdownSubtree = async (
           await tx.update(match.id, {content: node.content})
         }
         if (match.parentId !== realParentId) {
-          await tx.move(match.id, {parentId: realParentId, orderKey: await appendKey(realParentId)})
+          await tx.move(match.id, {parentId: realParentId, orderKey: await keyForNext(realParentId)})
+        } else {
+          slotByParent.set(realParentId, {after: match.orderKey})
         }
       } else {
         const id = crypto.randomUUID()
@@ -1104,7 +1097,7 @@ const reconcileMarkdownSubtree = async (
           id,
           workspaceId,
           parentId: realParentId,
-          orderKey: await appendKey(realParentId),
+          orderKey: await keyForNext(realParentId),
           content: node.content,
           properties: blockProps,
         })
@@ -1124,54 +1117,51 @@ const reconcileMarkdownSubtree = async (
     // descendants; delete it leaf-first (reverse order) so no parent orphans
     // a child. Only on `final` — a mid-stream tick must not delete a tail it
     // simply hasn't re-streamed yet.
-    if (final && existing.length > parsed.length) {
-      for (let i = existing.length - 1; i >= parsed.length; i -= 1) {
-        const doomed = existing[i]
-        // Salvage the user's OWN content: a block the user nested under this
-        // reply node isn't tagged with our key, so `collect` never saw it and
-        // it isn't in the doomed set. `tx.delete` is a single-row soft-delete
-        // (no cascade), so leaving it would strand it under a tombstone and it
-        // would vanish from the outline. Reparent any such foreign child up to
-        // the doomed node's parent BEFORE deleting — deleting leaf-first means
-        // the doomed node's own tagged children are already gone, so only
-        // foreign children remain, and a child under a parent that is itself
-        // doomed bubbles up again until it lands under a surviving ancestor.
-        const target = doomed.parentId ?? parentId
-        // Visible view: a property field row is machinery OWNED by `doomed`
-        // (not foreign content), so it must not be rescued/reparented — it
-        // goes with `doomed` in the subtree-delete below.
-        const foreign = (await tx.childrenOf(doomed.id, workspaceId, {propertyChildren: 'none'}))
-          .filter(child => child.properties?.[SUBTREE_KEY_PROP] !== key)
-        if (foreign.length > 0) {
-          // Land the rescued children in the doomed node's OWN slot (between
-          // it and its next sibling), keeping their relative order, rather
-          // than at the parent's end. Slot-anchoring is what makes order
-          // correct regardless of the reverse (leaf-first) walk: each doomed
-          // sibling's children land at that sibling's position, so notes
-          // under an earlier reply node stay before notes under a later one,
-          // and neither jumps past unrelated content that followed the reply.
-          const siblings = await tx.childrenOf(target, workspaceId)
-          const doomedIdx = siblings.findIndex(sibling => sibling.id === doomed.id)
-          const nextKey = doomedIdx >= 0 ? siblings[doomedIdx + 1]?.orderKey ?? null : null
-          let lower: string | null = doomed.orderKey ?? null
-          for (const child of foreign) {
-            const upper = nextKey !== null && (lower === null || nextKey > lower) ? nextKey : null
-            const orderKey = keyBetween(lower, upper)
-            // The person's own block, moved by the reconcile, not by them:
-            // a bookkeeping write, so it gains no author and no edit time.
-            await tx.move(child.id, {parentId: target, orderKey}, {skipMetadata: true})
-            lower = orderKey
-          }
+    for (const doomed of trailing.toReversed()) {
+      // Salvage the user's OWN content: a block the user nested under this
+      // reply node isn't tagged with our key, so `collect` never saw it and
+      // it isn't in the doomed set. `tx.delete` is a single-row soft-delete
+      // (no cascade), so leaving it would strand it under a tombstone and it
+      // would vanish from the outline. Reparent any such foreign child up to
+      // the doomed node's parent BEFORE deleting — deleting leaf-first means
+      // the doomed node's own tagged children are already gone, so only
+      // foreign children remain, and a child under a parent that is itself
+      // doomed bubbles up again until it lands under a surviving ancestor.
+      const target = doomed.parentId ?? parentId
+      // Visible view: a property field row is machinery OWNED by `doomed`
+      // (not foreign content), so it must not be rescued/reparented — it
+      // goes with `doomed` in the subtree-delete below.
+      const foreign = (await tx.childrenOf(doomed.id, workspaceId, {propertyChildren: 'none'}))
+        .filter(child => child.properties?.[SUBTREE_KEY_PROP] !== key)
+      if (foreign.length > 0) {
+        // Land the rescued children in the doomed node's OWN slot (between
+        // it and its next sibling), keeping their relative order, rather
+        // than at the parent's end. Slot-anchoring is what makes order
+        // correct regardless of the reverse (leaf-first) walk: each doomed
+        // sibling's children land at that sibling's position, so notes
+        // under an earlier reply node stay before notes under a later one,
+        // and neither jumps past unrelated content that followed the reply.
+        const siblings = await tx.childrenOf(target, workspaceId)
+        const doomedIdx = siblings.findIndex(sibling => sibling.id === doomed.id)
+        const nextKey = doomedIdx >= 0 ? siblings[doomedIdx + 1]?.orderKey ?? null : null
+        let lower: string | null = doomed.orderKey ?? null
+        for (const child of foreign) {
+          const upper = nextKey !== null && (lower === null || nextKey > lower) ? nextKey : null
+          const orderKey = keyBetween(lower, upper)
+          // The person's own block, moved by the reconcile, not by them:
+          // a bookkeeping write, so it gains no author and no edit time.
+          await tx.move(child.id, {parentId: target, orderKey}, {skipMetadata: true})
+          lower = orderKey
         }
-        // Subtree-delete (not single-row): after foreign content is rescued
-        // above, `doomed`'s only remaining descendants are its own property
-        // field/value machinery, which must be tombstoned with it rather
-        // than stranded live under the tombstone (§9). True pre-flip too:
-        // the backfill mints that machinery before the workspace reads it,
-        // and `propertyChildren` recognizes it on the bit.
-        // eslint-disable-next-line no-restricted-syntax -- programmatic delete: agent bridge reconciling a markdown subtree, not a user gesture
-        await deleteSubtreeInTx(tx, doomed.id)
       }
+      // Subtree-delete (not single-row): after foreign content is rescued
+      // above, `doomed`'s only remaining descendants are its own property
+      // field/value machinery, which must be tombstoned with it rather
+      // than stranded live under the tombstone (§9). True pre-flip too:
+      // the backfill mints that machinery before the workspace reads it,
+      // and `propertyChildren` recognizes it on the bit.
+      // eslint-disable-next-line no-restricted-syntax -- programmatic delete: agent bridge reconciling a markdown subtree, not a user gesture
+      await deleteSubtreeInTx(tx, doomed.id)
     }
   }, agentTxOptions('reconcile-markdown-subtree', {undoable: input.undoable}))
 
@@ -1204,11 +1194,13 @@ const updateRuntimeBlock = async (
         + 'Re-plan against it, or use edit-block to change one passage.',
       )
     }
-    const nextProperties = input.properties === undefined
+    const encoded = await resolveAgentDayProperties(repo, tx, before.workspaceId, input.properties)
+    // Resolving a day can repair this very owner when it references itself.
+    const nextProperties = encoded === undefined
       ? undefined
       : input.replaceProperties
-        ? structuredClone(input.properties) as Record<string, unknown>
-        : {...before.properties, ...structuredClone(input.properties)} as Record<string, unknown>
+        ? structuredClone(encoded)
+        : {...(await tx.get(input.id))!.properties, ...encoded}
     // Agent properties arrive encoded. Pass the bag to tx.update so the
     // workspace's storage mode governs validation and child materialization.
     await tx.update(input.id, {
@@ -1280,7 +1272,7 @@ const installRuntimeExtension = async (
   input: InstallExtensionInput,
   context: AgentRuntimeContext,
 ): Promise<InstallExtensionResult> => {
-  const source = input.source.trimEnd()
+  const source = normalizeExtensionSource(input.source)
   if (!source) throw new Error('install-extension requires non-empty source')
 
   // description=null means "leave existing description untouched on update,
@@ -2075,8 +2067,8 @@ const resolveRawBlockRef = async (repo: Repo, ref: string, override: unknown): P
 
 /** A raw read's target, from a ref; a named workspace must be readable and
  *  hold the block, as for the raw backlink reads. */
-const resolveRawReadTarget = async (repo: Repo, ref: string, override: unknown): Promise<string> => {
-  const id = await resolveRawBlockRef(repo, ref, override)
+const resolveRawReadTarget = async (repo: Repo, ref: string, override: unknown, exactIds?: boolean): Promise<string> => {
+  const id = exactIds === true ? ref : await resolveRawBlockRef(repo, ref, override)
   if (override !== undefined) await resolveBlockWorkspaceId(repo, id, override)
   return id
 }
@@ -2296,7 +2288,7 @@ export const createAgentRuntimeContext = ({
     ReactDOM,
     // Read on access, so building a context needs no DOM until a command uses one.
     get window() { return window },
-    get document() { return document },
+    get document() { return globalThis.document },
   }
 
   return context
@@ -2383,6 +2375,7 @@ const executeAttributedCommand = async (
         context.repo,
         requireString(command.blockId ?? command.id, 'blockId'),
         command.workspaceId,
+        command.exactIds,
       ))
 
     case 'get-subtree':
@@ -2390,6 +2383,7 @@ const executeAttributedCommand = async (
         context.repo,
         requireString(command.rootId, 'rootId'),
         command.workspaceId,
+        command.exactIds,
       ))
 
     case 'view-block':

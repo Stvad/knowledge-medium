@@ -39,6 +39,9 @@ export class BlockCacheMetrics {
    *  cached). High counts indicate echoes of local writes returning
    *  via the sync stream or other LWW losers. */
   applyIfNewerSyncRejected = 0
+  /** Sync arrivals for a row the cache neither held nor watched, left out of
+   *  the cache (`applySyncArrival`). */
+  syncArrivalsUncached = 0
   /** `applyIfNewer(_, 'hydrate')` calls — rows re-read from SQL by
    *  kernel queries (`hydrateRows`) or `repo.load` paths. */
   applyIfNewerHydrateCalls = 0
@@ -57,6 +60,7 @@ export class BlockCacheMetrics {
     this.setSnapshotDedupMisses = 0
     this.applyIfNewerSyncCalls = 0
     this.applyIfNewerSyncRejected = 0
+    this.syncArrivalsUncached = 0
     this.applyIfNewerHydrateCalls = 0
     this.applyIfNewerHydrateRejected = 0
     this.notifies = 0
@@ -71,11 +75,19 @@ export class BlockCacheMetrics {
       setSnapshotDedupMisses: this.setSnapshotDedupMisses,
       applyIfNewerSyncCalls: this.applyIfNewerSyncCalls,
       applyIfNewerSyncRejected: this.applyIfNewerSyncRejected,
+      syncArrivalsUncached: this.syncArrivalsUncached,
       applyIfNewerHydrateCalls: this.applyIfNewerHydrateCalls,
       applyIfNewerHydrateRejected: this.applyIfNewerHydrateRejected,
       notifies: this.notifies,
     })
   }
+}
+
+/** The cache writes of one SQL read: see `BlockCache.openReadFence`. */
+export interface ReadFence {
+  hydrate(row: BlockData): void
+  markMissing(id: string): void
+  close(): void
 }
 
 /** In-memory mirror of the per-row state of `blocks`. Holds:
@@ -99,6 +111,9 @@ export class BlockCache {
    *  missing" (peek → null) per spec §5.2. Cleared on setSnapshot
    *  (the row exists now). */
   private readonly missingIds = new Set<string>()
+  /** Per open `ReadFence`, the latest write from outside a read since it
+   *  opened, by id (`recordWrite`). */
+  private readonly openReads = new Set<Map<string, BlockData | null>>()
   /** Mutable counters for cache write/notify activity. Increments
    *  inline in the hot path; consumers snapshot via `metrics.snapshot()`
    *  through `repo.metrics()`. */
@@ -151,8 +166,8 @@ export class BlockCache {
   /** LWW-gated snapshot write, for a row read back from SQLite rather than
    *  committed locally. Used by:
    *
-   *    - the sync observer (`source: 'sync'`) for rows the drain just
-   *      materialized, and
+   *    - `applySyncArrival` (`source: 'sync'`) for a materialized row the
+   *      cache holds or watches, and
    *    - `Repo.hydrateRows` / `repo.load` (`source: 'hydrate'`) for
    *      kernel queries re-reading rows from SQL.
    *
@@ -191,6 +206,80 @@ export class BlockCache {
       return false
     }
     return this.setSnapshot(snapshot)
+  }
+
+  /** Reflect one sync-applied row (`after`, or null for a removal) into the
+   *  cache. Returns whether readers must be told the row changed.
+   *
+   *  A row the cache neither holds, has confirmed missing, nor has a
+   *  subscriber for is NOT written: the cache starts empty on every launch,
+   *  so every reader already loads an uncached row from SQL, and writing it
+   *  would leave a first sync's whole workspace on the heap. It still returns
+   *  true — collection handles over it must be invalidated. A removal always
+   *  marks the id missing: a lean childIds handle can hold its membership
+   *  without the row ever being cached. */
+  applySyncArrival(id: string, after: BlockData | null): boolean {
+    this.recordWrite(id, after)
+    if (after === null) return this.markMissing(id)
+    if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
+      return this.applyIfNewer(after, 'sync')
+    }
+    this.metrics.syncArrivalsUncached++
+    return true
+  }
+
+  /** A local commit's write: `after` is the latest state of the row. */
+  applyLocalWrite(id: string, after: BlockData | null): void {
+    this.recordWrite(id, after)
+    if (after === null) this.markMissing(id)
+    else this.setSnapshot(after)
+  }
+
+  /** A repair that rewrote a row without changing its `updatedAt`, which the
+   *  LWW gate would reject. Refreshes only a cached snapshot, and never one
+   *  newer than `after` (the cache can be ahead of disk between a sync ack
+   *  and its echo). */
+  applyRepair(after: BlockData): void {
+    this.recordWrite(after.id, after)
+    const cached = this.snapshots.get(after.id)
+    if (cached !== undefined && cached.updatedAt <= after.updatedAt) this.setSnapshot(after)
+  }
+
+  /** Every cache write from outside a read goes through here, so an open
+   *  read writes the newest of them in place of its own older copy. */
+  private recordWrite(id: string, after: BlockData | null): void {
+    for (const writes of this.openReads) writes.set(id, after)
+  }
+
+  /** Open before a SQL read whose rows will be written to the cache, write
+   *  them through it, close it after. The read's copy of a row written from
+   *  outside a read in between (`recordWrite`) may predate that write, which
+   *  may have left the slot cold (`applySyncArrival`), so the fence writes
+   *  the newest such write instead — a load still leaves every row it read in
+   *  the cache.
+   *
+   *  Holds each write until `close`: a read that never settles would hold
+   *  every later one. No in-tree resolve waits on anything but SQL. */
+  openReadFence(): ReadFence {
+    const writes = new Map<string, BlockData | null>()
+    this.openReads.add(writes)
+    const replayWrite = (id: string): boolean => {
+      if (!writes.has(id)) return false
+      const after = writes.get(id)!
+      if (after === null) this.markMissing(id)
+      else this.applyIfNewer(after, 'sync')
+      return true
+    }
+    return {
+      hydrate: row => { if (!replayWrite(row.id)) this.applyIfNewer(row, 'hydrate') },
+      markMissing: id => { if (!replayWrite(id)) this.markMissing(id) },
+      close: () => { this.openReads.delete(writes) },
+    }
+  }
+
+  /** Fences opened and not yet closed. */
+  get openReadFences(): number {
+    return this.openReads.size
   }
 
   deleteSnapshot(id: string): boolean {

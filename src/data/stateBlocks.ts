@@ -87,11 +87,11 @@ export const requireWorkspaceId = (repo: Repo, caller: string): string => {
 
 export const requireSchemaScope = <T>(
   schema: PropertySchema<T>,
-  scope: ChangeScope,
+  scopes: readonly ChangeScope[],
   caller: string,
 ): PropertySchema<T> => {
-  if (schema.changeScope !== scope) {
-    throw new Error(`${caller} expected ${scope} property ${schema.name}, got ${schema.changeScope}`)
+  if (!scopes.includes(schema.changeScope)) {
+    throw new Error(`${caller} expected a ${scopes.join(' or ')} property ${schema.name}, got ${schema.changeScope}`)
   }
   return schema
 }
@@ -348,6 +348,10 @@ export const preferencesRootId = (repo: Repo, workspaceId: string): string => {
   const page = repo.client.preferencesPage
   return page?.workspaceId === workspaceId ? page.userPageId : userPageBlockId(workspaceId, repo.user.id)
 }
+
+/** Resolve a plugin prefs handle without loading or creating the prefs subtree. */
+export const pluginPrefsBlockUnder = (repo: Repo, userPageId: string, type: TypeContribution): Block =>
+  repo.block(pluginPrefsBlockIdUnder(userPageId, type.id))
 
 /** One plugin preference under the user page `userPageId` (usually
  *  `preferencesRootId`), read without creating the prefs subtree: the stored

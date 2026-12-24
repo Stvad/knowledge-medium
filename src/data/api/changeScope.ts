@@ -11,6 +11,13 @@ export const ChangeScope = {
    *  still load-bearing for undo bucketing and schema validation
    *  (`requireSchemaScope`). */
   UiState: 'local-ui',
+  /** UI state every gesture rewrites and nobody reads back as history: focus,
+   *  editor and block selection, edit mode, scroll position. UiState's policy,
+   *  and the one scope whose LOCAL writes `row_events` does not journal; the
+   *  same writes arriving by sync are. Layout and session state stays
+   *  `UiState`, which is journaled, along with any of these properties a
+   *  UiState tx writes beside it (a navigation that also moves focus). */
+  UiEphemeral: 'local-ui:ephemeral',
   /** User-owned preferences. Not undoable; uploads. */
   UserPrefs: 'user-prefs',
   /** App/automation-authored records (diagnostics, telemetry, automation
@@ -29,6 +36,13 @@ export const ChangeScope = {
 export type ChangeScope = (typeof ChangeScope)[keyof typeof ChangeScope]
 
 const CHANGE_SCOPE_VALUES = new Set<unknown>(Object.values(ChangeScope))
+
+/** UI state, journaled or not: one family for everything that asks "is this
+ *  UI state" (the UI-state hooks, the property panel, the search index). */
+export const UI_STATE_SCOPES: readonly ChangeScope[] = [ChangeScope.UiState, ChangeScope.UiEphemeral]
+
+export const isUiStateScope = (scope: ChangeScope | undefined): boolean =>
+  scope !== undefined && UI_STATE_SCOPES.includes(scope)
 
 /** Runtime guard for persisted/config-provided scope strings. */
 export const isChangeScope = (value: unknown): value is ChangeScope =>
@@ -59,6 +73,11 @@ export const CHANGE_SCOPE_POLICIES = {
     readOnly: 'reject',
   },
   [ChangeScope.UiState]: {
+    undoable: false,
+    source: 'user',
+    readOnly: 'allow',
+  },
+  [ChangeScope.UiEphemeral]: {
     undoable: false,
     source: 'user',
     readOnly: 'allow',

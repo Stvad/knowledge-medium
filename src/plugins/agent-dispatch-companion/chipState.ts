@@ -12,6 +12,7 @@ export const AGENT_PROPS = {
   status: 'agent:status',
   executor: 'agent:executor',
   watcher: 'agent:watcher',
+  watcherKind: 'agent:watcher-kind',
   /** Executor session/thread id. Codex threads are stored as `codex:<id>`. */
   session: 'agent:session',
   /** Structured runner options used to reconstruct an interactive resume command. */
@@ -19,6 +20,10 @@ export const AGENT_PROPS = {
   updatedAt: 'agent:updated-at',
   attempts: 'agent:attempts',
   error: 'agent:error',
+  /** When a task the daemon deferred behind an infrastructure failure (out
+   *  of credits, expired login, rate limit, network) runs again, ms; 0 when
+   *  cleared. */
+  retryAfter: 'agent:retry-after',
   reply: 'agent:reply',
   /** Transient "what the run is doing now" label (on a queued task, why it
    *  waits); empty/absent when idle. */
@@ -30,6 +35,8 @@ export const AGENT_PROPS = {
   /** Written by the Stop Agent action; the daemon clears it once the
    *  running task is aborted and parked as `error: cancelled`. */
   cancel: 'agent:cancel',
+  /** Set by Retry and consumed by the mention watcher when it accepts the run. */
+  retryAt: 'agent:retry-at',
 } as const
 
 export type ChipKind = 'queued' | 'running' | 'done' | 'error'
@@ -41,8 +48,11 @@ export interface ChipState {
   /** Status-transition timestamp (claim/done/error), ms — null if absent. */
   updatedAtMs: number | null
   attempts: number
-  /** Error message for kind 'error' (may be empty). */
+  /** Failure reason for kind 'error', and for a deferred 'queued' task what
+   *  it is waiting out. May be empty. */
   errorMessage: string
+  /** When a deferred task runs again (ms), or null when it is not deferred. */
+  retryAfterMs: number | null
   /** "What the run is doing now" — empty when absent/non-string. */
   activity: string
   /** Start of the current activity, ms — null if absent or invalid. */
@@ -62,6 +72,14 @@ const labelForExecutor = (executor: string): string => {
     .filter(Boolean)
     .map(part => part[0] ? `${part[0].toUpperCase()}${part.slice(1)}` : part)
     .join(' ') || 'Agent'
+}
+
+/** When a task the daemon deferred runs again, or null when it is not one. */
+export const deferredRetryAfter = (properties: Properties): number | null => {
+  const retryAfter = properties?.[AGENT_PROPS.retryAfter]
+  return properties?.[AGENT_PROPS.status] === 'queued' && typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0
+    ? retryAfter
+    : null
 }
 
 export const chipStateFor = (properties: Properties): ChipState | null => {
@@ -87,8 +105,17 @@ export const chipStateFor = (properties: Properties): ChipState | null => {
     activity: typeof activity === 'string' ? activity : '',
     activityAtMs: typeof activityAt === 'number' && activityAt > 0 && activityAt < Infinity ? activityAt : null,
     cancelling: status === 'running' && Boolean(cancel),
+    retryAfterMs: deferredRetryAfter(properties),
   }
 }
+
+/** A task the daemon could not run and will retry by itself, as opposed to
+ *  one merely waiting its turn. */
+export const isDeferredRetry = (chip: ChipState): boolean => chip.retryAfterMs !== null
+
+/** Seconds until a deferred task runs again; 0 or less once it is due. */
+export const deferralWaitSeconds = (chip: ChipState, nowMs: number): number =>
+  Math.ceil(((chip.retryAfterMs ?? nowMs) - nowMs) / 1_000)
 
 /** At most three characters for any realistic run, so the fixed-width pill
  *  never truncates it. */
@@ -173,8 +200,14 @@ export const chipActivityDetails = (chip: ChipState, activity: ActivityState | n
 
 export const chipTitle = (chip: ChipState, activity: ActivityState | null, nowMs: number): string => {
   switch (chip.kind) {
-    case 'queued':
+    case 'queued': {
+      if (isDeferredRetry(chip)) {
+        const reason = chip.errorMessage || 'waiting to retry'
+        const wait = deferralWaitSeconds(chip, nowMs)
+        return `${chip.executorLabel} could not run — ${reason}${wait > 0 ? ` · retrying in ${elapsedLabel(wait)}` : ' · retrying'}`
+      }
       return chip.activity ? `Queued for ${chip.executorLabel} — ${chip.activity}` : `Queued for ${chip.executorLabel}`
+    }
     case 'running': {
       if (chip.cancelling) return `Cancelling the ${chip.executorLabel} run`
       const base = chip.attempts > 1

@@ -31,6 +31,9 @@ import { Repo } from '@/data/repo'
 import { keysBetween } from '@/data/orderKey'
 import {
   activePanelIdProp,
+  editorFocusRequestProp,
+  exitEditModeForBlock,
+  focusBlock,
   focusedBlockLocationProp,
   panelMaximizedProp,
   panelViewModeProp,
@@ -51,6 +54,7 @@ import {
   insertSidebarStackedPanel,
   isPanelStackRow,
   layoutBlockIdsFromRows,
+  layoutSessionRows,
   layoutSlotsFromRows,
   panelBlockIds,
   panelBlockId,
@@ -2828,5 +2832,66 @@ describe('recoverPanelOffDeadContent', () => {
 
     expect(panelA.peekProperty(topLevelBlockIdProp)).toBe('landing')
     expect(panelB.peekProperty(topLevelBlockIdProp)).toBe('landing')
+  })
+})
+
+describe('layoutSessionRows', () => {
+  /** One panel row on 'a', its layout handle subscribed and loaded, and the
+   *  panel already focused once — later focus writes are then the steady
+   *  state a keystroke hits (no field row is created under the panel).
+   *  `invalidations` counts `invalidate()` on this handle only, before
+   *  result dedup. */
+  const focusedLayout = async () => {
+    await seedBlocks(['a', 'x', 'y'])
+    await createPanelRows(['a'])
+    const panelRowId = (await rowIdsByBlock()).get('a')
+    if (!panelRowId) throw new Error('missing a row')
+    const panel = env.repo.block(panelRowId)
+    await focusBlock(panel, 'x', {edit: true, selection: {start: 0, end: 0}})
+    const handle = layoutSessionRows(layoutSessionBlock())
+    const unsubscribe = handle.subscribe(() => {})
+    await handle.load()
+    const invalidate = vi.spyOn(handle, 'invalidate')
+    return {panel, handle, unsubscribe, invalidations: () => invalidate.mock.calls.length}
+  }
+
+  it('focus, edit-mode, editor-focus and scroll writes on a panel row do not invalidate it', async () => {
+    const {panel, unsubscribe, invalidations} = await focusedLayout()
+    const before = invalidations()
+
+    await focusBlock(panel, 'y', {edit: true, selection: {start: 1, end: 1}})
+    await exitEditModeForBlock(panel, 'y')
+    await panel.set(editorFocusRequestProp, 1)
+    await panel.set(scrollTopProp, 120)
+    await focusBlock(panel, 'x')
+
+    // Precondition: the writes reached the panel row.
+    expect(panel.peekProperty(focusedBlockLocationProp)?.blockId).toBe('x')
+    expect(panel.peekProperty(editorFocusRequestProp)).toBe(1)
+    expect(panel.peekProperty(scrollTopProp)).toBe(120)
+    expect(invalidations() - before).toBe(0)
+    unsubscribe()
+  })
+
+  it('still reloads when a panel is retargeted', async () => {
+    const {panel, handle, unsubscribe, invalidations} = await focusedLayout()
+    const before = invalidations()
+
+    await panel.set(topLevelBlockIdProp, 'y')
+
+    expect(invalidations() - before).toBe(1)
+    await waitFor(async () => expect(layoutBlockIdsFromRows(env.layoutSessionBlockId, await handle.load())).toEqual(['y']))
+    unsubscribe()
+  })
+
+  it('still reloads when a panel is added or removed', async () => {
+    const {panel, handle, unsubscribe} = await focusedLayout()
+
+    const added = await insertPanelRow(env.repo, layoutSessionBlock(), 'y', {afterPanelId: panel.id})
+    await waitFor(async () => expect(layoutBlockIdsFromRows(env.layoutSessionBlockId, await handle.load())).toEqual(['a', 'y']))
+
+    await deletePanelRow(env.repo, added)
+    await waitFor(async () => expect(layoutBlockIdsFromRows(env.layoutSessionBlockId, await handle.load())).toEqual(['a']))
+    unsubscribe()
   })
 })

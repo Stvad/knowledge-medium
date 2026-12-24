@@ -27,7 +27,7 @@ import { BlockCache } from '@/data/blockCache'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { EXTENSION_TYPE, hasSourceContent, HTML_DOCUMENT_TYPE } from '@/data/blockTypes'
-import { aliasesProp, typesProp } from '@/data/properties'
+import { aliasesProp, presetIdProp, propertyNameProp, typesProp } from '@/data/properties'
 import { seedProperty } from '@/data/propertySeeds'
 import { Repo } from '@/data/repo'
 import { aliasSeatSeed, computeAliasSeatId } from '@/data/targets'
@@ -275,6 +275,46 @@ describe('parseReferences — ref-typed properties', () => {
     env = await setup(refSchemaExtension)
   })
 
+  it('stamps each whole date link and its property cell in the pass that creates the note', async () => {
+    await env.h.db.execute(
+      `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time,
+        encryption_mode, properties_migration) VALUES (?, 'test', 'user-1', 1, 1, 'none', 'children')`, [WS])
+    const owners = ['first', 'second']
+    await env.repo.tx(async tx => {
+      for (const id of owners) {
+        await tx.create({id, workspaceId: WS, parentId: null, orderKey: id, properties: {reviewer: 'previous'}})
+      }
+    }, {scope: ChangeScope.BlockDefault})
+    await flush()
+    const values = await env.h.db.getAll<{id: string}>("SELECT id FROM blocks WHERE content = '((previous))'")
+    expect(values).toHaveLength(2)
+    expect(await env.read(dailyId('2026-02-03'))).toBeNull()
+    await env.repo.tx(async tx => {
+      for (const row of values) await tx.update(row.id, {content: '[[February 3rd, 2026]]'})
+    }, {scope: ChangeScope.BlockDefault})
+    await flush()
+    const target = dailyId('2026-02-03')
+    expect(await env.read(target)).toBeTruthy()
+    for (const row of values) {
+      expect(await env.h.db.get('SELECT reference_target_id FROM blocks WHERE id = ?', [row.id]))
+        .toEqual({reference_target_id: target})
+    }
+    for (const id of owners) expect(JSON.parse((await env.read(id))!.properties_json).reviewer).toBe(target)
+  })
+
+  it('stamps a pending date whose backlink already exists when the parse pass begins', async () => {
+    await env.repo.tx(tx => tx.create({id: 'date-source', workspaceId: WS, parentId: null, orderKey: 'a',
+      content: '[[February 3rd, 2026]]'}), {scope: ChangeScope.BlockDefault})
+    await flush()
+    const target = dailyId('2026-02-03')
+    expect(JSON.parse((await env.read('date-source'))!.references_json)).toEqual([{id: target, alias: 'February 3rd, 2026'}])
+    await env.h.db.execute('UPDATE blocks SET reference_target_id = NULL WHERE id = ?', ['date-source'])
+    await env.repo.tx(tx => tx.update('date-source', {properties: {flag: true}}), {scope: ChangeScope.BlockDefault})
+    await flush()
+    expect(await env.h.db.get('SELECT reference_target_id FROM blocks WHERE id = ?', ['date-source']))
+      .toEqual({reference_target_id: target})
+  })
+
   it('projects ref and refList properties with sourceField without alias-target creation', async () => {
     await env.repo.tx(
       tx => tx.create({
@@ -474,6 +514,34 @@ describe('parseReferences — source content is not scanned for content refs', (
 })
 
 describe('parseReferences — schema-swap reprojection', () => {
+  it('retains both projected references when two retyped definitions swap names', async () => {
+    const {repo} = env
+    const names = ['first', 'second']
+    const options = {scope: ChangeScope.BlockDefault}
+    await repo.tx(async tx => {
+      for (const name of names) {
+        await tx.create({id: `definition-${name}`, workspaceId: WS, parentId: null, orderKey: name,
+          properties: {types: ['property-schema'], [propertyNameProp.name]: name, [presetIdProp.name]: 'string'}})
+      }
+    }, options)
+    await vi.waitFor(() => expect(names.map(name => repo.propertySchemas.get(name)?.codec.type)).toEqual(['string', 'string']))
+    await repo.tx(async tx => {
+      for (const [from, to] of [['first', 'second'], ['second', 'first']] as const) {
+        await tx.setProperty(`definition-${from}`, propertyNameProp, to)
+        await tx.setProperty(`definition-${from}`, presetIdProp, 'ref')
+      }
+      await tx.create({id: 'swap-source', workspaceId: WS, parentId: null, orderKey: 'source',
+        properties: {first: 'target-a', second: 'target-b'},
+        references: [
+          {id: 'target-a', alias: 'target-a', sourceField: 'first'},
+          {id: 'target-b', alias: 'target-b', sourceField: 'second'},
+        ]})
+    }, options)
+    await repo.awaitProcessors()
+    const references = JSON.parse((await env.read('swap-source'))!.references_json) as BlockReference[]
+    expect(references.map(ref => [ref.sourceField, ref.id]).sort()).toEqual([['first', 'target-a'], ['second', 'target-b']])
+  })
+
   const reviewerProp = refTestSeed('reviewer', 'ref')
   const approverProp = refTestSeed('approver', 'ref')
   // `reviewer` redefined with a NON-ref preset — the real "stopped being
@@ -879,6 +947,67 @@ describe('parseReferences — schema-swap reprojection', () => {
 
       expect(JSON.parse((await env.read('src'))!.references_json)).toEqual([
         {id: aliasId('content-target'), alias: 'content-target'},
+        {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
+      ])
+    } finally {
+      getAllSpy.mockRestore()
+    }
+  })
+
+  it('retains refs of a name scheduled as non-ref that goes absent while a parked scan hands another field to the parse', async () => {
+    // One swap retypes `reviewer` to text and makes `approver` ref-typed, so the
+    // scan covers both; `reviewer` then goes absent before the scan runs. The
+    // row lacks `approver`, so it is handed to the parse — which must see
+    // `reviewer` as ABSENT (retained), not as the scheduled non-ref schema.
+    env.repo.setFacetRuntime(runtimeWithReviewer())
+    await env.repo.tx(
+      tx => tx.create({
+        id: 'src', workspaceId: WS, parentId: null, orderKey: 'a0',
+        properties: {reviewer: 'target-a', approver: 'target-b'},
+      }),
+      {scope: ChangeScope.BlockDefault},
+    )
+    await flush()
+    expect(JSON.parse((await env.read('src'))!.references_json)).toEqual([
+      {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
+    ])
+
+    const originalGetAll = env.h.db.getAll.bind(env.h.db)
+    let releaseScan: (() => void) | null = null
+    let intercepted = false
+    let scanParked!: () => void
+    const scanParkedPromise = new Promise<void>(resolve => { scanParked = resolve })
+    const getAllSpy = vi.spyOn(env.h.db, 'getAll').mockImplementation(async <T,>(
+      sql: string,
+      params?: unknown[],
+    ): Promise<T[]> => {
+      if (!intercepted && sql.includes('json_each(b.properties_json) prop')) {
+        intercepted = true
+        const rows = await originalGetAll<T>(sql, params)
+        await new Promise<void>(resolve => { releaseScan = resolve; scanParked() })
+        return rows
+      }
+      return originalGetAll<T>(sql, params)
+    })
+    try {
+      env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+        kernelDataExtension, dailyNotesDataExtension, referencesDataExtension,
+        definitionSeedsFacet.of(reviewerStringProp, {source: 'test'}),
+        definitionSeedsFacet.of(approverProp, {source: 'test'}),
+      ]))
+      await vi.advanceTimersByTimeAsync(1)
+      await scanParkedPromise
+
+      env.repo.setFacetRuntime(resolveFacetRuntimeSync([
+        kernelDataExtension, dailyNotesDataExtension, referencesDataExtension,
+        definitionSeedsFacet.of(approverProp, {source: 'test'}),
+      ]))
+      await vi.advanceTimersByTimeAsync(1)
+      releaseScan!()
+      await flush()
+
+      expect(JSON.parse((await env.read('src'))!.references_json)).toEqual([
+        {id: 'target-b', alias: 'target-b', sourceField: 'approver'},
         {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
       ])
     } finally {
@@ -2067,7 +2196,7 @@ describe('references.reapOrphanAliasSeats — reference-drop reaping (#402)', ()
     // tx that adopts the seat can land in between. Deterministic stand-in
     // for that race: the MINT-TIME
     // cleanup's read phase probes only referrers — no shape gates — so a
-    // seat renamed before its 4s check reaches `reapSeatsInTx` exactly
+    // seat renamed before its 4s check reaches `reapUntouchedAliasSeat` exactly
     // like a seat adopted mid-race, and only the in-tx re-check
     // (seed shape + slot id against the row's CURRENT content) stands
     // between the rename and a wrong tombstone of the user's page.
@@ -2097,7 +2226,7 @@ describe('references.reapOrphanAliasSeats — reference-drop reaping (#402)', ()
     // §9 keeps value children visible, so a comment thread under a
     // property VALUE child is reachable user content. The direct-children
     // gate sees only generated field rows and passes — the deep guard in
-    // `reapSeatsInTx` must catch the nested comment, or the
+    // `reapUntouchedAliasSeat` must catch the nested comment, or the
     // deleteSubtreeInTx sweep takes it with the machinery.
     await sharedDb.db.execute(
       `INSERT INTO workspaces
@@ -2362,6 +2491,68 @@ describe('parseReferences — workspace-switch reprojection', () => {
     expect(JSON.parse((await env.read('srcB'))!.references_json)).toEqual([
       {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
     ])
+  })
+  it('hands a stale row to the parse, which writes the column once (#1820)', async () => {
+    // A row as another device synced it: its column lacks the `reviewer`
+    // projection AND holds an entry the parse would not derive from this
+    // content. The column is written once, with the parse's value.
+    await env.repo.tx(
+      tx => tx.create({
+        id: 'srcB', workspaceId: 'ws-b', parentId: null, orderKey: 'a0',
+        content: 'plain text', properties: {reviewer: 'target-a'},
+      }),
+      {scope: ChangeScope.BlockDefault, allowUnloadedWorkspace: true},
+    )
+    await flush()
+    await env.h.db.execute(
+      `UPDATE blocks SET references_json = '[{"id":"gone","alias":"Gone"}]' WHERE id = ?`, ['srcB'])
+    const writesBefore = (await env.h.db.get<{n: number}>(
+      `SELECT count(*) n FROM row_events WHERE block_id = 'srcB'`)).n
+
+    env.repo.setActiveWorkspaceId('ws-b')
+    env.repo.scheduleWorkspaceRefBackfill('ws-b')
+    await flush()
+
+    expect(JSON.parse((await env.read('srcB'))!.references_json)).toEqual([
+      {id: 'target-a', alias: 'target-a', sourceField: 'reviewer'},
+    ])
+    const writes = (await env.h.db.get<{n: number}>(
+      `SELECT count(*) n FROM row_events WHERE block_id = 'srcB'`)).n - writesBefore
+    expect(writes).toBe(1)
+  })
+
+  it('leaves the marker unset when the parse skips a row that moved after the scan', async () => {
+    await env.repo.tx(
+      tx => tx.create({
+        id: 'srcB', workspaceId: 'ws-b', parentId: null, orderKey: 'a0',
+        content: 'plain text', properties: {reviewer: 'target-a'},
+      }),
+      {scope: ChangeScope.BlockDefault, allowUnloadedWorkspace: true},
+    )
+    await flush()
+    await env.h.db.execute(`UPDATE blocks SET references_json = '[]' WHERE id = ?`, ['srcB'])
+    // A write that runs no local processor (as a sync arrival) lands between
+    // the parse's read and its write, so its stale-plan guard skips the row.
+    const tx = env.repo.tx.bind(env.repo)
+    let moved = false
+    const txSpy = vi.spyOn(env.repo, 'tx').mockImplementationOnce(async (...args) => {
+      await env.h.db.execute(`UPDATE blocks SET content = 'moved' WHERE id = ?`, ['srcB'])
+      moved = true
+      return tx(...args)
+    })
+    try {
+      env.repo.setActiveWorkspaceId('ws-b')
+      env.repo.scheduleWorkspaceRefBackfill('ws-b')
+      await flush()
+    } finally {
+      txSpy.mockRestore()
+    }
+
+    expect(moved).toBe(true)
+    expect(JSON.parse((await env.read('srcB'))!.references_json)).toEqual([])
+    expect(await env.h.db.getOptional(
+      `SELECT 1 FROM client_schema_state WHERE key = 'reproject_ref:ws-b:reviewer'`,
+    )).toBeNull()
   })
 })
 

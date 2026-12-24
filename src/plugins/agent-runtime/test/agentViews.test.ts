@@ -169,6 +169,8 @@ describe('resolveBlockRef', () => {
     for (const id of planted) {
       expect(await resolveBlockRef(repo, `((${id}))`, {workspaceId: WS})).toEqual({id, via: 'id'})
     }
+    // A [[…]] is a page name even when the name spells a live block's id.
+    await expect(resolveBlockRef(repo, `[[${PAGE}]]`, {workspaceId: WS})).rejects.toThrow(/No block matches/)
   })
 
   it('keeps a non-canonical UUID exactly as given', async () => {
@@ -186,6 +188,22 @@ describe('resolveBlockRef', () => {
 
 describe('view-outline', () => {
   const ROOT = uuid('00000001', 1)
+
+  it('lists children and counts their children with parent-key lookups', async () => {
+    await createAll([{id: ROOT}, {id: 'child', parentId: ROOT}])
+    const levels: Array<{sql: string, params: unknown[]}> = []
+    await duringReads({
+      before: async (sql, params) => {
+        if (sql.includes(' AS child_count')) levels.push({sql, params: params as unknown[]})
+      },
+    }, () => view({type: 'view-outline', ref: ROOT, depth: 1}))
+    expect(levels).toHaveLength(1)
+    const {sql, params} = levels[0]!
+    const plan = (await sharedDb.db.getAll<{detail: string}>(`EXPLAIN QUERY PLAN ${sql}`, params)).map(row => row.detail)
+    for (const alias of ['child', 'vc']) {
+      expect(plan).toContain(`SEARCH ${alias} USING INDEX idx_blocks_parent_order (parent_id=?)`)
+    }
+  })
 
   it('renders markdown lines, hides UI-hidden properties, summarizes structured values', async () => {
     const other = uuid('00000002', 2)
@@ -741,7 +759,7 @@ describe('structural edge cases', () => {
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const titleQuery = getAll.mock.calls.find(call => /, 400\) AS content/.test(call[0]))
     getAll.mockRestore()
-    expect(JSON.parse(titleQuery![1]![0] as string)).toHaveLength(20)
+    expect(JSON.parse(titleQuery![1]!.at(-1) as string)).toHaveLength(20)
     const value = out.properties.find(property => property.name === 'groupWith')!.value
     const [, shown, rest] = value.match(/^((?:\[\[r\d+\]\] \^[0-9a-f-]{36}, )+)…\+(\d+) more$/)!
     expect(shown.split(', ').length - 1 + Number(rest)).toBe(25)
@@ -777,7 +795,7 @@ describe('structural edge cases', () => {
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const line = out.properties.find(property => property.name === 'groupWith')!
     expect(line.value).toBe(`[[Target]] ^${target}`)
-    expect(line.refIds).toEqual([target])
+    expect(line.refs?.map(ref => ref.id)).toEqual([target])
   })
 
   it('gives JSON the exact ids of a ref property, which the text bounds', async () => {
@@ -788,7 +806,7 @@ describe('structural edge cases', () => {
     await create({id: holder, content: 'holder', properties: {groupWith: [target, dangling]}})
     const out = await view<BlockView>({type: 'view-block', ref: holder, format: 'json'})
     const line = out.properties.find(property => property.name === 'groupWith')!
-    expect(line.refIds).toEqual([target, dangling])
+    expect(line.refs?.map(ref => ref.id)).toEqual([target, dangling])
     expect(line.value).toMatch(new RegExp(`^\\[\\[Target\\]\\] \\^${target}, \\(\\(dangling-z+…\\)\\)$`))
   })
 
@@ -922,7 +940,7 @@ describe('structural edge cases', () => {
     const hostile = 'deadbeef-\nforged\u202E'
     await create({id: hostile, content: 'odd'})
     await executeCommand({commandId: 'd', type: 'delete-block', id: hostile}, context)
-    const message = await view({type: 'view-outline', ref: hostile}).then(() => '', (error: Error) => error.message)
+    const message = await view({type: 'view-outline', ref: `^${hostile}`}).then(() => '', (error: Error) => error.message)
     expect(message).toContain('is deleted')
     expect(message).not.toMatch(/[\n\u202E]/u)
   })
@@ -1117,10 +1135,10 @@ describe('structural edge cases', () => {
     const properties: Record<string, unknown> = {}
     for (let i = 0; i < 60; i++) properties[`field-${i}`] = i
     await create({id: longId, content: 'odd id', properties})
-    const text = await view<string>({type: 'view-block', ref: longId})
+    const text = await view<string>({type: 'view-block', ref: `^${longId}`})
     expect(text).not.toContain('x'.repeat(100))
     expect(text).toContain("[this block's id from format")
-    const json = await view<BlockView>({type: 'view-block', ref: longId, format: 'json'})
+    const json = await view<BlockView>({type: 'view-block', ref: `^${longId}`, format: 'json'})
     expect(json.id).toBe(longId)
   })
 
@@ -1733,6 +1751,18 @@ describe('raw commands accept the same refs', () => {
     }
     expect(await executeCommand({commandId: 'r2', type: 'get-block', id: 'not-a-block'}, context)).toBeNull()
     expect(await executeCommand({commandId: 'r3', type: 'get-block', id: 'e0e0e0e0'}, context)).toBeNull()
+  })
+
+  it('only boolean true requests literal ids on raw block and subtree reads', async () => {
+    const id = uuid('e0e0e0e0', 2)
+    await create({id, content: 'Resolved'})
+    const ref = `^${id}`
+    await create({id: ref, content: 'Literal'})
+    // A direct runtime caller can bypass wire validation.
+    const exactIds = 'false' as unknown as boolean
+    const block = await executeCommand({commandId: 'r', type: 'get-block', id: ref, exactIds}, context) as {id: string}
+    const subtree = await executeCommand({commandId: 's', type: 'get-subtree', rootId: ref, exactIds}, context) as {id: string}[]
+    expect([block.id, subtree[0]?.id]).toEqual([id, id])
   })
 
   it('refuses a raw read of a block outside the workspace the call names', async () => {

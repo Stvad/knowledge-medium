@@ -30,6 +30,7 @@ import { AddPropertyForm } from './propertyPanel/AddPropertyForm'
 import {
   addProperty,
   deleteProperty,
+  reportPropertyEditRefusal,
   writeProperty,
 } from './propertyPanel/actions'
 import {
@@ -110,6 +111,12 @@ export function BlockProperties({block}: BlockPropertiesProps) {
   const typesRegistry = useTypes()
   const properties = blockData?.properties ?? EMPTY_PROPERTIES
   const readOnly = block.repo.isReadOnly
+  // A field stops being a draft when its value is stored, even if its control
+  // saved it directly. Undo must not bring the draft back.
+  const isStoredDraft = (ref: SyntheticPropertyRef) => ref.blockId === block.id && Object.hasOwn(properties, ref.name)
+  if (syntheticProperties.some(isStoredDraft)) {
+    setSyntheticProperties(syntheticProperties.filter(ref => !isStoredDraft(ref)))
+  }
   const syntheticRows = useMemo(
     () => syntheticProperties
       .filter(ref =>
@@ -243,13 +250,7 @@ export function BlockProperties({block}: BlockPropertiesProps) {
         recentlyMaterialized={recentlyMaterializedName === row.name}
         onNavigate={handlePropertyRowKeyDown}
         onConfigure={() => void handleConfigure(row)}
-        onChange={(next) => {
-          void writeProperty(block, row.schema, next).then(() => {
-            setSyntheticProperties(refs =>
-              refs.filter(ref => ref.blockId !== block.id || ref.name !== row.name),
-            )
-          })
-        }}
+        onChange={next => void writeProperty(block, row.schema, next).catch(reportPropertyEditRefusal)}
         onDelete={() => void deleteProperty({
           block,
           properties,

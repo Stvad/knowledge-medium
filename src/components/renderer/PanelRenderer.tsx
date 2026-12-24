@@ -14,9 +14,18 @@ import {
 } from '@/data/properties.js'
 import { useIsActivePanel, useSelectionState } from '@/data/globalState'
 import { useRepo } from '@/context/repo'
+import { getActionKeyHint, shortcutTitle } from '@/shortcuts/actionKeyHints.js'
+import {
+  CLOSE_CURRENT_PANEL_ACTION_ID,
+  EDIT_MODE_CM_ACTION_PREFIX,
+  TOGGLE_MAXIMIZE_PANEL_ACTION_ID,
+} from '@/shortcuts/defaultShortcuts.js'
+import { formatChord } from '@/shortcuts/formatChord.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
-import { ActionContextTypes } from '@/shortcuts/types'
+import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
+import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
 import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { useHandle, usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
@@ -78,6 +87,34 @@ function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
  *  `max-w-3xl` frame, capped at PANEL_TEXT_MIN_WIDTH_PX. */
 const FRAME_RIGHT_CLEARANCE_CLASS = 'pr-[min(var(--panel-right-clearance,0px),max(0px,calc(100%-480px)))]'
 
+/** The pane's horizontal clip, on the wrapper between the scrollport and the
+ *  rows, and the only one there is. A one-axis clip on a row or inside one
+ *  makes WebKit before the fix for its bug 295662 give every row that is a
+ *  compositing layer a viewport-sized backing store, which kills a long page
+ *  on iOS. So a box inside a row (a table cell, the video-notes column) does
+ *  not cut a row wider than itself; clipping both axes there instead would
+ *  make the box a bound on what counts as visible for its rows
+ *  (`getElementScrollportBounds`).
+ *
+ *  Not on the scrollport, where a clip beside a scrolling axis computes to
+ *  `hidden`. Not `overflow-x: hidden` on the wrapper, which would make it a
+ *  second scroll container. Not on the text frame, which would cut whatever is
+ *  drawn beside the reading column. */
+const PANE_X_CLIP_CLASS = 'overflow-x-clip'
+
+const panelActionHint = (actions: readonly ActionConfig[], id: string): string | undefined => {
+  const normal = getActionKeyHint(actions, ActionContextTypes.NORMAL_MODE, id)
+  const edit = getActionKeyHint(actions, ActionContextTypes.EDIT_MODE_CM, `${EDIT_MODE_CM_ACTION_PREFIX}.${id}`)
+  if (!normal && !edit) return undefined
+  const hint = normal === edit
+    ? `${normal} in edit mode or Vim normal mode`
+    : [normal && `${normal} in Vim normal mode`, edit && `${edit} in edit mode`].filter(Boolean).join(', ')
+  if ([normal, edit].includes(formatChord('$mod+w'))) {
+    return `${hint}. Your browser may close the tab`
+  }
+  return hint
+}
+
 export function PanelRenderer({block}: BlockRendererProps) {
   const [topLevelBlockId] = usePropertyValue(block, topLevelBlockIdProp)
   const [panelViewMode] = usePropertyValue(block, panelViewModeProp)
@@ -89,8 +126,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     selector: doc => (doc ? isPanelRowMaximized(doc) : false),
   })
   const blockContext = useBlockContext()
-  const canClosePanel = Boolean(blockContext.canClosePanel)
-  const canMaximizePanel = Boolean(blockContext.canMaximizePanel)
+  const {canClose, canMaximize} = useContext(PanelControlsContext)
   const stackedPanel = Boolean(blockContext.stackedPanel)
   const layoutSessionBlockId = typeof blockContext.layoutSessionBlockId === 'string'
     ? blockContext.layoutSessionBlockId
@@ -100,6 +136,8 @@ export function PanelRenderer({block}: BlockRendererProps) {
   const repo = useRepo()
 
   const isActivePanel = useIsActivePanel(block)
+  const actions = useEffectiveActions()
+  const shortcutActions = isActivePanel ? actions : []
 
   const {canBack, canForward} = usePanelHistory(block.id)
   const runtime = useAppRuntime()
@@ -254,6 +292,9 @@ export function PanelRenderer({block}: BlockRendererProps) {
      return null
   }
 
+  const maximizeLabel = panelMaximized ? 'Restore panel' : 'Maximize panel'
+  const maximizeHint = panelActionHint(shortcutActions, TOGGLE_MAXIMIZE_PANEL_ACTION_ID)
+  const closeHint = panelActionHint(shortcutActions, CLOSE_CURRENT_PANEL_ACTION_ID)
   const actionButtons = (
     <>
       <Button
@@ -287,11 +328,11 @@ export function PanelRenderer({block}: BlockRendererProps) {
         <ChevronRight className="h-4 w-4" />
       </Button>
       {/* `|| panelMaximized`: a flag must never be unclearable from the pane
-          that carries it. `canMaximizePanel` goes false whenever maximizing
+          that carries it. `canMaximize` goes false whenever maximizing
           would be pointless — mobile, or the siblings closed down to one —
           and a pane that got flagged BEFORE that would otherwise keep its
           state with no way to drop it. */}
-      {(canMaximizePanel || panelMaximized) && (
+      {(canMaximize || panelMaximized) && (
         <Button
           variant="ghost"
           size="icon"
@@ -300,13 +341,13 @@ export function PanelRenderer({block}: BlockRendererProps) {
           onClick={() => {
             void togglePanelMaximized(repo, block.id, {canRenderSplit: !isMobileViewport()})
           }}
-          aria-label={panelMaximized ? 'Restore panel' : 'Maximize panel'}
-          title={panelMaximized ? 'Restore panel' : 'Maximize panel'}
+          aria-label={maximizeLabel}
+          title={shortcutTitle(maximizeLabel, maximizeHint)}
         >
           {panelMaximized ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
         </Button>
       )}
-      {canClosePanel && (
+      {canClose && (
         <Button
           variant="ghost"
           size="icon"
@@ -314,6 +355,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           onPointerDown={handleClosePointerDown}
           onClick={handleClose}
           aria-label="Close panel"
+          title={shortcutTitle('Close panel', closeHint)}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -368,13 +410,19 @@ export function PanelRenderer({block}: BlockRendererProps) {
           // Bottom clearance: below md the bottom nav's; from md up, whatever
           // fixed bar floats over the pane declares in PANEL_BOTTOM_CLEARANCE
           // (`@/utils/panelClearance`), named literally here for Tailwind.
-          className={`${FRAME_RIGHT_CLEARANCE_CLASS} ${stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}`}
+          className={stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}
           onPointerDownCapture={activatePanel}
           onFocusCapture={trackPanelFocus ? activatePanel : undefined}
           onScroll={scheduleScrollTopWrite}
         >
-          <div className="mx-auto w-full max-w-3xl">
-            {panelBody}
+          {/* The clearance is this box's padding, not the scrollport's: the clip
+              is at the padding edge, and side content is drawn in the clearance. */}
+          <div className={`grid min-h-full ${PANE_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
+            <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
+              {panelBody}
+            </div>
+            {/* Side content shares the outline's scroll origin and contributes its height. */}
+            <div data-panel-side-content="" className="pointer-events-none relative grid col-start-1 row-start-1 min-w-0"/>
           </div>
         </div>
         {/* Per-panel mount points — chrome contributed via

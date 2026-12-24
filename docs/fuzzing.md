@@ -195,6 +195,12 @@ one.
   value). `searchByContent` compares id-sets only: its
   `declareRowDeps:false` under-invalidation is a documented, tested
   tradeoff.
+- `src/plugins/backlinks/test/mountedContextViews.fuzz.test.ts` — the same
+  property for the two views that read the blocks around each backlink
+  (grouped backlinks and the comments pill), over rows applied as sync
+  applies them, which reaches missing parents, references to blocks not
+  there yet and cross-workspace edges. Its docblock lists the two changes
+  the grouped view accepts not following.
 - `src/shortcuts/test/defaultActions.fuzz.test.ts` — the interaction
   layer (jsdom): random default-action dispatches (normal-mode
   structural actions, edit-mode CM actions over a headless fake editor
@@ -330,6 +336,25 @@ one.
   extended-year cells, and rarely an out-of-range operand whose refusal the
   model predicts on every path. A model-only canary pins each of those as
   reached.
+
+- `src/data/internals/replayMerge.fuzz.test.ts`,
+  `src/plugins/references/test/undoMerge.fuzz.test.ts` — field-level undo: the
+  merge as a pure function over the parts each writer changed, then undo and
+  redo through a real Repo with the references pipeline, against a later
+  automation or synced write to other parts of the row.
+- `src/data/propertyDefinitionRetype.fuzz.test.ts`,
+  `src/data/test/mergePropertyChildren.fuzz.test.ts` — conservation of property
+  values: an accepted re-type keeps every value a cell showed and a refused one
+  changes nothing; folding blocks loses no value, row or note.
+- `src/plugins/references/test/spanReplacement.fuzz.test.ts`,
+  `src/plugins/references/markdown/wikilinks/test/renderEdgeAgreement.fuzz.test.ts`
+  — a rename or merge rewrite read back in random surrounding text, by the index
+  and by the renderer; and every rendered reference has a stored entry.
+- `src/sync/conversion/attachmentCleaner.fuzz.test.ts`,
+  `src/sync/conversion/bundle/bundleParts.fuzz.test.ts` — no attachment byte is
+  lost under injected storage faults, and bundle parts survive any chunking.
+- `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
+  against its stored row: typing, saves in flight, undo and writes from elsewhere.
 
 ## Found so far
 
@@ -858,6 +883,30 @@ never ends it. Its properties now let a task end every few hundred
 cases. A suite that parses a document per case in a DOM environment
 needs the same.
 
+The 2026-12-24 round built the suites the 2026-12-03 survey had only filed, and
+six new ones. Each of these is fixed with a pinned test:
+
+- Undoing an edit that added or removed a reference reverted everything written
+  to the block since. The entry holds the row as its transaction committed it,
+  and the references written later by the processor read as a competing edit. The
+  pure merge suite was green over this: only a real Repo shows what the three
+  rows are.
+- Typing back to the last saved text while a save was in flight was dropped from
+  the editor and the store. A second check of `updatedAt` in the editor also
+  refused a synced write the cache had accepted.
+- Re-typing a property could replace its value with another row's: the check
+  compared how many values a cell held, not which. Folding several blocks dropped
+  a list member only a middle one's cell held.
+- A renamed link could read as another page where brackets sit against it, and
+  pinning a link with a bracketed display destroyed the reference. The rewriter
+  had verified each replacement on its own, not in the text it was spliced into.
+- An agent's reply whose nesting changed between two sends was stored out of
+  order.
+- Smaller: the Roam importer rewrote a tag inside a page name; the attachment
+  cleaner could pass a proof while calling a present copy lost; mounted backlinks
+  double-counted a respelled day value; a formatted link display rendered as
+  markup; two Recents entries shared a key.
+
 ## Adding a suite
 
 1. Create `<target>.fuzz.test.ts` next to the existing tests, line 1
@@ -906,7 +955,9 @@ needs the same.
    the generator doesn't meet.
 8. A generated "mode" flag that turns out to toggle nothing costs you
    half your cases and looks fully covered — add a **non-vacuity canary**
-   asserting the flag actually changes observable behaviour. Concretely
+   asserting the flag actually changes observable behaviour. Check a "this
+   shape was reached" canary only when `isSmokeTier()` (`@/test/fuzz`): a
+   replay runs one case, so it would stay red after the fix. Concretely
    for React suites: `<StrictMode>` only double-invokes effects when it
    is at the RENDER ROOT (React 19 gates it on the root's strict flag),
    so returning it from inside a component renders the subtree normally

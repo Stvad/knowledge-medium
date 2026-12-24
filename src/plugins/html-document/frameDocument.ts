@@ -2,9 +2,9 @@
  * What an `html-document` block runs in. A block's source is written by any
  * workspace member and renders in every member's client, so what crosses this
  * boundary is the protocol below and nothing else: out of the document, a clamped
- * height and the reader's selection, both read as untrusted; into it, where to
- * highlight, and only while its scripts are held, since a running document could
- * read that. `test/boundary.browser.test.ts` pins what holds and, under "what a
+ * height and the reader's selection, both read as untrusted; into it, requests
+ * to measure or clear the selection, and highlights only while scripts are held
+ * since a running document could read those. `test/boundary.browser.test.ts` pins what holds and, under "what a
  * document can still do", what doesn't. The second list is why scripts don't
  * always run: see `useDocumentScripts.ts`.
  *
@@ -55,10 +55,13 @@ export const framePolicy = (reporterNonce: string | null): string => [
 ].join('; ')
 
 export const MIN_FRAME_HEIGHT = 24
+/** Until the document first reports. */
+export const INITIAL_FRAME_HEIGHT = 150
 /** Past this a document scrolls inside its box. */
 export const MAX_FRAME_HEIGHT = 4000
 
 export const HEIGHT_MESSAGE_TYPE = 'km:html-document:height'
+export const MEASURE_HEIGHT_MESSAGE_TYPE = 'km:html-document:measure-height'
 /** The document has parsed, so its text is there to highlight. */
 export const READY_MESSAGE_TYPE = 'km:html-document:ready'
 export const SELECTION_MESSAGE_TYPE = 'km:html-document:selection'
@@ -142,8 +145,8 @@ const MARK_CSS = [
  *
  *  It runs before any of the source is parsed, so what it reads off
  *  `Document.prototype` there is the real thing; read later off `document`,
- *  a named element (`<form name="body">`) could stand in for it. A boundary
- *  point between nodes moves into text: a start forward, an end back. */
+ *  a named element (`<form name="body">`) could stand in for it. Selection
+ *  boundaries move inward to the text they cover. */
 export const FRAME_SCRIPT = `(function () {
   var app = parent.parent
   var post = function (message) { app.postMessage(message, '*') }
@@ -156,13 +159,26 @@ export const FRAME_SCRIPT = `(function () {
   var createRange = proto.createRange
   var body = function () { return bodyOf.call(document) }
 
+  // A frame sized to the document shows no scrollbar until the document outgrows
+  // the clamp, and the document is measured without one. Narrowed by a bar, a
+  // document whose height follows its width can outgrow the frame sized to it,
+  // and the bar would never go away. Past the clamp the frame scrolls, so the
+  // sheet is off; it is switched on to measure, or a document could not come
+  // back under the clamp. Its overflow is left alone: content its height leaves
+  // out, or too wide for the frame, still scrolls, without a bar.
+  var unscrolled = document.createElement('style')
+  unscrolled.textContent = ':root{scrollbar-width:none!important}'
+  document.head.appendChild(unscrolled)
+
   var last = -1
   var report = function () {
     var root = body()
+    unscrolled.disabled = false
     var height = Math.max(
       rootOf.call(document).getBoundingClientRect().height,
       root ? root.scrollHeight : 0
     )
+    unscrolled.disabled = height > ${MAX_FRAME_HEIGHT}
     if (height === last) return
     last = height
     post({type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)}, height: height})
@@ -194,21 +210,32 @@ export const FRAME_SCRIPT = `(function () {
   var pointIn = function (list, container, offset, forward) {
     if (container.nodeType === Node.TEXT_NODE) {
       var at = list.indexOf(container)
-      return at < 0 ? null : pointAt(list, at, offset)
+      return at < 0 ? null : {index: at, offset: offset}
     }
     var probe = createRange.call(document)
     probe.setStart(container, offset)
     var i
     if (forward) {
       for (i = 0; i < list.length; i++) {
-        if (probe.comparePoint(list[i], 0) >= 0) return pointAt(list, i, 0)
+        if (probe.comparePoint(list[i], 0) >= 0) return {index: i, offset: 0}
       }
     } else {
       for (i = list.length - 1; i >= 0; i--) {
-        if (probe.comparePoint(list[i], list[i].length) <= 0) return pointAt(list, i, list[i].length)
+        if (probe.comparePoint(list[i], list[i].length) <= 0) return {index: i, offset: list[i].length}
       }
     }
     return null
+  }
+  // A paragraph selection can include the collapsed source whitespace before
+  // the next paragraph. Keep whitespace that occupies space or is preserved by CSS.
+  var hasSelectedText = function (node, from, to) {
+    if (from === to) return false
+    if (${/[^ \t\n\f\r]/}.test(node.data.slice(from, to))) return true
+    if (getComputedStyle(node.parentElement).whiteSpaceCollapse !== 'collapse') return true
+    var edge = createRange.call(document)
+    edge.setStart(node, from)
+    edge.setEnd(node, to)
+    return Array.from(edge.getClientRects()).some(function (rect) { return rect.width > 0 && rect.height > 0 })
   }
   var selected = function () {
     var selection = getSelection.call(document)
@@ -217,11 +244,19 @@ export const FRAME_SCRIPT = `(function () {
     var list = texts()
     var start = pointIn(list, range.startContainer, range.startOffset, true)
     var end = pointIn(list, range.endContainer, range.endOffset, false)
-    if (!start || !end) return null
+    if (!start || !end || start.index > end.index) return null
+    while (start.index < end.index && !hasSelectedText(list[start.index], start.offset, list[start.index].length)) {
+      start = {index: start.index + 1, offset: 0}
+    }
+    while (start.index < end.index && !hasSelectedText(list[end.index], 0, end.offset)) {
+      var previous = end.index - 1
+      end = {index: previous, offset: list[previous].length}
+    }
+    if (start.index === end.index && start.offset >= end.offset) return null
     var box = range.getBoundingClientRect()
     return {
-      start: start,
-      end: end,
+      start: pointAt(list, start.index, start.offset),
+      end: pointAt(list, end.index, end.offset),
       rect: {top: box.top, left: box.left, bottom: box.bottom, right: box.right},
       digest: digestOf(list)
     }
@@ -271,6 +306,10 @@ export const FRAME_SCRIPT = `(function () {
   addEventListener('message', function (event) {
     var data = event.data
     if (event.source !== app || !data || typeof data !== 'object') return
+    if (data.type === ${JSON.stringify(MEASURE_HEIGHT_MESSAGE_TYPE)}) {
+      last = -1
+      report()
+    }
     if (data.type === ${JSON.stringify(MARKS_MESSAGE_TYPE)} && Array.isArray(data.marks)) draw(data)
     if (data.type === ${JSON.stringify(CLEAR_SELECTION_MESSAGE_TYPE)}) {
       var selection = getSelection.call(document)

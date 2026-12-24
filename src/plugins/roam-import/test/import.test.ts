@@ -22,6 +22,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, seedProperty } from '@/data/api'
+import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams } from '@/data/blockSchema'
 import { materializePropertySeeds, propertyDefinitionBlockId } from '@/data/definitionSeeds'
 import { addBlockTypeToProperties, aliasesProp, isCollapsedProp, typesProp } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
@@ -36,6 +37,7 @@ import {
   todayIso,
 } from '@/plugins/daily-notes/dailyNotes'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
+import { DAILY_NOTE_TYPE, dailyNoteDateProp } from '@/plugins/daily-notes/schema'
 import { statusProp, TODO_TYPE } from '@/plugins/todo/schema'
 import { todoDataExtension } from '@/plugins/todo/dataExtension'
 import { srsReschedulingDataExtension } from '@/plugins/srs-rescheduling/dataExtension'
@@ -150,6 +152,25 @@ const minimalExport: RoamExport = [
   },
 ]
 
+const srsMarkerExport: RoamExport = [
+  {
+    title: 'srs',
+    uid: 'srsPage',
+    children: [
+      {
+        string: 'parent',
+        uid: 'srsParent',
+        children: [
+          {
+            string: '[[[[interval]]:31.1]] [[[[factor]]:2.50]] [[June 6th, 2026]] * * *',
+            uid: 'srsMarker',
+          },
+        ],
+      },
+    ],
+  },
+]
+
 const readBlock = (id: string) =>
   env.h.db.getOptional<{
     id: string
@@ -159,6 +180,33 @@ const readBlock = (id: string) =>
     references_json: string
     deleted: 0 | 1
   }>('SELECT id, parent_id, content, properties_json, references_json, deleted FROM blocks WHERE id = ?', [id])
+
+const stageUnverifiedDownload = async () => {
+  const id = 'unverified-download'
+  await env.h.db.writeTransaction(async tx => {
+    await tx.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql, blockToSyncedRowParams({
+      id,
+      workspaceId: WORKSPACE,
+      parentId: null,
+      orderKey: 'a0',
+      content: 'Unverified download',
+      properties: {},
+      references: [],
+      createdAt: 1,
+      updatedAt: 1,
+      userUpdatedAt: 1,
+      createdBy: USER_ID,
+      updatedBy: USER_ID,
+      deleted: false,
+    }))
+    await tx.execute('DELETE FROM blocks_synced_changes WHERE id = ?', [id])
+  })
+  expect(await env.repo.workspaceViewGap(WORKSPACE)).toEqual({
+    reason: expect.stringContaining('have not been verified locally'),
+    transient: false,
+  })
+  return id
+}
 
 const readChildren = (parentId: string) =>
   env.h.db.getAll<{id: string, content: string}>(
@@ -235,6 +283,92 @@ describe('importRoam', {timeout: 30_000}, () => {
     expect(page?.created_at).toBe(1_000_000_000_000)
     expect(page?.user_updated_at).toBe(1_100_000_000_000)
     expect(page?.updated_at).toBeGreaterThan(1_600_000_000_000)
+  })
+
+  it('refuses a new property before reconciling pages or writing rows while the view is stale', async () => {
+    const oldName = 'roam:existing'
+    await env.repo.whenPropertyDefinitionsReady(WORKSPACE)
+    const oldId = await env.repo.mutate.createChild({parentId: env.repo.propertiesPageId!})
+    await env.h.db.execute('UPDATE blocks SET properties_json = ? WHERE id = ?', [
+      JSON.stringify({types: ['property-schema'], 'property-schema:name': oldName, 'property-schema:preset': 'string'}),
+      oldId,
+    ])
+    expect(env.repo.propertySchemas.has(oldName)).toBe(false)
+    const unverifiedId = await stageUnverifiedDownload()
+    const before = await env.h.db.getAll('SELECT * FROM blocks ORDER BY id')
+    const onProgress = vi.fn()
+    const pages: RoamExport = [
+      {title: 'Target', uid: 'newTarget'},
+      {title: 'Owner', uid: 'newOwner', children: [
+        {string: 'existing:: known', uid: 'existingAttribute'},
+        {string: 'link:: [[Target]]', uid: 'newLink'},
+      ]},
+    ]
+    const options = {workspaceId: WORKSPACE, currentUserId: USER_ID}
+
+    const preview = await importRoam(pages, env.repo, {...options, dryRun: true})
+    expect(preview.dryRun).toBe(true)
+    await expect(importRoam(pages, env.repo, {...options, onProgress})).rejects.toThrow(
+      /have not been verified locally/,
+    )
+    expect(onProgress.mock.calls.flat().join(' ')).not.toContain('Reconciling')
+    expect(await env.h.db.getAll('SELECT * FROM blocks ORDER BY id')).toEqual(before)
+
+    await env.h.db.writeTransaction(async tx => {
+      await tx.execute('DELETE FROM blocks_synced WHERE id = ?', [unverifiedId])
+      await tx.execute('DELETE FROM blocks_synced_changes WHERE id = ?', [unverifiedId])
+    })
+    expect(await env.repo.workspaceViewGap(WORKSPACE)).toBeNull()
+
+    await importRoam(pages, env.repo, options)
+    const page = await readBlock(roamBlockId(WORKSPACE, 'newOwner'))
+    const targetId = roamBlockId(WORKSPACE, 'newTarget')
+    expect(JSON.parse(page!.properties_json)['roam:link']).toEqual([targetId])
+    expect(JSON.parse(page!.references_json)).toContainEqual(expect.objectContaining({
+      id: targetId, alias: targetId, sourceField: 'roam:link',
+    }))
+  })
+
+  it('aborts content writes when the view becomes stale after preflight', async () => {
+    expect(await env.repo.workspaceViewGap(WORKSPACE)).toBeNull()
+    const before = await env.h.db.getAll('SELECT * FROM blocks ORDER BY id')
+    let staged: Promise<string> | undefined
+    const imported = importRoam([{
+      title: 'Late download',
+      uid: 'lateDownloadPage',
+      children: [{string: 'label:: imported value', uid: 'lateDownloadLabel'}],
+    }], env.repo, {
+      workspaceId: WORKSPACE,
+      currentUserId: USER_ID,
+      onProgress: message => {
+        if (message.startsWith('Reconciling ')) staged = stageUnverifiedDownload()
+      },
+    })
+
+    await expect(imported).rejects.toThrow(/have not been verified locally/)
+    expect(staged).toBeDefined()
+    await staged
+    expect(await env.h.db.getAll('SELECT * FROM blocks ORDER BY id')).toEqual(before)
+  })
+
+  it('keeps reference-looking text when a stale view still has a synced string definition', async () => {
+    const name = 'roam:label'
+    await env.repo.whenPropertyDefinitionsReady(WORKSPACE)
+    const id = await env.repo.mutate.createChild({parentId: env.repo.propertiesPageId!})
+    await env.h.db.writeTransaction(tx => tx.execute(
+      'UPDATE blocks SET properties_json = ? WHERE id = ?',
+      [JSON.stringify({types: ['property-schema'], 'property-schema:name': name, 'property-schema:preset': 'string'}), id],
+    ))
+    await stageUnverifiedDownload()
+    expect(env.repo.propertySchemas.has(name)).toBe(false)
+    await importRoam([
+      {title: 'Target', uid: 'labelTarget'},
+      {title: 'Owner', uid: 'labelOwner', children: [{string: 'label:: [[Target]]', uid: 'labelProp'}]},
+    ], env.repo, {workspaceId: WORKSPACE, currentUserId: USER_ID})
+
+    expect(env.repo.userSchemas.getSchemaBlockId(name)).toBe(id)
+    const page = await readBlock(roamBlockId(WORKSPACE, 'labelOwner'))
+    expect(JSON.parse(page!.properties_json)[name]).toBe('[[Target]]')
   })
 
   it('reports a value a pre-existing definition cannot hold, and keeps it', async () => {
@@ -2199,17 +2333,17 @@ describe('importRoam', {timeout: 30_000}, () => {
   it('materializes conservative non-standard page_alias values without merging pages', async () => {
     const aliasExport: RoamExport = [
       {
-        title: 'Lily @evoenn',
-        uid: 'lilyPage',
+        title: 'Page Owner @sample',
+        uid: 'ownerPage',
         children: [
-          {string: 'page_alias::"Lily Anna", "Katerina Kolyada"', uid: 'lilyAliases'},
+          {string: 'page_alias::"Alias One", "Sample Person"', uid: 'sampleAliases'},
         ],
       },
       {
-        title: 'Katerina Kolyada',
-        uid: 'katerinaPage',
+        title: 'Sample Person',
+        uid: 'personPage',
         children: [
-          {string: 'still its own page', uid: 'katerinaChild'},
+          {string: 'still its own page', uid: 'personChild'},
         ],
       },
     ]
@@ -2223,18 +2357,18 @@ describe('importRoam', {timeout: 30_000}, () => {
     expect(summary.pagesMerged).toBe(0)
     expect(summary.aliasBlocksCreated).toBe(1)
 
-    const lily = await readBlock(roamBlockId(WORKSPACE, 'lilyPage'))
-    expect(lily).not.toBeNull()
-    const lilyProperties = JSON.parse(lily!.properties_json) as Record<string, unknown>
-    expect(lilyProperties[ROAM_PAGE_ALIAS_PROP]).toEqual([
-      computeAliasSeatId(PLAINTEXT_ALIAS_SEATS, 'Lily Anna', WORKSPACE),
-      roamBlockId(WORKSPACE, 'katerinaPage'),
+    const owner = await readBlock(roamBlockId(WORKSPACE, 'ownerPage'))
+    expect(owner).not.toBeNull()
+    const ownerProperties = JSON.parse(owner!.properties_json) as Record<string, unknown>
+    expect(ownerProperties[ROAM_PAGE_ALIAS_PROP]).toEqual([
+      computeAliasSeatId(PLAINTEXT_ALIAS_SEATS, 'Alias One', WORKSPACE),
+      roamBlockId(WORKSPACE, 'personPage'),
     ])
-    expect(lilyProperties[aliasesProp.name]).toEqual(['Lily @evoenn'])
+    expect(ownerProperties[aliasesProp.name]).toEqual(['Page Owner @sample'])
 
-    const katerina = await readBlock(roamBlockId(WORKSPACE, 'katerinaPage'))
-    expect(katerina).not.toBeNull()
-    expect(katerina?.parent_id).toBeNull()
+    const person = await readBlock(roamBlockId(WORKSPACE, 'personPage'))
+    expect(person).not.toBeNull()
+    expect(person?.parent_id).toBeNull()
   })
 
   it('stores mixed scalar and multi-value Roam attributes as arrays', async () => {
@@ -2327,26 +2461,7 @@ describe('importRoam', {timeout: 30_000}, () => {
   })
 
   it('imports Roam SRS SM-2.5 markers as typed parent metadata', async () => {
-    const srsExport: RoamExport = [
-      {
-        title: 'srs',
-        uid: 'srsPage',
-        children: [
-          {
-            string: 'parent',
-            uid: 'srsParent',
-            children: [
-              {
-                string: '[[[[interval]]:31.1]] [[[[factor]]:2.50]] [[June 6th, 2026]] * * *',
-                uid: 'srsMarker',
-              },
-            ],
-          },
-        ],
-      },
-    ]
-
-    const summary = await importRoam(srsExport, env.repo, {
+    const summary = await importRoam(srsMarkerExport, env.repo, {
       workspaceId: WORKSPACE,
       currentUserId: USER_ID,
     })
@@ -2403,6 +2518,54 @@ describe('importRoam', {timeout: 30_000}, () => {
         alias: 'June 6th, 2026',
       },
     ]))
+  })
+
+  it('materialises the SRS review date when an ordinary page already claims its alias', async () => {
+    const alias = 'June 6th, 2026'
+    const claimantId = 'review-day-alias-claimant'
+    const noteId = dailyNoteBlockId(WORKSPACE, '2026-06-06')
+    const parentId = roamBlockId(WORKSPACE, 'srsParent')
+    await env.repo.tx(async tx => {
+      await tx.create({
+        id: claimantId,
+        workspaceId: WORKSPACE,
+        parentId: null,
+        orderKey: 'a0',
+        content: 'Ordinary page content',
+        properties: addBlockTypeToProperties({
+          [aliasesProp.name]: aliasesProp.codec.encode([alias]),
+        }, PAGE_TYPE),
+      })
+    }, {scope: ChangeScope.BlockDefault})
+    expect((await env.repo.query.aliasLookup({workspaceId: WORKSPACE, alias}).load())?.id)
+      .toBe(claimantId)
+    expect(await readBlock(noteId)).toBeNull()
+
+    await importRoam(srsMarkerExport, env.repo, {
+      workspaceId: WORKSPACE,
+      currentUserId: USER_ID,
+    })
+
+    const parent = await readBlock(parentId)
+    const props = JSON.parse(parent!.properties_json) as Record<string, unknown>
+    expect(props[typesProp.name]).toContain(SRS_SM25_TYPE)
+    expect(props[srsNextReviewDateProp.name]).toBe(noteId)
+    expect(await env.h.db.getAll<{target_id: string}>(
+      'SELECT target_id FROM block_references WHERE source_id = ? AND source_field = ?',
+      [parentId, srsNextReviewDateProp.name],
+    )).toEqual([{target_id: noteId}])
+
+    const claimant = await readBlock(claimantId)
+    expect(claimant).toMatchObject({deleted: 0, content: 'Ordinary page content'})
+    expect(JSON.parse(claimant!.properties_json)[aliasesProp.name]).toEqual([alias])
+    expect((await env.repo.query.aliasLookup({workspaceId: WORKSPACE, alias}).load())?.id)
+      .toBe(claimantId)
+
+    const note = await readBlock(noteId)
+    expect(note).toMatchObject({deleted: 0})
+    const noteProps = JSON.parse(note!.properties_json) as Record<string, unknown>
+    expect(noteProps[typesProp.name]).toContain(DAILY_NOTE_TYPE)
+    expect(noteProps[dailyNoteDateProp.name]).toBe('2026-06-06T00:00:00.000Z')
   })
 
   it('imports embedded Roam SRS SM-2.5 markers as typed block metadata', async () => {

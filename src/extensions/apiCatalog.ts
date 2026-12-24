@@ -143,7 +143,7 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
   {
     category: 'block-interaction',
     importPath: '@/extensions/blockLinkDecorators.js',
-    description: 'Link decorators — wrap the anchor of every block reference and page link.',
+    description: 'Wrap the anchor of every internal link.',
     exports: ['blockLinkDecoratorsFacet'],
     types: ['BlockLinkAnchorProps', 'BlockLinkDecorator', 'BlockLinkDecoratorProps', 'BlockLinkTarget'],
   },
@@ -270,7 +270,7 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
     exports: [
       'getLayoutSessionBlock', 'getPluginPrefsBlock', 'getPluginUIStateBlock', 'getUIStateBlock',
       'getUserBlock', 'getUserPrefsBlock', 'layoutSessionBlockIdForKey', 'layoutSessionsContainerBlockId',
-      'preferencesRootId', 'readPluginPref',
+      'pluginPrefsBlockUnder', 'preferencesRootId', 'readPluginPref',
     ],
     types: [],
   },
@@ -364,7 +364,7 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
     category: 'data',
     importPath: '@/data/orderKey.js',
     description: 'Fractional-index order keys for inserting blocks at deterministic positions among siblings.',
-    exports: ['keyAtEnd', 'keyAtStart', 'keyBetween', 'keysBetween'],
+    exports: ['keyAtEnd', 'keyAtStart', 'keyBetween', 'keysBetween', 'originalSiblingKeys'],
     types: [],
   },
 

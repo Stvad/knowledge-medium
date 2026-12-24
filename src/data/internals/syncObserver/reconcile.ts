@@ -164,10 +164,11 @@ const isInvisibleEitherWay = (staged: BlockRow, local: BlockRow | undefined): bo
  * server-side — every fresh-client bootstrap would re-materialize; the fix is
  * on the creator side, at stamp 0, which never vouches.
  *
- * Two SQL readers restate this, since SQL cannot call it:
- * {@link STAGED_VIEW_GAP_SQL} (negated) and {@link SEED_STAGING_NEEDS_APPLY_SQL},
- * both through {@link blocksReflectsStagedSql}, which is derived from the same
- * column lists so the three cannot disagree about WHICH columns are compared.
+ * The SQL readers restate this, since SQL cannot call it:
+ * {@link STAGED_VIEW_GAP_SQL} and {@link BLOCK_AWAITS_SYNCED_VERSION_SQL} (both
+ * negated) and {@link SEED_STAGING_NEEDS_APPLY_SQL}, all through
+ * {@link blocksReflectsStagedSql}, which is derived from the same column lists
+ * so none can disagree about WHICH columns are compared.
  */
 export const blocksAlreadyReflects = (
   staged: BlockRow,
@@ -191,6 +192,26 @@ const columnsMatchSql = (
 const blocksReflectsStagedSql = (local: string, staged: string): string =>
   `(${columnsMatchSql(CLEAR_COLUMNS, local, staged)} AND (${local}.updated_at <> 0 `
   + `OR ${columnsMatchSql(SEALED, local, staged)}))`
+
+/**
+ * Is a synced version of this one block downloaded but not yet in `blocks`,
+ * whether queued for the drain or left behind by it? Two kinds of flagged row
+ * are not one: a row `blocks` already reflects, and a version this device has
+ * held before, which its own later writes moved on from (an echo that arrives
+ * behind the next edit). `row_events` answers the second, being the unpruned log
+ * of every version. Stamp 0 is minted by every device, so holding it proves
+ * nothing. A version merged onto a stamp this device holds (#1163) reads as held.
+ *
+ * Bind `[blockId]`.
+ */
+export const BLOCK_AWAITS_SYNCED_VERSION_SQL = `
+  SELECT 1 AS awaits
+    FROM blocks_synced s JOIN blocks b ON b.id = s.id
+   WHERE s.id = ? AND s.needs_apply = 1 AND NOT ${blocksReflectsStagedSql('b', 's')}
+     AND (s.updated_at = 0 OR NOT EXISTS (
+       SELECT 1 FROM row_events e
+        WHERE e.block_id = s.id AND s.updated_at IN (
+          json_extract(e.before_json, '$.updatedAt'), json_extract(e.after_json, '$.updatedAt'))))`
 
 /** Staged row `s` has no delivery waiting in the drain's queue. */
 const NOT_QUEUED = 'NOT EXISTS (SELECT 1 FROM blocks_synced_changes c WHERE c.id = s.id)'

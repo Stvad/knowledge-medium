@@ -1,14 +1,11 @@
 /**
  * The tutorial's prominent entry point.
  *
- * Until now the only ways in were a plain `[[Tutorial]]` bullet seeded onto
- * the first daily note (which scrolls away with everything else the user
- * writes) and a command-palette action — neither of which a new user is
- * likely to find. This is a one-line card above the daily note's body.
+ * A one-line card above the daily note's body. The link seeded onto the first
+ * daily note scrolls away with the user's writing, and a new user doesn't know
+ * the command palette yet.
  *
- * It does NOT reimplement the tutorial entry: clicking it dispatches the
- * existing `onboarding.insert_tutorial` action, which seeds-or-finds the
- * Tutorial page and navigates to it.
+ * Clicking it runs the same seed-or-find-and-open as the "Open tutorial" action.
  *
  * Dismissible, and self-dismissing once opened — a nudge that outlives its
  * usefulness is worse than no nudge at all.
@@ -61,7 +58,7 @@ export const TutorialBanner = () => {
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">New here? Start with the tutorial</div>
         <div className="text-xs text-muted-foreground">
-          A short guided tour of blocks, links and search.
+          Learn by doing: turn a plain list into a live table, a step at a time.
         </div>
       </div>
       <Button type="button" size="sm" className="shrink-0" onClick={openTutorial}>

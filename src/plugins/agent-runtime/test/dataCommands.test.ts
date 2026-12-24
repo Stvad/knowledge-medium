@@ -30,6 +30,7 @@ import { DATA_MODEL_TOPICS, knownCommandRegistry } from '@knowledge-medium/agent
 const WS = 'ws-1'
 const USER = {id: 'user-1', name: 'Alice'}
 const TOPIC_A = '11111111-1111-4111-8111-111111111111'
+const TARGET = '22222222-2222-4222-8222-222222222222'
 
 interface BacklinkRef {
   id: string
@@ -70,6 +71,7 @@ beforeEach(async () => {
 const create = async (args: {
   id: string
   content?: string
+  workspaceId?: string
   parentId?: string | null
   orderKey?: string
   references?: BlockReference[]
@@ -78,7 +80,7 @@ const create = async (args: {
   await repo.tx(async tx => {
     await tx.create({
       id: args.id,
-      workspaceId: WS,
+      workspaceId: args.workspaceId ?? WS,
       parentId: args.parentId ?? null,
       orderKey: args.orderKey ?? `key-${args.id}`,
       content: args.content ?? args.id,
@@ -106,20 +108,20 @@ const deletedById = async (ids: string[]): Promise<Record<string, number>> => {
 
 describe('backlinks command', () => {
   it('hydrates sources and distinguishes wikilinks from property refs', async () => {
-    await create({id: 'target', content: 'Target'})
-    await create({id: 'src-a', content: 'Source A', references: [{id: 'target', alias: 'T'}]})
+    await create({id: TARGET, content: 'Target'})
+    await create({id: 'src-a', content: 'Source A', references: [{id: TARGET, alias: 'T'}]})
     await create({
       id: 'src-b',
       content: 'Source B',
-      references: [{id: 'target', alias: 'target', sourceField: 'reviewer'}],
+      references: [{id: TARGET, alias: 'target', sourceField: 'reviewer'}],
     })
 
     const out = await executeCommand(
-      {commandId: 'bl-1', type: 'backlinks', id: 'target'},
+      {commandId: 'bl-1', type: 'backlinks', id: TARGET},
       context,
     ) as BacklinksResult
 
-    expect(out.target.id).toBe('target')
+    expect(out.target.id).toBe(TARGET)
     expect(out.total).toBe(2)
     expect(out.filter).toBeNull()
 
@@ -131,19 +133,19 @@ describe('backlinks command', () => {
   })
 
   it('an explicit object filter narrows the set', async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await create({id: 'topic', content: 'Topic'})
     await create({
       id: 'src-a',
-      references: [{id: 'target', alias: 'T'}, {id: 'topic', alias: 'Topic'}],
+      references: [{id: TARGET, alias: 'T'}, {id: 'topic', alias: 'Topic'}],
     })
-    await create({id: 'src-b', references: [{id: 'target', alias: 'T'}]})
+    await create({id: 'src-b', references: [{id: TARGET, alias: 'T'}]})
 
     const out = await executeCommand(
       {
         commandId: 'bl-filter',
         type: 'backlinks',
-        id: 'target',
+        id: TARGET,
         filter: {include: [{referencedBy: {id: 'topic'}}]},
       },
       context,
@@ -154,9 +156,9 @@ describe('backlinks command', () => {
   })
 
   it("rejects a malformed filter spec", async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await expect(executeCommand(
-      {commandId: 'bl-bad', type: 'backlinks', id: 'target', filter: 'sideways'},
+      {commandId: 'bl-bad', type: 'backlinks', id: TARGET, filter: 'sideways'},
       context,
     )).rejects.toThrow(/filter must be/)
   })
@@ -164,14 +166,14 @@ describe('backlinks command', () => {
 
 describe('grouped-backlinks command', () => {
   it('groups by a shared ref and links the group page', async () => {
-    await create({id: 'target', content: 'Target'})
+    await create({id: TARGET, content: 'Target'})
     await create({id: TOPIC_A, content: 'Topic A'})
-    await create({id: 'src-a1', references: [{id: 'target', alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
-    await create({id: 'src-a2', references: [{id: 'target', alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
-    await create({id: 'src-b', references: [{id: 'target', alias: 'T'}]})
+    await create({id: 'src-a1', references: [{id: TARGET, alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
+    await create({id: 'src-a2', references: [{id: TARGET, alias: 'T'}, {id: TOPIC_A, alias: 'A'}]})
+    await create({id: 'src-b', references: [{id: TARGET, alias: 'T'}]})
 
     const out = await executeCommand(
-      {commandId: 'gb-1', type: 'grouped-backlinks', id: 'target'},
+      {commandId: 'gb-1', type: 'grouped-backlinks', id: TARGET},
       context,
     ) as GroupedResult
 
@@ -184,18 +186,18 @@ describe('grouped-backlinks command', () => {
   })
 
   it('grouping spec selects the config (user default vs none)', async () => {
-    await create({id: 'target', content: 'Target'})
-    await create({id: 'src', references: [{id: 'target', alias: 'T'}]})
+    await create({id: TARGET, content: 'Target'})
+    await create({id: 'src', references: [{id: TARGET, alias: 'T'}]})
 
     const def = await executeCommand(
-      {commandId: 'gb-def', type: 'grouped-backlinks', id: 'target'},
+      {commandId: 'gb-def', type: 'grouped-backlinks', id: TARGET},
       context,
     ) as GroupedResult
     // Default 'user' resolves the INITIAL user config (non-empty).
     expect(def.grouping.lowPriorityTags).toContain('person')
 
     const none = await executeCommand(
-      {commandId: 'gb-none', type: 'grouped-backlinks', id: 'target', grouping: 'none'},
+      {commandId: 'gb-none', type: 'grouped-backlinks', id: TARGET, grouping: 'none'},
       context,
     ) as GroupedResult
     expect(none.grouping).toEqual({
@@ -412,10 +414,13 @@ describe('delete-block / restore-block commands', () => {
 describe('reconcile-markdown-subtree command', () => {
   type ReconcileResult = {ids: string[], rootIds: string[]}
   const KEY = 'reply:test:1'
+  const MISSING = '22222222-2222-4222-8222-222222222222'
+  const DELETED = '33333333-3333-4333-8333-333333333333'
+  const FOREIGN = '44444444-4444-4444-8444-444444444444'
 
   const reconcile = (
     markdown: string,
-    opts: {key?: string, shape?: 'outline' | 'block', final?: boolean, commandId?: string} = {},
+    opts: {key?: string, shape?: 'outline' | 'block', final?: boolean, commandId?: string, properties?: BlockProperties} = {},
   ) => executeCommand({
     commandId: opts.commandId ?? `rms-${markdown.length}-${opts.final ? 'f' : 'p'}`,
     type: 'reconcile-markdown-subtree',
@@ -424,7 +429,7 @@ describe('reconcile-markdown-subtree command', () => {
     key: opts.key ?? KEY,
     ...(opts.shape ? {shape: opts.shape} : {}),
     ...(opts.final ? {final: true} : {}),
-    properties: {'agent:reply': true},
+    properties: opts.properties ?? {'agent:reply': true},
   }, context) as Promise<ReconcileResult>
 
   const replyRoots = async () =>
@@ -453,6 +458,97 @@ describe('reconcile-markdown-subtree command', () => {
       expect(row.properties?.['agent:reply']).toBe(true)
       expect(row.properties?.['agent:subtreeKey']).toBe(KEY)
     }
+  })
+
+  it('keeps reply prose and live links while marking missing, deleted, and foreign targets', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    await create({id: DELETED})
+    await repo.tx(tx => tx.delete(DELETED), {scope: ChangeScope.BlockDefault})
+    repo.setActiveWorkspaceId('ws-other')
+    try {
+      await create({id: FOREIGN, workspaceId: 'ws-other'})
+    } finally {
+      repo.setActiveWorkspaceId(WS)
+    }
+
+    const live = `[mention](((${TOPIC_A})))`
+    const code = `\`((${MISSING}))\``
+    const web = `[web](https://example.com/((${MISSING})))`
+    const result = await reconcile([
+      `- See [the source](((${MISSING}))) and ${live}.`,
+      `  - See ((${DELETED})) and !((${FOREIGN})).`,
+      `  - Example syntax: ${code} and ${web}.`,
+      `  - [Use \`this\`](<((${MISSING}))>)`,
+    ].join('\n'), {final: true})
+
+    const subtree = await context.getSubtree(TOPIC_A)
+    const rows = result.ids.map(id => subtree.find(row => row.id === id)!)
+    expect(rows.map(row => row.content)).toEqual([
+      `See ⚠ the source (broken block link: ${MISSING}) and ${live}.`,
+      `See (broken block link: ${DELETED}) and (broken block link: ${FOREIGN}).`,
+      `Example syntax: ${code} and ${web}.`,
+      `⚠ Use \`this\` (broken block link: ${MISSING})`,
+    ])
+    expect(rows[1].parentId).toBe(rows[0].id)
+  })
+
+  it('preserves autolink URLs and keeps a broken link label inline', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const url = `https://example.com/((${MISSING}))`
+    await reconcile(`- ${url} and <${url}>\n- [> quote](((${MISSING})))`, {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `${url} and <${url}>`,
+      `⚠ > quote (broken block link: ${MISSING})`,
+    ])
+  })
+
+  it('checks both the outer link and the references inside its label', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const inner = `See !((${MISSING}))`
+    const marked = `See (broken block link: ${MISSING})`
+    const liveInner = `See ((${TOPIC_A}))`
+    await reconcile([
+      `- [${inner}](((${TOPIC_A})))`,
+      `- [${inner}](((${MISSING})))`,
+      `- [${liveInner}](((${MISSING})))`,
+    ].join('\n'), {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `[${marked}](((${TOPIC_A})))`,
+      `⚠ ${marked} (broken block link: ${MISSING})`,
+      `⚠ ${liveInner} (broken block link: ${MISSING})`,
+    ])
+  })
+
+  it('treats a link to a reply block pruned by the same write as broken', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile('- One\n- Two')
+    const tailId = draft.rootIds[1]
+    const text = `- See [two](((${tailId})))`
+    await reconcile(text)
+    expect((await replyRoots()).map(row => row.content)).toEqual([text.slice(2), 'Two'])
+
+    await reconcile(text, {final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([`See ⚠ two (broken block link: ${tailId})`])
+  })
+
+  it('preserves the supplied Markdown in a generic reconciliation', async () => {
+    await create({id: TOPIC_A, content: 'parent'})
+    const text = `See [the source](((${MISSING})))`
+    await reconcile(text, {properties: {}, final: true})
+    expect((await replyRoots()).map(row => row.content)).toEqual([text])
+  })
+
+  it('flags a broken streamed link and restores it in place when the final reply corrects it', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile(`See [the source](((${MISSING})))`, {shape: 'block'})
+    expect((await replyRoots()).map(row => row.content)).toEqual([
+      `See ⚠ the source (broken block link: ${MISSING})`,
+    ])
+
+    const corrected = `See [the source](((${TOPIC_A})))`
+    const final = await reconcile(corrected, {shape: 'block', final: true})
+    expect(final.rootIds).toEqual(draft.rootIds)
+    expect((await replyRoots()).map(row => row.content)).toEqual([corrected])
   })
 
   it('is idempotent by key: re-sending the same markdown adds no blocks', async () => {
@@ -523,6 +619,15 @@ describe('reconcile-markdown-subtree command', () => {
     expect(children.map(r => r.content)).toEqual(['Root A', 'Root B', 'Root C', 'user note'])
     expect(children[0].id).toBe(rootA.id) // Root A kept its identity
     expect(children.find(r => r.content === 'user note')!.id).toBe(userBlock!.id)
+  })
+
+  it('puts a reply node that moves up a level back in its place in the text', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile('- A\n  - B\n- C', {commandId: 'rms-n1'})
+    const final = await reconcile('- A\n- B\n- C', {commandId: 'rms-n2', final: true})
+
+    expect(final.ids).toEqual(draft.ids)
+    expect((await replyRoots()).map(r => r.content)).toEqual(['A', 'B', 'C'])
   })
 
   it('salvages a user block nested under a pruned reply node instead of orphaning it', async () => {

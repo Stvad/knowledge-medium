@@ -4,17 +4,16 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { BlockRendererProps, BlockRenderer } from '@/types.js'
 import { DefaultBlockRenderer } from '@/components/renderer/DefaultBlockRenderer.js'
 import { NestedBlockContextProvider, useBlockContext } from '@/context/block.js'
-import { useHandle, usePropertyValue } from '@/hooks/block.js'
-import { useUIStateBlock } from '@/data/globalState.js'
+import { usePropertyValue } from '@/hooks/block.js'
 import { useRepo } from '@/context/repo.js'
-import { Button } from '@/components/ui/button.js'
 import { PanelRightClose } from 'lucide-react'
 import type { BlockLayout, BlockLayoutContribution } from '@/extensions/blockInteraction.js'
 import {
   isPlayableVideoBlock,
+  VideoNotesViewButton,
   VideoPlayerContentRenderer,
 } from './VideoPlayerRenderer.tsx'
-import { closeVideoNotesView, ensureEditableVideoNoteChild } from './notes.ts'
+import { closeVideoNotesView } from './notes.ts'
 import { videoNotesPaneRatioProp, VIDEO_NOTES_VIEW_MODE } from './view.ts'
 
 const MIN_VIDEO_NOTES_PANE_RATIO = 0.28
@@ -29,28 +28,6 @@ const clampVideoNotesPaneRatio = (ratio: number) =>
   Math.min(MAX_VIDEO_NOTES_PANE_RATIO, Math.max(MIN_VIDEO_NOTES_PANE_RATIO, ratio))
 
 const videoNotesPanePercent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`
-
-const EmptyNotesAffordance = ({block}: BlockRendererProps) => {
-  const uiStateBlock = useUIStateBlock()
-  const blockContext = useBlockContext()
-  if (block.repo.isReadOnly) return null
-  const renderScopeId = typeof blockContext.renderScopeId === 'string'
-    ? blockContext.renderScopeId
-    : undefined
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      className="w-full justify-start text-muted-foreground"
-      onClick={() => {
-        // The gesture creates the first note — the render path never writes.
-        void ensureEditableVideoNoteChild(block, uiStateBlock, renderScopeId)
-      }}
-    >
-      Add a note…
-    </Button>
-  )
-}
 
 /**
  * Pane-filling split layout for the video-notes view mode: video region
@@ -68,13 +45,6 @@ export const VideoNotesLayout: BlockLayout = (slots) => {
     videoNotesPaneRatioProp,
   )
   const [draftVideoPaneRatio, setDraftVideoPaneRatio] = useState<number | null>(null)
-  // undefined while the children handle loads — the empty-state affordance
-  // must not flash before we KNOW the video has no notes (so no [] default).
-  // Identity selector: an id list has nothing narrower to select; the
-  // selector exists to satisfy block/no-broad-block-subscriptions.
-  const childIds = useHandle(slots.block.repo.query.childIds({id: slots.block.id, hydrate: true, propertyChildren: 'none'}), {
-    selector: ids => ids,
-  })
   const containerRef = useRef<HTMLDivElement>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const videoPaneRatio = draftVideoPaneRatio ?? storedVideoPaneRatio
@@ -254,15 +224,13 @@ export const VideoNotesLayout: BlockLayout = (slots) => {
       <aside
         className="min-h-0 min-w-0 flex-none overflow-y-auto bg-background p-3"
         style={notesPaneStyle}
-        data-children-loaded={childIds === undefined ? undefined : 'true'}
       >
         <div className="pointer-events-none sticky top-2 z-10 -mb-9 flex justify-end">
-          <Button
+          <VideoNotesViewButton
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Close video notes view"
-            title="Close video notes view"
+            operation="close"
             className="pointer-events-auto"
             onClick={() => {
               if (!panelId) return
@@ -270,13 +238,12 @@ export const VideoNotesLayout: BlockLayout = (slots) => {
             }}
           >
             <PanelRightClose className="h-4 w-4"/>
-          </Button>
+          </VideoNotesViewButton>
         </div>
         {/* Clear the mode for everything nested in the notes region: children
             inherit context, and without this a nested/embedded video block
             would re-claim the video-notes renderer recursively. */}
         <NestedBlockContextProvider overrides={{panelViewMode: undefined}}>
-          {childIds !== undefined && childIds.length === 0 && <EmptyNotesAffordance block={slots.block}/>}
           <Children/>
         </NestedBlockContextProvider>
       </aside>

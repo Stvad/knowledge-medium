@@ -3,6 +3,7 @@ import { BlockRendererProps, BlockRenderer } from '@/types.js'
 import { cn } from '@/lib/utils'
 import { BlockProperties } from '../BlockProperties.tsx'
 import { BlockChildren } from '../BlockComponent.tsx'
+import { EmptyOutlinePrompt } from '../EmptyOutlinePrompt.tsx'
 import { Button } from '../ui/button.tsx'
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.tsx'
 import type { ComponentType, FunctionComponent, ReactNode, RefObject } from 'react'
@@ -34,18 +35,17 @@ import { useIsMobile } from '@/utils/react.js'
 import { ErrorBoundary } from 'react-error-boundary'
 import { FallbackComponent } from '@/components/util/error.js'
 import {
-  ContextMenu,
-  ContextMenuTrigger,
-  ContextMenuPortal,
   ContextMenuSeparator,
   ContextMenuItem,
   ContextMenuContent,
+  useDeferredContextMenu,
 } from '@/components/ui/context-menu.js'
 import { useBlockContext } from '@/context/block.js'
 import { useBlockAliases, useHasChildren, usePropertyValue } from '@/hooks/block.js'
 import { useForcesOpen, useIsFocalRender } from '@/hooks/useIsFocalRender.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import type { Facet } from '@/facets/facet.js'
+import type { Variant } from '@/facets/variantFacet.js'
 import { ExtensionRenderBoundary } from '@/extensions/ExtensionRenderBoundary.js'
 import {
   blockBulletClassFacet,
@@ -139,12 +139,110 @@ export function BulletDot({withChildrenIndicator = false, className = ''}: {
   )
 }
 
+const BulletMenu = ({block, workspaceId, resolveContext, hoverSections}: {
+  block: Block
+  workspaceId: string
+  resolveContext: BlockResolveContext
+  hoverSections: ReturnType<BlockSectionsResolver>
+}) => {
+  const runtime = useAppRuntime()
+  const {panelId, renderScopeId} = useBlockContext()
+  const [showProperties, setShowProperties] = usePropertyValue(block, showPropertiesProp)
+  const hasHoverSections = hoverSections.length > 0
+
+  // Context menu items contributed by plugins (see `blockContextMenuItemsFacet`).
+  // Empty on a stock build — then the separator below is skipped and the menu
+  // is exactly the five hardcoded items, unchanged.
+  const resolveContextMenuItems = runtime.read(blockContextMenuItemsFacet)
+  const contributedItems = useMemo(
+    () => resolveContextMenuItems(resolveContext),
+    [resolveContextMenuItems, resolveContext],
+  )
+  const hasContributedItems = contributedItems.length > 0
+
+  const openBlockInfo = () => {
+    // Pass the originating panel — see BlockInfoDialogProps.panelId.
+    void openDialog(BlockInfoDialog, {block, sections: hoverSections, panelId})
+  }
+
+  return (
+    <ContextMenuContent
+      className="min-w-[160px] bg-background rounded-md p-1 shadow-md border border-border"
+    >
+      {hasHoverSections && (
+        <>
+          <ContextMenuItem
+            className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+            onSelect={openBlockInfo}
+          >
+            Block info
+          </ContextMenuItem>
+          <ContextMenuSeparator className="h-px bg-border my-1"/>
+        </>
+      )}
+      <ContextMenuItem
+        className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+        onSelect={() => copyBlockId(block)}
+      >
+        Copy ID
+      </ContextMenuItem>
+      <ContextMenuItem
+        className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+        onSelect={() => copyBlockRef(block)}
+      >
+        Copy Block Ref
+      </ContextMenuItem>
+      <ContextMenuItem
+        className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+        onSelect={() => copyBlockEmbed(block)}
+      >
+        Copy Block Embed
+      </ContextMenuItem>
+      <ContextMenuItem
+        className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+        onSelect={() => zoomIn(block, workspaceId, {panelId, renderScopeId})}
+      >
+        Zoom In
+      </ContextMenuItem>
+      <ContextMenuSeparator className="h-px bg-border my-1"/>
+      <ContextMenuItem
+        className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
+        onSelect={() => setShowProperties(!showProperties)}
+      >
+        {showProperties ? 'Hide' : 'Show'} Properties
+      </ContextMenuItem>
+      {hasContributedItems && (
+        <>
+          <ContextMenuSeparator className="h-px bg-border my-1"/>
+          {contributedItems.map(item => (
+            // Extension boundary: a contributed item that throws while
+            // RENDERING (e.g. a broken `icon`) stays contained to its own
+            // row instead of taking out the menu. A throwing `onSelect`
+            // is an event-handler throw and is deliberately NOT covered —
+            // React error boundaries can't catch those, and it can't
+            // corrupt the render either way.
+            <ExtensionRenderBoundary key={item.id}>
+              <ContextMenuItem
+                className={`flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm${
+                  item.destructive ? ' text-destructive hover:bg-destructive/10' : ''
+                }`}
+                onSelect={item.onSelect}
+              >
+                {item.icon && <item.icon className="mr-2 h-4 w-4"/>}
+                {item.label}
+              </ContextMenuItem>
+            </ExtensionRenderBoundary>
+          ))}
+        </>
+      )}
+    </ContextMenuContent>
+  )
+}
+
 const BlockBullet = ({block, resolveContext}: { block: Block; resolveContext: BlockResolveContext }) => {
   const repo = useRepo()
   const runtime = useAppRuntime()
-  const {panelId, renderScopeId} = useBlockContext()
   const isMobile = useIsMobile()
-  const [showProperties, setShowProperties] = usePropertyValue(block, showPropertiesProp)
   const [isCollapsed] = usePropertyValue(block, isCollapsedProp)
 
   const hasChildren = useHasChildren(block)
@@ -171,121 +269,42 @@ const BlockBullet = ({block, resolveContext}: { block: Block; resolveContext: Bl
   // menu's "Block info" item (which works with a mouse too).
   const hover = useBulletHover(hasHoverSections && !isMobile)
 
-  // Context menu items contributed by plugins (see `blockContextMenuItemsFacet`).
-  // Empty on a stock build — then the separator below is skipped and the menu
-  // is exactly the five hardcoded items, unchanged.
-  const resolveContextMenuItems = runtime.read(blockContextMenuItemsFacet)
-  const contributedItems = useMemo(
-    () => resolveContextMenuItems(resolveContext),
-    [resolveContextMenuItems, resolveContext],
-  )
-  const hasContributedItems = contributedItems.length > 0
-
-  const openBlockInfo = () => {
-    // Pass the originating panel — see BlockInfoDialogProps.panelId.
-    void openDialog(BlockInfoDialog, {block, sections: hoverSections, panelId})
-  }
-
   // App.tsx's bootstrap sets activeWorkspaceId before any block renders, so
   // the non-null assertion is the contract — not a defensive fallback.
   const workspaceId = repo.activeWorkspaceId!
   const onClick = useOpenBlock({blockId: block.id, workspaceId}, {origin: ZOOM_ORIGIN})
   const bulletHref = useAppHashInContext(workspaceId, block.id)
+  const {triggerProps, menu} = useDeferredContextMenu(
+    <BulletMenu
+      block={block}
+      workspaceId={workspaceId}
+      resolveContext={resolveContext}
+      hoverSections={hoverSections}
+    />,
+  )
 
   return (
     <>
-      <ContextMenu>
-        <ContextMenuTrigger asChild>
-          <a
-            href={bulletHref}
-            className="bullet-link flex items-center justify-center h-6 w-5"
-            {...{[BLOCK_BULLET_ATTRIBUTE]: 'true'}}
-            // An `<a>` is draggable by default; a native link drag would
-            // hijack the press-drag that block drag-and-drop starts here.
-            draggable={false}
-            onClick={(event) => {
-              hover.close()
-              onClick(event)
-            }}
-            onMouseEnter={hover.anchorHoverProps.onMouseEnter}
-            onMouseLeave={hover.anchorHoverProps.onMouseLeave}
-          >
-            <BulletDot withChildrenIndicator={hasChildren && isCollapsed} className={bulletClass}/>
-          </a>
-        </ContextMenuTrigger>
-        <ContextMenuPortal>
-          <ContextMenuContent
-            className="min-w-[160px] bg-background rounded-md p-1 shadow-md border border-border"
-          >
-            {hasHoverSections && (
-              <>
-                <ContextMenuItem
-                  className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-                  onSelect={openBlockInfo}
-                >
-                  Block info
-                </ContextMenuItem>
-                <ContextMenuSeparator className="h-px bg-border my-1"/>
-              </>
-            )}
-            <ContextMenuItem
-              className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-              onSelect={() => copyBlockId(block)}
-            >
-              Copy ID
-            </ContextMenuItem>
-            <ContextMenuItem
-              className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-              onSelect={() => copyBlockRef(block)}
-            >
-              Copy Block Ref
-            </ContextMenuItem>
-            <ContextMenuItem
-              className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-              onSelect={() => copyBlockEmbed(block)}
-            >
-              Copy Block Embed
-            </ContextMenuItem>
-            <ContextMenuItem
-              className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-              onSelect={() => zoomIn(block, workspaceId, {panelId, renderScopeId})}
-            >
-              Zoom In
-            </ContextMenuItem>
-            <ContextMenuSeparator className="h-px bg-border my-1"/>
-            <ContextMenuItem
-              className="flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm"
-              onSelect={() => setShowProperties(!showProperties)}
-            >
-              {showProperties ? 'Hide' : 'Show'} Properties
-            </ContextMenuItem>
-            {hasContributedItems && (
-              <>
-                <ContextMenuSeparator className="h-px bg-border my-1"/>
-                {contributedItems.map(item => (
-                  // Extension boundary: a contributed item that throws while
-                  // RENDERING (e.g. a broken `icon`) stays contained to its own
-                  // row instead of taking out the menu. A throwing `onSelect`
-                  // is an event-handler throw and is deliberately NOT covered —
-                  // React error boundaries can't catch those, and it can't
-                  // corrupt the render either way.
-                  <ExtensionRenderBoundary key={item.id}>
-                    <ContextMenuItem
-                      className={`flex cursor-pointer items-center px-2 py-1.5 text-sm outline-none hover:bg-muted rounded-sm${
-                        item.destructive ? ' text-destructive hover:bg-destructive/10' : ''
-                      }`}
-                      onSelect={item.onSelect}
-                    >
-                      {item.icon && <item.icon className="mr-2 h-4 w-4"/>}
-                      {item.label}
-                    </ContextMenuItem>
-                  </ExtensionRenderBoundary>
-                ))}
-              </>
-            )}
-          </ContextMenuContent>
-        </ContextMenuPortal>
-      </ContextMenu>
+      <a
+        {...triggerProps}
+        // iOS's own link callout would take the menu's long press.
+        style={{WebkitTouchCallout: 'none'}}
+        href={bulletHref}
+        className="bullet-link flex items-center justify-center h-6 w-5"
+        {...{[BLOCK_BULLET_ATTRIBUTE]: 'true'}}
+        // An `<a>` is draggable by default; a native link drag would
+        // hijack the press-drag that block drag-and-drop starts here.
+        draggable={false}
+        onClick={(event) => {
+          hover.close()
+          onClick(event)
+        }}
+        onMouseEnter={hover.anchorHoverProps.onMouseEnter}
+        onMouseLeave={hover.anchorHoverProps.onMouseLeave}
+      >
+        <BulletDot withChildrenIndicator={hasChildren && isCollapsed} className={bulletClass}/>
+      </a>
+      {menu}
       <BulletHoverCard
         open={hover.open}
         anchorEl={hover.anchorEl}
@@ -342,8 +361,7 @@ const ExpandButton = ({block}: { block: Block }) => {
   // On mobile the button sits in the gutter, beside pills. The glyph keeps to
   // the box's left edge, so the gap before it matches the gap between pills;
   // the box's empty right part and the strips above and below it keep the tap
-  // target near 32px without reaching left over the pill. It cannot reach
-  // right instead: `.block-content` clips horizontal overflow, hits included.
+  // target near 32px without reaching left over the pill.
   const sizeClass = isMobile
     ? 'relative h-6 w-6 justify-start before:absolute before:inset-x-0 before:-inset-y-1'
     : 'h-6 w-3'
@@ -621,8 +639,10 @@ function BlockShell({
 }
 
 /** A layout slot rendering a section facet's contributions in order, each in
- *  its own error boundary. Memoized because the layout mounts the returned
- *  component: a new identity would remount every section. */
+ *  its own error and Suspense boundary, so one that is loading or broken takes
+ *  neither the block nor the other sections with it. Memoized because the
+ *  layout mounts the returned component: a new identity would remount every
+ *  section. */
 const useSectionsSlot = <Input,>(
   facet: Facet<Input, BlockSectionsResolver>,
   block: Block,
@@ -635,14 +655,34 @@ const useSectionsSlot = <Input,>(
     return (
       <>
         {sections.map((SectionRenderer, index) => (
-          <ErrorBoundary key={index} FallbackComponent={FallbackComponent}>
+          <ExtensionRenderBoundary key={index}>
             <SectionRenderer block={block}/>
-          </ErrorBoundary>
+          </ExtensionRenderBoundary>
         ))}
       </>
     )
   }, [facet, block, resolveContext, runtime])
 }
+
+/**
+ * Is a content slot filled with other blocks' rows (a review backlog, a deck,
+ * a recents list) rather than the block itself? Read from whoever CHOSE the
+ * renderer, never from the resolved component — that is a wrapper as often as
+ * not, and the editing dispatcher wraps every block's content renderer in the app.
+ *
+ * A contributed variant answers for itself, EXCEPT the deferring kind that
+ * renders what the block composed. Silence from a variant means "not a view",
+ * not "ask whoever I displaced": an override draws its own content, so
+ * inheriting the displaced view's answer would mark a row that no longer shows
+ * other blocks.
+ */
+const contentIsViewOfOthers = (
+  variant: Variant<BlockRenderer> | undefined,
+  composedShowsOthers: boolean | undefined,
+): boolean =>
+  variant && variant.showsOtherBlocks !== 'as-composed'
+    ? variant.showsOtherBlocks === true
+    : composedShowsOthers === true
 
 export function DefaultBlockRenderer(
   {
@@ -729,22 +769,7 @@ export function DefaultBlockRenderer(
         [resolveBlockContentRenderer],
       )
       const baseContentRenderer = contentVariant?.render ?? RawContentSlot
-      // Is this slot filled with other blocks' rows (a review backlog, a deck,
-      // a recents list) rather than the block itself? Read from whoever CHOSE
-      // the renderer, never from the resolved component — that is a wrapper as
-      // often as not, and the editing dispatcher wraps every block's content
-      // renderer in the app.
-      //
-      // A contributed variant answers for itself, EXCEPT the deferring kind
-      // that renders what the block composed. Silence from a variant means
-      // "not a view", not "ask whoever I displaced": an override draws its own
-      // content, so inheriting the displaced view's answer would mark a row
-      // that no longer shows other blocks.
-      const showsOtherBlocks = contentVariant
-        ? (contentVariant.showsOtherBlocks === 'as-composed'
-            ? contentShowsOtherBlocks === true
-            : contentVariant.showsOtherBlocks === true)
-        : contentShowsOtherBlocks === true
+      const showsOtherBlocks = contentIsViewOfOthers(contentVariant, contentShowsOtherBlocks)
       const decorateContent = runtime.read(blockContentDecoratorsFacet)
       const ContentRenderer = useMemo(
         () => decorateContent(resolveContext, baseContentRenderer),
@@ -794,11 +819,21 @@ export function DefaultBlockRenderer(
     }
   }, [block, showProperties])
 
+  // A page that lists other blocks (recents, a review deck) is not an empty page.
+  const promptsWhenEmpty = useMemo(() => isTopLevel && !contentIsViewOfOthers(
+    runtime.read(blockContentRendererFacet)(resolveContext).last,
+    contentShowsOtherBlocks,
+  ), [isTopLevel, runtime, resolveContext, contentShowsOtherBlocks])
   const ChildrenSlot = useMemo<ComponentType>(() => {
     return function BlockChildrenSlot() {
-      return <BlockChildren block={block}/>
+      return (
+        <>
+          <BlockChildren block={block}/>
+          {promptsWhenEmpty && <EmptyOutlinePrompt block={block}/>}
+        </>
+      )
     }
-  }, [block])
+  }, [block, promptsWhenEmpty])
 
   const BelowContentSlot = useSectionsSlot(blockBelowContentFacet, block, resolveContext)
   const FooterSlot = useSectionsSlot(blockChildrenFooterFacet, block, resolveContext)

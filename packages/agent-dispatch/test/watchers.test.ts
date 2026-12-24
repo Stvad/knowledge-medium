@@ -31,6 +31,27 @@ describe('decidePending', () => {
     expect(decidePending({source, nowMs: NOW}).pending).toBe(false)
   })
 
+  describe('a task deferred after a retryable infrastructure failure', () => {
+    const deferred = (retryAfter: unknown, extra: Record<string, unknown> = {}) =>
+      block({properties: {[PROPS.status]: 'queued', [PROPS.retryAfter]: retryAfter, ...extra}})
+
+    it('waits out agent:retry-after, then is pending like any queued task', () => {
+      expect(decidePending({source: deferred(NOW + 30_000), nowMs: NOW})).toEqual({pending: false, reason: 'retry-waiting'})
+      expect(decidePending({source: deferred(NOW), nowMs: NOW})).toEqual({pending: true, reason: 'pending'})
+    })
+
+    it('runs at once when a person asked for a retry', () => {
+      expect(decidePending({source: deferred(NOW + 30_000, {[PROPS.retryAt]: NOW - 1}), nowMs: NOW}))
+        .toEqual({pending: true, reason: 'pending'})
+    })
+
+    it('treats an unreadable retry-after as due rather than stranding the task', () => {
+      for (const retryAfter of [undefined, 0, 'soon', Number.NaN]) {
+        expect(decidePending({source: deferred(retryAfter), nowMs: NOW}).pending).toBe(true)
+      }
+    })
+  })
+
   it('keeps a queued block pending, behind the same edit gates as an unclaimed one', () => {
     const queued = block({properties: {[PROPS.status]: 'queued'}})
     expect(decidePending({source: queued, nowMs: NOW})).toEqual({pending: true, reason: 'pending'})
@@ -48,8 +69,8 @@ describe('decidePending', () => {
       .toEqual({pending: true, reason: 'stale-running'})
   })
 
-  it('treats running with NO timestamp as stale (legacy/corrupt marker)', () => {
-    const source = block({properties: {[PROPS.status]: 'running'}})
+  it.each([undefined, String(NOW)])('treats a running claim with invalid timestamp %s as stale', updatedAt => {
+    const source = block({properties: {[PROPS.status]: 'running', [PROPS.updatedAt]: updatedAt}})
     expect(decidePending({source, nowMs: NOW}).pending).toBe(true)
   })
 

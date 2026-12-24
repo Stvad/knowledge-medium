@@ -5,7 +5,8 @@ import {ChangeScope, CodecError, codecs, defineProperty, type AnyPropertySchema,
 import {projectedPropertyDefinitionsFacet} from '@/data/facets'
 import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo} from '@/data/test/createTestRepo'
-import {PropertyEditRefusedError, clearPropertyValue, finishPropertyValueEdit, isPropertyValueEditable, openPropertyValue, writePropertyText, type PropertyEditRefusalReason} from './propertyValueEdits'
+import {PropertyEditRefusedError, type PropertyEditRefusalReason} from './propertyEditRefusal'
+import {clearPropertyValue, finishPropertyValueEdit, isPropertyValueEditable, openPropertyValue, writePropertyText} from './propertyValueEdits'
 
 const workspaceId = 'ws-property-cell'
 const fieldId = 'definition'
@@ -747,6 +748,30 @@ describe('list properties', () => {
     expect(await projection()).toEqual({[textListProperty.name]: ['first', 'second', 'first']})
   })
 
+  it('replaces a row the cell does not hold yet', async () => {
+    const repo = await setup(textListProperty)
+    await seed({id: ownerId, properties: {[textListProperty.name]: ['a']}}, field(),
+      value('value-a', 'a'), value('arrived', 'z'))
+
+    await repo.tx(tx => writePropertyText(tx, ownerId, fieldId, 'a\nnew'), options)
+
+    expect((await children('field-a')).map(row => row.content)).toEqual(['a', 'new'])
+    expect(await projection()).toEqual({[textListProperty.name]: ['a', 'new']})
+  })
+
+  it('replaces a member opened earlier in the same transaction', async () => {
+    const repo = await setup(textListProperty)
+    await seed({id: ownerId, properties: {[textListProperty.name]: ['a']}}, field(), value('value-a', 'a'))
+
+    await repo.tx(async tx => {
+      await openPropertyValue(tx, ownerId, fieldId, {initialText: 'x'})
+      await writePropertyText(tx, ownerId, fieldId, 'a\nb')
+    }, options)
+
+    expect((await children('field-a')).map(row => row.content)).toEqual(['a', 'b'])
+    expect(await projection()).toEqual({[textListProperty.name]: ['a', 'b']})
+  })
+
   it.each([false, true])('pastes the visible lagging member and keeps its note (offline copy: %s)', async copy => {
     const repo = await setup(textListProperty)
     await seed({id: ownerId, properties: {[textListProperty.name]: ['first']}}, field(),
@@ -824,8 +849,11 @@ describe('list properties', () => {
 
   it('refuses to clear a list with an annotated member', async () => {
     const repo = await setup(refListProperty)
-    await seed({id: ownerId, properties: {[refListProperty.name]: ['first', 'second']}}, field(),
-      value('value-a', '((first))'), value('value-b', '((second))'), value('note', 'keep', 'value-b'))
+    const members = ['first', 'second']
+    await seed({
+      id: ownerId, properties: {[refListProperty.name]: members},
+      references: members.map(id => ({id, alias: id, sourceField: refListProperty.name})),
+    }, field(), value('value-a', '((first))'), value('value-b', '((second))'), value('note', 'keep', 'value-b'))
     await expectCommittedRefusal(repo, tx => clearPropertyValue(tx, ownerId, fieldId), 'resolve-in-outline')
   })
 })

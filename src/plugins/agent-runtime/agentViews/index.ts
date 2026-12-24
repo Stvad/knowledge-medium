@@ -1,5 +1,5 @@
 import type { Repo } from '@/data/repo'
-import type { KnownAgentCommand } from '@knowledge-medium/agent-cli/protocol'
+import { viewTargetPropertiesField, type KnownAgentCommand } from '@knowledge-medium/agent-cli/protocol'
 import { buildBlockView, renderBlockView } from './block.ts'
 import { buildOutlineView, renderOutlineView } from './outline.ts'
 import {
@@ -37,25 +37,31 @@ export const runViewCommand = async (
 ): Promise<unknown> => {
   const workspaceId = viewWorkspace(repo, namedWorkspaceId)
   const json = command.format === 'json'
-  switch (command.type) {
+  const parsed = viewTargetPropertiesField.safeParse(command.targetProperties)
+  if (!parsed.success) throw new Error(`targetProperties: ${parsed.error.issues.map(issue => issue.message).join('; ')}`)
+  const targetProperties = parsed.data
+  // Only JSON has refs to carry them; text would drop them without a word.
+  if (targetProperties?.length && !json) throw new Error('targetProperties needs format json')
+  const params = {...command, targetProperties}
+  switch (params.type) {
     case 'view-block': {
-      const view = await buildBlockView(repo, workspaceId, command)
+      const view = await buildBlockView(repo, workspaceId, params)
       return json ? view : renderBlockView(view)
     }
     case 'view-outline': {
-      const view = await buildOutlineView(repo, workspaceId, command)
+      const view = await buildOutlineView(repo, workspaceId, params)
       return json ? view : renderOutlineView(view)
     }
     case 'view-backlinks': {
-      const view = await buildBacklinksView(repo, workspaceId, command)
+      const view = await buildBacklinksView(repo, workspaceId, params)
       return json ? view : renderBacklinksView(view)
     }
     case 'view-grouped-backlinks': {
-      const view = await buildGroupedBacklinksView(repo, workspaceId, command)
+      const view = await buildGroupedBacklinksView(repo, workspaceId, params)
       return json ? view : renderGroupedBacklinksView(view)
     }
     case 'view-search': {
-      const view = await buildSearchView(repo, workspaceId, command)
+      const view = await buildSearchView(repo, workspaceId, params)
       return json ? view : renderSearchView(view)
     }
   }

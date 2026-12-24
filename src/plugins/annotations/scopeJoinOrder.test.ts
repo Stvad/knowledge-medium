@@ -1,14 +1,15 @@
 // @vitest-environment node
 /**
- * Join-order guard for the scope walk's anchor step (`COVERED_CTE` in
- * scope.ts): covered → edge by `idx_block_references_target`, never an
- * automatic index, under a large graph's planner stats.
+ * Plan guards for the statements that find threads through the target edges:
+ * `idx_block_references_target` per target, never an automatic index, nor every
+ * edge of the workspace.
  */
-import {afterAll, beforeAll, it} from 'vitest'
-import {createLargeGraphPlanner, type LargeGraphPlanner} from '@/data/test/largeGraphPlanner'
+import {afterAll, beforeAll, expect, it} from 'vitest'
+import {createLargeGraphPlanner, createUnanalyzedPlanner, type TestPlanner} from '@/data/test/largeGraphPlanner'
+import {COMMENT_SOURCES_SQL} from './commentSourceBatch'
 import {COMMENTS_RECIPE_SQL, THREAD_IDS_IN_SCOPE_SQL} from './scope'
 
-let planner: LargeGraphPlanner
+let planner: TestPlanner
 beforeAll(async () => { planner = await createLargeGraphPlanner() }, 30_000)
 afterAll(async () => { await planner.cleanup() })
 
@@ -28,3 +29,16 @@ it.each([
     check: probesTargetEdges,
   })
 })
+
+it('the comment sources walk seeks edges by target and blocks by id, with and without stats', async () => {
+  const unanalyzed = await createUnanalyzedPlanner()
+  try {
+    for (const each of [planner, unanalyzed]) {
+      const plan = await each.plan(COMMENT_SOURCES_SQL, ['["target"]', 'ws', 'thread', 'ws', 'thread', 'ws'])
+      expect(plan).toContain('SEARCH edge USING INDEX idx_block_references_target (target_id=? AND workspace_id=?)')
+      expect(plan).toContain('SEARCH source USING INDEX sqlite_autoindex_blocks_1 (id=?)')
+      expect(plan).toContain('SEARCH parent USING INDEX sqlite_autoindex_blocks_1 (id=?)')
+      expect(plan.filter(detail => /AUTOMATIC|^SCAN (edge|source|parent)/.test(detail))).toEqual([])
+    }
+  } finally { await unanalyzed.cleanup() }
+}, 30_000)

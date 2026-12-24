@@ -39,13 +39,15 @@ const prop = (name: string, changeScope: ChangeScope): AnyPropertySchema =>
 describe('isPropertyPanelHiddenProperty', () => {
   // The defining contract of the Automation scope: it's surfaced in the panel
   // (so app/automation records are inspectable), unlike UiState which stays hidden.
-  it('shows Automation-scoped properties but hides UiState ones', () => {
+  it('shows Automation-scoped properties but hides both UI-state scopes', () => {
     const sys = prop('startupRecord', ChangeScope.Automation)
-    const ui = prop('selectionState', ChangeScope.UiState)
-    const schemas = new Map([[sys.name, sys], [ui.name, ui]])
+    const ui = prop('panelLayout', ChangeScope.UiState)
+    const ephemeral = prop('selectionState', ChangeScope.UiEphemeral)
+    const schemas = new Map([[sys.name, sys], [ui.name, ui], [ephemeral.name, ephemeral]])
     const uis = new Map()
 
     expect(isPropertyPanelHiddenProperty('startupRecord', schemas, uis)).toBe(false)
+    expect(isPropertyPanelHiddenProperty('panelLayout', schemas, uis)).toBe(true)
     expect(isPropertyPanelHiddenProperty('selectionState', schemas, uis)).toBe(true)
   })
 

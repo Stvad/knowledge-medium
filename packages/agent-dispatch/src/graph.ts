@@ -6,7 +6,7 @@
  */
 import { withContributorId, type BridgeClient } from '@knowledge-medium/agent-cli/client'
 import { createBridgeGraph, type BacklinkSource, type BlockData, type BlockView, type HydratedRef } from '@knowledge-medium/agent-cli/graph'
-import { PROPS, type Executor, type TaskStatus } from './config.js'
+import { PROPS, type Executor, type TaskStatus, type Watcher } from './config.js'
 import type { AgentResumeOptions } from './resumeCommand.js'
 import { MEMORY_BLOCK_TITLE, type MemoryEntry } from './memory.js'
 
@@ -31,8 +31,11 @@ export interface MemoryScope {
 
 interface TaskPropsWrite {
   status: TaskStatus, watcher?: string, executor?: Executor, session?: string | null, error?: string | null,
+  watcherKind?: Watcher['kind'],
   resumeOptions?: AgentResumeOptions | null,
-  attempts?: number, activity?: string | null, cancel?: string | null, nowMs: number,
+  attempts?: number, activity?: string | null, cancel?: string | null, retryAt?: number,
+  /** Epoch-ms a deferred task is due again; null clears it. */
+  retryAfter?: number | null, nowMs: number,
 }
 
 /** Blocks of memory a run's prompt shows (about 50 short lines). */
@@ -61,7 +64,7 @@ export const createGraph = (bridgeClient: BridgeClient) => {
    *  user's undo stack — a cmd-Z in the app must undo the person's own edit,
    *  not flip a task back to `running`. */
   const writeTaskProps = (id: string, properties: Record<string, unknown>) =>
-    bridgeGraph.updateBlock(id, {properties, undoable: false})
+    bridgeGraph.updateBlock(id, {properties, undoable: false, exactIds: true})
 
   // KNOWN LIMITATION: this write goes through the bridge `update-block`
   // command, which stamps user_updated_at/updatedBy like a user edit —
@@ -75,6 +78,7 @@ export const createGraph = (bridgeClient: BridgeClient) => {
       [PROPS.updatedAt]: args.nowMs,
     }
     if (args.watcher !== undefined) properties[PROPS.watcher] = args.watcher
+    if (args.watcherKind !== undefined) properties[PROPS.watcherKind] = args.watcherKind
     if (args.executor !== undefined) properties[PROPS.executor] = args.executor
     if (args.session !== undefined && args.session !== null) properties[PROPS.session] = args.session
     if (args.resumeOptions !== undefined && args.resumeOptions !== null) properties[PROPS.resumeOptions] = args.resumeOptions
@@ -87,6 +91,10 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     // Clear the cancel REQUEST on terminal writes so a satisfied/stale
     // cancel never re-cancels a later rerun.
     if (args.cancel !== undefined) properties[PROPS.cancel] = args.cancel ?? ''
+    if (args.retryAt !== undefined) properties[PROPS.retryAt] = args.retryAt
+    // 0 (not '') is the cleared form: the app seeds agent:retry-after with
+    // the `number` codec, and a string would not round-trip through it.
+    if (args.retryAfter !== undefined) properties[PROPS.retryAfter] = args.retryAfter ?? 0
     await writeTaskProps(id, properties)
   }
 
@@ -161,18 +169,21 @@ export const createGraph = (bridgeClient: BridgeClient) => {
    *  mention's subtree, for the reply's account of what a run changed; null
    *  past {@link MEMORY_DIFF_LIMIT}. */
   const memoryEntries = async ({memoryId, sharedRoots, mentionId}: MemoryScope): Promise<MemoryEntry[] | null> => {
+    // One seed arm per index, and `+` keeps the workspace check a filter: an
+    // OR across parent_id and id, or the workspace index as an access path,
+    // walks every block of the workspace.
+    const kept = 'b.deleted = 0 AND b.is_field_form IS NOT 1 AND +b.workspace_id = (SELECT workspace_id FROM ws) AND b.id != ?'
     const rows = await bridgeGraph.sqlAll(
       `WITH RECURSIVE ws(workspace_id) AS (SELECT workspace_id FROM blocks WHERE id = ?),
        tree(id) AS (
-         SELECT id FROM blocks
-          WHERE (parent_id = ? OR id IN (SELECT value FROM json_each(?)))
-            AND deleted = 0 AND is_field_form IS NOT 1 AND workspace_id = (SELECT workspace_id FROM ws) AND id != ?
+         SELECT b.id FROM blocks b WHERE b.parent_id = ? AND ${kept}
          UNION
-         SELECT b.id FROM blocks b JOIN tree ON b.parent_id = tree.id
-          WHERE b.deleted = 0 AND b.is_field_form IS NOT 1 AND b.workspace_id = (SELECT workspace_id FROM ws) AND b.id != ?
+         SELECT b.id FROM json_each(?) shared JOIN blocks b ON b.id = shared.value WHERE ${kept}
+         UNION
+         SELECT b.id FROM tree JOIN blocks b ON b.parent_id = tree.id WHERE ${kept}
        )
        SELECT blocks.id, blocks.content FROM tree JOIN blocks ON blocks.id = tree.id LIMIT ?`,
-      [memoryId, memoryId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],
+      [memoryId, memoryId, mentionId, JSON.stringify(sharedRoots), mentionId, mentionId, MEMORY_DIFF_LIMIT + 1],
     )
     if (rows.length > MEMORY_DIFF_LIMIT) return null
     return rows.flatMap(row => {
@@ -211,9 +222,9 @@ export const createGraph = (bridgeClient: BridgeClient) => {
     memoryEntries,
     resolvePageId: bridgeGraph.resolvePageId,
     backlinkSources: bridgeGraph.backlinkSources,
-    getBlock: bridgeGraph.getBlock,
+    getBlock: (id: string) => bridgeGraph.getBlock(id, {exactIds: true}),
     ancestors: bridgeGraph.ancestors,
-    getSubtree: bridgeGraph.getSubtree,
+    getSubtree: (id: string) => bridgeGraph.getSubtree(id, {exactIds: true}),
     sqlAll: bridgeGraph.sqlAll,
     blockViews: bridgeGraph.blockViews,
     beingEditedBlocks: bridgeGraph.beingEditedBlocks,

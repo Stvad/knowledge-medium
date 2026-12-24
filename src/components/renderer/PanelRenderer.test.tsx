@@ -18,12 +18,15 @@ import {
   topLevelBlockIdProp,
 } from '@/data/properties'
 import { BlockContextProvider } from '@/context/block'
+import { PanelControlsContext, type PanelControls } from '@/context/panelControls'
 import { resolveFacetRuntimeSync, type FacetRuntime } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
 import { PanelRenderer } from './PanelRenderer'
 import { BlockComponent } from '@/components/BlockComponent.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
 import { ActionContextTypes } from '@/shortcuts/types'
+import { defaultActionsExtension } from '@/shortcuts/defaultShortcuts'
+import { keybindingOverridesFacet, type KeybindingOverride } from '@/shortcuts/keybindingOverrides'
 import { panelHistory } from '@/utils/panelHistory'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 
@@ -208,7 +211,7 @@ describe('PanelRenderer', () => {
 
   const renderPanelInLayoutSession = async (
     activePanelId: string,
-    options: {canClosePanel?: boolean; canMaximizePanel?: boolean; trackPanelFocus?: boolean} = {},
+    {canClose = false, canMaximize = false, trackPanelFocus}: Partial<PanelControls> & {trackPanelFocus?: boolean} = {},
   ) => {
     await env.repo.block('layout-session').set(activePanelIdProp, activePanelId)
 
@@ -219,12 +222,12 @@ describe('PanelRenderer', () => {
             layoutBoundary: true,
             layoutSessionBlockId: 'layout-session',
             panelId: env.panel.id,
-            canClosePanel: options.canClosePanel,
-            canMaximizePanel: options.canMaximizePanel,
-            trackPanelFocus: options.trackPanelFocus,
+            trackPanelFocus,
           }}
         >
-          <PanelRenderer block={env.panel}/>
+          <PanelControlsContext value={{canClose, canMaximize}}>
+            <PanelRenderer block={env.panel}/>
+          </PanelControlsContext>
         </BlockContextProvider>
       </AppRuntimeContextProvider>,
     )
@@ -284,28 +287,82 @@ describe('PanelRenderer', () => {
     })
   })
 
-  // `canMaximizePanel` goes false the moment maximizing would be pointless —
+  // `canMaximize` goes false the moment maximizing would be pointless —
   // mobile, or the siblings closed down to one. A pane already carrying the
   // flag must keep its restore affordance across that transition, or the state
   // is unclearable from the pane that has it.
   it('keeps the restore affordance on a flagged pane after maximizing stops being offered', async () => {
     await env.panel.set(panelMaximizedProp, true)
 
-    await renderPanelInLayoutSession('panel-b', {canMaximizePanel: false})
+    await renderPanelInLayoutSession('panel-b', {canMaximize: false})
 
     expect(await screen.findByLabelText('Restore panel')).toBeTruthy()
   })
 
   it('offers no maximize affordance on an unflagged pane when maximizing is not available', async () => {
-    await renderPanelInLayoutSession('panel-b', {canMaximizePanel: false})
+    await renderPanelInLayoutSession('panel-b', {canMaximize: false})
 
     await screen.findByLabelText('Back') // chrome is mounted
     expect(screen.queryByLabelText('Maximize panel')).toBeNull()
     expect(screen.queryByLabelText('Restore panel')).toBeNull()
   })
 
+  it('shows the current panel bindings by mode and drops cleared shortcuts', async () => {
+    env.runtime = resolveFacetRuntimeSync(defaultActionsExtension({repo: env.repo}))
+    const setOverrides = (overrides: readonly Omit<KeybindingOverride, 'source'>[]) => {
+      act(() => env.runtime.setRuntimeContributions(
+        keybindingOverridesFacet, 'test', overrides.map(override => ({...override, source: 'test'})),
+      ))
+    }
+    const normal = {actionId: 'toggle_maximize_panel', context: ActionContextTypes.NORMAL_MODE}
+    const edit = {actionId: 'edit.cm.toggle_maximize_panel', context: ActionContextTypes.EDIT_MODE_CM}
+    setOverrides([
+      {...normal, binding: {keys: 'F8'}},
+      {...edit, binding: {keys: 'F8'}},
+      {actionId: 'close_current_panel', binding: {keys: 'F10'}},
+      {actionId: 'edit.cm.close_current_panel', binding: {keys: 'F10'}},
+    ])
+
+    await renderPanelInLayoutSession(env.panel.id, {canMaximize: true, canClose: true})
+    const maximize = await screen.findByRole('button', {name: 'Maximize panel'})
+    expect(maximize).toHaveAttribute('title', 'Maximize panel (F8 in edit mode or Vim normal mode)')
+    const close = screen.getByRole('button', {name: 'Close panel'})
+    expect(close).toHaveAttribute('title', 'Close panel (F10 in edit mode or Vim normal mode)')
+
+    setOverrides([
+      {...normal, binding: {keys: 'F8'}},
+      {...edit, binding: {keys: 'F9'}},
+      {actionId: 'close_current_panel', binding: {keys: '$mod+w'}},
+      {actionId: 'edit.cm.close_current_panel', binding: {keys: '$mod+w'}},
+    ])
+    expect(maximize).toHaveAttribute('title', 'Maximize panel (F8 in Vim normal mode, F9 in edit mode)')
+    expect(close.getAttribute('title')).toContain('Your browser may close the tab')
+
+    await act(() => env.panel.set(panelMaximizedProp, true))
+    const restore = await screen.findByRole('button', {name: 'Restore panel'})
+    expect(restore).toHaveAttribute('title', 'Restore panel (F8 in Vim normal mode, F9 in edit mode)')
+
+    setOverrides([
+      {...normal, binding: {unbound: true}},
+      {...edit, binding: {keys: 'F9'}},
+    ])
+    expect(restore).toHaveAttribute('title', 'Restore panel (F9 in edit mode)')
+
+    await act(() => env.repo.block('layout-session').set(activePanelIdProp, 'panel-b'))
+    expect(restore).toHaveAttribute('title', 'Restore panel')
+    expect(screen.getByRole('button', {name: 'Close panel'})).toHaveAttribute('title', 'Close panel')
+
+    await act(() => env.repo.block('layout-session').set(activePanelIdProp, env.panel.id))
+    expect(restore).toHaveAttribute('title', 'Restore panel (F9 in edit mode)')
+    setOverrides([
+      {...normal, binding: {unbound: true}},
+      {...edit, binding: {unbound: true}},
+    ])
+    expect(restore).toHaveAttribute('title', 'Restore panel')
+  })
+
   it('does not activate the panel from close pointer events', async () => {
-    await renderPanelInLayoutSession('panel-b', {canClosePanel: true})
+    await renderPanelInLayoutSession('panel-b', {canClose: true})
     const txSpy = vi.spyOn(env.repo, 'tx')
 
     fireEvent.pointerDown(await screen.findByLabelText('Close panel'))
@@ -314,7 +371,7 @@ describe('PanelRenderer', () => {
   })
 
   it('does not activate the panel from close focus events', async () => {
-    await renderPanelInLayoutSession('panel-b', {canClosePanel: true, trackPanelFocus: true})
+    await renderPanelInLayoutSession('panel-b', {canClose: true, trackPanelFocus: true})
     const sessionBlock = env.repo.block('layout-session')
 
     fireEvent.focus(await screen.findByLabelText('Close panel'))

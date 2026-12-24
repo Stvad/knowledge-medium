@@ -33,7 +33,8 @@ import { runClaude } from './runner.js'
 import { runCodex } from './codexRunner.js'
 import { reportBillingPosture } from './billing.js'
 import { buildMcpServerDef } from './mcpServerDef.js'
-import { CHANNEL_PORT_ENV, CHANNEL_SECRET_HEADER, loadOrCreateChannelSecret } from './channelSecret.js'
+import { loadOrCreateChannelSecret } from './channelSecret.js'
+import { postToChannel } from './channelPost.js'
 
 const log = (message: string) =>
   process.stdout.write(`${new Date().toISOString()} ${message}\n`)
@@ -58,8 +59,7 @@ let files: InstanceFiles | null = null
  *  `alwaysLoad` puts its tools in the first prompt instead of behind
  *  claude's tool search: every run uses them, so deferring them only
  *  costs each run a lookup turn. */
-const writeMcpConfig = async (config: DaemonConfig, contributorId: string | null, configPath: string): Promise<void> => {
-  const serverDef = buildMcpServerDef(config, contributorId)
+const writeMcpConfig = async (serverDef: ReturnType<typeof buildMcpServerDef>, configPath: string) => {
   const mcpConfig = {
     mcpServers: {
       [serverDef.name]: {
@@ -73,6 +73,7 @@ const writeMcpConfig = async (config: DaemonConfig, contributorId: string | null
 
   await fs.mkdir(path.dirname(configPath), {recursive: true})
   await fs.writeFile(configPath, `${JSON.stringify(mcpConfig, null, 2)}\n`)
+  return {path: configPath, serverNames: Object.keys(mcpConfig.mcpServers)}
 }
 
 const main = async () => {
@@ -203,10 +204,9 @@ const main = async () => {
     }
   }
 
-  const mcpConfigPath = files.mcpConfig
-  await writeMcpConfig(config, contributorId, mcpConfigPath)
-  log(`mcp config: ${mcpConfigPath}`)
   const mcpServerDef = buildMcpServerDef(config, contributorId)
+  const mcpConfig = await writeMcpConfig(mcpServerDef, files.mcpConfig)
+  log(`mcp config: ${mcpConfig.path}`)
 
   const channelSecret = config.watchers.some(watcher => watcher.delivery === 'channel')
     ? await loadOrCreateChannelSecret()
@@ -238,21 +238,8 @@ const main = async () => {
         mcpServer: mcpServerDef,
       })
       : runClaude(options),
-    deliverToChannel: async event => {
-      const response = await fetch(`http://127.0.0.1:${config.channelPort}/`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(channelSecret ? {[CHANNEL_SECRET_HEADER]: channelSecret} : {}),
-        },
-        body: JSON.stringify(event),
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!response.ok) {
-        throw new Error(`channel listener replied ${response.status} — is the ambient session running? (claude --dangerously-load-development-channels server:km, ${CHANNEL_PORT_ENV}=${config.channelPort})`)
-      }
-    },
-    mcpConfigPath,
+    deliverToChannel: event => postToChannel({port: config.channelPort, secret: channelSecret, event}),
+    mcpConfig,
     log,
   })
 

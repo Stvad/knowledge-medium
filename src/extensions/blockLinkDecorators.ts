@@ -6,7 +6,8 @@ export interface BlockLinkTarget {
   workspaceId: string
 }
 
-export type BlockLinkAnchorProps = ComponentProps<'a'>
+/** The link's own context menu owns `onFocus` and `onContextMenu`. */
+export type BlockLinkAnchorProps = Omit<ComponentProps<'a'>, 'onFocus' | 'onContextMenu'>
 
 export interface BlockLinkDecoratorProps {
   link: BlockLinkTarget

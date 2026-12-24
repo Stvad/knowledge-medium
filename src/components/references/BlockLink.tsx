@@ -1,14 +1,13 @@
-import type { ComponentProps, MouseEvent, ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { useRepo } from '@/context/repo'
 import { useBlockContext } from '@/context/block'
 import {
-  ContextMenu,
-  ContextMenuTrigger,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  useDeferredContextMenu,
 } from '@/components/ui/context-menu'
 import { navigate } from '@/utils/navigation'
 import { formatLinkClickGesture, linkClickActions } from '@/utils/linkClickGestures'
@@ -27,19 +26,37 @@ const ownsLinkMenuGesture = (event: MouseEvent): boolean =>
   && classifyLinkInteraction(event) === null
   && window.getSelection()?.isCollapsed !== false
 
-/** Touch holds belong to the content gesture recognizers, so Radix must not
- * arm a competing long-press or override the surface's inherited callout style. */
-function LinkMenuAnchor({onContextMenu, style, ...props}: ComponentProps<'a'>) {
-  return <a
-    {...props}
-    style={{...style, WebkitTouchCallout: undefined}}
-    onPointerDown={undefined}
-    onContextMenu={event => {
-      if (!ownsLinkMenuGesture(event)) return
-      event.stopPropagation()
-      onContextMenu?.(event)
-    }}
-  />
+const LinkMenu = ({blockId, workspaceId}: BlockLinkTarget) => {
+  const repo = useRepo()
+  const {panelId} = useBlockContext()
+
+  return (
+    <ContextMenuContent
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => event.stopPropagation()}
+    >
+      {linkClickActions.map(action => (
+        <ContextMenuItem key={action.target} className="gap-6" onSelect={() => {
+          void navigate(repo, {
+            blockId,
+            workspaceId,
+            target: action.target,
+            ...(action.target === 'main' ? {} : {sourcePanelId: panelId}),
+            origin: 'follow-link',
+          })
+        }}>
+          {action.label}
+          <ContextMenuShortcut className="tracking-normal">
+            {formatLinkClickGesture(action.modifiers)}
+          </ContextMenuShortcut>
+        </ContextMenuItem>
+      ))}
+      <ContextMenuSeparator/>
+      <ContextMenuLabel className="text-xs font-normal text-muted-foreground">
+        Shift-right-click for browser menu
+      </ContextMenuLabel>
+    </ContextMenuContent>
+  )
 }
 
 function BlockLinkDecoratorStack({decorators, index = 0, link, anchorProps, render}: {
@@ -69,13 +86,13 @@ function BlockLinkDecoratorStack({decorators, index = 0, link, anchorProps, rend
   )
 }
 
-export function BlockLink({blockId, workspaceId, ...props}: ComponentProps<'a'> & {
-  blockId: string
-  workspaceId: string
-}) {
-  const repo = useRepo()
-  const {panelId} = useBlockContext()
+/** Touch holds belong to the content gesture recognizers, so of the menu's
+ * triggers a link takes only the ones a mouse or a keyboard makes. */
+export function BlockLink({blockId, workspaceId, ...props}: BlockLinkAnchorProps & BlockLinkTarget) {
   const decorators = useAppRuntime().read(blockLinkDecoratorsFacet)
+  const {triggerProps: {onContextMenu, onFocus}, menu} = useDeferredContextMenu(
+    <LinkMenu blockId={blockId} workspaceId={workspaceId}/>,
+  )
 
   return (
     <BlockLinkDecoratorStack
@@ -83,36 +100,18 @@ export function BlockLink({blockId, workspaceId, ...props}: ComponentProps<'a'> 
       link={{blockId, workspaceId}}
       anchorProps={props}
       render={anchorProps => (
-        <ContextMenu>
-          <ContextMenuTrigger asChild>
-            <LinkMenuAnchor {...anchorProps}/>
-          </ContextMenuTrigger>
-          <ContextMenuContent
-            onPointerDown={event => event.stopPropagation()}
-            onClick={event => event.stopPropagation()}
-          >
-            {linkClickActions.map(action => (
-              <ContextMenuItem key={action.target} className="gap-6" onSelect={() => {
-                void navigate(repo, {
-                  blockId,
-                  workspaceId,
-                  target: action.target,
-                  ...(action.target === 'main' ? {} : {sourcePanelId: panelId}),
-                  origin: 'follow-link',
-                })
-              }}>
-                {action.label}
-                <ContextMenuShortcut className="tracking-normal">
-                  {formatLinkClickGesture(action.modifiers)}
-                </ContextMenuShortcut>
-              </ContextMenuItem>
-            ))}
-            <ContextMenuSeparator/>
-            <ContextMenuLabel className="text-xs font-normal text-muted-foreground">
-              Shift-right-click for browser menu
-            </ContextMenuLabel>
-          </ContextMenuContent>
-        </ContextMenu>
+        <>
+          <a
+            {...anchorProps}
+            onFocus={onFocus}
+            onContextMenu={event => {
+              if (!ownsLinkMenuGesture(event)) return
+              event.stopPropagation()
+              onContextMenu(event)
+            }}
+          />
+          {menu}
+        </>
       )}
     />
   )

@@ -194,6 +194,7 @@ export const getBlockCommandSchema = z.looseObject({
   // discriminatedUnion, so we leave the constraint to runtime.
   id: z.string().optional(),
   blockId: z.string().optional(),
+  ...exactIdsField,
   ...contributorField,
   ...commandIdField,
 })
@@ -201,6 +202,7 @@ export const getBlockCommandSchema = z.looseObject({
 export const getSubtreeCommandSchema = z.looseObject({
   type: z.literal('get-subtree'),
   rootId: z.string(),
+  ...exactIdsField,
   ...contributorField,
   ...commandIdField,
 })
@@ -661,6 +663,16 @@ export const AGENT_VIEW_DEFAULTS = {
   commentsLimit: 20,
 } as const
 
+/** Each named target property is one more column per referenced row. */
+const MAX_VIEW_TARGET_PROPERTIES = 10
+
+/** Checked again by the app, which a `kmagent raw` call reaches unvalidated. */
+export const viewTargetPropertiesField = z.array(z.string().min(1)).max(MAX_VIEW_TARGET_PROPERTIES).optional().describe(
+  'With format json: properties to read off each ref\'s target, e.g. daily-note:date or a project\'s status, hidden '
+  + 'ones included. They appear as refs[].properties beside the id, each as a display string like a property line\'s '
+  + 'value; a property the target does not hold is absent',
+)
+
 const viewRefField = z.string().describe(
   'The block: its id, a page name '
   + '(or [[Page name]]), or a date for its daily note (today, yesterday, 2026-06-18).',
@@ -678,6 +690,7 @@ const viewFields = {
     + "target's text, and subtree expands embeds (!((id)), ![[Page]]) into rows carrying the embedded "
     + 'blocks\' own ids. false prints content only',
   ),
+  targetProperties: viewTargetPropertiesField,
   ...formatField,
 }
 
@@ -741,7 +754,8 @@ export const addMediaCommandSchema = z.looseObject({
   base64: z.string(),
   filename: z.string().optional().describe('The block\'s content; the file\'s own name by default'),
   mime: z.string().optional().describe(
-    'MIME type, for bytes that are no recognised image or PDF (those are typed by their bytes). Default: application/octet-stream',
+    'MIME type, for bytes that are no recognised image or PDF (those are typed by their bytes). Default: application/octet-stream; '
+    + 'kmagent add-media and the MCP add_media tool send image/svg+xml for a .svg filename',
   ),
   workspaceId: z.string().optional().describe('Asserts the workspace open in the app tab; a write goes nowhere else'),
   ...contributorField,
@@ -1011,6 +1025,11 @@ export interface BridgeEventRecord {
   event: Record<string, unknown>
 }
 
+/** The event the bridge appends to each token's stream when a tab it has not
+ *  seen registers: a page load starts with no watch-events registrations, so
+ *  a consumer that registered with an earlier tab must register again. */
+export const TAB_CONNECTED_EVENT_TYPE = 'tab-connected'
+
 /** GET /runtime/events/next response. `reset` marks a stale consumer
  *  cursor (bridge restarted): adopt `nextSeq` and assume missed events. */
 export interface EventsNextResponse {
@@ -1179,6 +1198,12 @@ export const TODO_WRITE_HELP =
   'A todo is a block with properties {"types": ["todo"], "status": "open"}; set "status" to "done" to complete '
   + 'it (properties merge).'
 
+/** Calendar inputs for single references targeting daily notes. */
+export const DAY_PROPERTY_WRITE_HELP =
+  'A single-reference property targeting only daily notes accepts a block ID, an ISO day, a zoned ISO instant '
+  + '(UTC day), a Roam date, today/tomorrow/yesterday, or a weekday with optional next. Calendar expressions '
+  + 'store the daily note ID, creating the note if needed.'
+
 /** Schema-derived registry of every known wire command. Typed as
  *  `Record<KnownCommandType, …>` so adding a variant to
  *  `knownCommandSchema` without a registry entry is a TypeScript error —
@@ -1226,7 +1251,7 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
   'create-block': {
     usage: 'kmagent create-block <json>',
     description: 'Create one block. Body: {parentId, content, properties?, position?: first|last}; parentId is a target '
-      + `as for append-markdown, or null for a top-level block (not a page — use create-page). ${TODO_WRITE_HELP}`,
+      + `as for append-markdown, or null for a top-level block (not a page — use create-page). ${TODO_WRITE_HELP} ${DAY_PROPERTY_WRITE_HELP}`,
     readOnly: false,
   },
   'create-contributor': {
@@ -1248,7 +1273,7 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
     usage: 'kmagent update-block <json>',
     description: 'Update a block. Body: {id, content?, properties?, replaceProperties?, expectedContent?}. Properties merge '
       + 'unless replaceProperties. With expectedContent the update is refused, showing the current content, unless '
-      + 'the block\'s content is exactly that (read it whole with get-block, not from an outline line).',
+      + `the block's content is exactly that (read it whole with get-block, not from an outline line). ${DAY_PROPERTY_WRITE_HELP}`,
     readOnly: false,
   },
   'move-block': {
