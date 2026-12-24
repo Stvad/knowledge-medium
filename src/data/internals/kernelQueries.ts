@@ -43,6 +43,7 @@ import { isActiveSearchFilter, type BlockSearchFilter } from '@/data/searchFilte
 import { queryableFieldsFacet } from '@/data/facets'
 import { refCodecKind } from './refProjection'
 import { ancestorWalk, type AncestorWalk } from './ancestorBatch'
+import { childRows, liveBlockRow, type ChildListing } from './blockReads'
 import {
   CHILDREN_IDS_SQL,
   CHILDREN_SQL,
@@ -84,6 +85,7 @@ import {
   QUERY_SCHEMA_CHANNEL,
   QUERY_PROPERTY_SCHEMAS_KEY,
   QUERY_VIRTUAL_FIELDS_KEY,
+  KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL,
   TYPED_BLOCKS_LIVE_CHANNEL,
   TYPED_BLOCKS_PROPERTY_CHANNEL,
   TYPED_BLOCKS_MOVES_CHANNEL,
@@ -103,13 +105,6 @@ import {
   typedBlocksStructureKey,
   typedBlocksTypeKey,
 } from '@/data/invalidation.js'
-
-export const SELECT_BLOCK_BY_ID_SQL = `
-  SELECT ${SELECT_BLOCK_COLUMNS_SQL}
-  FROM blocks
-  WHERE id = ?
-    AND deleted = 0
-`
 
 export const readLiveRowsForIds = async (
   db: Pick<ProcessorReadDb, 'getAll'>, workspaceId: string, ids: readonly string[],
@@ -577,6 +572,20 @@ export const readHasLiveReferrer = async (
     [workspaceId, targetId],
   )) !== null
 
+/** Every live row that points at one block: by an edge in `block_references`,
+ *  or because its whole content is a link to it, which is stamped before the
+ *  edge is derived. Binds `(workspaceId, targetId)` twice. */
+export const SELECT_LIVE_ROWS_LINKED_TO_SQL = `
+  SELECT ${buildQualifiedBlockColumnsSql('blocks')}
+  FROM blocks
+  WHERE blocks.deleted = 0
+    AND blocks.id IN (
+      SELECT source_id FROM block_references WHERE workspace_id = ? AND target_id = ?
+      UNION
+      SELECT id FROM blocks WHERE workspace_id = ? AND reference_target_id = ? AND deleted = 0
+    )
+`
+
 /** Variant of `SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL` that ignores
  *  one specific block. Same plan as above with an extra `blocks.id !=
  *  ?` predicate. Used exclusively by the same-tx collision-detection
@@ -768,15 +777,24 @@ const propertyChildrenViewSchema = z.enum(['all', 'non-hidden', 'none'])
  *  {@link VISIBLE_SUBTREE_SQL}) is opt-in via `propertyChildren:
  *  'none'`, the same option `core.children` / `tx.childrenOf` take. Copy
  *  needs the per-parent mode, so it prunes the structural subtree itself
- *  (`copiedSubtree`). */
+ *  (`copiedSubtree`).
+ *
+ *  `ignorePaneInteraction` swaps each row dep for one that skips writes
+ *  confined to `PANE_INTERACTION_PROPERTY_NAMES`, so a returned row's
+ *  values for those properties may be stale: only for readers that never
+ *  read them. */
 export const subtreeQuery = defineQuery<
-  {id: string; propertyChildren?: PropertyChildrenView},
+  {id: string; propertyChildren?: PropertyChildrenView; ignorePaneInteraction?: boolean},
   SubtreeRow[]
 >({
   name: 'core.subtree',
-  argsSchema: z.object({id: z.string(), propertyChildren: propertyChildrenViewSchema.optional()}).strict(),
+  argsSchema: z.object({
+    id: z.string(),
+    propertyChildren: propertyChildrenViewSchema.optional(),
+    ignorePaneInteraction: z.boolean().optional(),
+  }).strict(),
   resultSchema: subtreeRowArraySchema,
-  resolve: async ({id, propertyChildren = 'all'}, ctx) => {
+  resolve: async ({id, propertyChildren = 'all', ignorePaneInteraction = false}, ctx) => {
     // No subtree SQL exists for the outline's default (non-hidden) view.
     if (propertyChildren === 'non-hidden') {
       throw new Error("core.subtree supports propertyChildren 'all' and 'none' only")
@@ -785,12 +803,15 @@ export const subtreeQuery = defineQuery<
     // missing on first load) and any mid-load invalidations have
     // something to match against. Re-declared per-row below; HandleStore
     // tolerates duplicates.
-    ctx.depend({kind: 'row', id})
+    const dependOnRow = (rowId: string): void => ctx.depend(ignorePaneInteraction
+      ? {kind: 'plugin', channel: KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL, key: rowId}
+      : {kind: 'row', id: rowId})
+    dependOnRow(id)
     ctx.depend({kind: 'parent-edge', parentId: id})
     const rows = propertyChildren === 'none'
       ? await ctx.db.getAll<BlockRow & {depth: number}>(VISIBLE_SUBTREE_SQL, [id, ...dependOnRecognitionParams(ctx)])
       : await ctx.db.getAll<BlockRow & {depth: number}>(SUBTREE_SQL, [id])
-    const out = ctx.hydrateBlocks(asBlockRows(rows))
+    const out = ctx.hydrateBlocks(asBlockRows(rows), {declareRowDeps: false})
     // SUBTREE_SQL already computes depth (0 at the root, +1 per level) and
     // hydrateBlocks preserves row order, so `out[i]` ↔ `rows[i]`. depth is
     // root-relative — a property of position in THIS subtree, not of the
@@ -798,6 +819,7 @@ export const subtreeQuery = defineQuery<
     // cached BlockData that hydrateBlocks just stored.
     const withDepth = out.map((data, i): SubtreeRow => ({...data, depth: rows[i].depth}))
     for (const data of withDepth) {
+      dependOnRow(data.id)
       ctx.depend({kind: 'parent-edge', parentId: data.id})
     }
     return withDepth
@@ -861,53 +883,6 @@ export const ancestorsQuery = defineQuery<{id: string}, AncestorsResult>({
       ancestors: ctx.hydrateBlocks(asBlockRows(walk.chain)),
       stoppedAtParentId: walk.stoppedAtParentId,
     }
-  },
-})
-
-interface ManyAncestorsEntry {
-  startId: string
-  ancestors: BlockData[]
-}
-
-const manyAncestorsResultSchema: Schema<ManyAncestorsEntry[]> = {
-  parse: (input) => input as ManyAncestorsEntry[],
-}
-
-/** Batched ancestor walk. Returns one entry per input id, in input
- *  order, with the leaf-to-root chain (depth-ascending) — same
- *  ordering as the single-id `core.ancestors` query.
- *
- *  For a caller that wants ONE settled answer for a fixed id set, and
- *  is not a reactive surface: this handle is keyed by the whole id
- *  list, so any change to the set mints a cold one. A surface whose id
- *  set moves wants `core.ancestors` per id instead — the walks coalesce
- *  into the same single statement, and the ids that stay resolve from
- *  their own handles.
- *
- *  Empty entries are returned for ids whose row doesn't exist or is
- *  soft-deleted, so consumers can map 1:1 over the input list without
- *  nullable lookups. */
-export const manyAncestorsQuery = defineQuery<
-  {ids: readonly string[]},
-  ManyAncestorsEntry[]
->({
-  name: 'core.manyAncestors',
-  argsSchema: z.object({ids: z.array(z.string()).readonly()}),
-  resultSchema: manyAncestorsResultSchema,
-  resolve: async ({ids}, ctx) => {
-    if (ids.length === 0) return []
-    for (const id of ids) ctx.depend({kind: 'row', id})
-
-    // Started in one tick so the batcher answers them with one
-    // statement. Each chain is hydrated in its own call, which is what
-    // keeps hydrate-order depth-ascending per chain rather than
-    // interleaving them.
-    const walks = await Promise.all(ids.map(id => ancestorWalk(ctx.db, id)))
-    for (const walk of walks) dependOnUnreachableParent(ctx, walk)
-    return ids.map((startId, index) => ({
-      startId,
-      ancestors: ctx.hydrateBlocks(asBlockRows(walks[index].chain)),
-    }))
   },
 })
 
@@ -980,23 +955,22 @@ const dependOnOutlineSkipParams = (ctx: QueryCtx): OutlineSkipParams => {
   return params
 }
 
+/** Every child, property field rows included. */
+export const ALL_CHILD_ROWS: ChildListing = {sql: CHILDREN_SQL, params: []}
+const ALL_CHILD_IDS: ChildListing = {sql: CHILDREN_IDS_SQL, params: []}
+
 /** The one statement choice for a child listing, so `core.children` and both
  *  `core.childIds` shapes cannot disagree about a view. */
-const childrenStatement = (
-  view: PropertyChildrenView,
-  shape: 'rows' | 'ids',
-  id: string,
-  ctx: QueryCtx,
-): [string, unknown[]] => {
+const childListing = (view: PropertyChildrenView, shape: 'rows' | 'ids', ctx: QueryCtx): ChildListing => {
   if (view === 'non-hidden') {
-    return [shape === 'rows' ? NON_HIDDEN_CHILDREN_SQL : NON_HIDDEN_CHILDREN_IDS_SQL,
-      [id, ...dependOnOutlineSkipParams(ctx)]]
+    return {sql: shape === 'rows' ? NON_HIDDEN_CHILDREN_SQL : NON_HIDDEN_CHILDREN_IDS_SQL,
+      params: dependOnOutlineSkipParams(ctx)}
   }
   if (view === 'none') {
-    return [shape === 'rows' ? VISIBLE_CHILDREN_SQL : VISIBLE_CHILDREN_IDS_SQL,
-      [id, ...dependOnRecognitionParams(ctx)]]
+    return {sql: shape === 'rows' ? VISIBLE_CHILDREN_SQL : VISIBLE_CHILDREN_IDS_SQL,
+      params: dependOnRecognitionParams(ctx)}
   }
-  return [shape === 'rows' ? CHILDREN_SQL : CHILDREN_IDS_SQL, [id]]
+  return shape === 'rows' ? ALL_CHILD_ROWS : ALL_CHILD_IDS
 }
 
 /** Direct children of `id`, ordered `(order_key, id)`. Returns EVERY child
@@ -1016,9 +990,7 @@ export const childrenQuery = defineQuery<
   resultSchema: blockDataArraySchema,
   resolve: async ({id, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
-    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
-    const rows = await ctx.db.getAll<BlockRow>(sql, params)
-    return ctx.hydrateBlocks(asBlockRows(rows))
+    return ctx.hydrateBlocks(asBlockRows(await childRows(ctx.db, id, childListing(propertyChildren, 'rows', ctx))))
   },
 })
 
@@ -1026,6 +998,20 @@ export interface PropertyRowsResult {
   owner: BlockData | null
   fields: Array<{field: BlockData; values: Array<BlockData & {hasChildren: boolean}>}>
 }
+
+/** A field row's value rows, each with whether it has children of its own.
+ *  Bind `[fieldRowId, workspaceId]`.
+ *
+ *  The `INDEXED BY` is load-bearing: without statistics the planner takes the
+ *  workspace index for `nested` and reads every live block per value row. */
+export const PROPERTY_VALUE_ROWS_SQL = `
+  SELECT blocks.*, EXISTS (
+    SELECT 1 FROM blocks nested INDEXED BY idx_blocks_parent_order
+    WHERE nested.parent_id = blocks.id AND nested.workspace_id = blocks.workspace_id AND nested.deleted = 0
+  ) AS has_children
+  FROM blocks WHERE parent_id = ? AND workspace_id = ? AND deleted = 0 AND is_field_form IS NOT 1
+  ORDER BY order_key, id
+`
 
 /** One property's rows under its owner: every field row, duplicates included, with its value rows. */
 export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string}, PropertyRowsResult>({
@@ -1037,9 +1023,9 @@ export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string},
     ctx.depend({kind: 'row', id: fieldId})
     ctx.depend({kind: 'parent-edge', parentId: ownerId})
     const recognition = dependOnRecognitionParams(ctx)
-    const ownerRows = await ctx.db.getAll<BlockRow>(SELECT_BLOCK_BY_ID_SQL, [ownerId])
-    const owner = ctx.hydrateBlocks(asBlockRows(ownerRows))[0] ?? null
-    if (!owner) return {owner, fields: []}
+    const ownerRow = await liveBlockRow(ctx.db, ownerId)
+    if (!ownerRow) return {owner: null, fields: []}
+    const [owner] = ctx.hydrateBlocks(asBlockRows([ownerRow]))
 
     const rows = await ctx.db.getAll<BlockRow>(`
       SELECT blocks.* FROM blocks
@@ -1050,14 +1036,9 @@ export const propertyRowsQuery = defineQuery<{ownerId: string; fieldId: string},
     const fields: PropertyRowsResult['fields'] = []
     for (const field of ctx.hydrateBlocks(asBlockRows(rows))) {
       ctx.depend({kind: 'parent-edge', parentId: field.id})
-      const values = await ctx.db.getAll<BlockRow & {has_children: number}>(`
-        SELECT blocks.*, EXISTS (
-          SELECT 1 FROM blocks nested
-          WHERE nested.parent_id = blocks.id AND nested.workspace_id = blocks.workspace_id AND nested.deleted = 0
-        ) AS has_children
-        FROM blocks WHERE parent_id = ? AND workspace_id = ? AND deleted = 0 AND is_field_form IS NOT 1
-        ORDER BY order_key, id
-      `, [field.id, owner.workspaceId])
+      const values = await ctx.db.getAll<BlockRow & {has_children: number}>(
+        PROPERTY_VALUE_ROWS_SQL, [field.id, owner.workspaceId],
+      )
       fields.push({field, values: ctx.hydrateBlocks(asBlockRows(values)).map((value, index) => {
         ctx.depend({kind: 'parent-edge', parentId: value.id})
         return {...value, hasChildren: Boolean(values[index]!.has_children)}
@@ -1086,12 +1067,9 @@ export const childIdsQuery = defineQuery<
   resolve: async ({id, hydrate = false, propertyChildren = 'all'}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId: id})
     if (!hydrate) {
-      const [sql, params] = childrenStatement(propertyChildren, 'ids', id, ctx)
-      const rows = await ctx.db.getAll<{id: string}>(sql, params)
-      return rows.map(r => r.id)
+      return (await childRows(ctx.db, id, childListing(propertyChildren, 'ids', ctx))).map(r => r.id)
     }
-    const [sql, params] = childrenStatement(propertyChildren, 'rows', id, ctx)
-    const rows = await ctx.db.getAll<BlockRow>(sql, params)
+    const rows = await childRows<BlockRow>(ctx.db, id, childListing(propertyChildren, 'rows', ctx))
     // declareRowDeps:false — result is the id list; per-row deps would
     // wake the handle on content/property edits that can't change the
     // id set. Hydration here is pure cache priming for the React hooks
@@ -1682,8 +1660,7 @@ export const recentBlocksQuery = defineQuery<
 
 export interface RecentActivityEntry {
   block: BlockData
-  /** Leaf-to-root chain, block itself excluded — the shape
-   *  `core.manyAncestors` returns. */
+  /** Leaf-to-root chain, block itself excluded, as in `core.ancestors`. */
   ancestors: BlockData[]
 }
 
@@ -1776,12 +1753,11 @@ export const recentUserBlocksQuery = defineQuery<
  *  what an activity feed needs to fold an edited tree back into one entry
  *  and to name the page an edit happened on.
  *
- *  One query rather than `recentBlocks` + `manyAncestors` because the
- *  chains must correspond to the rows. Two handles resolve independently
- *  and the ancestor handle is re-keyed by the id set, so every change to
- *  the rows re-opens a window where the chains are missing — during which
- *  a consumer either paints every row as rootless (wrong groups, then a
- *  reflow) or blanks the feed. Resolving both here makes that window
+ *  One query rather than `recentBlocks` + an `ancestors` per row because
+ *  the chains must correspond to the rows. The handles resolve
+ *  independently, so every row that enters re-opens a window where its
+ *  chain is missing — during which a consumer either paints it as
+ *  rootless (a wrong group, then a reflow) or blanks the feed. Resolving both here makes that window
  *  structurally impossible, and it costs one round trip less.
  *
  *  What "user-authored" excludes is `SELECT_RECENT_USER_BLOCKS_SQL`'s
@@ -1807,13 +1783,13 @@ export const recentActivityQuery = defineQuery<
     const walks = await Promise.all(
       blocks.map(block => ancestorWalk(ctx.db, block.id)),
     )
-    // No `dependOnUnreachableParent` here, unlike the two other ancestor
-    // queries: a parent becoming reachable is a liveness or workspace
-    // change, which fires `kernel.content` for the workspace — the
-    // channel this query already rides. Declared, it pinned nothing.
+    // No `dependOnUnreachableParent` here, unlike `core.ancestors`: a
+    // parent becoming reachable is a liveness or workspace change, which
+    // fires `kernel.content` for the workspace — the channel this query
+    // already rides.
     return blocks.map((block, index) => {
       // One call per chain so hydrate order stays depth-ascending within
-      // it, as `core.manyAncestors` does.
+      // it.
       const ancestors = ctx.hydrateBlocks(
         asBlockRows(walks[index].chain), {declareRowDeps: false},
       )
@@ -1847,7 +1823,7 @@ export const firstChildByContentQuery = defineQuery<
   resultSchema: blockDataOrNullSchema,
   resolve: async ({parentId, content}, ctx) => {
     ctx.depend({kind: 'parent-edge', parentId})
-    const children = await ctx.db.getAll<{id: string}>(CHILDREN_IDS_SQL, [parentId])
+    const children = await childRows(ctx.db, parentId, ALL_CHILD_IDS)
     for (const child of children) ctx.depend({kind: 'row', id: child.id})
     const row = await ctx.db.getOptional<BlockRow>(
       SELECT_FIRST_CHILD_BY_CONTENT_SQL, [parentId, content],
@@ -2200,7 +2176,6 @@ export const findExtensionBlocksQuery = defineQuery<{workspaceId: string}, Block
 export const KERNEL_QUERIES: ReadonlyArray<AnyQuery> = [
   subtreeQuery,
   ancestorsQuery,
-  manyAncestorsQuery,
   childrenQuery,
   propertyRowsQuery,
   childIdsQuery,
@@ -2233,7 +2208,6 @@ declare module '@/data/api' {
   interface QueryRegistry {
     'core.subtree': typeof subtreeQuery
     'core.ancestors': typeof ancestorsQuery
-    'core.manyAncestors': typeof manyAncestorsQuery
     'core.children': typeof childrenQuery
     'core.propertyRows': typeof propertyRowsQuery
     'core.childIds': typeof childIdsQuery

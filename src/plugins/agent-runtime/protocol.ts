@@ -165,6 +165,9 @@ export interface ExtensionVerificationResult {
 
 export interface InstallExtensionResult {
   id: string
+  /** SHA-256 of the source this install was given: what `enable-extension`
+   *  takes to approve exactly that source. */
+  sourceHash: string
   inserted: boolean
   label: string | null
   reloaded?: boolean
@@ -202,6 +205,9 @@ export interface SetExtensionEnabledInput {
   /** Extension alias (the label passed at install time). */
   label?: string
   enabled: boolean
+  /** SHA-256 of the source the caller means to run here. Required to enable
+   *  source this device has not approved yet. */
+  sourceHash?: string
 }
 
 export interface SetExtensionEnabledResult {

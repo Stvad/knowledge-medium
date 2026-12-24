@@ -167,13 +167,11 @@ const CommentSurface = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const surface = useAnnotationSurfaceFor(block, highlights)
   return (
     <ReadSelectionMenu block={block}>
-      <div>
-        <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
-          <AnnotationSurfaceContext value={surface}>
-            <Inner block={block}/>
-          </AnnotationSurfaceContext>
-        </MarkdownInputProvider>
-      </div>
+      <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
+        <AnnotationSurfaceContext value={surface}>
+          <Inner block={block}/>
+        </AnnotationSurfaceContext>
+      </MarkdownInputProvider>
     </ReadSelectionMenu>
   )
 }

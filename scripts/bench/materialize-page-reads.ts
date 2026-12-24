@@ -82,7 +82,7 @@ const main = async () => {
     // Build and stage with a generous cache, then reopen cold at the cap.
     const setup = openProbeDb(path, 256_000)
     for (const sql of POWERSYNC_STUB_TABLES_SQL) await setup.db.execute(sql)
-    await initializeClientDatabase(setup.db, 'node', {scheduleAnalyzeCheck: () => {}})
+    await initializeClientDatabase(setup.db as unknown as Parameters<typeof initializeClientDatabase>[0], 'node', {scheduleAnalyzeCheck: () => {}})
     const dropped: {sql: string}[] = []
     for (const name of droppedIndexes) {
       const found = setup.writer.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`).get(name)

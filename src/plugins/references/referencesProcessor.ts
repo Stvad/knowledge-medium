@@ -46,6 +46,8 @@
 
 import { PROPERTY_VALUES_RESOLVED_EVENT } from '@/data/internals/propertyChildrenProcessor'
 import { parseExactReferenceBlockContent } from '@/data/referenceBlock'
+import { BLOCKS_TABLE_COLUMN_NAMES, parseBlockRow, type BlockRow } from '@/data/blockSchema'
+import type { ReferencesRederive } from '@/data/facets'
 import type { AnyPropertySchema } from '@/data/api'
 import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetadata'
 import { buildSchemaOrNull } from '@/data/userSchemasService'
@@ -78,6 +80,7 @@ import {
   generatedSeatFieldIds,
   isAliasSeatSlotId,
   matchesAliasSeatSeed,
+  reapUntouchedAliasSeat,
   resolveAliasSeatId,
 } from '@/data/targets'
 import {
@@ -89,7 +92,6 @@ import { DerivedIdNamespaceUnavailableError } from '@/data/workspaceIdNamespace'
 import { hasSourceContent } from '@/data/blockTypes'
 import { WorkspaceKeyUnavailableError } from '@/sync/keys/openWorkspaceKeys'
 import { readIsChildBackedWorkspace } from '@/data/workspaceSchema'
-import { deleteSubtreeInTx } from '@/data/subtreeDelete'
 import {
   dailyNoteBlockId,
   claimDailyNoteAliases,
@@ -123,10 +125,10 @@ interface SourcePlan {
    *  by this stale plan (found by referencesRecompute.fuzz.test.ts:
    *  self-referencing block whose alias is renamed ends with content
    *  `[[new]]` but a stored ref still carrying `old`). The references
-   *  portion covers writers that touch ONLY the references column — the
-   *  ref-backfill reprojection on schema load, raw bridge writes: their
-   *  entries would otherwise be silently dropped by a plan built from the
-   *  pre-write row, with no watched-field change left to re-derive them. */
+   *  portion covers writers that touch ONLY the references column, such as
+   *  raw bridge writes: their entries would otherwise be silently dropped by
+   *  a plan built from the pre-write row, with no watched-field change left
+   *  to re-derive them. */
   basis: string
   /** Resolved-or-to-be-created refs the source's `references` column
    *  should end up with. The id may name a non-yet-existing target if
@@ -485,59 +487,94 @@ export const parseReferencesProcessor = definePostCommitProcessor({
   // referencesRecompute.fuzz.test.ts). Pure deletes still exit via the
   // `row.after.deleted` skip below, so the extra firings are no-ops.
   //
-  // `references` is watched so references-ONLY writers (the ref-backfill
-  // reprojection on schema load, raw bridge writes) re-converge: the
-  // stale-plan guard drops a plan whose references basis moved, and this
-  // re-fire is what rebuilds it from the fresh row — retention
+  // `references` is watched so references-ONLY writers (raw bridge writes)
+  // re-converge: the stale-plan guard drops a plan whose references basis
+  // moved, and this re-fire is what rebuilds it from the fresh row — retention
   // (isRetainableAbsentRef) keeps entries the parse can't re-derive.
   // No self-loop: this processor's own references write re-fires one
   // read phase that comes out idempotent (planNeedsWrite false) and
   // stops.
   watches: { kind: 'field', table: 'blocks', fields: ['content', 'properties', 'references', 'deleted'] },
   apply: async (event: CommittedEvent<undefined>, ctx: ProcessorCtx) => {
-    // Read phase — outside any tx; bare-connection reads, no writer
-    // contention. Each plan describes what the write phase needs to do
-    // (or nothing, if the parse came out idempotent).
-    const planContext = {...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}
-    const plans: SourcePlan[] = []
+    const sources: Array<{after: BlockData; before: BlockData | null}> = []
     for (const row of event.changedRows) {
-      // Skip hard-deletes (after === null) — nothing to parse.
-      if (row.after === null) continue
-      // Skip soft-deletes (after.deleted === true) — same reason.
-      if (row.after.deleted) continue
-      plans.push(await buildSourcePlan(planContext, row.after, row.before))
+      // Hard- and soft-deletes have nothing to parse.
+      if (row.after === null || row.after.deleted) continue
+      sources.push({after: row.after, before: row.before})
     }
-    if (!plans.some(planNeedsWrite)) return
-
-    // Write phase — single tx, atomic for refs + targets + afterCommit.
-    const typeSnapshot = ctx.repo.snapshotTypeRegistries()
-    await ctx.repo.tx(async tx => {
-      const allNewlyInserted: string[] = []
-      let workspaceForCleanup: string | null = null
-      for (const plan of plans) {
-        if (!planNeedsWrite(plan)) continue
-        const inserted = await applySourcePlan(tx, ctx, plan, typeSnapshot)
-        allNewlyInserted.push(...inserted)
-        // All sources in one tx share a workspace per spec invariant 11
-        // — pin the first non-null and use it for cleanup scheduling.
-        workspaceForCleanup ??= plan.workspaceId
-      }
-      if (allNewlyInserted.length > 0 && workspaceForCleanup !== null) {
-        tx.afterCommit(
-          CLEANUP_ORPHAN_ALIASES_PROCESSOR,
-          {
-            workspaceId: workspaceForCleanup,
-            newlyInsertedAliasTargetIds: allNewlyInserted,
-          },
-          { delayMs: 4000 },
-        )
-      }
-    }, {
-      scope: ChangeScope.References,
-      description: `processor: ${PARSE_REFERENCES_PROCESSOR}`,
-    })
+    await deriveSourceReferences({...ctx, propertySchemas: committedReferenceSchemas(event, ctx)}, sources)
   },
 })
+
+/** Parse `sources` and write what changed, in one transaction. The read phase
+ *  runs outside any tx — bare-connection reads, no writer contention — and
+ *  each plan describes what the write phase needs to do (or nothing, if the
+ *  parse came out idempotent). */
+const deriveSourceReferences = async (
+  ctx: ProcessorCtx,
+  sources: ReadonlyArray<{after: BlockData; before: BlockData | null}>,
+): Promise<void> => {
+  const plans: SourcePlan[] = []
+  for (const {after, before} of sources) plans.push(await buildSourcePlan(ctx, after, before))
+  if (!plans.some(planNeedsWrite)) return
+
+  // Write phase — single tx, atomic for refs + targets + afterCommit.
+  const typeSnapshot = ctx.repo.snapshotTypeRegistries()
+  await ctx.repo.tx(async tx => {
+    const allNewlyInserted: string[] = []
+    let workspaceForCleanup: string | null = null
+    for (const plan of plans) {
+      if (!planNeedsWrite(plan)) continue
+      const inserted = await applySourcePlan(tx, ctx, plan, typeSnapshot)
+      allNewlyInserted.push(...inserted)
+      // All sources in one tx share a workspace per spec invariant 11
+      // — pin the first non-null and use it for cleanup scheduling.
+      workspaceForCleanup ??= plan.workspaceId
+    }
+    if (allNewlyInserted.length > 0 && workspaceForCleanup !== null) {
+      tx.afterCommit(
+        CLEANUP_ORPHAN_ALIASES_PROCESSOR,
+        {
+          workspaceId: workspaceForCleanup,
+          newlyInsertedAliasTargetIds: allNewlyInserted,
+        },
+        { delayMs: 4000 },
+      )
+    }
+  }, {
+    scope: ChangeScope.References,
+    description: `processor: ${PARSE_REFERENCES_PROCESSOR}`,
+  })
+}
+
+/** Blocks per parse transaction when a core pass asks for a re-derive. */
+const REDERIVE_CHUNK = 200
+
+/** `referencesRederiveFacet`: the parse, run on rows as they are now. A row
+ *  is its own before state, so an absent-schema reference it holds is kept
+ *  (`isRetainableAbsentRef`: its value did not change). */
+export const parseReferencesRederive: ReferencesRederive = {
+  id: PARSE_REFERENCES_PROCESSOR,
+  rederive: async ({repo, workspaceId, blockIds, propertySchemas}) => {
+    for (let i = 0; i < blockIds.length; i += REDERIVE_CHUNK) {
+      const ids = blockIds.slice(i, i + REDERIVE_CHUNK)
+      const rows = await repo.db.getAll<BlockRow>(
+        `SELECT ${BLOCKS_TABLE_COLUMN_NAMES.join(', ')} FROM blocks
+          WHERE workspace_id = ? AND deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`,
+        [workspaceId, ...ids],
+      )
+      const blocks = rows.map(parseBlockRow)
+      // One failing chunk must not stop the rest; the caller re-checks every
+      // row it handed over, so a row this leaves unwritten is not lost.
+      await deriveSourceReferences(
+        {db: repo.db, repo, propertySchemas},
+        blocks.map(block => ({after: block, before: block})),
+      ).catch(err => {
+        console.error(`[references] re-derive of ${ids.length} block(s) failed: ${err instanceof Error ? err.message : String(err)}`)
+      })
+    }
+  },
+}
 
 // ──── references.cleanupOrphanAliases ────
 
@@ -579,37 +616,9 @@ export const cleanupOrphanAliasesProcessor = definePostCommitProcessor<CleanupAr
   },
 })
 
-/** Is `child` a field row this workspace's own seat machinery generated?
- *
- *  BOTH terms are load-bearing, and each fails a different way. Without the
- *  `::` bit an ordinary `((aliasesFieldId))` child — a user linking to the
- *  definition — reads as machinery and is swept with the seat. Without the id
- *  check a `::` field row for ANY OTHER definition reads as machinery, and
- *  then the seat is tombstoned while that row and its value stay live
- *  underneath it, because the delete sweep still filters on the generated
- *  ids. */
-const isGeneratedSeatFieldRow = (
-  child: {referenceTargetId?: string | null; isFieldForm?: boolean},
-  generatedFieldIds: ReadonlySet<string>,
-): boolean =>
-  child.isFieldForm === true
-  && child.referenceTargetId != null
-  && generatedFieldIds.has(child.referenceTargetId)
-
 /** Soft-delete orphaned seats in one tx (shared by the mint-time cleanup
- *  above and the reference-drop reaper below). A seat's OWN generated
- *  properties (alias / types) materialize as hidden field rows
- *  (docs/properties-as-blocks-migration.html §9) —
- *  delete those alongside the seat or they dangle live under the tombstone.
- *  Only machinery-generated field rows go; user content under a seat is left
- *  alone.
- *
- *  FLIP-GATED, and that is the data-loss guard — do not "fix" it to match the
- *  data-keyed recognition everywhere else in this file. Post-flip an edit to a
- *  generated value row reprojects into the seat's cell, so `matchesAliasSeatSeed`
- *  sees the drift; pre-flip the projection is dormant and nothing can vouch for
- *  the subtree, so ANY child blocks. The full reasoning, and why a
- *  per-attribute guard is the wrong answer, is at the gate itself. */
+ *  above and the reference-drop reaper below). The read phase's verdicts
+ *  predate the lock; `reapUntouchedAliasSeat` asks everything again under it. */
 const reapSeatsInTx = async (
   ctx: ProcessorCtx,
   workspaceId: string,
@@ -617,111 +626,8 @@ const reapSeatsInTx = async (
   processorName: string,
 ): Promise<void> => {
   await ctx.repo.tx(async tx => {
-    const generatedFieldIds = generatedSeatFieldIds(workspaceId)
     const seats = await aliasSeatNamespacesInTx(tx, ctx.repo, workspaceId)
-    for (const id of ids) {
-      // Re-read in-tx: a racer may have deleted (or hard-removed) the
-      // seat since the read phase — nothing to reap then.
-      const current = await tx.get(id)
-      if (current === null || current.deleted) continue
-      // The caller's referrer probe predates this lock; re-ask under it.
-      if (await tx.hasLiveReferrer(id, workspaceId)) continue
-      // In-tx SHAPE re-check: a queued user tx can ADOPT the seat between
-      // the read phase and this write lock — rename it (quick-find, title
-      // edit) or set a property — and the children guard below can't see
-      // either. So re-run the shape gates on the in-tx row: still
-      // byte-identical to the machine seed, and still sitting at a
-      // deterministic slot id for its OWN current content (a rename moves
-      // content off the slot-id namespace, failing the second check). Safe
-      // for the mint-time caller too — its ids are always fresh
-      // `ensureAliasTarget` mints (date-shaped aliases never enter its list,
-      // per the §7.6 routing in targets.ts), which pass unless a user
-      // adopted the seat inside the 4s window: exactly the case to skip.
-      if (!matchesAliasSeatSeed(current)) continue
-      if (!isAliasSeatSlotId(seats, id, current.content, workspaceId)) continue
-      // In-tx children guard, for BOTH callers: a live child that isn't
-      // the seat's own generated machinery is user content (someone
-      // nested notes under the fresh page — reachable inside the
-      // mint-time 4s window too, which predates the reaper), and
-      // tombstoning its parent would strand it live under a tombstone.
-      // Skipping the whole seat is the safe miss.
-      //
-      // FLIP-GATED, deliberately, and this is the one place in this branch
-      // where a seat's generated-LOOKING children are not treated as machinery.
-      //
-      // Post-flip, an edit to a generated value row reprojects into the seat's
-      // cell, so `matchesAliasSeatSeed` above sees the drift and refuses. That
-      // is what makes tolerating machine children safe there. Pre-flip the
-      // projection is dormant, so the cell cannot speak for the subtree, and
-      // the only alternative is to enumerate every way a user could have
-      // touched it — shape, content, the property bag, and so on. Getting that
-      // enumeration wrong is a silent soft-delete of a user's edit, so do not
-      // attempt it: an incomplete guard here is worse than no reaping.
-      //
-      // The BACKFILL no longer puts those rows under an un-flipped seat — it and
-      // the dual-write both refuse an un-flipped workspace — but two paths still
-      // reach the shape there, so the gate is not dead. `is_field_form` is
-      // stamped from CONTENT by the derive pass, so a user who writes
-      // `::((aliases-definition))` under a seat and gives it a value has one; and
-      // `blockMerge`'s pre-backfill catch-up mints them un-flipped BY DESIGN
-      // (gating it there loses the merge target's value — see its comment).
-      // Either way the cell stays pristine and the projection is dormant, so
-      // the seed match cannot see an edit.
-      //
-      // Not reaping is the documented SAFE MISS (see the gate list below): the
-      // seat squats until the alias is re-typed and re-dropped, and normal
-      // reaping resumes the moment the workspace flips. Bounded cost, no
-      // data-loss surface, nothing to keep exhaustive. km-mzsv.
-      const sweepGeneratedFieldRows = await tx.isPropertyChildBackedWorkspace(workspaceId)
-      const children = await tx.childrenOf(id, undefined)
-      const blockingChildren = sweepGeneratedFieldRows
-        ? children.filter(child => !isGeneratedSeatFieldRow(child, generatedFieldIds))
-        : children
-      if (blockingChildren.length > 0) continue
-      // Deep guard: the direct-children gate can't see user content
-      // nested INSIDE a
-      // generated field row's subtree — §9 keeps value children
-      // visible, so "a comment thread under a property value child is
-      // arbitrarily deep user content" (subtreeDelete.ts) is reachable
-      // under a seat, and the `deleteSubtreeInTx` sweep below would
-      // take it. A machine-minted seat's generated subtree is exactly
-      // field row → ONE leaf value child, so anything beyond that
-      // shape blocks the whole seat (the safe miss): a second live
-      // grandchild is a user note dropped beside the value child (or a
-      // merge-divergent multi-value state carrying user data on at
-      // least one side), and a grandchild with live children of its
-      // own is a nested comment thread. Zero grandchildren stays
-      // sweepable — a childless field row is pure machinery.
-      let deepUserContent = false
-      for (const child of children) {
-        const target = child.referenceTargetId ?? null
-        if (target === null || !generatedFieldIds.has(target)) continue
-        const grandchildren = await tx.childrenOf(child.id, undefined)
-        if (grandchildren.length > 1) {
-          deepUserContent = true
-          break
-        }
-        if (
-          grandchildren.length === 1
-          && (await tx.childrenOf(grandchildren[0]!.id, undefined)).length > 0
-        ) {
-          deepUserContent = true
-          break
-        }
-      }
-      if (deepUserContent) continue
-      // Soft-delete the seat, then its generated field rows (with their
-      // value children).
-      // eslint-disable-next-line no-restricted-syntax -- programmatic delete: processor reaping its own generated reference seats
-      await tx.delete(id)
-      for (const child of children) {
-        const target = child.referenceTargetId ?? null
-        if (target !== null && generatedFieldIds.has(target)) {
-          // eslint-disable-next-line no-restricted-syntax -- programmatic delete: same reap, the seat's generated field rows
-          await deleteSubtreeInTx(tx, child.id)
-        }
-      }
-    }
+    for (const id of ids) await reapUntouchedAliasSeat(tx, seats, id, workspaceId)
   }, {
     scope: ChangeScope.References,
     description: `processor: ${processorName}`,
@@ -757,7 +663,7 @@ const liveReferenceTargetIds = (row: BlockData | null): ReadonlySet<string> =>
  *
  *  Collection gate — ALL of, checked per dropped target:
  *   - no live source still references it (committed-state index probe,
- *     re-asked under the write lock by `reapSeatsInTx`);
+ *     re-asked under the write lock by `reapUntouchedAliasSeat`);
  *   - the row is live and matches `aliasSeatSeed` exactly (shape);
  *   - its id is a deterministic seat-slot id for its own content
  *     (machine-mint discriminator — a user-created page can share the
@@ -767,11 +673,11 @@ const liveReferenceTargetIds = (row: BlockData | null): ReadonlySet<string> =>
  *     id gate, which already excludes the daily namespace);
  *   - no live children at all in an un-flipped workspace; in a child-backed
  *     one, none beyond the seat's own generated field rows
- *     (`isGeneratedSeatFieldRow` — the `::` bit AND the generated id).
+ *     (the `::` bit AND the generated id).
  *     Anything else would strand live under the tombstone, since the delete
  *     sweep takes only what that predicate matches.
  *     The un-flipped half is a deliberate data-loss guard, not dormancy —
- *     see `reapSeatsInTx`.
+ *     see `deleteSeatAsMinted`.
  *  A wrongly-skipped seat is the safe miss (it just keeps squatting
  *  until the alias is re-typed and re-dropped); a wrong DELETE of a
  *  user page is the failure this gate stack exists to make unreachable.
@@ -832,13 +738,13 @@ export const reapOrphanAliasSeatsProcessor = definePostCommitProcessor({
       seats ??= await resolveAliasSeatNamespaces(ctx.repo, workspaceId)
       if (!isAliasSeatSlotId(seats, id, seat.content, workspaceId)) continue
       if (seat.hasLiveChildren) {
-        // DEFENCE IN DEPTH, not load-bearing: `reapSeatsInTx` re-reads the
+        // DEFENCE IN DEPTH, not load-bearing: `reapUntouchedAliasSeat` re-reads the
         // children in-tx and applies the same rule, so replacing this whole
         // branch with `true` fails nothing. It exists to keep an obviously-
         // blocked seat out of the write path — and it must agree with that
-        // rule, including its flip gate (see the long note there).
+        // rule, including its flip gate (see the note in `deleteSeatAsMinted`).
         if (!isChildBacked) continue
-        // Raw-row twin of `isGeneratedSeatFieldRow`: `is_field_form` is 1 or
+        // Raw-row twin of its generated-field-row test: `is_field_form` is 1 or
         // NULL here, never 0 (see BLOCK_LOCAL_COLUMNS).
         const children = await ctx.db.getAll<{
           reference_target_id: string | null; is_field_form: number | null

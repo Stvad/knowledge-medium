@@ -9,7 +9,7 @@
 // The ISO format ("2026-04-26") is a stable secondary alias for sorting,
 // scripting, and timezone-agnostic references.
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
 
 const ordinalSuffix = (day: number): string => {

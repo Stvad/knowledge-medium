@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { activityStateFor, chipActivityDetails, chipStateFor, chipTitle, compactActivityLabel, elapsedLabel } from '../chipState.ts'
+import { activityStateFor, chipActivityDetails, chipStateFor, chipTitle, compactActivityLabel, elapsedLabel, isDeferredRetry } from '../chipState.ts'
 import { contentWithAgentMention } from '../askAgent.ts'
 
 const chipTitleFor = (properties: Record<string, unknown>, nowMs = 1_000_000): string => {
@@ -22,7 +22,7 @@ describe('chipStateFor', () => {
       'agent:status': 'running',
       'agent:updated-at': 1_000,
       'agent:attempts': 2,
-    })).toEqual({kind: 'running', executor: 'claude', executorLabel: 'Claude', updatedAtMs: 1_000, attempts: 2, errorMessage: '', activity: '', activityAtMs: null, cancelling: false})
+    })).toEqual({kind: 'running', executor: 'claude', executorLabel: 'Claude', updatedAtMs: 1_000, attempts: 2, errorMessage: '', retryAfterMs: null, activity: '', activityAtMs: null, cancelling: false})
 
     expect(chipStateFor({'agent:status': 'done'})).toMatchObject({kind: 'done', attempts: 1})
     expect(chipStateFor({
@@ -42,7 +42,7 @@ describe('chipStateFor', () => {
       'agent:updated-at': 'yesterday',
       'agent:attempts': -3,
       'agent:activity': 42,
-    })).toEqual({kind: 'running', executor: 'claude', executorLabel: 'Claude', updatedAtMs: null, attempts: 1, errorMessage: '', activity: '', activityAtMs: null, cancelling: false})
+    })).toEqual({kind: 'running', executor: 'claude', executorLabel: 'Claude', updatedAtMs: null, attempts: 1, errorMessage: '', retryAfterMs: null, activity: '', activityAtMs: null, cancelling: false})
   })
 
   it('uses the persisted executor to label non-Claude runs', () => {
@@ -50,6 +50,17 @@ describe('chipStateFor', () => {
       .toMatchObject({executor: 'codex', executorLabel: 'Codex'})
     expect(chipTitleFor({'agent:status': 'done', 'agent:executor': 'codex'}))
       .toContain('Codex replied')
+  })
+
+  it('reads a deferral only off a queued task with a due time, and says why it waits', () => {
+    const deferred = {'agent:status': 'queued', 'agent:retry-after': 1_090_000, 'agent:error': 'executor is not authenticated — waiting to retry'}
+    expect(isDeferredRetry(chipStateFor(deferred)!)).toBe(true)
+    expect(chipTitleFor(deferred)).toBe('Claude could not run — executor is not authenticated — waiting to retry · retrying in 90s')
+    expect(chipTitleFor({...deferred, 'agent:retry-after': 900_000})).toMatch(/· retrying$/)
+    // A queued task waiting its turn, and a stale stamp on a finished one, are not deferrals.
+    expect(isDeferredRetry(chipStateFor({'agent:status': 'queued'})!)).toBe(false)
+    expect(isDeferredRetry(chipStateFor({'agent:status': 'queued', 'agent:retry-after': 0})!)).toBe(false)
+    expect(isDeferredRetry(chipStateFor({'agent:status': 'done', 'agent:retry-after': 1_090_000})!)).toBe(false)
   })
 
   it('flags cancelling only for a running chip with a truthy agent:cancel', () => {

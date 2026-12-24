@@ -217,7 +217,8 @@ The convenience commands above wrap the starred ones (★) and add hydration.
   \`subtree({id, propertyChildren})\` → outline structure. Name the view:
   \`'none'\` leaves out property field rows, \`'all'\` (what an omitted
   \`propertyChildren\` means) lists every child.
-- \`ancestors({id})\` / \`manyAncestors({ids})\`.
+- \`ancestors({id})\` → \`{ancestors}\`, the parent chain from the parent up. Ask
+  per id: calls made together share one statement.
 - \`typedBlockIds({workspaceId, match?, exclude?, referencedBy?, order?})\` → the
   unified predicate engine backing backlinks/filters.
 - \`aliasesInWorkspace({workspaceId, filter?})\` → all alias strings.

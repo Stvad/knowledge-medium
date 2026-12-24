@@ -12,6 +12,7 @@
  *      }
  */
 
+import { ChangeScope, UI_STATE_SCOPES } from '@/data/api/changeScope.js'
 import {
   ALIAS_COLLISION_RAISE_PREFIX,
   PARENT_DELETED_RAISE_PREFIX,
@@ -436,7 +437,8 @@ export const CREATE_BLOCKS_SYNCED_CHANGES_DELETE_TRIGGER_SQL = `
 // history substrate (local change-history / time-travel; the only durable
 // record of incoming sync changes), read by the agent-runtime history views and
 // db-mirror's change marker. The exceptions are a bulk load's creates and the
-// derived-column stamps on its rows (`syncBulkLoadScope`).
+// derived-column stamps on its rows (`syncBulkLoadScope`), and every write of a
+// `ChangeScope.UiEphemeral` transaction (`IN_UI_EPHEMERAL_TX_SQL`).
 //
 // Soft-delete semantics (§4.3): tx.delete sets deleted = 1 (UPDATE), so it
 // fires the UPDATE trigger. The body inspects whether `deleted` transitioned
@@ -490,6 +492,23 @@ const IN_BULK_LOAD_SQL = `EXISTS (
       AND instr(scope, ':' || NEW.workspace_id || ':') > 0
   )`
 
+/** True inside a local `ChangeScope.UiEphemeral` transaction (focus,
+ *  selection, edit mode, scroll position). Its writes are not journaled: undo
+ *  excludes them, and their history is per-gesture churn that would otherwise
+ *  be most of the log. Layout and session state (`UiState`) is journaled. The
+ *  gate is the TRANSACTION's scope; the same rows arriving by sync from another
+ *  device are still logged.
+ *
+ *  The `source IS NOT NULL` half is DEFENCE IN DEPTH, as in
+ *  {@link IN_BULK_LOAD_SQL}: a sync-applied write must be logged whatever a
+ *  stale `tx_context.scope` says. */
+const IN_UI_EPHEMERAL_TX_SQL = `EXISTS (
+    SELECT 1 FROM tx_context
+    WHERE id = 1
+      AND source IS NOT NULL
+      AND scope = '${ChangeScope.UiEphemeral}'
+  )`
+
 /** A row a bulk load creates gets no 'create' event: it records that the row
  *  arrived on this device, for every row of the workspace, and nothing a user
  *  did. Its later changes are logged as any other row's, each with its before
@@ -497,7 +516,7 @@ const IN_BULK_LOAD_SQL = `EXISTS (
 export const CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_insert
   AFTER INSERT ON blocks
-  WHEN NOT ${IN_BULK_LOAD_SQL}
+  WHEN NOT ${IN_BULK_LOAD_SQL} AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -540,8 +559,9 @@ const blockLocalColumnsChangedSql = columnsChangedSql(
 export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_update
   AFTER UPDATE ON blocks
-  WHEN (${blockSyncedColumnsChangedSql})
-    OR ((${blockLocalColumnsChangedSql}) AND NOT ${IN_BULK_LOAD_SQL})
+  WHEN ((${blockSyncedColumnsChangedSql})
+    OR ((${blockLocalColumnsChangedSql}) AND NOT ${IN_BULK_LOAD_SQL}))
+    AND NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -567,6 +587,7 @@ export const CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL = `
 export const CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL = `
   CREATE TRIGGER IF NOT EXISTS blocks_row_event_delete
   AFTER DELETE ON blocks
+  WHEN NOT ${IN_UI_EPHEMERAL_TX_SQL}
   BEGIN
     INSERT INTO row_events (
       tx_id, block_id, kind, before_json, after_json, source, created_at, group_id
@@ -805,8 +826,8 @@ export const CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL = `
 //
 // UPDATE trigger fires on `parent_id` OR `deleted` change. The deleted
 // gate matters for two cases: (a) `tx.restore` flips `deleted = 0` while
-// `parent_id` stays pinned, (b) `applyRaw` (undo/redo) UPDATEs all
-// columns including `deleted`. Both must respect the rule. Subtree-
+// `parent_id` stays pinned, (b) `applyRaw` (undo/redo) can change both
+// columns in one statement. Both must respect the rule. Subtree-
 // delete cascading is unaffected — `softDeleteSubtree` visits the parent
 // first, so by the time a descendant is processed its parent is already
 // tombstoned but the descendant's UPDATE has `NEW.deleted = 1`, which
@@ -1022,12 +1043,46 @@ export const CREATE_BLOCKS_TYPE_DELETE_TRIGGER_SQL = `
 // (`blocks_fts_insert_deferred`).
 // ============================================================================
 
+/** True for a property definition row of a UI-state scope (`UI_STATE_SCOPES`),
+ *  read from its own cell as `parsePropertyDefinitionMetadata` reads it. The
+ *  key is a frozen seed name (`seedIdentityLedger.ts`). No `json_valid` guard:
+ *  local writes serialize the cell themselves, and the sync materializer's
+ *  upsert refuses a malformed one. */
+const uiStateScopedDefinitionSql = (definitionRef: string): string =>
+  `json_extract(${definitionRef}.properties_json, '$."property-schema:change-scope"')
+    IN (${UI_STATE_SCOPES.map(scope => `'${scope}'`).join(', ')})`
+
+const uiStateDefinitionSql = (fieldIdRef: string): string => `EXISTS (
+      SELECT 1 FROM blocks definition
+      WHERE definition.id = ${fieldIdRef} AND ${uiStateScopedDefinitionSql('definition')}
+    )`
+
+const uiStateFieldRowSql = (rowRef: string): string =>
+  `(${rowRef}.is_field_form IS 1 AND ${uiStateDefinitionSql(`${rowRef}.reference_target_id`)})`
+
+/** A UI-state property's field row, or a value row under one. Its content is an
+ *  id or an encoded value (a layout setting, a focus location): never a search
+ *  hit, and for per-gesture state costly to re-index on every write.
+ *
+ *  Never NULL (`IS 1`, EXISTS): under NOT, a NULL would drop every unmarked
+ *  row from the index.
+ *
+ *  Read from the derived `is_field_form` / `reference_target_id` columns as they
+ *  stand when the row is written. A transaction that changes them on a field row
+ *  re-indexes it (`TxImpl.updateRow`). Accepted: a row that changes neither
+ *  content nor deletion keeps its membership when a sync arrival stamps those
+ *  columns after inserting it, when its parent becomes or stops being such a
+ *  field row, or when its definition's scope changes; re-indexing on every
+ *  stamp would undo the bulk load's deferred build. */
+const uiStatePropertyRowSql = (rowRef: string): string => `(
+    ${uiStateFieldRowSql(rowRef)}
+    OR EXISTS (SELECT 1 FROM blocks field WHERE field.id = ${rowRef}.parent_id AND ${uiStateFieldRowSql('field')})
+  )`
+
 /** Which `blocks` rows `blocks_fts` holds — every writer of the index uses it,
  *  so the per-row triggers and the set-based builds cannot disagree. */
-const searchIndexedRowSql = (alias?: string): string => {
-  const prefix = alias ? `${alias}.` : ''
-  return `${prefix}deleted = 0 AND ${prefix}content != ''`
-}
+const searchIndexedRowSql = (rowRef: string): string =>
+  `${rowRef}.deleted = 0 AND ${rowRef}.content != '' AND NOT ${uiStatePropertyRowSql(rowRef)}`
 
 const blocksFtsInsertSql = (rowRef: 'NEW') => `
       INSERT INTO blocks_fts_rowids (block_id)
@@ -1201,9 +1256,9 @@ export const RECORD_BLOCKS_FTS_BACKFILL_DONE_SQL = recordMarkerSql(BLOCKS_FTS_BA
 
 export const BACKFILL_BLOCKS_FTS_ROWIDS_SQL = `
   INSERT OR IGNORE INTO blocks_fts_rowids (block_id)
-  SELECT id
-  FROM blocks
-  WHERE ${searchIndexedRowSql()}
+  SELECT b.id
+  FROM blocks b
+  WHERE ${searchIndexedRowSql('b')}
 `
 
 export const BACKFILL_BLOCKS_FTS_SQL = `
@@ -1215,6 +1270,44 @@ export const BACKFILL_BLOCKS_FTS_SQL = `
     AND NOT EXISTS (
       SELECT 1 FROM blocks_fts WHERE rowid = r.fts_rowid
     )
+`
+
+const BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY = 'blocks_fts_ui_state_pruned_v1'
+
+const SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL = markerDoneSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
+
+const RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL = recordMarkerSql(BLOCKS_FTS_UI_STATE_PRUNED_MARKER_KEY)
+
+/** Drop the entries earlier builds gave the rows {@link searchIndexedRowSql}
+ *  now refuses. Candidates are the rows that refer to a UI-state definition and
+ *  their children, reached through indexes only (`block_types`, the partial
+ *  reference-target index, the live parent index) so it reads those rows rather
+ *  than the table; the predicate decides, which keeps a plain `((ref))` to a
+ *  definition and its children. The definition's scope filter only narrows that
+ *  read. Live referrers only, as that index holds; a tombstoned field row's
+ *  values leave the index at their next write. The type id is a frozen seed id
+ *  (`seedIdentityLedger.ts`). */
+const PRUNE_UI_STATE_BLOCKS_FTS_SQL = `
+  DELETE FROM blocks_fts WHERE rowid IN (
+    WITH referrer AS (
+      SELECT f.id
+      FROM block_types t
+      JOIN blocks definition ON definition.id = t.block_id
+      JOIN blocks f
+        ON f.workspace_id = definition.workspace_id
+       AND f.reference_target_id = definition.id
+       AND f.deleted = 0
+      WHERE t.type = 'property-schema' AND ${uiStateScopedDefinitionSql('definition')}
+    ),
+    candidate AS (
+      SELECT id FROM referrer
+      UNION ALL
+      SELECT child.id FROM blocks child JOIN referrer ON child.parent_id = referrer.id AND child.deleted = 0
+    )
+    SELECT r.fts_rowid
+    FROM candidate JOIN blocks b ON b.id = candidate.id JOIN blocks_fts_rowids r ON r.block_id = b.id
+    WHERE NOT (${searchIndexedRowSql('b')})
+  )
 `
 
 /** The owed entries one build chunk covers: the oldest `?`, as the bound the
@@ -1647,6 +1740,17 @@ export const backfillBlocksFtsIfEmpty = async (
   await db.execute(BACKFILL_BLOCKS_FTS_ROWIDS_SQL)
   await db.execute(BACKFILL_BLOCKS_FTS_SQL)
   await db.execute(RECORD_BLOCKS_FTS_BACKFILL_DONE_SQL)
+}
+
+/** One-shot local derivation pass: {@link PRUNE_UI_STATE_BLOCKS_FTS_SQL}. A
+ *  rebuild of the index (clear it and its backfill marker) recovers anything
+ *  this gets wrong. */
+export const pruneUiStateSearchIndexOnce = async (
+  db: ClientSchemaBootstrapDb,
+): Promise<void> => {
+  if (await isMarkerSet(db, SELECT_BLOCKS_FTS_UI_STATE_PRUNED_SQL)) return
+  await db.execute(PRUNE_UI_STATE_BLOCKS_FTS_SQL)
+  await db.execute(RECORD_BLOCKS_FTS_UI_STATE_PRUNED_SQL)
 }
 
 /** Index every row a bulk load deferred (`blocks_fts_insert_deferred`) and

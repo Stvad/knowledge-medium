@@ -10,10 +10,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ChangeScope, codecs, defineProperty, type BlockData } from '@/data/api'
 import {
   BLOCKS_REFERENCE_CANDIDATES_INDEX,
+  BLOCKS_SYNCED_RAW_TABLE,
   BLOCKS_TABLE_COLUMN_NAMES,
   REFERENCE_TARGET_REDERIVE_CANDIDATES_SQL,
   REFERENCE_TARGET_SWEEP_CANDIDATES_SQL,
   blockToRowParams,
+  blockToSyncedRowParams,
 } from '@/data/blockSchema'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -22,6 +24,7 @@ import { aliasesProp, typesProp } from '@/data/properties'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes'
 import { REFERENCE_TARGET_STAMP_CHUNK, type Repo } from './repo'
 import { mergeBlocksInTx } from './blockMerge'
+import { PropertyEditRefusedError } from './internals/propertyEditRefusal'
 
 const WS = 'ws-derive-pass'
 /** A real fieldId is the definition block's UUID. No assertion here turns on
@@ -759,6 +762,89 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     await repo.awaitProcessors()
   }
 
+  // A pending row may hold the member a write removes, and which pending row
+  // stands for it is unknown, so the write is refused rather than leaving the
+  // row to bring the member back once its name resolves (or deleting a guess).
+  it.each(['setProperty', 'a raw cell write'] as const)('a list write through %s refuses to remove a member a pending row may hold', async path => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await expect(repo.tx(async tx => {
+      if (path === 'setProperty') return tx.setProperty('named-owner', schema, ['target-a'])
+      const owner = (await tx.get('named-owner'))!
+      await tx.update('named-owner', {properties: {...owner.properties, [schema.name]: ['target-a']}})
+    }, {scope: ChangeScope.BlockDefault})).rejects.toBeInstanceOf(PropertyEditRefusedError)
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
+
+  it('the refused removal lands once the pending name resolves, and stays', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+    })
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]'])
+  })
+
+  it('removing a readable member is not refused while a sibling is pending', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-c']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-c'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name C]]'])
+  })
+
+  // The cell never held the pending row's member, so it holds nothing the write removes.
+  it('removing a readable member is not refused while a pending row holds no stored member', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, []), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name C]]'])
+  })
+
+  // `target-d` has no row, so the one pending row holds `target-c` or
+  // `target-d`, and nothing says which: whichever member the write removes,
+  // keeping or deleting that row could be wrong.
+  it.each([
+    ['target-c', ['target-a', 'target-d']],
+    ['target-d', ['target-a', 'target-c']],
+  ] as const)('removing %s is refused while one pending row stands for two rowless members', async (_removed, list) => {
+    await flipWorkspace()
+    const repo = setup()
+    await seedRow({id: 'target-a', properties: {[aliasesProp.name]: ['Name A']}})
+    const schema = await seedSyncedNamedRefList(repo, ['Name A', 'Name C'], ['target-a', 'target-c', 'target-d'])
+    await runPass(repo)
+    await repo.awaitProcessors()
+    expect(await readColumn('named-value-1')).toBeNull()
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c', 'target-d'])
+
+    await expect(repo.tx(tx => tx.setProperty('named-owner', schema, [...list]), {scope: ChangeScope.BlockDefault}))
+      .rejects.toBeInstanceOf(PropertyEditRefusedError)
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c', 'target-d'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
+
   // A cell write carries the pending member forward (the projection keeps it,
   // so every list built from the cell holds it); only what it adds is new.
   it.each(['setProperty', 'a raw cell write'] as const)('a list write through %s mints no second row for a pending member', async path => {
@@ -922,6 +1008,65 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
       expect(await cellOf('into-owner', schema.name)).toEqual(['target-a', 'target-c'])
     })
     expect(await liveValuesOf('into-owner')).toEqual(['[[Name A]]', '[[Name C]]'])
+  })
+
+  it('removing a member no row holds is not refused while nothing is pending', async () => {
+    await flipWorkspace()
+    const repo = setup()
+    const schema = registerNamedRefs(repo)
+    await seedRow({id: 'named-owner', properties: {[schema.name]: ['target-a', 'target-b']}})
+    await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    await seedRow({id: 'named-value-0', parentId: 'named-field', orderKey: 'a0', content: '((target-a))'})
+
+    await repo.tx(tx => tx.setProperty('named-owner', schema, ['target-a']), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a'])
+  })
+
+  it.each([
+    ['not a list', 'not a list'],
+    ['a list holding a non-id', ['target-a', 'target-c', 7]],
+  ] as const)('merging into a block whose cell is %s takes the rows while a member is pending', async (_shape, stored) => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await sharedDb.db.execute(`UPDATE blocks SET properties_json = ? WHERE id = 'named-owner'`,
+      [JSON.stringify({[schema.name]: stored})])
+    await seedRow({id: 'from-owner', orderKey: 'zz', content: 'from', properties: {[schema.name]: ['target-b']}})
+    await seedRow({id: 'from-field', parentId: 'from-owner', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    await seedRow({id: 'from-value', parentId: 'from-field', orderKey: 'a0', content: '((target-b))'})
+
+    await repo.tx(async tx => {
+      await mergeBlocksInTx(tx, {into: (await tx.get('named-owner'))!, from: (await tx.get('from-owner'))!})
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-b'])
+  })
+
+  it('merging into a block with a pending member keeps the member in the merged cell', async () => {
+    const {repo, schema} = await seedWithPendingSibling()
+    await seedRow({id: 'from-owner', orderKey: 'zz', content: 'from', properties: {[schema.name]: ['target-b']}})
+    await seedRow({id: 'from-field', parentId: 'from-owner', content: '::((named-ref-field))',
+      referenceTargetId: 'named-ref-field', isFieldForm: true})
+    await seedRow({id: 'from-value', parentId: 'from-field', orderKey: 'a0', content: '((target-b))'})
+
+    await repo.tx(async tx => {
+      await mergeBlocksInTx(tx, {into: (await tx.get('named-owner'))!, from: (await tx.get('from-owner'))!})
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c', 'target-b'])
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
+
+    await resolveNameC(repo)
+    await vi.waitFor(async () => {
+      await repo.awaitReferenceTargetDerive()
+      expect(await readColumn('named-value-1')).toBe('target-c')
+      expect(await cellOf('named-owner', schema.name)).toEqual(['target-a', 'target-c', 'target-b'])
+    })
+    expect(await liveValuesOf('named-owner')).toEqual(['[[Name A]]', '[[Name C]]', '((target-b))'])
   })
 
   it('with nothing left pending, a stamp still repairs a stale member', async () => {
@@ -1214,6 +1359,165 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     // recognition, and the pass leaves those stored references untouched.
     expect(await refsOf('row')).toEqual([{id: STATUS_FIELD_ID, alias: STATUS_FIELD_ID}])
     expect(await refsOf('value')).toEqual([{id: 'target-page', alias: 'Target'}])
+  })
+
+  // A backlog drains in windows, so a value row and the page it names can be
+  // applied while a newer version of their owner is still staged.
+  describe('while a newer synced version of the owner waits to be applied', () => {
+    const newerOwner = seededBlock({id: 'named-owner', updatedAt: 5000,
+      properties: {'named-refs': ['late'], severity: 'mild', certainty: 'likely'}})
+
+    /** Through PowerSync's own put, so the row stages as an arrival does. */
+    const deliver = (row: BlockData): Promise<unknown> =>
+      sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql, blockToSyncedRowParams(row))
+
+    /** The local owner still at its old version, over a value row whose page has just arrived. */
+    const seedOldOwner = async (overrides: Partial<BlockData> = {}): Promise<BlockData> => {
+      const owner = seededBlock({id: 'named-owner', properties: {legacy: 'old'}, ...overrides})
+      await seedRow(owner)
+      await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
+        referenceTargetId: 'named-ref-field', isFieldForm: true})
+      await seedRow({id: 'named-value', parentId: 'named-field', content: '[[Late]]'})
+      await seedRow({id: 'late', properties: {[aliasesProp.name]: ['Late']}})
+      return owner
+    }
+
+    it.each([
+      ['queued for the drain', false],
+      ['left unapplied by a drain that could not open it', true],
+    ])('a resolved value does not upload the old cell (%s)', async (_state, consumed) => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+      if (consumed) await sharedDb.db.execute('DELETE FROM blocks_synced_changes')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      // Precondition: the value did resolve, so its projection reached the owner.
+      expect(await readColumn('named-value')).toBe('late')
+      expect(await sharedDb.db.getAll('SELECT data FROM ps_crud')).toEqual([])
+
+      if (consumed) return
+      repo.startSyncObserver()
+      await repo.flushSyncObserver()
+      for (const [name, value] of Object.entries(newerOwner.properties)) {
+        expect(await cellOf('named-owner', name)).toEqual(value)
+      }
+      expect(await cellOf('named-owner', 'legacy')).toBeUndefined()
+    })
+
+    it('a late-bound field row does not upload the old cell', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      await seedRow({id: 'named-owner', properties: {legacy: 'old'}})
+      await seedRow({id: STATUS_FIELD_ID, properties: {[aliasesProp.name]: ['Foo']}})
+      await seedRow({id: 'row', parentId: 'named-owner', content: '::[[Foo]]'})
+      await seedRow({id: 'value', parentId: 'row', content: 'done'})
+      await deliver(newerOwner)
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('row')).toBe(STATUS_FIELD_ID)
+      expect(await sharedDb.db.getAll('SELECT data FROM ps_crud')).toEqual([])
+    })
+
+    it('still projects when the staged version is what the owner already holds', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await deliver(await seedOldOwner())
+      // A bulk load logs no version for the rows it creates.
+      await sharedDb.db.execute('DELETE FROM row_events')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+      expect(await cellOf('named-owner', 'legacy')).toBe('old')
+    })
+
+    it('still projects when the owner was edited here after its synced version was applied', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      const owner = await seedOldOwner()
+      await deliver({...owner, updatedAt: 500, content: 'before the edit'})
+      await sharedDb.db.execute('UPDATE blocks_synced SET needs_apply = 0')
+      await sharedDb.db.execute('DELETE FROM blocks_synced_changes')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+    })
+
+    it.each([
+      ['a version this device already moved on from', 1000, ['late']],
+      // Every device mints at stamp 0, so holding it says nothing about whose row this is.
+      ['another device\'s mint at stamp 0', 0, undefined],
+    ])('judges %s by whether this device has held it', async (_case, updatedAt, projected) => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner({updatedAt})
+      await deliver(seededBlock({id: 'named-owner', updatedAt, properties: {legacy: updatedAt === 0 ? 'theirs' : 'old'}}))
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited again'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(projected)
+    })
+
+    it('a pending edit of the owner does not let the old cell upload', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect((await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join())
+        .not.toContain('properties_json')
+    })
+
+    // The write shape a page rename, a merge and a deleted-reference inlining give a value row.
+    it('a bookkeeping rewrite of the value does not upload the old cell', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+
+      await repo.tx(tx => tx.update('named-value', {content: '((moved))'}, {skipMetadata: true}),
+        {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('moved')
+      expect(await cellOf('named-owner', 'named-refs')).toBeUndefined()
+    })
+
+    it('a user edit of the value still reaches the owner', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+
+      await repo.tx(tx => tx.update('named-value', {content: '((typed))'}), {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['typed'])
+    })
   })
 })
 

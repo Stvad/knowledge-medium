@@ -9,6 +9,7 @@ import type { ResolvedPropertySchema } from '@/data/api/propertySchema'
 import type {
   AnyMutator,
   AnyPostCommitProcessor,
+  AnyPropertySchema,
   AnyPropertySeedDeclaration,
   AnyPropertyEditorOverride,
   AnyQuery,
@@ -477,6 +478,34 @@ export const contentReferencePrefillFor = (
   }
   return undefined
 }
+
+/**
+ * Re-derives the whole `references` column of the named blocks with the
+ * References plugin's parse, so the column has one writer rule. Core's
+ * ref-typed property backfill (`Repo.reprojectRefTypedProperties`) only finds
+ * rows whose stored column lacks a property projection and hands them here;
+ * writing the column itself would give it a second rule that the parse, which
+ * watches `references`, rewrites in a transaction of its own. No contributor
+ * (References off) means the backfill does not run. First contributor wins.
+ */
+export interface ReferencesRederive {
+  id: string
+  rederive: (request: {
+    repo: Repo
+    workspaceId: string
+    blockIds: readonly string[]
+    /** The registry the caller decided against; the parse derives with it. */
+    propertySchemas: ReadonlyMap<string, AnyPropertySchema>
+  }) => Promise<void>
+}
+
+const isReferencesRederive = (value: unknown): value is ReferencesRederive =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.rederive === 'function'
+
+export const referencesRederiveFacet = defineFacet<ReferencesRederive, readonly ReferencesRederive[]>({
+  id: 'data.referencesRederive',
+  validate: isReferencesRederive,
+})
 
 /**
  * An owner-installed kernel page. The shared spec defines its deterministic

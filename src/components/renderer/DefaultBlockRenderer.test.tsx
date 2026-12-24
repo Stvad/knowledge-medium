@@ -6,7 +6,7 @@ import {
   ChangeScope,
   seedProperty,
 } from '@/data/api'
-import { useEffect } from 'react'
+import { use, useEffect } from 'react'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -512,6 +512,53 @@ describe('DefaultBlockRenderer slot identity', () => {
   })
 })
 
+describe('a section that is still loading', () => {
+  afterEach(() => {
+    cleanup()
+    repoRef.current = undefined
+    uiStateBlockRef.current = undefined
+  })
+
+  it('leaves the block and the sections beside it on screen', async () => {
+    const neverLoads = new Promise<never>(() => {})
+    const Loading = () => use(neverLoads)
+    const Loaded = () => <div data-testid="loaded-section"/>
+    await resetTestDb(sharedDb.db)
+    const repo = createTestRepo({
+      db: sharedDb.db,
+      user: {id: 'user-1'},
+      newId: () => crypto.randomUUID(),
+      extensions: [blockHeaderFacet, blockBelowContentFacet, blockChildrenFooterFacet].flatMap(facet => [
+        facet.of(() => Loading, {source: 'loading'}),
+        facet.of(() => Loaded, {source: 'loaded'}),
+      ]),
+    }).repo
+    repo.setActiveWorkspaceId('ws-1')
+    repoRef.current = repo
+    await repo.tx(async tx => {
+      await tx.create({id: 'root', workspaceId: 'ws-1', parentId: null, orderKey: 'a0', content: 'Root'})
+      await tx.create({
+        id: 'ui-state', workspaceId: 'ws-1', parentId: null, orderKey: 'a1',
+        properties: {[topLevelBlockIdProp.name]: topLevelBlockIdProp.codec.encode('root')},
+      })
+    }, {scope: ChangeScope.BlockDefault, description: 'loading-section fixture'})
+    uiStateBlockRef.current = repo.block('ui-state')
+
+    await act(async () => { render(
+      <AppRuntimeContextProvider value={repo.facetRuntime!}>
+        <BlockContextProvider initialValue={{scopeRootId: 'root'}}>
+          <ActiveContextsProvider>
+            <DefaultBlockRenderer block={repo.block('root')} ContentRenderer={TestContentRenderer}/>
+          </ActiveContextsProvider>
+        </BlockContextProvider>
+      </AppRuntimeContextProvider>,
+    ) })
+
+    expect(await screen.findByText('root')).toBeVisible()
+    expect(screen.getAllByTestId('loaded-section')).toHaveLength(3)
+  })
+})
+
 describe('page styling via the alias plugin contribution', () => {
   let repo: Repo
   let runtime: FacetRuntime
@@ -1007,10 +1054,15 @@ describe('content-view marking', () => {
 
   it('marks a slot whose view won the facet', async () => {
     // The half a check on the prop cannot see: the caller passes nothing.
+    await uiStateBlockRef.current!.set(topLevelBlockIdProp, 'view-root')
     renderBlock('view-root')
 
     await waitFor(() => expect(document.querySelector('.view-surface')).not.toBeNull())
     expect(marked()).toBe(true)
+    // …nor is it offered a first line, for the same reason.
+    await repo.query.childIds({id: 'view-root', hydrate: true, propertyChildren: 'none'}).load()
+    expect(document.querySelector('.top-level-block')).not.toBeNull()
+    expect(screen.queryByRole('button', {name: 'Start writing…'})).toBeNull()
   })
 
   it('leaves an ordinary block showing its own text unmarked', async () => {

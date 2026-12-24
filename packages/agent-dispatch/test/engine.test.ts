@@ -1,188 +1,16 @@
 import {describe, expect, it, vi} from 'vitest'
-import {createEngine, STREAM_REPLY_INTERVAL_MS, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
+import {STREAM_REPLY_INTERVAL_MS, THREAD_BUSY_ACTIVITY, type EngineDeps} from '../src/engine'
 import {parseConfig, PROPS} from '../src/config'
 import type {CommentThreadView} from '@knowledge-medium/agent-cli/protocol'
-import type {BlockData, Graph, MemoryScope, ReplyWriter} from '../src/graph'
+import type {BlockData, MemoryScope} from '../src/graph'
 import {createStreamJsonParser, type AgentRunOptions, type AgentRunResult} from '../src/runner'
 import {createCodexJsonlParser} from '../src/codexRunner'
 import {activityStateFor, chipStateFor} from '../../../src/plugins/agent-dispatch-companion/chipState'
-import type {RowTaskState, StateStore} from '../src/state'
 import type {MemoryEntry} from '../src/memory'
 import {MAX_ATTEMPTS, MAX_CURSOR_IDS, STALE_RUNNING_MS} from '../src/watchers'
+import {engineWith, fakeGraph, memoryState, mentionConfig, NOW, okRun, SESSIONS, type FakeGraphSeed} from './engineHarness'
 
-const NOW = 1_800_000_000_000
 const firstMentionReplyKey = expect.stringMatching(/^reply:b-1:1:[0-9a-f-]+$/)
-
-interface FakeGraphSeed {
-  beingEdited?: string[]
-  pageId?: string
-  backlinks?: Array<{id: string, deepLink?: string, sourceFields?: string[]}>
-  blocks?: Record<string, Partial<BlockData> & {workspaceId?: string, deleted?: boolean}>
-  /** What `comments({thread})` answers, by root id. */
-  threads?: Record<string, CommentThreadView>
-  /** The memory block's entries; a run edits this array to write memory. */
-  memory?: MemoryEntry[]
-}
-
-/** Minimal in-memory graph double tracking writes. One object stands in for
- *  both handles (pass it as `graph` and `replies`); which handle carries which
- *  write is pinned against the real ones in dispatchAttribution.test.ts. */
-const fakeGraph = (seed: FakeGraphSeed = {}) => {
-  const blocks = new Map<string, BlockData & {workspaceId?: string, deleted?: boolean}>(
-    // Creation and edit time default independently for post-baseline candidates.
-    Object.entries(seed.blocks ?? {}).map(([id, data]) => [id, {id, properties: {}, createdAt: NOW, editedAtMs: NOW, workspaceId: 'ws-test', ...data}]),
-  )
-  const reconciles: Array<{parentId: string, markdown: string, replyKey: string, shape: 'outline' | 'block', final: boolean}> = []
-  const propWrites: Array<{id: string, status: string, activity?: string | null}> = []
-  const activityWrites: Array<{id: string, label: string, nowMs: number}> = []
-  const sessionWrites: Array<{id: string, session: string}> = []
-  const cancelClears: string[] = []
-
-  const memory = seed.memory ?? []
-  const graph: Graph & ReplyWriter = {
-    ensureMemoryBlock: vi.fn(async () => 'mem-1'),
-    propertyValueBlocks: async () => new Set(),
-    memoryOutline: vi.fn(async () => ({
-      text: ['Memory  ^mem-1', ...memory.map(entry => `- ${entry.content}  ^${entry.id}`)].join('\n'),
-      sharedRoots: [],
-    })),
-    memoryEntries: vi.fn(async () => memory.map(entry => ({...entry}))),
-    resolvePageId: vi.fn(async () => seed.pageId ?? 'page-claude'),
-    backlinkSources: vi.fn(async () =>
-      (seed.backlinks ?? []).map(({id, deepLink, sourceFields}) => ({
-        id, content: blocks.get(id)?.content ?? '', types: [], deepLink: deepLink ?? `link:${id}`, sourceFields: sourceFields ?? [''],
-      }))),
-    getBlock: async id => blocks.get(id) ?? null,
-    ancestors: async id => {
-      const chain: BlockData[] = []
-      let current = blocks.get(id)
-      while (current?.parentId) {
-        const parent = blocks.get(current.parentId)
-        if (!parent) break
-        chain.push(parent)
-        current = parent
-      }
-      return chain
-    },
-    getSubtree: async rootId => [
-      {id: rootId, parentId: null, content: blocks.get(rootId)?.content ?? ''} as BlockData,
-    ],
-    setTaskProps: async (id, args) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {
-        ...target.properties,
-        [PROPS.status]: args.status,
-        [PROPS.updatedAt]: args.nowMs,
-        ...(args.watcher !== undefined ? {[PROPS.watcher]: args.watcher} : {}),
-        ...(args.watcherKind !== undefined ? {[PROPS.watcherKind]: args.watcherKind} : {}),
-        ...(args.executor !== undefined ? {[PROPS.executor]: args.executor} : {}),
-        ...(args.session ? {[PROPS.session]: args.session} : {}),
-        ...(args.resumeOptions ? {[PROPS.resumeOptions]: args.resumeOptions} : {}),
-        ...(args.attempts !== undefined ? {[PROPS.attempts]: args.attempts} : {}),
-        ...(args.error !== undefined ? {[PROPS.error]: args.error ?? ''} : {}),
-        ...(args.activity !== undefined ? {[PROPS.activity]: args.activity ?? ''} : {}),
-        ...(args.cancel !== undefined ? {[PROPS.cancel]: args.cancel ?? ''} : {}),
-        ...(args.retryAt !== undefined ? {[PROPS.retryAt]: args.retryAt} : {}),
-      }
-      blocks.set(id, target)
-      propWrites.push({id, status: args.status, activity: args.activity})
-    },
-    reconcileReplyTree: async (parentId, markdown, {replyKey, shape, final}) => {
-      reconciles.push({parentId, markdown, replyKey, shape, final: final ?? false})
-    },
-    setActivity: async (id, label, nowMs) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {...target.properties, [PROPS.activity]: label}
-      blocks.set(id, target)
-      activityWrites.push({id, label, nowMs})
-    },
-    setSession: async (id, session, resumeOptions) => {
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {
-        ...target.properties,
-        [PROPS.session]: session,
-        ...(resumeOptions ? {[PROPS.resumeOptions]: resumeOptions} : {}),
-      }
-      blocks.set(id, target)
-      sessionWrites.push({id, session})
-    },
-    clearCancel: async id => {
-      // Merged single-key write: ONLY agent:cancel changes (like the bridge).
-      const target = blocks.get(id) ?? {id, properties: {}}
-      target.properties = {...target.properties, [PROPS.cancel]: ''}
-      blocks.set(id, target)
-      cancelClears.push(id)
-    },
-    sqlAll: vi.fn(async () => []),
-    comments: vi.fn(async ({thread}: {thread?: string}) => {
-      const view = thread ? seed.threads?.[thread] : undefined
-      return {total: view ? 1 : 0, offset: 0, nextOffset: null, threads: view ? [view] : []}
-    }),
-    beingEditedBlocks: vi.fn(async () => new Map((seed.beingEdited ?? []).map(id => [id, NOW] as const))),
-    blockViews: async (ids: readonly string[], workspaceId?: string) => new Map(
-      ids.flatMap(id => {
-        const target = blocks.get(id)
-        return target && !target.deleted && (!workspaceId || target.workspaceId === workspaceId)
-          ? [[id, {id, properties: target.properties ?? {}, createdAt: target.createdAt, editedAtMs: target.editedAtMs ?? null}] as const] : []
-      }),
-    ),
-  }
-
-  return {graph, blocks, reconciles, propWrites, activityWrites, sessionWrites, cancelClears, memory}
-}
-
-const memoryState = (
-  seedLaunchTimes: number[] = [],
-  opts: {armBaselines?: boolean} = {},
-): StateStore & {cursors: Map<string, string[]>, baselines: Map<string, number>, launches: number[]} => {
-  const cursors = new Map<string, string[]>()
-  const baselines = new Map<string, number>()
-  const rowTasks = new Map<string, RowTaskState>()
-  // Armed (epoch-0) baseline by default so most tests exercise the
-  // post-baseline lifecycle; {armBaselines: false} tests establishment.
-  const armed = opts.armBaselines ?? true
-  const store = {
-    cursors,
-    baselines,
-    launches: [...seedLaunchTimes],
-    getRowTasks: async (name: string) => structuredClone(rowTasks.get(name) ?? null),
-    setRowTasks: async (name: string, snapshot: RowTaskState) => {
-      rowTasks.set(name, structuredClone(snapshot))
-    },
-    getCursor: async (name: string) => cursors.get(name) ?? null,
-    setCursor: async (name: string, ids: string[]) => { cursors.set(name, ids) },
-    getBaseline: async (name: string) => baselines.get(name) ?? (armed ? 0 : null),
-    setBaseline: async (name: string, ms: number) => { baselines.set(name, ms) },
-    getLaunchTimes: async () => [...store.launches],
-    setLaunchTimes: async (times: number[]) => { store.launches = times },
-  }
-  return store
-}
-
-const okRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => ({
-  ok: true, resultText: 'Reply text', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
-  ...overrides,
-})
-
-const mentionConfig = (overrides: object = {}) => parseConfig({
-    workspaceId: 'ws-test',
-  watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude', settleMs: 0}],
-  ...overrides,
-})
-
-const engineWith = (deps: Partial<EngineDeps> & {graph: Graph & ReplyWriter}) =>
-  createEngine({
-    replies: deps.graph,
-    config: mentionConfig(),
-    state: memoryState(),
-    runTask: vi.fn(async () => okRun()),
-    deliverToChannel: vi.fn(async () => {}),
-    mcpConfig: {path: 'dispatch.json', serverNames: ['km']},
-    log: () => {},
-    now: () => NOW,
-    delay: async () => {}, // no-op so deliverReply retries don't slow tests
-    ...deps,
-  })
 
 describe('watcher memory', () => {
   const seed = (memory: MemoryEntry[] = [{id: 'n-1', content: 'replies short'}]): FakeGraphSeed => ({
@@ -477,7 +305,7 @@ describe('mention lifecycle', () => {
     expect(reconciles).toEqual([
       {parentId: 'b-1', markdown: 'Reply text', replyKey: firstMentionReplyKey, shape: 'outline', final: true},
     ])
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('sess-1')
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(SESSIONS.default)
     expect(blocks.get('b-1')?.properties?.[PROPS.executor]).toBe('claude')
     expect(blocks.get('b-1')?.properties?.[PROPS.attempts]).toBe(1)
 
@@ -599,7 +427,7 @@ describe('mention lifecycle', () => {
     // timed-out/crashed run does. Only the EARLY write can have persisted
     // it, so this fails if onEvent stops recording the session.
     const runTask = vi.fn(async (opts: {onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
-      opts.onEvent?.({kind: 'session', sessionId: 'sess-live'})
+      opts.onEvent?.({kind: 'session', sessionId: SESSIONS.live})
       return okRun({ok: false, timedOut: true, sessionId: null, resultText: ''})
     })
     const engine = engineWith({graph, runTask})
@@ -607,8 +435,8 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(sessionWrites).toEqual([{id: 'b-1', session: 'sess-live'}])
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('sess-live')
+    expect(sessionWrites).toEqual([{id: 'b-1', session: SESSIONS.live}])
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(SESSIONS.live)
     expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
   })
 
@@ -625,17 +453,17 @@ describe('mention lifecycle', () => {
     const parentGate = new Promise<void>(resolve => { releaseParent = resolve })
     const runTask = vi.fn(async (opts: {prompt: string, onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
       if (opts.prompt.includes('long parent task')) {
-        opts.onEvent?.({kind: 'session', sessionId: 'sess-parent'}) // exposes the session mid-run
+        opts.onEvent?.({kind: 'session', sessionId: SESSIONS.parent}) // exposes the session mid-run
         await parentGate // stay in-flight, holding the session, until released
-        return okRun({sessionId: 'sess-parent'})
+        return okRun({sessionId: SESSIONS.parent})
       }
-      return okRun({resultText: 'child reply', sessionId: 'sess-parent'})
+      return okRun({resultText: 'child reply', sessionId: SESSIONS.parent})
     })
     const engine = engineWith({graph, runTask, config: mentionConfig({maxConcurrent: 5})})
 
     const parentTick = engine.tick()
     // Parent's session lands on the block the instant it streams.
-    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe('sess-parent'))
+    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe(SESSIONS.parent))
 
     // User adds a follow-up nested under the (still-running) parent.
     blocks.set('child', {id: 'child', parentId: 'parent', content: '[[claude]] quick follow-up', properties: {}, editedAtMs: NOW})
@@ -668,19 +496,19 @@ describe('mention lifecycle', () => {
     const parentGate = new Promise<void>(resolve => { releaseParent = resolve })
     const runTask = vi.fn(async (opts: {prompt: string, onEvent?: (e: {kind: 'session', sessionId: string}) => void}) => {
       if (!opts.prompt.includes('quick follow-up')) {
-        opts.onEvent?.({kind: 'session', sessionId: 'sess-parent'})
+        opts.onEvent?.({kind: 'session', sessionId: SESSIONS.parent})
         await parentGate
-        return okRun({sessionId: 'sess-parent'})
+        return okRun({sessionId: SESSIONS.parent})
       }
       childActivityAtRun = blocks.get('child')?.properties?.[PROPS.activity]
-      return okRun({resultText: 'child reply', sessionId: 'sess-parent'})
+      return okRun({resultText: 'child reply', sessionId: SESSIONS.parent})
     })
     let childActivityAtRun: unknown = 'not run'
     const logs: string[] = []
     const engine = engineWith({graph, runTask, log: line => logs.push(line), config: mentionConfig({maxConcurrent: 5})})
 
     const parentTick = engine.tick()
-    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe('sess-parent'))
+    await vi.waitFor(() => expect(blocks.get('parent')?.properties?.[PROPS.session]).toBe(SESSIONS.parent))
     blocks.set('child', {id: 'child', parentId: 'parent', content: '[[claude]] quick follow-up', properties: {}, editedAtMs: NOW})
     backlinks.push({id: 'child'})
 
@@ -722,7 +550,7 @@ describe('mention lifecycle', () => {
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) => {
       opts.signal?.addEventListener('abort', () => { sawAbort = true; releaseRun() })
       await runGate
-      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: 'sess-1'})
+      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default})
     })
     const engine = engineWith({graph, runTask})
 
@@ -765,7 +593,7 @@ describe('mention lifecycle', () => {
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) => {
       opts.signal?.addEventListener('abort', () => { sawAbort = true; releaseRun() })
       await runGate
-      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: 'sess-1'})
+      return okRun({ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default})
     })
     const engine = engineWith({graph, runTask})
 
@@ -807,8 +635,8 @@ describe('mention lifecycle', () => {
     // already-aborted signal returns a non-ok, no-output result.
     const runTask = vi.fn(async (opts: {signal?: AbortSignal}) =>
       okRun(opts.signal?.aborted
-        ? {ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: 'sess-1'}
-        : {ok: true, exitCode: 0, timedOut: false, resultText: 'hi', sessionId: 'sess-1'}))
+        ? {ok: false, exitCode: null, timedOut: false, resultText: '', sessionId: SESSIONS.default}
+        : {ok: true, exitCode: 0, timedOut: false, resultText: 'hi', sessionId: SESSIONS.default}))
     const engine = engineWith({graph, runTask})
 
     const tick1 = engine.tick()
@@ -1094,7 +922,7 @@ describe('mention lifecycle', () => {
     const backlinks = [{id: 'b-1'}]
     const {graph, blocks, reconciles} = fakeGraph({
       backlinks,
-      blocks: {'b-1': {content: '[[review bot]] summarize this', properties: {[PROPS.session]: 'prior-session'}}},
+      blocks: {'b-1': {content: '[[review bot]] summarize this', properties: {[PROPS.session]: SESSIONS.prior}}},
     })
     const runTask = vi.fn<EngineDeps['runTask']>(async () => okRun())
       .mockResolvedValueOnce(okRun({ok: false, exitCode: 1, stderr: 'Authentication expired', sessionId: null}))
@@ -1126,7 +954,7 @@ describe('mention lifecycle', () => {
     await engine.drain()
 
     expect(runTask).toHaveBeenCalledTimes(2)
-    expect(runTask.mock.calls[1][0].resumeSessionId).toBe('prior-session')
+    expect(runTask.mock.calls[1][0].resumeSessionId).toBe(SESSIONS.prior)
     expect(block.properties).toMatchObject({[PROPS.status]: 'done', [PROPS.attempts]: 2, [PROPS.retryAt]: 0})
     expect(reconciles.map(reply => reply.replyKey)).toEqual([
       firstMentionReplyKey,
@@ -1247,7 +1075,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-follow'}, {id: 'b-other'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.status]: 'done', [PROPS.session]: 'sess-root'}},
+        'b-root': {content: 'root', properties: {[PROPS.status]: 'done', [PROPS.session]: SESSIONS.root}},
         'b-follow': {content: '[[claude]] follow up', parentId: 'b-root'},
         'b-other': {content: '[[claude]] unrelated'},
       },
@@ -1325,7 +1153,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-child'}],
       blocks: {
-        'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: 'sess-root'}},
+        'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: SESSIONS.root}},
         'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
       },
     })
@@ -1335,7 +1163,7 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe('sess-root')
+    expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe(SESSIONS.root)
   })
 
   it('never resumes a session across executors; stores codex threads executor-tagged', async () => {
@@ -1354,21 +1182,21 @@ describe('mention lifecycle', () => {
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
-      const runTask = vi.fn(async () => okRun({sessionId: 'thread-1'}))
+      const runTask = vi.fn(async () => okRun({sessionId: SESSIONS.thread}))
       const engine = engineWith({graph, runTask, config: codexConfig()})
       await engine.tick()
       await engine.drain()
       expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBeUndefined()
       // The new codex thread is stored tagged, so a claude follow-up
       // won't try to `--resume` it either.
-      expect(blocks.get('b-child')?.properties?.[PROPS.session]).toBe('codex:thread-1')
+      expect(blocks.get('b-child')?.properties?.[PROPS.session]).toBe(`codex:${SESSIONS.thread}`)
     }
     // A codex-tagged session under a codex watcher resumes with the BARE id.
     {
       const {graph} = fakeGraph({
         backlinks: [{id: 'b-child'}],
         blocks: {
-          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: 'codex:thread-9'}},
+          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: `codex:${SESSIONS.codexRoot}`}},
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
@@ -1376,14 +1204,14 @@ describe('mention lifecycle', () => {
       const engine = engineWith({graph, runTask, config: codexConfig()})
       await engine.tick()
       await engine.drain()
-      expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe('thread-9')
+      expect((runTask.mock.calls[0][0] as {resumeSessionId?: string}).resumeSessionId).toBe(SESSIONS.codexRoot)
     }
     // A codex-tagged session under the CLAUDE executor starts fresh.
     {
       const {graph} = fakeGraph({
         backlinks: [{id: 'b-child'}],
         blocks: {
-          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: 'codex:thread-9'}},
+          'b-root': {content: '[[claude]] original', properties: {[PROPS.status]: 'done', [PROPS.session]: `codex:${SESSIONS.codexRoot}`}},
           'b-child': {content: '[[claude]] follow up', parentId: 'b-root'},
         },
       })
@@ -1395,12 +1223,12 @@ describe('mention lifecycle', () => {
     }
   })
 
-  it('refuses to resume an argv-injection-shaped session id (starts fresh)', async () => {
+  it('refuses to resume an argv-injection-shaped session id, or a session name (starts fresh)', async () => {
     // agent:session is a plain block property any MCP update_block caller
     // can write; a planted flag-shaped value would otherwise ride into the
     // resume argv (`codex exec resume <id>` / `--resume <id>`) as a live
-    // option. Anything that isn't UUID/token-shaped must start fresh.
-    for (const planted of ['codex:-c=tools.web_search="live"', '--dangerously-bypass', 'has space', 'a;b']) {
+    // option. Anything that isn't UUID-shaped must start fresh.
+    for (const planted of ['codex:-c=tools.web_search="live"', '--dangerously-bypass', 'has space', 'a;b', 'auth-refactor', 'codex:auth-refactor']) {
       const executor = planted.startsWith('codex:') ? 'codex' : 'claude'
       const {graph} = fakeGraph({
         backlinks: [{id: 'b-child'}],
@@ -1443,7 +1271,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-f1'}, {id: 'b-f2'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.session]: 'sess-shared'}},
+        'b-root': {content: 'root', properties: {[PROPS.session]: SESSIONS.shared}},
         'b-f1': {content: '[[claude]] follow 1', parentId: 'b-root'},
         'b-f2': {content: '[[claude]] follow 2', parentId: 'b-root'},
       },
@@ -1470,7 +1298,7 @@ describe('mention lifecycle', () => {
     const {graph} = fakeGraph({
       backlinks: [{id: 'b-f1'}, {id: 'b-f2'}],
       blocks: {
-        'b-root': {content: 'root', properties: {[PROPS.session]: 'sess-shared'}},
+        'b-root': {content: 'root', properties: {[PROPS.session]: SESSIONS.shared}},
         'b-f1': {content: '[[claude]] follow 1', parentId: 'b-root'},
         'b-f2': {content: '[[claude]] follow 2', parentId: 'b-root'},
       },
@@ -1708,7 +1536,7 @@ describe('mention lifecycle', () => {
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] via codex'}},
     })
-    const runTask = vi.fn(async () => okRun({sessionId: 'thread-1'}))
+    const runTask = vi.fn(async () => okRun({sessionId: SESSIONS.thread}))
     const engine = engineWith({
       graph,
       runTask,
@@ -1736,7 +1564,7 @@ describe('mention lifecycle', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe('codex:thread-1')
+    expect(blocks.get('b-1')?.properties?.[PROPS.session]).toBe(`codex:${SESSIONS.thread}`)
     expect(blocks.get('b-1')?.properties?.[PROPS.resumeOptions]).toEqual({
       version: 1,
       executor: 'codex',
@@ -2380,7 +2208,7 @@ describe('channel delivery (experimental)', () => {
     expect(reconciles).toHaveLength(0)
   })
 
-  it('marks the task error when the channel listener is unreachable', async () => {
+  it('defers the task when the channel listener is unreachable', async () => {
     const {graph, blocks} = fakeGraph({
       backlinks: [{id: 'b-1'}],
       blocks: {'b-1': {content: '[[claude]] ambient task'}},
@@ -2394,7 +2222,9 @@ describe('channel delivery (experimental)', () => {
     await engine.tick()
     await engine.drain()
 
-    expect(blocks.get('b-1')?.properties?.[PROPS.status]).toBe('error')
+    expect(blocks.get('b-1')?.properties).toMatchObject({
+      [PROPS.status]: 'queued', [PROPS.attempts]: 0, [PROPS.retryAfter]: NOW + 30_000,
+    })
   })
 })
 

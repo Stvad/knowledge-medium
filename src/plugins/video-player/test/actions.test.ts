@@ -6,10 +6,10 @@ import { Block } from '../../../data/block'
 import type { Repo } from '../../../data/repo'
 import type { BlockInteractionContext, ShortcutSurfaceContext } from '@/extensions/blockInteraction.js'
 import {
-  editorFocusRequestProp,
   focusedBlockLocationProp,
   isEditingProp,
 } from '@/data/properties.js'
+import { editorFocusRequests } from '@/data/openEditorState.js'
 import { registerVideoPlayer, type VideoPlayerHandle } from '../registry.ts'
 import {
   formatVideoTimestamp,
@@ -231,9 +231,7 @@ describe('video player actions', () => {
     const uiStateBlock = fakeBlock({
       id: 'ui-state',
       peek: vi.fn(() => ({properties: {}})),
-      peekProperty: vi.fn((prop: unknown) =>
-        prop === editorFocusRequestProp ? 0 : undefined,
-      ),
+      peekProperty: vi.fn(() => undefined),
       repo: {isReadOnly: false, tx},
       set: setUiProperty,
     })
@@ -256,6 +254,6 @@ describe('video player actions', () => {
       renderScopeId: 'embed:source:video:0',
     })
     expect(setUiProperty).toHaveBeenCalledWith(isEditingProp, true)
-    expect(setUiProperty).toHaveBeenCalledWith(editorFocusRequestProp, 1)
+    expect(editorFocusRequests(uiStateBlock)).toBe(1)
   })
 })

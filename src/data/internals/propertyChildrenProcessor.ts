@@ -73,6 +73,7 @@ import {
   memberKeysFor,
   propertiesEqual,
   propertyCellValueRejection,
+  readRefValue,
   propertyFieldContent,
   unionValuesAcrossFieldRows,
 } from '@/data/propertyChildren'
@@ -81,6 +82,7 @@ import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
 import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
 import { mintPropertyChildRow } from './propertyChildMint'
+import { PropertyEditRefusedError } from './propertyEditRefusal'
 
 export const MATERIALIZE_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.materializePropertyChildren'
 export const PROJECT_PROPERTY_CHILDREN_PROCESSOR_NAME = 'core.projectPropertyChildren'
@@ -411,9 +413,13 @@ const reprojectOwner = async (
  *
  * `isUserWrite` is the tx's `SameTxCtx.hasUserWrite` (see
  * `AffectedOwner.userEdited`); repair paths omit it, since nothing they
- * project is a user's edit. `departed` are the BEFORE states of the tx's
- * changed rows (`AffectedOwner.departed`); a stamp repair has none, since a
- * row before its stamp reads as no member.
+ * project is a user's edit. An owner no user edit reached is left out while a
+ * newer synced version of it is still to be applied: that version brings its own
+ * cell. Accepted: where that cell disagrees with the children, it stays so until
+ * a later write to the property, a day typed meanwhile included.
+ * `departed` are the BEFORE states of the tx's changed rows
+ * (`AffectedOwner.departed`); a stamp repair has none, since a row before its
+ * stamp reads as no member.
  */
 export const reprojectOwnersForRowStates = async (
   tx: Tx,
@@ -466,8 +472,24 @@ export const reprojectOwnersForRowStates = async (
     }
   }
   for (const [parentId, owner] of affected) {
+    if (!owner.userEdited && await tx.awaitsSyncedVersion(parentId)) continue
     await reprojectOwner(tx, parentId, owner, mode)
   }
+}
+
+/** Replay restores a row but runs no processor, so a cell that a value row's
+ *  late resolution wrote after the undo entry would keep the replayed-away
+ *  value. `resolved` are those rows, as they were before the replay. Only their
+ *  owners: any other cell the entry does not restore was not its doing, and may
+ *  disagree with its rows for a reason of its own. */
+export const reprojectOwnersAfterReplay = async (tx: Tx, resolved: readonly BlockData[]): Promise<void> => {
+  const workspaceId = resolved[0]?.workspaceId
+  if (workspaceId === undefined || !(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
+  await reprojectOwnersForRowStates(
+    tx, resolved,
+    {resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined},
+    'full', {departed: resolved},
+  )
 }
 
 // ─── cell → children (materialize) ───────────────────────────────────────
@@ -1007,7 +1029,9 @@ export const upsertFieldRow = async (
  */
 export interface ReconcileOptions {
   /** The cell value the write replaced. A list write removes a member row only
-   *  while it is counted here and not in the new value, with multiplicity.
+   *  while it is counted here and not in the new value, with multiplicity. A
+   *  removed member a pending row may hold refuses the write
+   *  ({@link removesMemberAPendingRowMayHold}).
    *
    *  A row outside that count was never in the cell the writer built its list
    *  from — a synced arrival, a member under a field row the cell never
@@ -1216,6 +1240,36 @@ export const pendingRowsByPosition = (
   return placed
 }
 
+/** Whether a removed member no readable row backs (`unbacked`) may be the one
+ *  a pending value row holds. Which pending row, if any, holds it is unknown
+ *  ({@link pendingRowsByPosition} only pairs them by position), so deleting one
+ *  would be a guess, and keeping it brings the member back once its name
+ *  resolves; the caller refuses the write instead.
+ *
+ *  A pending row's name does not resolve on this device, so it cannot hold a
+ *  member whose block is here, live or tombstoned: only one this device has no
+ *  row for. ACCEPTED: before the reference-target sweep stamps a device's
+ *  older rows, a pending row can name a block that is here, and removing that
+ *  member keeps its row. */
+const removesMemberAPendingRowMayHold = async (
+  tx: Tx,
+  schema: AnyPropertySchema,
+  values: readonly BlockData[],
+  unbacked: readonly string[],
+): Promise<boolean> => {
+  if (!values.some(row => awaitsReferenceTarget(schema, row))) return false
+  for (const content of unbacked) {
+    const read = readRefValue(content, undefined)
+    // Defence in depth: a member a cell encodes for a pending-capable list is id-form.
+    if (read.kind !== 'id' || await tx.get(read.id) === null) return true
+  }
+  return false
+}
+
+/** Shown when a list write would remove a member a pending row may hold. */
+const PENDING_MEMBER_REMOVAL_REFUSAL = 'A removed value may be one this device cannot read yet, because its page has not synced here. '
+  + 'Delete its row in the outline, or delete the whole property.'
+
 const reconcileMemberValueChildren = async (
   tx: Tx,
   fieldRow: Pick<BlockData, 'id' | 'workspaceId'>,
@@ -1241,11 +1295,12 @@ const reconcileMemberValueChildren = async (
     removed.set(key, (removed.get(key) ?? 0) + 1)
   }
   for (const key of contentKeys) removed.set(key, (removed.get(key) ?? 0) - 1)
+  // An unparseable or pending row is keyed by its own id, so it is never counted removed.
+  // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
+  // nothing in the rows says which copy the writer saw.
+  const removals: {row: BlockData; key: string}[] = []
   let keptUnnamed = false
   for (const row of surplus) {
-    // An unparseable row is keyed by its own id, so it is never counted removed.
-    // ACCEPTED: among equal rows, sibling order picks which one a removal takes;
-    // nothing in the rows says which copy the writer saw.
     const {key} = keyByRow.get(row.id)!
     const left = removed.get(key) ?? 0
     if (left <= 0) {
@@ -1253,6 +1308,13 @@ const reconcileMemberValueChildren = async (
       continue
     }
     removed.set(key, left - 1)
+    removals.push({row, key})
+  }
+  const unbacked = held.filter(content => (removed.get(keys.content(content)) ?? 0) > 0)
+  if (await removesMemberAPendingRowMayHold(tx, schema, values, unbacked)) {
+    throw new PropertyEditRefusedError('resolve-in-outline', PENDING_MEMBER_REMOVAL_REFUSAL)
+  }
+  for (const {row, key} of removals) {
     // A surplus row equal to a member we are keeping is one copy too many —
     // the match above consumed one row per member the cell asked for — and it
     // folds, relocating its user-authored sub-children under the survivor

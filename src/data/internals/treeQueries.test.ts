@@ -314,7 +314,7 @@ describe('CHILDREN_SQL', () => {
       {id: 'cp-c1b', parent_id: 'cp',  order_key: 'a0'},
       {id: 'cp-gc',  parent_id: 'cp-c1a', order_key: 'a0'},  // grandchild — excluded
     ])
-    const rows = await h.db.getAll<{id: string}>(CHILDREN_SQL, ['cp'])
+    const rows = await h.db.getAll<{id: string}>(CHILDREN_SQL, [JSON.stringify(['cp'])])
     expect(rows.map(r => r.id)).toEqual(['cp-c1a', 'cp-c1b', 'cp-c2', 'cp-c3'])
   })
 
@@ -324,7 +324,7 @@ describe('CHILDREN_SQL', () => {
       {id: 'sd-1', parent_id: 'sd-p',  order_key: 'a0', deleted: 1},
       {id: 'sd-2', parent_id: 'sd-p',  order_key: 'a1'},
     ])
-    const rows = await h.db.getAll<{id: string}>(CHILDREN_SQL, ['sd-p'])
+    const rows = await h.db.getAll<{id: string}>(CHILDREN_SQL, [JSON.stringify(['sd-p'])])
     expect(rows.map(r => r.id)).toEqual(['sd-2'])
   })
 })
@@ -388,7 +388,7 @@ describe('VISIBLE_CHILDREN_SQL / VISIBLE_SUBTREE_SQL — flat §9 recognition', 
     // A MARKED child targeting the definition IS machinery and filters.
     await insertBlock({id: 'F', parent_id: 'P', reference_target_id: DEF, is_field_form: 1, order_key: 'a2'})
 
-    const rows = await h.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, ['P', ...NO_REGISTRY_RECOGNITION_PARAMS])
+    const rows = await h.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [JSON.stringify(['P']), ...NO_REGISTRY_RECOGNITION_PARAMS])
     expect(rows.map(r => r.id)).toEqual(['C', 'L'])
   })
 
@@ -424,7 +424,7 @@ describe('VISIBLE_CHILDREN_SQL / VISIBLE_SUBTREE_SQL — flat §9 recognition', 
     await insert('CU', 'PU', null, null, 'a0')
     await insert('FU', 'PU', DEF_U, 1, 'a1')
 
-    const rows = await h.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, ['PU', ...NO_REGISTRY_RECOGNITION_PARAMS])
+    const rows = await h.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [JSON.stringify(['PU']), ...NO_REGISTRY_RECOGNITION_PARAMS])
     expect(rows.map(r => r.id)).toEqual(['CU'])
   })
 
@@ -447,7 +447,7 @@ describe('VISIBLE_CHILDREN_SQL / VISIBLE_SUBTREE_SQL — flat §9 recognition', 
     // The registry-derived seed-id set is bound into the predicate, so the
     // row classifies without any DB state for the definition.
     const rows = await h.db.getAll<{id: string}>(
-      VISIBLE_CHILDREN_SQL, ['P3', '[]', JSON.stringify([UNMATERIALIZED_SEED]), WS],
+      VISIBLE_CHILDREN_SQL, [JSON.stringify(['P3']), '[]', JSON.stringify([UNMATERIALIZED_SEED]), WS],
     )
     expect(rows.map(r => r.id)).toEqual(['C3'])
   })
@@ -468,7 +468,7 @@ describe('VISIBLE_CHILDREN_SQL / VISIBLE_SUBTREE_SQL — flat §9 recognition', 
 
     const rows = await h.db.getAll<{id: string}>(
       // The seed set is bound for a workspace these rows do not belong to.
-      VISIBLE_CHILDREN_SQL, ['P4', '[]', JSON.stringify([FOREIGN_SEED]), 'some-other-ws'],
+      VISIBLE_CHILDREN_SQL, [JSON.stringify(['P4']), '[]', JSON.stringify([FOREIGN_SEED]), 'some-other-ws'],
     )
     expect(rows.map(r => r.id)).toEqual(['C4', 'F4'])
   })
@@ -484,10 +484,10 @@ describe('VISIBLE_CHILDREN_SQL / VISIBLE_SUBTREE_SQL — flat §9 recognition', 
       (await h.db.getAll<{id: string}>(sql, [...params])).map(r => r.id)
     const vetoed = [JSON.stringify([DEF]), '[]', WS]
 
-    expect(await ids(VISIBLE_CHILDREN_SQL, ['P5', ...vetoed])).toEqual(['C5', 'F5'])
+    expect(await ids(VISIBLE_CHILDREN_SQL, [JSON.stringify(['P5']), ...vetoed])).toEqual(['C5', 'F5'])
     expect(await ids(VISIBLE_SUBTREE_SQL, ['P5', ...vetoed])).toEqual(['P5', 'C5', 'F5', 'V5'])
     // Precondition: the tag alone recognizes the row.
-    expect(await ids(VISIBLE_CHILDREN_SQL, ['P5', ...NO_REGISTRY_RECOGNITION_PARAMS])).toEqual(['C5'])
+    expect(await ids(VISIBLE_CHILDREN_SQL, [JSON.stringify(['P5']), ...NO_REGISTRY_RECOGNITION_PARAMS])).toEqual(['C5'])
   })
 
   it('VISIBLE_SUBTREE_SQL prunes AT each marked row, keeps unmarked stamped rows, and never prunes the root', async () => {

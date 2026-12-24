@@ -9,6 +9,7 @@ import { characterCounterDataExtension } from '@/plugins/character-counter/dataE
 import { geoDataExtension } from '@/plugins/geo/dataExtension'
 import { htmlDocumentDataExtension } from '@/plugins/html-document/dataExtension'
 import { srsReschedulingDataExtension } from '@/plugins/srs-rescheduling/dataExtension'
+import { onboardingDataExtension } from '@/plugins/onboarding/dataExtension'
 import { todoDataExtension } from '@/plugins/todo/dataExtension'
 
 export const TUTORIAL_TYPE_EXTENSIONS = [
@@ -18,4 +19,5 @@ export const TUTORIAL_TYPE_EXTENSIONS = [
   geoDataExtension,
   htmlDocumentDataExtension,
   annotationsDataExtension,
+  onboardingDataExtension,
 ]

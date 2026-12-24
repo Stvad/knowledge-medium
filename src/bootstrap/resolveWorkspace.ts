@@ -103,7 +103,7 @@ export const resolveWorkspace = async (
   // Remote sync disabled (e.g. dev mode without VITE_SUPABASE_*) and
   // nothing local yet: synthesize a deterministic per-user personal
   // workspace + owner membership locally so the rest of bootstrap
-  // (onboarding seed, daily note + Tutorial bullet via the onboarding
+  // (onboarding seed, daily note + tutorial link via the onboarding
   // landing resolver) can run unchanged.
   const local = await ensureLocalPersonalWorkspace(repo)
   // Same plaintext-confirm as the remote path (§8.1) so the gate stays out of

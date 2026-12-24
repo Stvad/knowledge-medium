@@ -1903,3 +1903,44 @@ describe('oracle I: what a list write may keep', () => {
     expect(bagOf(state.byId.get(OWNERS[0]!))[SCHEMAS.tags.schema.name]).toEqual(['a'])
   })
 })
+
+describe('a field row created in the tx is no value of the field row it sits under', () => {
+  // o0's status field row gains a marked count row as its first child in the
+  // same tx that writes status; DERIVE stamps that row's bit only at commit.
+  const statusThen = (value: string, write: LocalOp): TxSpec[] => [
+    {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'status', value}]},
+    {t: 'batch', ops: [
+      {op: 'addChild', parent: {within: 0, level: 'field', pick: 0}, content: {c: 'marked', kind: 'count'}, pos: 'first'},
+      write,
+    ]},
+  ]
+  const statusRows = async () => {
+    const state = await readState()
+    const [fieldRow, ...others] = liveFieldRows(state, OWNERS[0]!, SCHEMAS.status.fieldId)
+    expect(others).toEqual([])
+    return {
+      cell: bagOf(state.byId.get(OWNERS[0]!))[SCHEMAS.status.schema.name],
+      values: valueRows(state, fieldRow!).map(row => row.content),
+      nested: liveFieldRows(state, fieldRow!.id, SCHEMAS.count.fieldId).map(row => row.content),
+    }
+  }
+  const countField = propertyFieldContent(SCHEMAS.count.fieldId)
+  const writers = [
+    {writer: 'eager', write: (value: string): LocalOp => ({op: 'set', owner: {top: 0}, kind: 'status', value})},
+    {writer: 'raw', write: (value: string): LocalOp => ({op: 'rawBag', owner: {top: 0}, edits: [{kind: 'status', value, remove: false}]})},
+  ]
+
+  it.each(writers)('a $writer write of a new value rewrites the value row, not the field row', async ({write}) => {
+    await runCase({mode: 'local', txs: statusThen('s', write('t'))})
+    expect(await statusRows()).toEqual({cell: 't', values: ['t'], nested: [countField]})
+  })
+
+  // The field row's content decodes to the written value, so it would be
+  // picked as the primary and the real value row folded away as its duplicate.
+  it.each(writers)('a $writer write of the value the field row spells keeps the value row', async ({write}) => {
+    await runCase({mode: 'local', txs: statusThen('s', write(countField))})
+    const {values, ...rest} = await statusRows()
+    expect(rest).toEqual({cell: countField, nested: [countField]})
+    expect(values).toHaveLength(1)
+  })
+})

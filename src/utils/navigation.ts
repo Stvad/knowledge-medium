@@ -55,6 +55,7 @@ import {
   insertPanelRow,
   insertSidebarStackedPanel,
   allPanelRowsInLayoutOrder,
+  layoutSessionRows,
   visiblePanelRows,
 } from '@/utils/panelLayoutProjection'
 
@@ -185,7 +186,7 @@ const panelRowsForLayoutSession = async (
   layoutSessionBlock: Block,
 ) => allPanelRowsInLayoutOrder(
   layoutSessionBlock.id,
-  await layoutSessionBlock.repo.query.subtree({id: layoutSessionBlock.id, propertyChildren: 'none'}).load(),
+  await layoutSessionRows(layoutSessionBlock).load(),
 )
 
 /** The panel rows the user can actually SEE — never index raw row order, which

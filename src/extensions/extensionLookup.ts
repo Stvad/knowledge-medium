@@ -40,8 +40,8 @@ export const findExtensionBlock = async (
   }
 
   // Select `content` too: callers such as the agent `enable-extension`
-  // approve the block's CURRENT source (#67), and a content-less BlockData
-  // would pin the empty string instead of the real extension.
+  // compare and approve the stored source (#67), and a content-less BlockData
+  // would stand for the empty string instead of the real extension.
   const rows = await repo.db.getAll<{id: string, content: string | null, properties_json: string}>(
     `SELECT b.id, b.content, b.properties_json
        FROM blocks b
@@ -55,9 +55,16 @@ export const findExtensionBlock = async (
     })()
     return {id: row.id, workspaceId, content: row.content ?? '', properties} as BlockData
   }).filter(declaresExtensionType)
-  const match = idHint
-    ? candidates.find(block => block.id === idHint) ?? null
-    : candidates.find(block => extensionName(block) === labelHint) ?? null
+  const matches = candidates.filter(block =>
+    idHint ? block.id === idHint : extensionName(block) === labelHint)
+  // Any member can name a block anything, so a shared name does not say which
+  // one the caller means.
+  if (matches.length > 1) {
+    throw new Error(
+      `${matches.length} extensions are named "${labelHint}": ${matches.map(block => block.id).join(', ')}. Pass the id instead.`,
+    )
+  }
+  const match = matches[0]
   if (!match) return null
   const label = extensionName(match) ?? null
   return {block: match, label}

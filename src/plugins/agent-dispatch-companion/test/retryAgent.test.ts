@@ -119,3 +119,16 @@ it('does not open a transaction for a read-only workspace', async () => {
     tx.mockRestore()
   }
 })
+
+it('runs a deferred task now, keeping its run and dropping a Stop the retry supersedes', async () => {
+  const block = await failedTask({
+    [AGENT_PROPS.status]: 'queued', [AGENT_PROPS.watcherKind]: 'query', [AGENT_PROPS.retryAfter]: Date.now() + 60_000,
+    [AGENT_PROPS.attempts]: 1, [AGENT_PROPS.cancel]: 120,
+  })
+
+  await retryAgent(block)
+
+  const properties = (await block.load())!.properties
+  expect(properties).toMatchObject({[AGENT_PROPS.status]: 'queued', [AGENT_PROPS.attempts]: 1, [AGENT_PROPS.retryAt]: expect.any(Number)})
+  expect(properties[AGENT_PROPS.cancel]).toBeUndefined()
+})

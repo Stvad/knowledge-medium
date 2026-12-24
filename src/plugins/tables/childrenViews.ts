@@ -139,7 +139,11 @@ const viewOf = (parent: Block, data: BlockData, renderScopeId: string | undefine
       read: () => hostMembers(parent, data, renderScopeId),
       insert: async (_ctx, request) => {
         const grid = gridOfHost(renderScopeId, parent.id)
-        return grid && insertInGrid(grid, request)
+        if (grid) return insertInGrid(grid, request)
+        // With no grid here a first row would be drawn nowhere, its editor included.
+        if (request.position !== 'first') return undefined
+        showInfo('This table’s rows are not shown here. Add the row where they are.')
+        return null
       },
     }
     : null
@@ -152,10 +156,11 @@ export const tableChildrenQueries: AppExtension = [
 
 export const tableChildrenViews: AppExtension = [
   surfaceOwnerFacet.of(({repo, renderScopeId}) => {
+    const drawnBy = (grid: GridController) => grid.host.repo.instanceId === repo.instanceId
     const notes = notesInScope(renderScopeId)
-    if (notes?.grid.host.repo === repo) return {blockId: notes.rowId, surface: notes.grid.rowSurface(notes.rowId)}
+    if (notes && drawnBy(notes.grid)) return {blockId: notes.rowId, surface: notes.grid.rowSurface(notes.rowId)}
     const grid = gridInScope(renderScopeId)
-    if (grid?.host.repo !== repo || !grid.parentSurface) return null
+    if (!grid?.parentSurface || !drawnBy(grid)) return null
     return {blockId: grid.host.id, surface: grid.parentSurface}
   }, {source: 'tables'}),
   childrenViewFacet.of(({parent, data, surface}) => viewOf(parent, data, surface.renderScopeId), {source: 'tables'}),

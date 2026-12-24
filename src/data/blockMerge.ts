@@ -1,6 +1,7 @@
 import {
   CORE_BLOCK_MERGED_EVENT,
   MergeIntoDescendantError,
+  memberCodecOf,
   type AnyPropertySchema,
   type BlockData,
   type BlockMergeAliasRewrite,
@@ -11,12 +12,15 @@ import { keysBetween } from './orderKey'
 import {
   fieldRowValues,
   getPropertyFieldTargetId,
+  propertyCellValueRejection,
 } from './propertyChildren'
 import {
   collapseDuplicateFieldRow,
   materializePropertyChildrenForExistingRow,
   projectFieldRowValues,
+  projectFieldValue,
 } from './internals/propertyChildrenProcessor'
+import { jsonValuesEqual } from './internals/jsonCanonical'
 import { mergeProperties } from './mergeProperties'
 import { blockTypeLabelProp } from './properties'
 
@@ -80,6 +84,13 @@ const withTypeLabelFollowingContent = (
   return {...properties, [blockTypeLabelProp.name]: blockTypeLabelProp.codec.encode(name)}
 }
 
+/** The members of `list` that `held` does not have. Empty unless `list` is one. */
+const membersMissingFrom = (held: unknown, list: unknown): unknown[] => {
+  if (!Array.isArray(list)) return []
+  const has = Array.isArray(held) ? held as unknown[] : []
+  return (list as unknown[]).filter(member => !has.some(other => jsonValuesEqual(other, member)))
+}
+
 /** Fold one block into another. Thin wrapper — see `foldBlocksInTx`. */
 export const mergeBlocksInTx = async (
   tx: Tx,
@@ -125,6 +136,11 @@ export const foldBlocksInTx = async (
   let mergedContent = into.content
   const folded: BlockData[] = []
 
+  // Members the merge added to a list from a source holding them in its cell
+  // alone, by property name. No row says them until the final write
+  // materializes the merged bag, so a projection from rows has to add them.
+  const rowlessMembers = new Map<string, unknown[]>()
+
   const intoFieldByFieldId = new Map<string, BlockData>()
   let intoAnchor: string | null = null
   /** Fold the child-derived value of each contributed key into `mergedProperties`
@@ -148,15 +164,24 @@ export const foldBlocksInTx = async (
       if (schema === null) continue
       const perFieldRow = await fieldRowValues(tx, children, fieldId, isFieldDefinition)
       if (perFieldRow === null) continue
-      // The plain projection, not `projectFieldValue`'s list hold: MATERIALIZE
-      // runs next and cannot yet match a pending row to the list member it
-      // stands for (#1861), so holding it here mints a duplicate row.
-      const projected = projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
+      // The merge writes `into`'s bag, so a list member `into`'s own cell held
+      // that a pending row may stand for stays: dropping it is a removal the
+      // merge never asked for, which the write refuses. A pending member only
+      // `from` held still drops until it stamps: MATERIALIZE cannot yet match a
+      // moved pending row to it, so holding it mints a duplicate row (#1940).
+      const intoStored = storedPropertyValue(into.properties, schema.name)
+      // Defence in depth: a list codec refuses an absent cell; a scalar's pending
+      // row holds the merged value below, not `into`'s absent one.
+      const projected = intoStored !== undefined && propertyCellValueRejection(schema, intoStored) === null
+        ? projectFieldValue(schema, perFieldRow, intoStored)
+        : projectFieldRowValues(schema, perFieldRow, storedPropertyValue(mergedProperties, schema.name))
       // `undefined` = nothing under the rows parses. Leave the merged bag's own
       // answer alone rather than unsetting: §9's unset is PROJECT's call to
       // make on a settled write, not a merge's.
       if (projected !== undefined) {
-        mergedProperties = {...mergedProperties, [schema.name]: projected}
+        mergedProperties = {...mergedProperties, [schema.name]: memberCodecOf(schema.codec) === undefined
+          ? projected
+          : [...projected as unknown[], ...membersMissingFrom(projected, rowlessMembers.get(schema.name))]}
       }
     }
   }
@@ -238,6 +263,16 @@ export const foldBlocksInTx = async (
     const fromPropertyChildren = (await tx.childrenOf(
       from.id, undefined,
     )).filter(child => !fromChildren.some(visible => visible.id === child.id))
+    const rowBacked = new Set(fromPropertyChildren.map(row => {
+      const fieldId = getPropertyFieldTargetId(row)
+      return fieldId === undefined ? undefined : tx.resolvePropertyFieldSchema(into.workspaceId, fieldId)?.name
+    }))
+    for (const name of Object.keys(from.properties)) {
+      if (rowBacked.has(name)) continue
+      const added = membersMissingFrom(
+        storedPropertyValue(intoBefore.properties, name), storedPropertyValue(mergedProperties, name))
+      if (added.length > 0) rowlessMembers.set(name, [...rowlessMembers.get(name) ?? [], ...added])
+    }
     // Built the SAME raw-minus-visible way as `fromPropertyChildren`, so a row
     // counts as a field row only where the canonical exclusion hid it — which
     // carries definition-ness AND the `::` bit. Reading `referenceTargetId` off

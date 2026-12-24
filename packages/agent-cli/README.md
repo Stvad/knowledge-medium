@@ -88,7 +88,7 @@ The CLI exposes both *local* commands (pairing, profile management) and *bridge*
 | `kmagent new-extension <name> [dir]` | Scaffold a standalone extension project (deps, gate, `@/` declarations included) in the shape the `record-grain` guide describes. |
 | `kmagent pin-imports <file>` | Pin HTTPS imports in a local extension file in place. Each pin records the SHA-256 of a self-contained module. Review the URLs and hashes before installing. |
 | `kmagent install-extension <file> [label]` | Install a JS extension and warn about unpinned HTTPS imports. `running` means it is approved and enabled on this device. An install that makes the source live also runs it and reports load errors. Use `--verify` to check an extension even when the install leaves it disabled, and to report its contributions and data-model lint warnings. |
-| `kmagent enable-extension <handle>` | Enable / `disable-extension`, `uninstall-extension`. |
+| `kmagent enable-extension <handle> [--hash <sha256>]` | Enable and approve that source on this device / `disable-extension`, `uninstall-extension`. |
 | `kmagent audit-extension <handle>` | Audit the data an extension wrote: block ids in non-ref properties, records buried in JSON cells, properties with no registered schema, declared types nothing carries. |
 | `kmagent audit-properties [--workspace <id>]` | Every property key in the workspace's data the registry does not resolve — the keys property migration skips silently. Per key: exact cell count, why it doesn't resolve, the fix — plus sampled blocks and the types they carry. Past the flip, also `coverage`: registered cells with no property blocks, and what re-running the migration would write. Active workspace only; refuses rather than mis-reporting. |
 | `kmagent rematerialize-workspace [--scope unapplied\|all]` | Re-run the sync drain over rows this device downloaded but never applied — the remedy when a one-way pass refuses with "N synced row(s) … have not reached `blocks` on this device". That gap is durable — the rows were downloaded and their queue entries consumed — so waiting never clears it. Local-only and idempotent: uploads nothing, clears no undo history, safe to re-run. `--scope all` covers every staged row, when the unapplied flag itself is suspect. Rows it leaves unapplied are explained by its `deferred` / `quarantined` counts; re-running alone fixes neither, except a deferral from a transient key-store failure. |
@@ -281,7 +281,7 @@ Either way every value stored under the preset is re-typed with no definition ro
   - The enable that later makes it run is not covered (#1046).
 - **Unreadable gates refuse:** both gates are stores that can fail to READ, and a failed read is not a "no". When the block IS approved here (or under `--verify`), an install that cannot read the approval record or the override map REFUSES rather than skipping the check, because skipping it would also re-pin the source it skipped. Retry, or pass the flag.
 - **Re-pinning:** an install re-pins this device's approval ONLY on the path that ran the check. An install onto a block that is disabled here, or one made in SAFE MODE (where no extension contributes anything and there is no live core to compare), stores the source without pinning it and reports `running: false`.
-- **`enable-extension` is the uncovered path:** it re-approves unconditionally, so install-then-enable still ships an update. That enable is now the only way unchecked source goes live.
+- **`enable-extension` is the uncovered path:** it approves the source its `--hash` names without this check, so install-then-enable still ships an update. That enable is now the only way unchecked source goes live.
 - **Type-string changes:** a codec that changes what it PARSES under an unchanged `type` string is invisible to this check, exactly as it is to the seed ledger. Bump the type string when the encoding moves.
 
 ## Upgrading
@@ -293,6 +293,12 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 ```
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
+
+### Upgrade to 0.17.0
+
+- **`enable-extension` needs `--hash` for source this device has not approved.** The hash is `sourceHash` in the `install-extension` result, and its hint prints the whole command. The command refuses when the stored source is a different one. Before this, it approved whatever the block held, which another workspace member can change. An app at this version refuses an older CLI's bare `enable-extension` on a first install.
+- **A label two extensions share is refused**, in every command that takes one. Pass the id (`install-extension --id <block>`).
+- **Reload the app tab before relying on `--hash`.** An app older than this version ignores it and approves whatever is stored.
 
 ### Upgrade to 0.16.0
 

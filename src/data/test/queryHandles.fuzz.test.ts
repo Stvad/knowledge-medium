@@ -203,12 +203,12 @@ const applyOp = async (repo: Repo, op: OpSpec, ids: readonly string[]): Promise<
 // One handle per required query name (kernelQueries.ts KERNEL_QUERIES),
 // minus `findExtensionBlocksQuery` — see the exclusion note right after
 // `buildProbes` below for why. Covers every declared Dependency kind used
-// by this op set: row (subtree/ancestors/manyAncestors), parent-edge
+// by this op set: row (subtree/ancestors), parent-edge
 // (subtree/children/childIds/firstChildByContent), plugin channels
 // (byType/typedBlocks/typedBlockIds/typedBlockCount/aliasLookup/
 // aliasesInWorkspace/aliasMatches/aliasMatchesFuzzy/searchByContent/
 // recentBlocks). Targets for the structural probes (subtree/children/
-// childIds/ancestors/manyAncestors/firstChildByContent) are resolved
+// childIds/ancestors/firstChildByContent) are resolved
 // against the SEED ids only (they must exist at subscribe time, before
 // any fuzzed op runs) — same index-modulo-length resolution style as op
 // targets, so shrinking stays meaningful.
@@ -228,10 +228,11 @@ const seedIds = [ROOT, SEED_B1, SEED_B2, SEED_B3] as const
 
 const buildProbes = (targets: readonly number[]): Probe[] => [
   {name: 'subtree', args: {id: pick(targets[0], seedIds)}},
+  {name: 'subtree', args: {id: pick(targets[0], seedIds), ignorePaneInteraction: true}},
+  {name: 'subtree', args: {id: pick(targets[1], seedIds), propertyChildren: 'none', ignorePaneInteraction: true}},
   {name: 'children', args: {id: pick(targets[1], seedIds)}},
   {name: 'childIds', args: {id: pick(targets[2], seedIds)}},
   {name: 'ancestors', args: {id: pick(targets[3], seedIds)}},
-  {name: 'manyAncestors', args: {ids: [pick(targets[4], seedIds), pick(targets[5], seedIds)]}},
   {name: 'byType', args: {workspaceId: WS, type: TYPE_POOL[0]}},
   {name: 'byType', args: {workspaceId: WS, type: TYPE_POOL[1]}},
   {name: 'typedBlocks', args: {workspaceId: WS, types: [...TYPE_POOL]}},
@@ -249,7 +250,7 @@ const buildProbes = (targets: readonly number[]): Probe[] => [
   // this false positive (a `move` on a row already in the result set),
   // not a real dependency-declaration bug.
   {name: 'recentBlocks', args: {workspaceId: WS}, project: idSet},
-  {name: 'firstChildByContent', args: {parentId: pick(targets[6], seedIds), content: SEARCH_MARKER}},
+  {name: 'firstChildByContent', args: {parentId: pick(targets[4], seedIds), content: SEARCH_MARKER}},
   {name: 'aliasLookup', args: {workspaceId: WS, alias: ALIAS_POOL[0]}},
   {name: 'aliasLookup', args: {workspaceId: WS, alias: ALIAS_POOL[1]}},
   {name: 'aliasesInWorkspace', args: {workspaceId: WS}},
@@ -334,9 +335,9 @@ const caseArb = fc.record({
   // probe) is per-CASE, not per-op, so the budget is dominated by
   // fc-run-count × op-count, not op-count alone.
   ops: fc.array(opArb, {minLength: 1, maxLength: 15}),
-  // 7 slots: subtree/children/childIds/ancestors (0-3), manyAncestors'
-  // two ids (4-5), firstChildByContent's parentId (6) — see buildProbes.
-  probeTargets: fc.array(fc.nat(seedIds.length - 1), {minLength: 7, maxLength: 7}),
+  // 5 slots: subtree/children/childIds/ancestors (0-3),
+  // firstChildByContent's parentId (4) — see buildProbes.
+  probeTargets: fc.array(fc.nat(seedIds.length - 1), {minLength: 5, maxLength: 5}),
   prngSeed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
 
@@ -417,7 +418,6 @@ describe('query handle soundness', () => {
       {name: 'children', args: {id: ROOT}},
       {name: 'childIds', args: {id: ROOT}},
       {name: 'ancestors', args: {id: P1}},
-      {name: 'manyAncestors', args: {ids: [P1, MID]}},
       {name: 'byType', args: {workspaceId: WS, type: TYPE_POOL[0]}},
       {name: 'typedBlocks', args: {workspaceId: WS, types: [TYPE_POOL[0]]}},
       {name: 'typedBlockIds', args: {workspaceId: WS, types: [TYPE_POOL[0]]}},
@@ -443,7 +443,7 @@ describe('query handle soundness', () => {
       // searchByContent/recentBlocks/firstChildByContent): a new
       // descendant of ROOT with the search marker as content.
       await repo.mutate.createChild({parentId: ROOT, position: {kind: 'last'}, content: SEARCH_MARKER})
-      // Ancestor-chain (ancestors/manyAncestors): reparent p1 under mid.
+      // Ancestor-chain (ancestors): reparent p1 under mid.
       await repo.mutate.move({id: P1, parentId: MID, position: {kind: 'last'}})
       // Type property (byType/typedBlocks/typedBlockIds/typedBlockCount).
       await repo.mutate.setProperty({id: P1, schema: typesProp, value: [TYPE_POOL[0]]})

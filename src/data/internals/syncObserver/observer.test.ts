@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GetMaterializability, Materializability } from './materialize.js'
 import { encodeForWire, type GetCek } from '@/sync/transform.js'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey.js'
-import type { InvalidationRule } from '@/data/invalidation'
+import { TYPED_BLOCKS_TYPE_CHANNEL, type InvalidationRule } from '@/data/invalidation'
+import { setDevAssertionsEnabled } from '@/data/internals/devAssertions'
+import { kernelInvalidationRule } from '@/data/internals/kernelInvalidation'
 import type { BlockData, CycleDetectedEvent } from '@/data/api'
 import {
   INSERT_BLOCK_SQL, constMat, drainStagingWindowOnce, noKey, stagingCiphertextParams, setupObserverTestDb,
@@ -175,12 +177,50 @@ describe('blocksSyncedObserver — drain', () => {
   it('invalidates the cache and handles for an applied row', async () => {
     await put(data({ content: 'fresh' }))
     const { observer, cache, notifications } = start({ getMaterializability: constMat('copy') })
+    cache.subscribe('b1', () => {}) // sync writes only a row a reader holds or watches
 
     await observer.flush()
 
     expect(cache.getSnapshot('b1')).toMatchObject({ content: 'fresh' })
     expect(notifications).toHaveLength(1)
     expect([...(notifications[0]!.rowIds ?? [])]).toEqual(['b1'])
+  })
+})
+
+describe('blocksSyncedObserver — a row another member wrote badly', () => {
+  it('does not hold back rows from other workspaces, in its window or after it', async () => {
+    const { observer } = start({ getMaterializability: constMat('copy') })
+    const bad = data({ id: 'bad', workspaceId: 'ws-shared' })
+    await put(bad, stagingCiphertextParams(bad, {
+      content: 'x', properties_json: '{', references_json: '[]',
+    }))
+    await put(data({ id: 'mine' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await observer.flush()
+    await put(data({ id: 'mine-later' }))
+    await observer.flush()
+    warn.mockRestore()
+
+    expect((await blocks()).map(row => row.id)).toEqual(['mine', 'mine-later'])
+    expect(await queueLen()).toBe(0)
+    expect(await unapplied('ws-shared')).toEqual(['bad'])
+  })
+
+  it('still wakes the queries for the rows after one whose references are not a list', async () => {
+    const { observer, notifications } = start({
+      getMaterializability: constMat('copy'), getInvalidationRules: () => [kernelInvalidationRule],
+    })
+    const bad = data({ id: 'bad', workspaceId: 'ws-shared' })
+    await put(bad, stagingCiphertextParams(bad, {
+      content: 'x', properties_json: '{}', references_json: '{}',
+    }))
+    await put(data({ id: 'mine', properties: { types: ['page'] } }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    setDevAssertionsEnabled(false)
+    try { await observer.flush() } finally { setDevAssertionsEnabled(true); warn.mockRestore() }
+
+    const keys = notifications.flatMap(n => [...n.plugin?.get(TYPED_BLOCKS_TYPE_CHANNEL) ?? []])
+    expect(keys.some(key => key.includes('ws-plain') && key.includes('page'))).toBe(true)
   })
 })
 
@@ -561,8 +601,8 @@ describe('blocksSyncedObserver — robustness', () => {
     //
     // The rule throws on EVERY call (the worst case: a permanently-buggy plugin,
     // which is also what could strand a window forever pre-fix). We then assert
-    // it was invoked exactly once — proving the watermark advanced and the row
-    // was NOT requeued for a (futile, skip-staled) reprocess.
+    // the second flush does not invoke it — proving the watermark advanced and the
+    // row was NOT requeued for a (futile, skip-staled) reprocess.
     let calls = 0
     const flakyRule: InvalidationRule = {
       id: 'test.flaky-rule',
@@ -574,8 +614,10 @@ describe('blocksSyncedObserver — robustness', () => {
       getMaterializability: constMat('copy'),
       getInvalidationRules: () => [flakyRule],
     })
+    cache.subscribe('b1', () => {}) // sync writes only a row a reader holds or watches
 
     await observer.flush()
+    const callsInFirstFlush = calls
     // A second flush would re-run the rule if the row were still queued.
     await observer.flush()
     warn.mockRestore()
@@ -585,7 +627,8 @@ describe('blocksSyncedObserver — robustness', () => {
     expect(await blocks()).toEqual([{ id: 'b1', content: 'fresh' }])
     expect(await queueLen()).toBe(0)
     expect(cache.getSnapshot('b1')).toMatchObject({ content: 'fresh' })
-    expect(calls).toBe(1) // consumed once; not reprocessed despite the throw
+    expect(callsInFirstFlush).toBeGreaterThan(0)
+    expect(calls).toBe(callsInFirstFlush) // not reprocessed despite the throw
     // The kernel notification still reached the handle store despite the throw —
     // the handle for b1 is invalidated, not permanently stale.
     expect(notifications).toHaveLength(1)
@@ -883,6 +926,7 @@ describe('blocksSyncedObserver — handle invalidation during a backlog', () => 
     const { observer, notifications, staleMarks, cache } = start({
       getMaterializability: constMat('copy'), drainChunkSize: 2, backlogInvalidationIntervalMs: 60_000,
     })
+    cache.subscribe('b4', () => {}) // sync writes only a row a reader holds or watches
     await observer.flush()
 
     expect(notifications.map(rowIds)).toEqual([['b0', 'b1'], ['b2', 'b3', 'b4']])

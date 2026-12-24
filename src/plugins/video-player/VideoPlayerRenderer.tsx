@@ -11,31 +11,17 @@ import { Button } from '@/components/ui/button.js'
 import { shortcutTitle, useActionKeyHint } from '@/shortcuts/actionKeyHints.js'
 import { PanelRightOpen } from 'lucide-react'
 import { TOGGLE_VIDEO_NOTES_VIEW_ACTION_ID, VIDEO_PLAYER_CONTEXT } from './actions.ts'
+import { playableVideoUrl } from './playableUrl.ts'
 import { registerVideoPlayer } from './registry.ts'
 import { enterVideoNotesView } from './notes.ts'
 import { VIDEO_NOTES_VIEW_MODE } from './view.ts'
-
-const URL_ONLY_WHITESPACE_RE = /\s/
-
-const standaloneHttpUrl = (content: string) => {
-  const url = content.trim()
-  if (!url || URL_ONLY_WHITESPACE_RE.test(url)) return null
-
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? url : null
-  } catch {
-    return null
-  }
-}
 
 /** The playability gate shared by VideoPlayerRenderer and (with the mode
  *  check on top) VideoNotesRenderer: the block content is exactly one
  *  playable http(s) URL. */
 export const isPlayableVideoBlock = (block: Block): boolean => {
   const blockData = block.peek()
-  const url = blockData ? standaloneHttpUrl(blockData.content) : null
-  return !!(url && ReactPlayer.canPlay?.(url))
+  return !!blockData && playableVideoUrl(blockData.content) !== null
 }
 
 export const VideoNotesViewButton = ({operation, ...props}: ComponentProps<typeof Button> & {operation: 'open' | 'close'}) => {
@@ -145,7 +131,8 @@ export const VideoPlayerContentRenderer = ({block}: BlockRendererProps) => {
       >
         <ReactPlayer
           ref={player}
-          src={content}
+          // Content can change under a mounted player, ahead of `canRender`.
+          src={playableVideoUrl(content) ?? undefined}
           playing={isPlaying}
           // Keep the controlled `playing` prop truthful to native playback so
           // react-player's enforcement effect is a no-op on re-run. Without

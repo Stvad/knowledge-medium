@@ -27,12 +27,18 @@ const baseProps = {
 const renderToast = (run: Repo['run']) =>
   render(<AliasCollisionToast {...baseProps} repo={{run} as Repo} />)
 
-describe('AliasCollisionToast — merge-into-descendant (#188)', () => {
-  afterEach(() => {
-    cleanup()
-    vi.clearAllMocks()
-  })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
+it('offers no Open when there is no block to open', () => {
+  render(<AliasCollisionToast {...baseProps} offerMerge={false} conflictingBlockId={null} repo={{} as Repo} />)
+  expect(screen.getByText('collision')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+describe('AliasCollisionToast — merge-into-descendant (#188)', () => {
   it('hides the doomed Merge button on a MergeIntoDescendantError, keeping Open for manual fixup', async () => {
     const run = vi.fn().mockRejectedValue(new MergeIntoDescendantError('descendant', 'ancestor'))
     renderToast(run as unknown as Repo['run'])

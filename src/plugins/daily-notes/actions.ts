@@ -175,7 +175,7 @@ export const appendTodayDailyBlockInStack = async (
     await repo.tx(async tx => {
       await tx.setProperty(dest.panelId, editorSelection, selection)
       await tx.setProperty(dest.panelId, isEditingProp, true)
-    }, {scope: ChangeScope.UiState, description: 'edit new daily block'})
+    }, {scope: ChangeScope.UiEphemeral, description: 'edit new daily block'})
   }
 
   return blockId

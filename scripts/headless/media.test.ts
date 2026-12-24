@@ -120,8 +120,11 @@ it('uploads an attachment sealed, and reads it back from Storage once this devic
   try {
     await host.writable()
     const added = await addImage(host.execute)
-    await vi.waitFor(() => expect(storage.objects.size).toBe(1))
-    expect(await host.health()).toMatchObject({mediaUploads: {staged: 0, pending: 0, failed: 0}})
+    // The upload's queue row is cleared by a later write than the one to Storage.
+    await vi.waitFor(async () => {
+      expect(await host.health()).toMatchObject({mediaUploads: {staged: 0, pending: 0, failed: 0}})
+    }, {timeout: 25_000})
+    expect(storage.objects.size).toBe(1)
 
     const [[path, object]] = storage.objects
     const plaintextHash = createHash('sha256').update(IMAGE).digest('hex')

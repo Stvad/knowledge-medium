@@ -1,23 +1,42 @@
 import type {CompletionContext} from '@codemirror/autocomplete'
 import {completionQueryEnd} from '@/utils/codemirrorCompletion'
+import {openReferenceAt, type ReferenceBracket} from './openReference'
 import {referenceTargetTypes} from './referenceTargetTypes'
 
-/** Constrain only a reference occupying the whole value; consume a suffix only
- * when a matching delimiter proves where that reference ends. */
-export const constrainedReferenceRange = (
-  context: CompletionContext,
-  start: number,
-  close: ']]' | '))',
-): {types: readonly string[]; end: number} | undefined => {
-  const types = context.state.facet(referenceTargetTypes)
-  if (!types.length) return undefined
-  const text = context.state.doc.toString()
+interface ReferenceCompletionRange {
+  /** What an accepted completion replaces: up to the reference's own closer,
+   *  or to the caret when it has none. */
+  from: number
+  to: number
+  query: string
+  /** Whether a closer already follows `to`. */
+  closed: boolean
+  /** Whether the query is all the reference holds. */
+  queryIsWhole: boolean
+  /** The types an edited reference property accepts. Empty when it takes any,
+   *  or when the reference is not the property's whole value. */
+  targetTypes: readonly string[]
+}
+
+export const referenceCompletionRange = (
+  context: CompletionContext, bracket: ReferenceBracket,
+): ReferenceCompletionRange | null => {
+  const {doc} = context.state
   const pos = completionQueryEnd(context)
-  if (text.slice(0, start - 2).trim()) return undefined
-  const closing = text.indexOf(close, pos)
-  const end = closing < 0 ? pos : closing
-  if (closing < 0 ? text.slice(pos).trim() : text.slice(closing + 2).trim()) return undefined
-  const interior = text.slice(start, end)
-  if (close === ']]' ? /\[\[|\]|\n/.test(interior) : /[()\n]/.test(interior)) return undefined
-  return {types, end}
+  const line = doc.lineAt(pos)
+  const reference = openReferenceAt(line.text, pos - line.from, bracket)
+  if (!reference) return null
+
+  const closed = reference.closer !== null
+  const from = line.from + reference.from
+  const to = reference.closer === null ? pos : line.from + reference.closer
+  const outside = doc.sliceString(0, from - 2) + doc.sliceString(closed ? to + 2 : to)
+  return {
+    from,
+    to,
+    query: reference.query,
+    closed,
+    queryIsWhole: closed && to === pos,
+    targetTypes: outside.trim() ? [] : context.state.facet(referenceTargetTypes),
+  }
 }

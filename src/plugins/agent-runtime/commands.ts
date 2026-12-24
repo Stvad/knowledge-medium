@@ -70,7 +70,7 @@ import {
   readApproval,
   revokeExtensionApproval,
 } from '@/extensions/compileExtensionModule.js'
-import { findExtensionBlock } from '@/extensions/extensionLookup.js'
+import { findExtensionBlock, type ExtensionLookupResult } from '@/extensions/extensionLookup.js'
 import { normalizeExtensionSource } from '@/extensions/normalizeExtensionSource.js'
 import {
   definitionSeedsFacet,
@@ -591,10 +591,10 @@ const readExtensionOverrides = async (
  *  candidate was executed and its presets compared. Every `dormant` arm
  *  declines, which is what makes "nothing this install does takes effect
  *  here" true rather than a claim the re-pin quietly contradicts. It costs
- *  the update flow nothing: `enable-extension` re-approves unconditionally,
- *  so install-then-enable still ships an update, while the settings-UI enable
- *  — which keeps an existing pin — now reports `update-available` instead of
- *  silently adopting source nothing compared (narrowing #1046). */
+ *  the update flow nothing: `enable-extension` approves the source its caller
+ *  names, so install-then-enable still ships an update, while the settings-UI
+ *  enable — which keeps an existing pin — now reports `update-available`
+ *  instead of silently adopting source nothing compared (narrowing #1046). */
 type InstallLiveness =
   | {kind: 'live'; overrides: Overrides}
   | {kind: 'dormant'; overrides: Overrides}
@@ -688,11 +688,13 @@ const readRunState = async (
 const runStateHint = (
   state: {approved: boolean; enabled: boolean; running: boolean},
   handle: string,
+  sourceHash: string,
 ): string | undefined => {
   if (state.running) return undefined
+  const command = `pnpm agent enable-extension ${handle} --hash ${sourceHash}`
   return state.enabled && !state.approved
-    ? `Enabled, but this device hasn't approved the current source — it is NOT running here: pnpm agent enable-extension ${handle}`
-    : `Not running yet — enable it on this device: pnpm agent enable-extension ${handle}`
+    ? `Enabled, but this device hasn't approved the current source — it is NOT running here: ${command}`
+    : `Not running yet — enable it on this device: ${command}`
 }
 
 /** The type ids an installed extension has actually SEEDED, read from the
@@ -992,8 +994,8 @@ const SUBTREE_KEY_PROP = 'agent:subtreeKey'
  *  Idempotent by `key`: the tagged blocks are made to carry the parsed
  *  tree's content/parentage by a positional (pre-order) reconcile — update
  *  the block at each position, re-parent it if its parent drifted, create
- *  new tail nodes (appended contiguously with the reply's existing nodes —
- *  see `appendKey`), and (only on `final`) delete trailing tagged blocks
+ *  new tail nodes (contiguous with the reply's existing nodes — see
+ *  `keyForNext`), and (only on `final`) delete trailing tagged blocks
  *  with no parsed counterpart. So re-sending the same markdown is a no-op
  *  and a growing markdown (a live stream) just extends the tail — no
  *  duplication, safe to retry. This unifies "stream the reply" and "split
@@ -1045,34 +1047,22 @@ const reconcileMarkdownSubtree = async (
       await markDanglingReplyLinks(tx, workspaceId, parsed, prunedIds)
     }
 
-    // Cursor per real parent for APPENDING new nodes. To keep the subtree
-    // CONTIGUOUS, new nodes slot right after the parent's last child ALREADY
-    // TAGGED with this key (a prior reconcile's node) and BEFORE that node's
-    // next sibling — so a block the user inserted after a streamed root
-    // mid-run can't split the reply around unrelated content. When the parent
-    // has no tagged child yet (a fresh reply, or a freshly-created reply
-    // parent), append after its last child so the reply lands after existing
-    // content. `keyBetween` needs a strictly-greater upper bound, so a tie
-    // between the anchor and its next sibling falls back to open-ended append.
-    const cursorByParent = new Map<string, {after: string | null, before: string | null}>()
-    const appendKey = async (realParentId: string): Promise<string> => {
-      let cursor = cursorByParent.get(realParentId)
-      if (!cursor) {
-        const children = await tx.childrenOf(realParentId, workspaceId)
-        let anchor = -1
-        for (let j = children.length - 1; j >= 0; j -= 1) {
-          if (children[j].properties?.[SUBTREE_KEY_PROP] === key) { anchor = j; break }
-        }
-        cursor = anchor === -1
-          ? {after: children.at(-1)?.orderKey ?? null, before: null}
-          : {after: children[anchor].orderKey, before: children[anchor + 1]?.orderKey ?? null}
-        cursorByParent.set(realParentId, cursor)
+    // Where the next node goes under each real parent: right after the last
+    // node placed there, so siblings follow the text's order, and before
+    // whatever comes next, so a block the user added after the reply can't
+    // split it. Under a parent with no node placed yet, after its last child:
+    // the reply lands after existing content.
+    const slotByParent = new Map<string, {after: string | null, before?: string | null}>()
+    const keyForNext = async (realParentId: string): Promise<string> => {
+      let slot = slotByParent.get(realParentId)
+      if (slot?.before === undefined) {
+        const keys = (await tx.childrenOf(realParentId, workspaceId)).map(child => child.orderKey)
+        const after = slot?.after ?? keys.at(-1) ?? null
+        // Strictly greater: `keyBetween` has no room between equal keys.
+        slot = {after, before: after === null ? null : keys.find(orderKey => orderKey > after) ?? null}
       }
-      const upper = cursor.before !== null && (cursor.after === null || cursor.before > cursor.after)
-        ? cursor.before
-        : null
-      const orderKey = keyBetween(cursor.after, upper)
-      cursor.after = orderKey
+      const orderKey = keyBetween(slot.after, slot.before ?? null)
+      slotByParent.set(realParentId, {...slot, after: orderKey})
       return orderKey
     }
 
@@ -1088,8 +1078,8 @@ const reconcileMarkdownSubtree = async (
 
       if (match) {
         // Reconcile the block already at this pre-order position: update its
-        // content, and re-parent it (to the end of the new parent's run) only
-        // if its PARENT drifted. Its own order key is left alone — a no-op on
+        // content, and re-parent it (after the node before it in the text) only
+        // if its PARENT drifted. Otherwise its order key is left alone — a no-op on
         // the common append-only stream (stable prefix, growing tail); and a
         // deliberate boundary otherwise, so a user block wedged between two
         // matched reply nodes isn't evicted just to close the gap (see the
@@ -1099,7 +1089,9 @@ const reconcileMarkdownSubtree = async (
           await tx.update(match.id, {content: node.content})
         }
         if (match.parentId !== realParentId) {
-          await tx.move(match.id, {parentId: realParentId, orderKey: await appendKey(realParentId)})
+          await tx.move(match.id, {parentId: realParentId, orderKey: await keyForNext(realParentId)})
+        } else {
+          slotByParent.set(realParentId, {after: match.orderKey})
         }
       } else {
         const id = crypto.randomUUID()
@@ -1107,7 +1099,7 @@ const reconcileMarkdownSubtree = async (
           id,
           workspaceId,
           parentId: realParentId,
-          orderKey: await appendKey(realParentId),
+          orderKey: await keyForNext(realParentId),
           content: node.content,
           properties: blockProps,
         })
@@ -1306,6 +1298,7 @@ const installRuntimeExtension = async (
   }
 
   const label = input.label?.trim() || null
+  const sourceHash = await hashExtensionSource(source)
   const workspaceId = resolveWorkspaceId(repo)
   // Use the direct-SQL lookup rather than the cached
   // `repo.query.findExtensionBlocks`: a fresh install + immediate
@@ -1457,9 +1450,10 @@ const installRuntimeExtension = async (
     if (reloaded) refreshAppRuntime()
     const updated = await repo.load(existing.id)
     const runState = updated ? await readRunState(repo, workspaceId, updated) : undefined
-    const hint = runState ? runStateHint(runState, label ? `"${label}"` : existing.id) : undefined
+    const hint = runState ? runStateHint(runState, label ? `"${label}"` : existing.id, sourceHash) : undefined
     return {
       id: existing.id,
+      sourceHash,
       inserted: false,
       label,
       reloaded,
@@ -1551,18 +1545,37 @@ const installRuntimeExtension = async (
   // nothing it declared was ever registered.
   const installed = await repo.load(installedId)
   const runState = installed ? await readRunState(repo, workspaceId, installed) : undefined
+  const hint = runState ? runStateHint(runState, label ? `"${label}"` : installedId, sourceHash) : undefined
   return {
     id: installedId,
+    sourceHash,
     inserted: true,
     label,
     reloaded,
     ...(runState ?? {}),
-    ...(runState && runStateHint(runState, label ? `"${label}"` : installedId)
-      ? {hint: runStateHint(runState, label ? `"${label}"` : installedId)}
-      : {}),
+    ...(hint ? {hint} : {}),
     ...presetChanges,
     ...(verification ? {verification} : {}),
   }
+}
+
+/** Approve the stored source if it is the one the caller named, or, when they
+ *  named none, the one this device already approved. */
+const approveNamedSource = async (
+  {block, label}: ExtensionLookupResult,
+  named: string | undefined,
+): Promise<void> => {
+  const stored = block.content ?? ''
+  const storedHash = await hashExtensionSource(stored)
+  const wanted = named ?? (await readApproval(block.id))?.sourceHash
+  if (storedHash !== wanted) {
+    // The stored hash is left out: pasted back, it would approve source nobody read.
+    throw new Error(`Not enabling "${label ?? block.id}": ${named
+      ? 'the stored source is not the source --hash names'
+      : 'this device has not approved the stored source, and no --hash names it'}. `
+      + 'Run install-extension with a file you have read; it returns the sourceHash to pass as --hash.')
+  }
+  await approveExtension(block.id, stored)
 }
 
 const setExtensionEnabled = async (
@@ -1579,16 +1592,12 @@ const setExtensionEnabled = async (
     throw new Error(`No installed extension matches "${input.id ?? input.label}"`)
   }
 
-  // Enable grants device-local trust (issue #67): the bridge is an
-  // authorized local actor, so enabling (re-)approves the CURRENT source on
-  // this device, pinned to its hash. This is also how the agent ships an
-  // update — install the new source, then enable to re-pin — which is why
-  // it always re-approves rather than only-if-absent (unlike the cautious
-  // settings-UI checkbox). Disable leaves the trust grant intact and only
-  // flips intent, so it propagates across devices through the intent gate.
-  if (input.enabled) {
-    await approveExtension(found.block.id, found.block.content ?? '')
-  }
+  // Enable grants device-local trust (issue #67). The stored source is synced,
+  // so another member can change it between the caller's review and this call:
+  // the grant goes to the source the caller names, never to whatever is stored.
+  // Disable leaves the grant intact and only flips intent, so it propagates
+  // across devices through the intent gate.
+  if (input.enabled) await approveNamedSource(found, input.sourceHash)
 
   const prefsBlock = await getPluginPrefsBlock(repo, workspaceId, repo.user, extensionsPrefsType)
   const current = prefsBlock.peekProperty(extensionsOverridesProp) ?? new Map<string, boolean>()
@@ -2603,6 +2612,9 @@ const executeAttributedCommand = async (
           : command.type === 'enable-extension'
             ? true
             : Boolean(command.enabled),
+        sourceHash: command.sourceHash === undefined
+          ? undefined
+          : requireString(command.sourceHash, 'sourceHash'),
       })
 
     case 'uninstall-extension':

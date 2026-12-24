@@ -82,9 +82,8 @@ recomputed set **plus** any prior element the recompute didn't reproduce and
 that a `retain` predicate keeps — so an absent deriver retains rather than
 deletes. Consumers today:
 
-- **reprojection** (`src/data/repo.ts`) — pure add-only (default retain-all):
-  it fires on a *schema* change while block values are static, so recompute can
-  only add; removal is left to the lazy per-block path.
+- **property definition migration** (`src/data/internals/propertyDefinitionChangeProcessor.ts`)
+  — pure add-only (default retain-all) for the refs a re-typed field projects.
 - **references processor** (`src/plugins/references/referencesProcessor.ts`) —
   recompute is authoritative for content + present-schema refs, but
   `isRetainableAbsentRef` retains a prior ref whose schema is absent and whose
@@ -107,6 +106,11 @@ deletes. Consumers today:
   `references_json`, so a bare restore would otherwise replace away an
   absent-schema backlink; a field the planned data drops still takes its backlink
   with it (no orphan).
+
+The ref-typed property backfill (`Repo.reprojectRefTypedProperties`) writes
+nothing itself: it hands rows whose stored column lacks a ref-typed projection to
+the references processor's parse (`referencesRederiveFacet`), so that column has
+one rule, the processor's.
 
 ### Enforcement (tests)
 

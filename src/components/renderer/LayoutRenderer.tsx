@@ -1,6 +1,7 @@
 import { BlockComponent } from '@/components/BlockComponent.js'
 import { BlockRendererProps } from '@/types.js'
 import { NestedBlockContextProvider } from '@/context/block.js'
+import { PanelControlsContext } from '@/context/panelControls.js'
 import { useIsMobile } from '@/utils/react.js'
 import { isMobileViewport } from '@/utils/viewport.js'
 import { useHandle } from '@/hooks/block.js'
@@ -13,6 +14,7 @@ import { ColumnResizeHandles, MIN_COLUMN_REM, type ColumnWeights } from './Colum
 import {
   allPanelRowsInLayoutOrder,
   isPanelStackRow,
+  layoutSessionRows,
   maximizeWouldHideSomething,
   sessionActivePanelId,
   soloPanelRow,
@@ -94,8 +96,6 @@ const soloSlotPath = (slots: readonly RenderSlot[], soloId: string): RenderSlot[
 function PanelSlotView({
   slot,
   layoutSessionBlock,
-  canClosePanel,
-  canMaximizePanel,
   className,
   stacked,
   trackFocus,
@@ -103,8 +103,6 @@ function PanelSlotView({
 }: {
   slot: Extract<RenderSlot, {kind: 'panel'}>
   layoutSessionBlock: Block
-  canClosePanel: boolean
-  canMaximizePanel: boolean
   className: string
   stacked: boolean
   trackFocus: boolean
@@ -120,8 +118,6 @@ function PanelSlotView({
         layoutBoundary: true,
         panelId: slot.id,
         layoutSessionBlockId: layoutSessionBlock.id,
-        canClosePanel,
-        canMaximizePanel,
         stackedPanel: stacked,
         trackPanelFocus: trackFocus,
       }}
@@ -140,15 +136,11 @@ function PanelSlotView({
 function SlotView({
   slot,
   layoutSessionBlock,
-  canClosePanel,
-  canMaximizePanel,
   topLevel,
   trackFocus,
 }: {
   slot: RenderSlot
   layoutSessionBlock: Block
-  canClosePanel: boolean
-  canMaximizePanel: boolean
   topLevel: boolean
   trackFocus: boolean
 }) {
@@ -156,8 +148,6 @@ function SlotView({
     return <PanelSlotView
       slot={slot}
       layoutSessionBlock={layoutSessionBlock}
-      canClosePanel={canClosePanel}
-      canMaximizePanel={canMaximizePanel}
       className={topLevel ? TOP_LEVEL_COLUMN_CLASS : STACK_CHILD_CLASS}
       stacked={!topLevel}
       trackFocus={trackFocus}
@@ -192,8 +182,6 @@ function SlotView({
           key={child.id}
           slot={child}
           layoutSessionBlock={layoutSessionBlock}
-          canClosePanel={canClosePanel}
-          canMaximizePanel={canMaximizePanel}
           topLevel={soloWrapper ? topLevel : false}
           trackFocus={trackFocus}
         />
@@ -211,7 +199,7 @@ export function LayoutRenderer({block}: BlockRendererProps) {
   // must not do. The synchronous media read is right on every render.
   useIsMobile()
   const isMobile = isMobileViewport()
-  const rows = useHandle(block.repo.query.subtree({id: block.id, propertyChildren: 'none'}), {
+  const rows = useHandle(layoutSessionRows(block), {
     selector: data => data ?? EMPTY_ROWS,
   })
   // From the ROWS snapshot, never a separate subscription — the effect below
@@ -237,8 +225,9 @@ export function LayoutRenderer({block}: BlockRendererProps) {
     () => soloPanelSlot ? soloSlotPath(slots, soloPanelSlot.id) : (isMobile ? [] : slots),
     [slots, soloPanelSlot, isMobile],
   )
-  const canClosePanel = panelSlots.length > 1
-  const canMaximizePanel = maximizeWouldHideSomething(panelSlots.length, !isMobile)
+  const canClose = panelSlots.length > 1
+  const canMaximize = maximizeWouldHideSomething(panelSlots.length, !isMobile)
+  const panelControls = useMemo(() => ({canClose, canMaximize}), [canClose, canMaximize])
   // ── The single writer of `activePanelIdProp` from this renderer ──
   // Two rules, in priority order, deliberately resolved BEFORE the effect
   // rather than in two effects:
@@ -325,17 +314,17 @@ export function LayoutRenderer({block}: BlockRendererProps) {
       ? {gridTemplateColumns: columns.map(column => `minmax(${MIN_COLUMN_REM}rem, ${column.weight / meanWeight}fr)`).join(' ')}
       : undefined}
   >
-    {slotsToRender.map(slot => (
-      <SlotView
-        key={slot.id}
-        slot={slot}
-        layoutSessionBlock={block}
-        canClosePanel={canClosePanel}
-        canMaximizePanel={canMaximizePanel}
-        topLevel
-        trackFocus={!isMobile}
-      />
-    ))}
+    <PanelControlsContext value={panelControls}>
+      {slotsToRender.map(slot => (
+        <SlotView
+          key={slot.id}
+          slot={slot}
+          layoutSessionBlock={block}
+          topLevel
+          trackFocus={!isMobile}
+        />
+      ))}
+    </PanelControlsContext>
     {/* After the columns: their `first:` styles need the first column first. */}
     {resizable && layoutEl && (
       <ColumnResizeHandles

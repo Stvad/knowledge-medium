@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -26,6 +27,11 @@ import type { Block } from '@/data/block'
 import { activePanelIdProp, aliasesProp } from '@/data/properties.js'
 import { usePropertyValue } from '@/hooks/block.js'
 import { PAGE_TYPE } from '@/data/blockTypes.js'
+import { createChild } from '@/data/mutators'
+import { panelRenderScopeId } from '@/utils/renderScope.js'
+import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
+import { editNewLine } from '@/utils/startFirstLine.js'
+import { showError } from '@/utils/toast.js'
 import { v4 as uuidv4 } from 'uuid'
 import { useNavigate, useNavigateFromGlobalCommand } from '@/utils/navigation.js'
 import { parseRelativeDate, relativeDateCandidates } from '@/utils/relativeDate.js'
@@ -496,16 +502,20 @@ function QuickFindDialog({
     }
   }, [open, recentIds, repo])
 
-  const openResolvedBlock = (blockId: string, target: QuickFindOpenTarget) => {
-    if (!repo.activeWorkspaceId) return
+  const navigateToBlock = (blockId: string, target: QuickFindOpenTarget) => {
     pushRecentBlockId(quickFindUIStateBlock, blockId)
     if (target === 'stack') {
-      navigate({blockId, target: 'sidebar-stack', sourcePanelId: activePanelId})
-    } else if (target === 'new-panel') {
-      navigate({blockId, target: 'new-panel', sourcePanelId: activePanelId})
-    } else {
-      navigateFromGlobalCommand({blockId})
+      return navigate({blockId, target: 'sidebar-stack', sourcePanelId: activePanelId})
     }
+    if (target === 'new-panel') {
+      return navigate({blockId, target: 'new-panel', sourcePanelId: activePanelId})
+    }
+    return navigateFromGlobalCommand({blockId})
+  }
+
+  const openResolvedBlock = (blockId: string, target: QuickFindOpenTarget) => {
+    if (!repo.activeWorkspaceId) return
+    void navigateToBlock(blockId, target)
     onOpenChange(false)
   }
 
@@ -523,7 +533,7 @@ function QuickFindDialog({
 
     const newId = uuidv4()
     const typeSnapshot = repo.snapshotTypeRegistries()
-    await repo.tx(async tx => {
+    const firstLineId = await repo.tx(async tx => {
       await tx.create({
         id: newId,
         workspaceId,
@@ -532,8 +542,18 @@ function QuickFindDialog({
         content: trimmed,
       })
       await repo.addTypeInTx(tx, newId, PAGE_TYPE, {[aliasesProp.name]: [trimmed]}, typeSnapshot)
+      return tx.run(createChild, {parentId: newId})
     }, {scope: ChangeScope.BlockDefault, description: 'create page from QuickFind'})
-    openResolvedBlock(newId, target)
+
+    // The dialog stays open until the page is on screen: once it closes, keys
+    // typed ahead go to whatever block the panel has focused. It closes before
+    // the keyboard is grabbed because it takes focus back from anything outside.
+    const opened = await navigateToBlock(newId, target)
+    flushSync(() => onOpenChange(false))
+    // A navigation decorator can open something else in the panel instead.
+    if (opened?.blockId !== newId) return
+    grabSoftKeyboard()
+    await editNewLine(repo.block(opened.panelId), firstLineId, panelRenderScopeId(opened.panelId, newId))
   }
 
   const openDailyNote = async (iso: string, target: QuickFindOpenTarget) => {
@@ -548,7 +568,10 @@ function QuickFindDialog({
     if (!action) return
 
     if (action.kind === 'create-page') {
-      void createPage(action.alias, action.target)
+      createPage(action.alias, action.target).catch(error => {
+        console.error('[quick-find] creating the page failed', error)
+        showError(`Could not create “${action.alias}”`)
+      })
       return
     }
     if (action.kind === 'open-date') {
@@ -586,7 +609,7 @@ function QuickFindDialog({
   // If the query is itself a date (typed verbatim, like "2026-04-28") the
   // date item already gets us to the daily note — suppress the "Create"
   // fallback so we don't offer a duplicate path for the same intent.
-  const showCreate = trimmedQuery.length > 0 && !exactAliasMatch && !parsedDate
+  const showCreate = trimmedQuery.length > 0 && !exactAliasMatch && !parsedDate && !repo.isReadOnly
   const showRecents = !trimmedQuery && recents.length > 0
   const groups: QuickFindListGroup[] = []
 

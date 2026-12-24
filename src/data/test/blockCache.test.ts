@@ -332,6 +332,7 @@ describe('BlockCache metrics counters', () => {
       setSnapshotDedupMisses: 0,
       applyIfNewerSyncCalls: 0,
       applyIfNewerSyncRejected: 0,
+      syncArrivalsUncached: 0,
       applyIfNewerHydrateCalls: 0,
       applyIfNewerHydrateRejected: 0,
       notifies: 0,

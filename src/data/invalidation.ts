@@ -22,7 +22,7 @@ export interface ChangeSnapshotSide {
    *  writes. Type-level only: runtime values are full `BlockData`
    *  snapshots that already carry `content`. */
   content?: string
-  references?: ReadonlyArray<{ id: string; sourceField?: string }>
+  references?: ReadonlyArray<{ id: string; alias?: string; sourceField?: string }>
   /** Encoded property bag — same shape as `BlockData.properties`. Surfaced
    *  here so invalidation rules can diff per-property values without
    *  importing `BlockData`. The runtime values are full `BlockData`
@@ -78,15 +78,19 @@ export const collectPluginInvalidationsFromSnapshots = (
   // advance, the retry would skip-stale the now-equal stamp, and the handle
   // would never re-fire (issue #191). Over-firing an invalidation is a
   // harmless re-read; under-firing is the bug — so keep whatever the rule
-  // emitted before it threw, drop the rest, and log loudly.
+  // emitted before it threw, and run it again row by row: another workspace's
+  // row must not silence the rest of the window.
   for (const rule of rules) {
     try {
       rule.collectFromSnapshots?.(snapshots, emit)
-    } catch (err) {
-      console.warn(
-        `[invalidation] rule "${rule.id}" threw; keeping its emissions so far, dropping the rest`,
-        err,
-      )
+    } catch {
+      for (const [id, snapshot] of snapshots) {
+        try {
+          rule.collectFromSnapshots?.(new Map([[id, snapshot]]), emit)
+        } catch (err) {
+          console.warn(`[invalidation] rule "${rule.id}" threw on ${id}; dropping the rest of its emissions for it`, err)
+        }
+      }
     }
   }
   return out.size > 0 ? out : undefined
@@ -110,7 +114,8 @@ export const pluginInvalidationSize = (
 // dependency key. Plugin queries declare `{kind:'plugin', channel, key}`
 // deps against these (e.g. backlinks depends on
 // TYPED_BLOCKS_STRUCTURE_CHANNEL + typedBlocksStructureKey). The kernel's
-// own emit rules live in `internals/kernelInvalidation.ts`.
+// own emit rules live in `internals/kernelInvalidation.ts` and
+// `internals/paneInteractionInvalidation.ts`.
 
 export const TYPED_BLOCKS_LIVE_CHANNEL = 'typedBlocks.live'
 export const TYPED_BLOCKS_TIMESTAMP_CHANNEL = 'typedBlocks.timestamp'
@@ -122,9 +127,13 @@ export const TYPED_BLOCKS_MOVES_CHANNEL = 'typedBlocks.moves'
 export const TYPED_BLOCKS_PROPERTY_ROWS_CHANNEL = 'typedBlocks.propertyRows'
 export const TYPED_BLOCKS_STRUCTURE_CHANNEL = 'typedBlocks.structure'
 export const TYPED_BLOCKS_REFS_OF_CHANNEL = 'typedBlocks.refsOf'
+export const TYPED_BLOCKS_TYPES_OF_CHANNEL = 'typedBlocks.typesOf'
 export const TYPED_BLOCKS_LABEL_CHANNEL = 'typedBlocks.label'
 export const KERNEL_ALIASES_CHANNEL = 'kernel.aliases'
 export const KERNEL_CONTENT_CHANNEL = 'kernel.content'
+/** Keyed by block id: the row changed in anything but its pane-interaction
+ *  properties (`isPaneInteractionOnlyChange`). */
+export const KERNEL_ROW_BEYOND_PANE_INTERACTION_CHANNEL = 'kernel.rowBeyondPaneInteraction'
 /** Fired by the Repo, not by a rule, when the active property registry
  *  changes which field ids it recognizes as definitions — the state a
  *  visible-children query binds through `RecognitionParams`. It is the
@@ -161,6 +170,8 @@ export const typedBlocksReferenceFieldKey = (
 export const typedBlocksStructureKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`
 export const typedBlocksRefsOfKey = (workspaceId: string, blockId: string): string =>
+  `${workspaceId}${SEP}${blockId}`
+export const typedBlocksTypesOfKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`
 export const typedBlocksLabelKey = (workspaceId: string, blockId: string): string =>
   `${workspaceId}${SEP}${blockId}`

@@ -160,7 +160,7 @@ describe('cross-block navigation keeps the caret placement it stores', () => {
     let navigationTxSeen = false
     let racingWrite: Promise<unknown> | undefined
     vi.spyOn(repo, 'tx').mockImplementation((fn, opts) => {
-      if (opts.scope !== ChangeScope.UiState) return realTx(fn, opts)
+      if (opts.scope !== ChangeScope.UiEphemeral) return realTx(fn, opts)
       if (!navigationTxSeen) {
         navigationTxSeen = true
         return realTx(async tx => {
