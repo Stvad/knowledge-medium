@@ -158,7 +158,7 @@ export const memoryState = (
 }
 
 export const okRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => ({
-  ok: true, resultText: 'Reply text', failureText: '', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
+  ok: true, resultText: 'Reply text', failureText: '', sessionId: '5e551011-0000-4000-8000-000000000001', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
   ...overrides,
 })
 

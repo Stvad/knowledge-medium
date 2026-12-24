@@ -9,7 +9,7 @@ import {engineWith, fakeGraph, memoryState, mentionConfig, NOW, okRun} from './e
 /** Verbatim from a claude CLI whose subscription login aged out. */
 const LOGIN_EXPIRED = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs'
 const loginExpired = (): AgentRunResult =>
-  okRun({ok: false, exitCode: 1, resultText: '', failureText: LOGIN_EXPIRED, sessionId: 'sess-x'})
+  okRun({ok: false, exitCode: 1, resultText: '', failureText: LOGIN_EXPIRED, sessionId: '5e551011-0000-4000-8000-000000000009'})
 
 const tick = async (engine: ReturnType<typeof engineWith>) => {
   await engine.tick()
@@ -669,7 +669,7 @@ describe('the deferral itself', () => {
 
   it('puts back the session the block had, not the one the failed run opened', async () => {
     const {graph, blocks} = fakeGraph(mentionsOf('fresh', 'follow-up'))
-    blocks.get('follow-up')!.properties = {[PROPS.session]: 'thread-1'}
+    blocks.get('follow-up')!.properties = {[PROPS.session]: '5e551011-0000-4000-8000-000000000006'}
     const runTask = vi.fn(async (options: {onEvent?: (event: RunEvent) => void}) => {
       options.onEvent?.({kind: 'session', sessionId: 'never-answered'})
       return outOfCredits({sessionId: 'never-answered'})
@@ -679,7 +679,7 @@ describe('the deferral itself', () => {
     await tick(engine)
 
     expect(blocks.get('fresh')!.properties?.[PROPS.session]).toBe('')
-    expect(blocks.get('follow-up')!.properties?.[PROPS.session]).toBe('thread-1')
+    expect(blocks.get('follow-up')!.properties?.[PROPS.session]).toBe('5e551011-0000-4000-8000-000000000006')
   })
 
   it('stops gating a row once Ask hands it to the mention watcher', async () => {
@@ -701,13 +701,13 @@ describe('the deferral itself', () => {
   it('defers a run that resumed a thread session once, then parks it', async () => {
     // The CLI records each attempt's prompt in the resumed session.
     const {graph, blocks} = fakeGraph(mentionsOf('follow-up'))
-    blocks.get('follow-up')!.properties = {[PROPS.session]: 'thread-1'}
+    blocks.get('follow-up')!.properties = {[PROPS.session]: '5e551011-0000-4000-8000-000000000006'}
     const time = clock()
     const runTask = vi.fn(async () => loginExpired())
     const engine = engineWith({graph, runTask, now: time.now})
 
     await tick(engine)
-    expect(blocks.get('follow-up')!.properties).toMatchObject({[PROPS.status]: 'queued', [PROPS.session]: 'thread-1'})
+    expect(blocks.get('follow-up')!.properties).toMatchObject({[PROPS.status]: 'queued', [PROPS.session]: '5e551011-0000-4000-8000-000000000006'})
     time.advance(PAST_ANY_BACKOFF)
     await tick(engine)
 
