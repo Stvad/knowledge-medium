@@ -1,1 +1,1 @@
-export{XI as BlockPasteShellDecorator,ZI as blockPasteShellDecorator}from"../../chunks/app-DOviUXGM.js";
+export{SL as BlockPasteShellDecorator,CL as blockPasteShellDecorator}from"../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{GL as HotkeyReconciler}from"../../chunks/app-DOviUXGM.js";
+export{OR as HotkeyReconciler}from"../../chunks/app-BSSLUBhD.js";

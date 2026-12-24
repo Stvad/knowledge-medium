@@ -1,1 +1,1 @@
-export{I3 as RAW_CHARACTER_COUNT_PROFILE_ID,L3 as WORDS_COUNT_PROFILE_ID,R3 as charExcludeProp,z3 as charLimitProp,B3 as charProfileProp,V3 as charScopeProp}from"../../../chunks/app-DOviUXGM.js";
+export{U6 as RAW_CHARACTER_COUNT_PROFILE_ID,W6 as WORDS_COUNT_PROFILE_ID,G6 as charExcludeProp,K6 as charLimitProp,q6 as charProfileProp,J6 as charScopeProp}from"../../../chunks/app-BSSLUBhD.js";

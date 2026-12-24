@@ -1,1 +1,1 @@
-export{Hx as useBacklinkCount}from"../../../../chunks/app-DOviUXGM.js";
+export{xb as useBacklinkCount}from"../../../../chunks/app-BSSLUBhD.js";

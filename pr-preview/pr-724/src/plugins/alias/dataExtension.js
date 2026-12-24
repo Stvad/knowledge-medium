@@ -1,1 +1,1 @@
-export{h8 as aliasDataExtension}from"../../../chunks/app-DOviUXGM.js";
+export{w5 as aliasDataExtension}from"../../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{Uy as buildBlockView,Wy as renderBlockView}from"../../../../chunks/app-DOviUXGM.js";
+export{Sv as buildBlockView,Cv as renderBlockView}from"../../../../chunks/app-BSSLUBhD.js";

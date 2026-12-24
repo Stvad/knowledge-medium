@@ -1,1 +1,1 @@
-export{EB as exampleExtensions,DB as insertExampleExtensionsUnder}from"../../chunks/app-DOviUXGM.js";
+export{sV as exampleExtensions,cV as insertExampleExtensionsUnder}from"../../chunks/app-BSSLUBhD.js";

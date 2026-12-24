@@ -1,1 +1,1 @@
-export{tF as openKeybindingsSettingsAction}from"../../../chunks/app-DOviUXGM.js";
+export{kF as openKeybindingsSettingsAction}from"../../../chunks/app-BSSLUBhD.js";

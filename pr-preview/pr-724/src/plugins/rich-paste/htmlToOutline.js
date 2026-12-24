@@ -1,1 +1,1 @@
-export{rw as convertClipboardHtml}from"../../../chunks/app-DOviUXGM.js";
+export{PS as convertClipboardHtml}from"../../../chunks/app-BSSLUBhD.js";

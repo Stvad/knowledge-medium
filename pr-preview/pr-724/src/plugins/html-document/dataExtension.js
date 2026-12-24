@@ -1,1 +1,1 @@
-export{W$ as htmlDocumentDataExtension}from"../../../chunks/app-DOviUXGM.js";
+export{q1 as htmlDocumentDataExtension}from"../../../chunks/app-BSSLUBhD.js";

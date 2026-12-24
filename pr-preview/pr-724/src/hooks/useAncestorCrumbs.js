@@ -1,1 +1,1 @@
-export{oM as useAncestorCrumbs}from"../../chunks/app-DOviUXGM.js";
+export{VA as useAncestorCrumbs}from"../../chunks/app-BSSLUBhD.js";

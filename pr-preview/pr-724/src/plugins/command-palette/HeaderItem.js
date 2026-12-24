@@ -1,1 +1,1 @@
-export{MF as CommandPaletteHeaderItem}from"../../../chunks/app-DOviUXGM.js";
+export{oI as CommandPaletteHeaderItem}from"../../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{CP as useKeyInspector}from"../../../chunks/app-DOviUXGM.js";
+export{JM as useKeyInspector}from"../../../chunks/app-BSSLUBhD.js";

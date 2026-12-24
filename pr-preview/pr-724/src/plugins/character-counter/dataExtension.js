@@ -1,1 +1,1 @@
-export{O3 as characterCounterDataExtension}from"../../../chunks/app-DOviUXGM.js";
+export{F6 as characterCounterDataExtension}from"../../../chunks/app-BSSLUBhD.js";

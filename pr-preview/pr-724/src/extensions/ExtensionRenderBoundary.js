@@ -1,1 +1,1 @@
-export{lW as ExtensionRenderBoundary}from"../../chunks/app-DOviUXGM.js";
+export{VW as ExtensionRenderBoundary}from"../../chunks/app-BSSLUBhD.js";

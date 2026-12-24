@@ -1,1 +1,1 @@
-export{aR as ClientLocalSettings,oR as clientLocalSettings}from"../../chunks/app-DOviUXGM.js";
+export{HR as ClientLocalSettings,UR as clientLocalSettings}from"../../chunks/app-BSSLUBhD.js";

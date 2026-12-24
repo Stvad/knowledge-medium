@@ -1,1 +1,1 @@
-export{Bv as lintExtensionSource}from"../../../chunks/app-DOviUXGM.js";
+export{y_ as lintExtensionSource}from"../../../chunks/app-BSSLUBhD.js";

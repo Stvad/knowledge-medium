@@ -1,1 +1,1 @@
-export{$r as perfMonitorPlugin}from"../../../chunks/app-DOviUXGM.js";
+export{ti as perfMonitorPlugin}from"../../../chunks/app-BSSLUBhD.js";

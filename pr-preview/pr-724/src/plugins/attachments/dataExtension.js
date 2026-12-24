@@ -1,1 +1,1 @@
-export{w8 as attachmentCleanerIOContribution,T8 as attachmentsDataExtension}from"../../../chunks/app-DOviUXGM.js";
+export{N5 as attachmentCleanerIOContribution,P5 as attachmentsDataExtension}from"../../../chunks/app-BSSLUBhD.js";

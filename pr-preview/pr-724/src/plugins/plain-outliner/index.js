@@ -1,1 +1,1 @@
-export{ik as plainOutlinerPlugin}from"../../../chunks/app-DOviUXGM.js";
+export{BD as plainOutlinerPlugin}from"../../../chunks/app-BSSLUBhD.js";

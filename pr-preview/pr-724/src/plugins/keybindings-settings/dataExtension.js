@@ -1,1 +1,1 @@
-export{Nr as keybindingsSettingsDataExtension}from"../../../chunks/app-DOviUXGM.js";
+export{Fr as keybindingsSettingsDataExtension}from"../../../chunks/app-BSSLUBhD.js";

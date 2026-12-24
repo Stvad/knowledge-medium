@@ -1,1 +1,1 @@
-export{GS as remarkBlockrefs}from"../../../../../chunks/app-DOviUXGM.js";
+export{wx as remarkBlockrefs}from"../../../../../chunks/app-BSSLUBhD.js";

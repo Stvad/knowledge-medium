@@ -1,1 +1,1 @@
-export{dE as videoPlayerMarkdownExtension}from"../../../chunks/app-DOviUXGM.js";
+export{Hw as videoPlayerMarkdownExtension}from"../../../chunks/app-BSSLUBhD.js";

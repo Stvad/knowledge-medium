@@ -1,1 +1,1 @@
-export{NF as commandPaletteToggle}from"../../../chunks/app-DOviUXGM.js";
+export{sI as commandPaletteToggle}from"../../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{m0 as codeMirrorExtensionsFacet}from"../../chunks/app-DOviUXGM.js";
+export{v2 as codeMirrorExtensionsFacet}from"../../chunks/app-BSSLUBhD.js";

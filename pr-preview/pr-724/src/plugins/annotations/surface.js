@@ -1,1 +1,1 @@
-export{Xg as AnnotationSurfaceContext,Zg as providedHere,Qg as useAnnotationSurface}from"../../../chunks/app-DOviUXGM.js";
+export{uF as AnnotationSurfaceContext,dF as providedHere,fF as useAnnotationSurface}from"../../../chunks/app-BSSLUBhD.js";

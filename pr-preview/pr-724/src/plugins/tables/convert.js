@@ -1,1 +1,1 @@
-export{ic as showTableAsOutline,ac as turnIntoTable}from"../../../chunks/app-DOviUXGM.js";
+export{oc as showTableAsOutline,sc as turnIntoTable}from"../../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{BS as Wikilink}from"../../../../../chunks/app-DOviUXGM.js";
+export{yx as Wikilink}from"../../../../../chunks/app-BSSLUBhD.js";

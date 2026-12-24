@@ -1,1 +1,1 @@
-export{S6 as pluginPrefsExtension,C6 as pluginUIStateExtension}from"../../chunks/app-DOviUXGM.js";
+export{j8 as pluginPrefsExtension,M8 as pluginUIStateExtension}from"../../chunks/app-BSSLUBhD.js";

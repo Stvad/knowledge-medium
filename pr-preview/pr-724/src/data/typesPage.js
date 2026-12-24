@@ -1,1 +1,1 @@
-export{Gdt as getOrCreateTypesPage,Kdt as typesPageBlockId,qdt as typesPageSpec}from"../../chunks/app-DOviUXGM.js";
+export{cpt as getOrCreateTypesPage,lpt as typesPageBlockId,upt as typesPageSpec}from"../../chunks/app-BSSLUBhD.js";

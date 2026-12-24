@@ -1,1 +1,1 @@
-export{qr as ExtensionsSettings}from"../../../chunks/app-DOviUXGM.js";
+export{Yr as ExtensionsSettings}from"../../../chunks/app-BSSLUBhD.js";

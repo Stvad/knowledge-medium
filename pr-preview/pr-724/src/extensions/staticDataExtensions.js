@@ -1,1 +1,1 @@
-export{aQ as staticDataExtensions}from"../../chunks/app-DOviUXGM.js";
+export{QQ as staticDataExtensions}from"../../chunks/app-BSSLUBhD.js";

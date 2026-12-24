@@ -1,1 +1,1 @@
-export{Uc as describeOutcome,Wc as migratePropertiesToBlocksAction}from"../../../chunks/app-DOviUXGM.js";
+export{Gc as describeOutcome,Kc as migratePropertiesToBlocksAction}from"../../../chunks/app-BSSLUBhD.js";

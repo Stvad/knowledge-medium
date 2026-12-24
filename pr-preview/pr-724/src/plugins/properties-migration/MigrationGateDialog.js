@@ -1,1 +1,1 @@
-export{Hc as MigrationGateDialog}from"../../../chunks/app-DOviUXGM.js";
+export{Wc as MigrationGateDialog}from"../../../chunks/app-BSSLUBhD.js";

@@ -1,1 +1,1 @@
-export{TX as adoptOrCreatePropertySchema}from"../../chunks/app-DOviUXGM.js";
+export{vZ as adoptOrCreatePropertySchema}from"../../chunks/app-BSSLUBhD.js";

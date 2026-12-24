@@ -1,1 +1,1 @@
-export{sk as blockEditingContentRenderer}from"../../../chunks/app-DOviUXGM.js";
+export{VD as blockEditingContentRenderer}from"../../../chunks/app-BSSLUBhD.js";

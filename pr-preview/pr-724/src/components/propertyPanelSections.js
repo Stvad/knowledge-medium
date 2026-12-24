@@ -1,1 +1,1 @@
-export{$G as buildPropertyPanelSections}from"../../chunks/app-DOviUXGM.js";
+export{JK as buildPropertyPanelSections}from"../../chunks/app-BSSLUBhD.js";

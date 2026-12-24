@@ -1,1 +1,1 @@
-export{go as tablesPlugin}from"../../../chunks/app-DOviUXGM.js";
+export{vo as tablesPlugin}from"../../../chunks/app-BSSLUBhD.js";

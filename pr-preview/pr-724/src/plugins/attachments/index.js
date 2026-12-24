@@ -1,1 +1,1 @@
-export{aw as attachmentsPlugin}from"../../../chunks/app-DOviUXGM.js";
+export{IS as attachmentsPlugin}from"../../../chunks/app-BSSLUBhD.js";

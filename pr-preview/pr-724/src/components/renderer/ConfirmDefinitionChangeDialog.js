@@ -1,1 +1,1 @@
-export{Vz as ConfirmDefinitionChangeDialog}from"../../../chunks/app-DOviUXGM.js";
+export{CB as ConfirmDefinitionChangeDialog}from"../../../chunks/app-BSSLUBhD.js";
