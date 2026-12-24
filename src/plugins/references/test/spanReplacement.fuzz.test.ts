@@ -346,9 +346,12 @@ const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   const wrapped = before.text !== c.old
   const after = renderedReferences(splice(c, replacement))
   if (replacement.toTargetId === null) {
-    expect(after).toContainEqual({
-      kind: 'wikilink', names: replacement.refAlias, text: wrapped ? before.text : replacement.refAlias,
-    })
+    const shown = after.filter(ref => ref.kind === 'wikilink' && ref.names === replacement.refAlias).map(ref => ref.text)
+    // Markdown makes no link of a destination with a space in it, and the text
+    // form it is then read as takes no bracketed display: the name shows.
+    const texts = !wrapped ? [replacement.refAlias]
+      : /[[\]]/.test(before.text) ? [before.text, replacement.refAlias] : [before.text]
+    expect(shown.some(text => texts.includes(text)), `${JSON.stringify(shown)} shows one of ${JSON.stringify(texts)}`).toBe(true)
     return
   }
   const pinned = after.find(ref => ref.kind === 'blockref' && ref.names === TARGET)
