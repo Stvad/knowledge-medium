@@ -1,1 +1,1 @@
-export{ypt as MIGRATIONS_PAGE_ALIAS,bpt as getOrCreateMigrationsPage,xpt as migrationsPageBlockId,Spt as migrationsPageSpec}from"../../chunks/app-BoiCHRrK.js";
+export{bpt as MIGRATIONS_PAGE_ALIAS,xpt as getOrCreateMigrationsPage,Spt as migrationsPageBlockId,Cpt as migrationsPageSpec}from"../../chunks/app-BDSM1GWj.js";

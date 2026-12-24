@@ -1,1 +1,1 @@
-export{gT as onboardingPlugin}from"../../../chunks/app-BoiCHRrK.js";
+export{gT as onboardingPlugin}from"../../../chunks/app-BDSM1GWj.js";

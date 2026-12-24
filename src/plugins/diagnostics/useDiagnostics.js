@@ -1,1 +1,1 @@
-export{Qu as aggregateDiagnostics,$u as useDiagnostics}from"../../../chunks/app-BoiCHRrK.js";
+export{Qu as aggregateDiagnostics,$u as useDiagnostics}from"../../../chunks/app-BDSM1GWj.js";

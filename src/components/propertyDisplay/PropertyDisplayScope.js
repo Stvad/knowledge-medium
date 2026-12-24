@@ -1,1 +1,1 @@
-export{IV as PropertyDisplayScope}from"../../../chunks/app-BoiCHRrK.js";
+export{IV as PropertyDisplayScope}from"../../../chunks/app-BDSM1GWj.js";

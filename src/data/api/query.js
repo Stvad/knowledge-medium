@@ -1,1 +1,1 @@
-export{Syt as defineQuery}from"../../../chunks/app-BoiCHRrK.js";
+export{Cyt as defineQuery}from"../../../chunks/app-BDSM1GWj.js";

@@ -1,1 +1,1 @@
-export{ZB as ensureMetricsConsoleHook}from"../../chunks/app-BoiCHRrK.js";
+export{ZB as ensureMetricsConsoleHook}from"../../chunks/app-BDSM1GWj.js";

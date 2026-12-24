@@ -1,1 +1,1 @@
-export{in as supertagsPlugin}from"../../../chunks/app-BoiCHRrK.js";
+export{in as supertagsPlugin}from"../../../chunks/app-BDSM1GWj.js";

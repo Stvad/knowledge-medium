@@ -1,1 +1,1 @@
-export{V$ as onboardingDataExtension}from"../../../chunks/app-BoiCHRrK.js";
+export{V$ as onboardingDataExtension}from"../../../chunks/app-BDSM1GWj.js";

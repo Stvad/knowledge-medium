@@ -1,1 +1,1 @@
-export{bm as resolveDailyPage}from"../../../chunks/app-BoiCHRrK.js";
+export{bm as resolveDailyPage}from"../../../chunks/app-BDSM1GWj.js";
