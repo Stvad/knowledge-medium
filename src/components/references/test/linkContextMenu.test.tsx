@@ -78,6 +78,14 @@ afterEach(() => {
 })
 
 describe('link context menus', () => {
+  it('cost nothing per key press until one is used', () => {
+    renderLinks()
+    const listen = vi.spyOn(document, 'addEventListener')
+    fireEvent.keyDown(document.body, {key: 'a'})
+    expect(listen).not.toHaveBeenCalled()
+    listen.mockRestore()
+  })
+
   it.each([
     ['Page link', 'page-target'],
     ['Block reference', 'ref-target'],

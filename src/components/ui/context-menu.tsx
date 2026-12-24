@@ -1,4 +1,5 @@
 import * as React from "react"
+import { flushSync } from "react-dom"
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu"
 import { Check, ChevronRight, Circle } from "lucide-react"
 
@@ -21,6 +22,63 @@ export const keepFocusAnItemMoved = (event: Event) => {
   const active = document.activeElement
   const menu = event.currentTarget
   if (active && active !== document.body && menu instanceof Node && !menu.contains(active)) event.preventDefault()
+}
+
+type TriggerHandlers = Pick<
+  React.ComponentProps<typeof ContextMenuPrimitive.Trigger>,
+  "onContextMenu" | "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel"
+>
+
+/** Stands in for the trigger element: draws nothing, publishes Radix's handlers. */
+const TriggerHandlersOnly = ({ref, ...handlers}: TriggerHandlers & {ref?: React.Ref<TriggerHandlers>}) => {
+  React.useImperativeHandle(ref, () => handlers)
+  return null
+}
+
+/**
+ * The context menu of an element a page has thousands of. A mounted Radix menu
+ * adds document listeners on every key press even while closed, so this mounts
+ * one at the first gesture that can open it, and keeps it from then on.
+ *
+ * Spread `triggerProps` on the element and render `menu` beside it. The element
+ * is not Radix's trigger, because mounting a trigger around it would replace it
+ * mid-gesture; its events are handed to the trigger instead.
+ */
+export function useDeferredContextMenu(content: React.ReactNode) {
+  const [mounted, setMounted] = React.useState(false)
+  const trigger = React.useRef<TriggerHandlers>(null)
+  // Synchronous, so the gesture that mounts the menu also reaches it.
+  const mount = () => { if (!trigger.current) flushSync(() => setMounted(true)) }
+
+  return {
+    triggerProps: {
+      // Radix must hear the menu key's own keydown to focus the first item.
+      onFocus: () => setMounted(true),
+      onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+        mount()
+        trigger.current?.onContextMenu?.(event)
+      },
+      onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+        // Only touch and pen long-press; a mouse opens with `contextmenu`.
+        if (event.pointerType === "mouse") return
+        mount()
+        trigger.current?.onPointerDown?.(event)
+      },
+      onPointerMove: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerMove?.(event),
+      onPointerUp: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerUp?.(event),
+      onPointerCancel: (event: React.PointerEvent<HTMLElement>) => trigger.current?.onPointerCancel?.(event),
+      // iOS's own callout would take the long press.
+      style: {WebkitTouchCallout: "none"} as React.CSSProperties,
+    },
+    menu: mounted && (
+      <ContextMenu>
+        <ContextMenuTrigger asChild ref={trigger as React.Ref<never>}>
+          <TriggerHandlersOnly/>
+        </ContextMenuTrigger>
+        {content}
+      </ContextMenu>
+    ),
+  }
 }
 
 const ContextMenuSubTrigger = ({
