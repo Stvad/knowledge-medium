@@ -238,6 +238,25 @@ describe('span replacement, spliced', () => {
       fuzzParams(3000),
     )
   }, fuzzTestTimeout())
+
+  it('a renamed link names the page whatever brackets the name or the text around it has', () => {
+    fc.assert(
+      fc.property(caseArb, c => {
+        fc.pre(linksOld(c))
+        const replacement = ladder(c)
+        if (replacement === null || replacement.toTargetId !== null) return
+        const output = splice(c, replacement)
+        if (output === contentOf(c)) return
+        const names = [
+          ...parseReferences(output).map(ref => ({at: ref.startIndex, names: ref.alias})),
+          ...parseBlockRefs(output).map(ref => ({at: ref.startIndex, names: ref.blockId})),
+        ].filter(ref => ref.at === c.prefix.length || ref.names === TARGET).map(ref => ref.names)
+        // Pinned to the target would do as well as named.
+        expect([[replacement.refAlias], [TARGET]]).toContainEqual(names)
+      }),
+      fuzzParams(1000),
+    )
+  }, fuzzTestTimeout())
 })
 
 // ──── Rendering ────
@@ -297,10 +316,6 @@ const proseCaseArb: fc.Arbitrary<Case> = fc
 const isInsideAnotherLink = (c: Case): boolean =>
   parseReferences(contentOf(c)).some(ref => ref.startIndex < c.prefix.length && ref.endIndex > c.prefix.length)
 
-/** `[a [b]]([[old]])`: a link display to markdown, not to the wrapper detection
- *  a pinned splice relies on. */
-const hasBracketedDisplay = ({prefix}: Case): boolean => /\]\($/.test(prefix) && !/\[[^[\]\n]*\]\($/.test(prefix)
-
 const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   const before = renderedReferences(contentOf(c)).find(ref => ref.kind === 'wikilink' && ref.names === c.old)
   if (before === undefined) return
@@ -328,7 +343,6 @@ describe('span replacement, rendered', () => {
         fc.pre(!isInsideAnotherLink(c))
         fc.pre(replacement.toTargetId !== null
           || (bracketsReadTheSame(c, replacement) && unmatchedBrackets(replacement.text) === ''))
-        fc.pre(!hasBracketedDisplay(c))
         expectStillRendered(c, replacement)
       }),
       fuzzParams(1000),

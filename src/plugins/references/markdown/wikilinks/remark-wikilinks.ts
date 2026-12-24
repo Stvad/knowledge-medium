@@ -92,6 +92,13 @@ const buildPageEmbedNode = (
   },
 } as unknown as RootContent)
 
+/** Whether `node` is a reference an earlier pass built around its own span, so
+ *  that its text is the name it already stands for, not text to scan. */
+const showsItsOwnName = (node: Parent): boolean => {
+  const {type, data} = node as unknown as {type: string; data?: {hProperties?: {hasCustomDisplay?: boolean}}}
+  return type === 'pageembed' || (type === 'wikilink' && data?.hProperties?.hasCustomDisplay === false)
+}
+
 // GFM autolink-literal runs at the parser stage and converts emails / URLs
 // inside `[[…]]` into `link` siblings BEFORE any transformer sees the text.
 // This predicate recognizes those nodes so the cross-node reassembly pass
@@ -195,7 +202,7 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
       // `continue` leaves `last` where it was, so a skipped span's text is
       // carried through verbatim by the next match's prefix slice (or the
       // trailing slice) — it renders as the literal markup it is, and a
-      // non-wrapped span falls through to the bare scan in pass three.
+      // non-wrapped span falls through to the bare scan in pass four.
       if (!ref.alias || !withinAliasCap(ref.alias)) continue
       const wrapper = linkFormWrapperAround(src, ref)
       if (wrapper === null) continue
@@ -219,9 +226,29 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
     return [SKIP, index + out.length]
   })
 
-  // Third pass: split bare `[[alias]]` spans inside text nodes.
+  // Third pass: reassemble references that markdown split across sibling
+  // nodes: a `[[…]]` GFM autolink-literal broke up, or a `[display](…)` whose
+  // display is formatted. For `[[user@example.com]]` the
+  // parser emits `text("[[") + link(mailto:…) + text("]]")` before any
+  // transformer runs, so no single text node holds the span. Runs before the
+  // bare scan, which would chew the inner `[[alias]]` out of its wrapper.
+  // We join each parent's children into a source-equivalent string, find
+  // one cross-node `[[alias]]` span at a time, splice it back into a
+  // single wikilink (or pageembed for `![[…]]`), and re-scan. The
+  // re-scan keeps the index mappings consistent after each mutation.
+  visit(tree, (node) => {
+    const parent = node as Parent
+    if (!Array.isArray((parent as {children?: unknown}).children)) return
+
+    while (reassembleOneCrossNodeRef(parent, resolve, String(file))) {
+      // Loop until no more cross-node refs remain.
+    }
+  })
+
+  // Fourth pass: split bare `[[alias]]` spans inside text nodes.
   visit(tree, 'text', (node: Literal, index, parent: Parent | undefined) => {
     if (index === undefined || !parent) return
+    if (showsItsOwnName(parent)) return
 
     const src = node.value
     const refs = parseOutermostReferences(src)
@@ -259,23 +286,6 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
 
     parent.children.splice(index, 1, ...out)
     return [SKIP, index + out.length]
-  })
-
-  // Fourth pass: reassemble `[[…]]` spans that GFM autolink-literal split
-  // across sibling nodes during parsing. For `[[user@example.com]]` the
-  // parser emits `text("[[") + link(mailto:…) + text("]]")` before any
-  // transformer runs, so the bare-text pass above can't see the span.
-  // We join each parent's children into a source-equivalent string, find
-  // one cross-node `[[alias]]` span at a time, splice it back into a
-  // single wikilink (or pageembed for `![[…]]`), and re-scan. The
-  // re-scan keeps the index mappings consistent after each mutation.
-  visit(tree, (node) => {
-    const parent = node as Parent
-    if (!Array.isArray((parent as {children?: unknown}).children)) return
-
-    while (reassembleOneCrossNodeRef(parent, resolve, String(file))) {
-      // Loop until no more cross-node refs remain.
-    }
   })
 }
 
@@ -335,7 +345,9 @@ const reassembleOneCrossNodeRef = (
     const isEmbed = isPageEmbed(joined, ref)
     const spanStart = isEmbed ? ref.startIndex - 1 : ref.startIndex
     const aliasNodes = sliceChildren(kids, pieces, starts, spanStart, ref.endIndex)
-    if (aliasNodes === null || aliasNodes.length < 2) continue
+    if (aliasNodes === null) continue
+    // Whole within one text node, wrapper included: another pass's span.
+    if (aliasNodes.length < 2 && wrapper === null) continue
     if (aliasNodes.some(child => childSourceForReassembly(child).opaque)) continue
 
     const htmlIndex = kids.findIndex((child, i) => child.type === 'html' && starts[i] >= spanStart && starts[i] < ref.endIndex)

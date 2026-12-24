@@ -173,4 +173,18 @@ describe('rendered references are indexed references', () => {
       'blockref with label', 'nested alias', 'pageembed', 'wikilink', 'wikilink with display',
     ])
   }, fuzzTestTimeout())
+
+  it('a link keeps its display whatever formatting the display has', () => {
+    const display = fc.array(fc.constantFrom('d', ' ', '*d*', '**d**', '`d`', '~~d~~', '<b>d</b>'), {minLength: 1, maxLength: 3})
+      .map(parts => parts.join('').trim()).filter(text => text !== '')
+    const name = fc.constantFrom('p', 'p q', 'p, q', 'a [x]')
+    fc.assert(
+      fc.property(display, name, (text, alias) => {
+        const content = `[${text}]([[${alias}]])`
+        expect(renderReferences(content))
+          .toEqual([{kind: 'wikilink', alias, blockId: targetOf(alias), hasCustomDisplay: true}])
+      }),
+      fuzzParams(300),
+    )
+  }, fuzzTestTimeout())
 })
