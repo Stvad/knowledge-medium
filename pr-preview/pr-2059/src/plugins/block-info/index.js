@@ -1,0 +1,1 @@
+export{$y as blockInfoPlugin}from"../../../chunks/app-Dpob9q6t.js";

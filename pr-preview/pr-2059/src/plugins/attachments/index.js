@@ -1,0 +1,1 @@
+export{IS as attachmentsPlugin}from"../../../chunks/app-Dpob9q6t.js";

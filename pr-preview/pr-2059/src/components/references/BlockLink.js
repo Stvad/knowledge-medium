@@ -1,0 +1,1 @@
+export{AM as BlockLink}from"../../../chunks/app-Dpob9q6t.js";

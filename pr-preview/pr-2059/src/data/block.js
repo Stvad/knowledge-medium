@@ -1,0 +1,1 @@
+export{crt as Block,lrt as requireLoadedBlock}from"../../chunks/app-Dpob9q6t.js";
