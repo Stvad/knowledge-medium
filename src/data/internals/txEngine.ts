@@ -10,7 +10,9 @@
  * mutated mid-tx (v4.24) — outside-tx readers see only committed state.
  *
  * Reads:
- *   - `tx.get` / `tx.childrenOf` / `tx.parentOf` — SQL via the
+ *   - by id (`tx.get`, and every primitive's own read of its row) —
+ *     `TxImpl.lookup`: the rows this tx has read or written, else SQL.
+ *   - `tx.childrenOf` / `tx.parentOf` and the other queries — SQL via the
  *     writeTransaction (read-your-own-writes natively).
  *   - `tx.peek` — sync; snapshots map first (own writes), then the
  *     pre-tx cache; never reads SQL.
@@ -78,11 +80,12 @@ import { chunk as chunksOf, cloneDeep } from 'lodash-es'
 import { MAX_IDS_PER_IN_CLAUSE, buildInClause } from './sqlBinds'
 import {
   BLOCKS_TABLE_COLUMN_NAMES,
+  blockToRow,
   blockToRowParams,
   parseBlockRow,
   type BlockRow,
 } from '@/data/blockSchema'
-import { recordWrite, type SnapshotsMap, peekSnapshot } from './txSnapshots'
+import { recordWrite, type SnapshotsMap } from './txSnapshots'
 import { IS_DESCENDANT_OF_SQL, propertyFieldRowsForParentsSql } from './treeQueries'
 import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL,
@@ -376,8 +379,6 @@ const SELECT_PREVIOUS_ROOT_SIBLING_SQL =
    LIMIT 1`
 const SELECT_PARENT_SQL =
   `SELECT p.* FROM blocks AS c JOIN blocks AS p ON p.id = c.parent_id WHERE c.id = ? AND p.deleted = 0`
-const SELECT_PARENT_WORKSPACE_SQL =
-  `SELECT workspace_id, deleted FROM blocks WHERE id = ?`
 const INSERT_SQL = `INSERT INTO blocks (${COLUMN_LIST}) VALUES (${COLUMN_PLACEHOLDERS})`
 
 /** Rows per multi-row INSERT in {@link TxImpl.createMany}.
@@ -459,6 +460,12 @@ export class TxImpl implements Tx {
    *  outside any tx (sync, `markLocalWorkspaceConverted`) and so waits behind
    *  this tx's write lock. */
   private readonly encryptionModeCache = new Map<string, Promise<string | null>>()
+
+  /** Every `blocks` row this tx has read or written, as it is stored now;
+   *  `null` for an id with no row. Kept as the stored text: no object a caller
+   *  holds, whether passed in or handed out, can change what {@link lookup}
+   *  answers. */
+  private readonly rows = new Map<string, BlockRow | null>()
 
   constructor(ctx: TxImplContext) {
     this.ctx = ctx
@@ -663,7 +670,7 @@ export class TxImpl implements Tx {
         propertyFieldRowsForParentsSql(COLUMN_LIST, chunk.length),
         [workspaceId, ...chunk],
       )
-      out.push(...rows.map(parseBlockRow))
+      out.push(...rows.map(this.hydrate))
     }
     return out
   }
@@ -685,7 +692,7 @@ export class TxImpl implements Tx {
         ORDER BY order_key, id`,
       [parentId],
     )
-    return rows.map(parseBlockRow)
+    return rows.map(this.hydrate)
   }
 
   async livePropertyDefinitionNames(
@@ -707,19 +714,46 @@ export class TxImpl implements Tx {
     return this.isFieldDefinitionCheckerFor(workspaceId)(fieldId)
   }
 
-  /** Record one row write's (before, after) into the tx snapshots. (The §9
-   *  flat-recognition change deleted the per-tx ancestry memo this choke
-   *  point used to keep honest — classification no longer reads ancestors.) */
+  /** Record one row write's (before, after) into the tx snapshots.
+   *
+   *  INVARIANT: every write to `blocks` inside a repo transaction is recorded
+   *  here, once its statement has succeeded. {@link lookup} answers from
+   *  {@link rows} without asking the database, and callers write back what it
+   *  answered, so a write that skips this — raw SQL on the tx connection, a
+   *  trigger that writes `blocks` — would be lost to the row's older state. */
   private record(id: string, before: BlockData | null, after: BlockData | null): void {
     recordWrite(this.ctx.snapshots, id, before, after)
+    this.rows.set(id, after === null ? null : blockToRow(after))
     this.ctx.onWrite?.(id, before, after)
   }
 
   // ──── Reads ────
 
-  async get(id: string): Promise<BlockData | null> {
-    const row = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
+  /** Keep a complete row read on this tx's connection for {@link lookup}. A row
+   *  this tx has written is left alone: the read may be from before the write. */
+  private remember(id: string, row: BlockRow | null): void {
+    if (!this.ctx.snapshots.has(id)) this.rows.set(id, row)
+  }
+
+  private readonly hydrate = (row: BlockRow): BlockData => {
+    this.remember(row.id, row)
+    return parseBlockRow(row)
+  }
+
+  /** The row at `id` as a SELECT on this tx's connection would return it, for
+   *  every by-id read here. Rests on the invariant at {@link record}. The
+   *  answer is the caller's own to change. */
+  private async lookup(id: string): Promise<BlockData | null> {
+    let row = this.rows.get(id)
+    if (row === undefined) {
+      row = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
+      this.remember(id, row)
+    }
     return row === null ? null : parseBlockRow(row)
+  }
+
+  async get(id: string): Promise<BlockData | null> {
+    return this.lookup(id)
   }
 
   peek(id: string): BlockData | null {
@@ -885,7 +919,7 @@ export class TxImpl implements Tx {
     opts?: EngineInsertOpts,
   ): Promise<{ id: string; inserted: boolean }> {
     this.checkWorkspace(data.workspaceId)
-    const existing = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [data.id])
+    const existing = await this.lookup(data.id)
 
     if (existing === null) {
       await this.requireParentInWorkspace(data.parentId, data.workspaceId)
@@ -900,15 +934,15 @@ export class TxImpl implements Tx {
       return {id: data.id, inserted: true}
     }
 
-    if (existing.workspace_id !== data.workspaceId) {
+    if (existing.workspaceId !== data.workspaceId) {
       throw new DeterministicIdCrossWorkspaceError(
         data.id,
-        existing.workspace_id,
+        existing.workspaceId,
         data.workspaceId,
       )
     }
 
-    if (existing.deleted === 1) {
+    if (existing.deleted) {
       throw new DeletedConflictError(data.id)
     }
 
@@ -944,10 +978,8 @@ export class TxImpl implements Tx {
   }
 
   async restore(id: string, patch?: BlockDataPatch, opts?: EngineWriteOpts): Promise<void> {
-    const before = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
-    if (before === null) throw new BlockNotFoundError(id)
-    if (before.deleted === 0) throw new NotDeletedError(id)
-    const beforeData = parseBlockRow(before)
+    const beforeData = await this.requireExisting(id)
+    if (!beforeData.deleted) throw new NotDeletedError(id)
     this.checkWorkspace(beforeData.workspaceId)
     this.assertWritableWorkspace(beforeData.workspaceId)
     const after: BlockData = {
@@ -1326,9 +1358,7 @@ export class TxImpl implements Tx {
   }
 
   async getProperty<T>(id: string, schema: PropertySchema<T>): Promise<T> {
-    const row = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
-    if (row === null) throw new BlockNotFoundError(id)
-    const data = parseBlockRow(row)
+    const data = await this.requireExisting(id)
     return getResolvedProperty(
       this.propertySchemaResolverFor(data.workspaceId), data.properties, schema)
   }
@@ -1383,10 +1413,10 @@ export class TxImpl implements Tx {
         throw new WorkspaceNotPinnedError()
       }
       const rows = await this.ctx.txDb.getAll<BlockRow>(SELECT_ROOT_SIBLINGS_SQL, [ws])
-      data = rows.map(parseBlockRow)
+      data = rows.map(this.hydrate)
     } else {
       const rows = await this.ctx.txDb.getAll<BlockRow>(SELECT_CHILDREN_SQL, [parentId])
-      data = rows.map(parseBlockRow)
+      data = rows.map(this.hydrate)
     }
     // Default is the structural view (EVERY child); `propertyChildren: 'none'`
     // is the display view. Not flip-gated — it is the in-tx twin of
@@ -1430,12 +1460,12 @@ export class TxImpl implements Tx {
         ? SELECT_NEXT_CHILD_SIBLING_SQL
         : SELECT_PREVIOUS_CHILD_SIBLING_SQL
     const row = await this.ctx.txDb.getOptional<BlockRow>(sql, params)
-    return row === null ? null : parseBlockRow(row)
+    return row === null ? null : this.hydrate(row)
   }
 
   async parentOf(childId: string): Promise<BlockData | null> {
     const row = await this.ctx.txDb.getOptional<BlockRow>(SELECT_PARENT_SQL, [childId])
-    return row === null ? null : parseBlockRow(row)
+    return row === null ? null : this.hydrate(row)
   }
 
   async isDescendantOf(id: string, potentialAncestorId: string): Promise<boolean> {
@@ -1458,7 +1488,7 @@ export class TxImpl implements Tx {
       SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL,
       [workspaceId, alias],
     )
-    return row === null ? null : parseBlockRow(row)
+    return row === null ? null : this.hydrate(row)
   }
 
   async aliasesOf(blockId: string): Promise<string[]> {
@@ -1481,7 +1511,7 @@ export class TxImpl implements Tx {
       SELECT_BLOCKS_BY_ALIAS_IN_WORKSPACE_SQL,
       [workspaceId, alias],
     )
-    return rows.map(parseBlockRow)
+    return rows.map(this.hydrate)
   }
 
   hasLiveReferrer(targetId: string, workspaceId: string): Promise<boolean> {
@@ -1598,8 +1628,7 @@ export class TxImpl implements Tx {
    *  ordering or retry around that; callers own it (see
    *  `replayApplicationOrder` in txSnapshots.ts). */
   async applyRaw(id: string, target: BlockData | null, from: BlockData | null, merge: boolean): Promise<void> {
-    const beforeRow = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
-    const beforeData = beforeRow === null ? null : parseBlockRow(beforeRow)
+    const beforeData = await this.lookup(id)
     const now = this.ctx.now()
     const userId = this.meta.user.id
 
@@ -1843,14 +1872,9 @@ export class TxImpl implements Tx {
   }
 
   private async requireExisting(id: string): Promise<BlockData> {
-    const ownWrite = peekSnapshot(this.ctx.snapshots, id)
-    if (ownWrite !== undefined) {
-      if (ownWrite === null) throw new BlockNotFoundError(id)
-      return ownWrite
-    }
-    const row = await this.ctx.txDb.getOptional<BlockRow>(SELECT_BY_ID_SQL, [id])
+    const row = await this.lookup(id)
     if (row === null) throw new BlockNotFoundError(id)
-    return parseBlockRow(row)
+    return row
   }
 
   /** Child half of the §5 dual-write: find-or-create the field row
@@ -1891,7 +1915,7 @@ export class TxImpl implements Tx {
       [parent.workspaceId, parent.id, schema.fieldId],
     )
     const fieldRow = await upsertFieldRow(
-      this.propertyChildTx, parent, schema.fieldId, fieldRows.map(parseBlockRow),
+      this.propertyChildTx, parent, schema.fieldId, fieldRows.map(this.hydrate),
     )
     await reconcileFieldValueChildren(
       this.propertyChildTx, fieldRow, schema, encoded, {previous: storedPropertyValue(parent.properties, schema.name)},
@@ -1903,15 +1927,12 @@ export class TxImpl implements Tx {
     childWorkspaceId: string,
   ): Promise<{deleted: boolean} | null> {
     if (parentId === null) return null
-    const parent = await this.ctx.txDb.getOptional<{workspace_id: string; deleted: number}>(
-      SELECT_PARENT_WORKSPACE_SQL,
-      [parentId],
-    )
+    const parent = await this.lookup(parentId)
     if (parent === null) throw new ParentNotFoundError(parentId)
-    if (parent.workspace_id !== childWorkspaceId) {
-      throw new ParentWorkspaceMismatchError(parentId, parent.workspace_id, childWorkspaceId)
+    if (parent.workspaceId !== childWorkspaceId) {
+      throw new ParentWorkspaceMismatchError(parentId, parent.workspaceId, childWorkspaceId)
     }
-    return {deleted: parent.deleted === 1}
+    return {deleted: parent.deleted}
   }
 }
 
