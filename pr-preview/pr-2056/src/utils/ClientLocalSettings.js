@@ -1,1 +1,0 @@
-export{VR as ClientLocalSettings,HR as clientLocalSettings}from"../../chunks/app-f0Dj1-Fl.js";

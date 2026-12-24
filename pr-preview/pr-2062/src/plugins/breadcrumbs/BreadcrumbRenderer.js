@@ -1,1 +1,0 @@
-export{ID as BreadcrumbRenderer}from"../../../chunks/app-KMCy40U9.js";

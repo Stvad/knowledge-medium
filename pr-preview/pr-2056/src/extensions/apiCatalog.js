@@ -1,1 +1,0 @@
-export{qg as extensionApiCatalog,Jg as extensionApiRuntimeExports}from"../../chunks/app-f0Dj1-Fl.js";

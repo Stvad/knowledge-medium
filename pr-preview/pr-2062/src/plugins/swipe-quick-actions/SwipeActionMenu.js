@@ -1,1 +1,0 @@
-export{yI as SwipeActionMenu}from"../../../chunks/app-KMCy40U9.js";

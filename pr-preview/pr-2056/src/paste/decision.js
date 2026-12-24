@@ -1,1 +1,0 @@
-export{TU as defaultPasteDecision,EU as pasteDecisionVerb}from"../../chunks/app-f0Dj1-Fl.js";

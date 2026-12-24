@@ -1,1 +1,0 @@
-export{vk as PendingInvitations}from"../../../chunks/app-DBhHiiC3.js";

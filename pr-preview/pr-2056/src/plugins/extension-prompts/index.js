@@ -1,1 +1,0 @@
-export{FL as ExtensionPromptSurface,IL as extensionPromptsExtension}from"../../../chunks/app-f0Dj1-Fl.js";

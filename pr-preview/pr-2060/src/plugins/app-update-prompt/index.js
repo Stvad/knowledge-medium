@@ -1,1 +1,0 @@
-export{lR as appUpdatePromptExtension}from"../../../chunks/app-CjSC0r63.js";

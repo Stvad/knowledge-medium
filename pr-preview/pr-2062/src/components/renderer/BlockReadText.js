@@ -1,1 +1,0 @@
-export{MW as BlockReadText}from"../../../chunks/app-KMCy40U9.js";

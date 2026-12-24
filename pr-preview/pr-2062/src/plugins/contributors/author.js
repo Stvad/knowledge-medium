@@ -1,1 +1,0 @@
-export{L_ as authorIdOf}from"../../../chunks/app-KMCy40U9.js";

@@ -1,1 +1,0 @@
-export{hn as grantConsent,gn as readConsent,_n as revokeConsent,vn as subscribeToConsent}from"../../../chunks/app-f0Dj1-Fl.js";

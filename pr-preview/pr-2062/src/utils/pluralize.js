@@ -1,1 +1,0 @@
-export{Uit as agree,Wit as pluralize}from"../../chunks/app-KMCy40U9.js";

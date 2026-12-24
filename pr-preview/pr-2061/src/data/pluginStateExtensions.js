@@ -1,1 +1,0 @@
-export{P8 as pluginPrefsExtension,F8 as pluginUIStateExtension}from"../../chunks/app-BNjFqvgy.js";

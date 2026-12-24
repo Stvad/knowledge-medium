@@ -1,1 +1,0 @@
-export{JR as dynamicExtensionsExtension,YR as isExtensionContribution}from"../../chunks/app-f0Dj1-Fl.js";

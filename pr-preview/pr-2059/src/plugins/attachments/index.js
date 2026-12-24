@@ -1,1 +1,0 @@
-export{IS as attachmentsPlugin}from"../../../chunks/app-C0JRsANv.js";

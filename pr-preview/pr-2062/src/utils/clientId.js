@@ -1,1 +1,0 @@
-export{lpt as deviceSurface,upt as getClientId,dpt as getDeviceLabel,fpt as isClientIdPersistent,ppt as resetClientIdCache}from"../../chunks/app-KMCy40U9.js";

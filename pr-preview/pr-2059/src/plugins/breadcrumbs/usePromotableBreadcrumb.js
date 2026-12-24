@@ -1,1 +1,0 @@
-export{PD as usePromotableBreadcrumb}from"../../../chunks/app-C0JRsANv.js";

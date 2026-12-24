@@ -1,1 +1,0 @@
-export{p$ as tablesDataExtension}from"../../../chunks/app-CjSC0r63.js";

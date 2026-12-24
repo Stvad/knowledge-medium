@@ -1,1 +1,0 @@
-export{BD as plainOutlinerPlugin}from"../../../chunks/app-C0JRsANv.js";

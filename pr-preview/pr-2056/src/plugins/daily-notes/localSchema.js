@@ -1,1 +1,0 @@
-export{M2 as dailyNotesLocalSchema}from"../../../chunks/app-f0Dj1-Fl.js";

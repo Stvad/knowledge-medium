@@ -1,1 +1,0 @@
-export{Hit as agree,Uit as pluralize}from"../../chunks/app-C0JRsANv.js";

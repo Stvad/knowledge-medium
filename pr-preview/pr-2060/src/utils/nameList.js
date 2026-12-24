@@ -1,1 +1,0 @@
-export{Wit as NAMES_IN_A_SENTENCE,Git as describeNames,Kit as firstFew}from"../../chunks/app-CjSC0r63.js";

@@ -1,1 +1,0 @@
-export{EU as defaultPasteDecision,DU as pasteDecisionVerb}from"../../chunks/app-DBhHiiC3.js";

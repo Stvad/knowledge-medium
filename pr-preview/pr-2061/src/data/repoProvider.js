@@ -1,1 +1,0 @@
-export{aQ as closePowerSyncDbIfOpen,oQ as ensurePowerSyncReady,sQ as getActiveSyncResolver,cQ as getActiveUserId,lQ as getPowerSyncDb,uQ as isRemoteSyncActive,dQ as syncObserverDepsFor,fQ as syncResolverForUser,pQ as webDatabaseOptions}from"../../chunks/app-BNjFqvgy.js";

@@ -1,1 +1,0 @@
-export{CK as BlockProperties}from"../../chunks/app-f0Dj1-Fl.js";

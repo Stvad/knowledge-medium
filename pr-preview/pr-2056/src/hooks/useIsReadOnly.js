@@ -1,1 +1,0 @@
-export{wT as useIsReadOnly}from"../../chunks/app-f0Dj1-Fl.js";

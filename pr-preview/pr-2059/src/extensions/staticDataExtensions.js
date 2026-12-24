@@ -1,1 +1,0 @@
-export{QQ as staticDataExtensions}from"../../chunks/app-C0JRsANv.js";

@@ -1,1 +1,0 @@
-export{wK as BlockProperties}from"../../chunks/app-CjSC0r63.js";

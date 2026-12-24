@@ -1,1 +1,0 @@
-export{Wmt as getOrCreatePropertiesPage,Gmt as propertiesPageBlockId,Kmt as propertiesPageSpec}from"../../chunks/app-KMCy40U9.js";

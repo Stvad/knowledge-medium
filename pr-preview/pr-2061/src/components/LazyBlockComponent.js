@@ -1,1 +1,0 @@
-export{Qz as LazyBlockComponent}from"../../chunks/app-BNjFqvgy.js";

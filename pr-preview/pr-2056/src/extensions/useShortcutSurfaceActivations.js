@@ -1,1 +1,0 @@
-export{UU as useShortcutSurfaceActivations}from"../../chunks/app-f0Dj1-Fl.js";

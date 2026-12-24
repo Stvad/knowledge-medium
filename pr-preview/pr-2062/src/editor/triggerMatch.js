@@ -1,1 +1,0 @@
-export{n2 as matchCharTrigger}from"../../chunks/app-KMCy40U9.js";

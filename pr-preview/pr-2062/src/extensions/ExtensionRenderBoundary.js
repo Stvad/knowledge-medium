@@ -1,1 +1,0 @@
-export{VW as ExtensionRenderBoundary}from"../../chunks/app-KMCy40U9.js";

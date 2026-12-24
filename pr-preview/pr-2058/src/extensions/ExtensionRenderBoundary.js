@@ -1,1 +1,0 @@
-export{VW as ExtensionRenderBoundary}from"../../chunks/app-DBhHiiC3.js";

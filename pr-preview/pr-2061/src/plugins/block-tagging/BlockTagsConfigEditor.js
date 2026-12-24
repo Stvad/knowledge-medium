@@ -1,1 +1,0 @@
-export{rp as BlockTagsConfigEditor}from"../../../chunks/app-BNjFqvgy.js";

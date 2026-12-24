@@ -1,1 +1,0 @@
-export{q1 as htmlDocumentDataExtension}from"../../../chunks/app-CjSC0r63.js";

@@ -1,1 +1,0 @@
-export{M1 as preferredSpanReplacement}from"../../../chunks/app-CjSC0r63.js";

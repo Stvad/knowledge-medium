@@ -1,1 +1,0 @@
-export{Git as NAMES_IN_A_SENTENCE,Kit as describeNames,qit as firstFew}from"../../chunks/app-KMCy40U9.js";

@@ -1,1 +1,0 @@
-export{N8 as pluginPrefsExtension,P8 as pluginUIStateExtension}from"../../chunks/app-KMCy40U9.js";

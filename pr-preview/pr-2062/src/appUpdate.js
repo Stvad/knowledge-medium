@@ -1,1 +1,0 @@
-export{bR as appUpdate,xR as useAppUpdateAvailable}from"../chunks/app-KMCy40U9.js";

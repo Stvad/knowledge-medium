@@ -1,1 +1,0 @@
-export{bP as confirmThreadDeletion}from"../../../chunks/app-C0JRsANv.js";

@@ -1,1 +1,0 @@
-export{U3 as annotationMarginOpenProp,W3 as annotationMarginShareProp}from"../../../chunks/app-C0JRsANv.js";

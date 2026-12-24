@@ -1,1 +1,0 @@
-export{I6 as characterCounterDataExtension}from"../../../chunks/app-DBhHiiC3.js";

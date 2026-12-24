@@ -1,1 +1,0 @@
-export{JK as typePropertyGroups}from"../../chunks/app-f0Dj1-Fl.js";

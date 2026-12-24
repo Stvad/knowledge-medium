@@ -1,1 +1,0 @@
-export{J1 as htmlDocumentTypeSeed}from"../../../chunks/app-KMCy40U9.js";

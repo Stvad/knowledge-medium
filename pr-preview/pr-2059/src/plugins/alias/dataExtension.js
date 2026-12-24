@@ -1,1 +1,0 @@
-export{T5 as aliasDataExtension}from"../../../chunks/app-C0JRsANv.js";

@@ -1,1 +1,0 @@
-export{Kit as NAMES_IN_A_SENTENCE,qit as describeNames,Jit as firstFew}from"../../chunks/app-BNjFqvgy.js";

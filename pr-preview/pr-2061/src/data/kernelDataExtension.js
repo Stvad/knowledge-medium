@@ -1,1 +1,0 @@
-export{grt as kernelDataExtension}from"../../chunks/app-BNjFqvgy.js";

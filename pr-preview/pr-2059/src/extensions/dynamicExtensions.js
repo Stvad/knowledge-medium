@@ -1,1 +1,0 @@
-export{YR as dynamicExtensionsExtension,XR as isExtensionContribution}from"../../chunks/app-C0JRsANv.js";

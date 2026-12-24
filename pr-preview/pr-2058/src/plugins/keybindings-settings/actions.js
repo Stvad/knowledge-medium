@@ -1,1 +1,0 @@
-export{kF as openKeybindingsSettingsAction}from"../../../chunks/app-DBhHiiC3.js";

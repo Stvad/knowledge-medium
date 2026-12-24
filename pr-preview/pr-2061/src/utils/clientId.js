@@ -1,1 +1,0 @@
-export{apt as deviceSurface,opt as getClientId,spt as getDeviceLabel,cpt as isClientIdPersistent,lpt as resetClientIdCache}from"../../chunks/app-BNjFqvgy.js";

@@ -1,1 +1,0 @@
-export{B6 as CHAR_COUNTER_TYPE,G6 as RAW_CHARACTER_COUNT_PROFILE_ID,K6 as WORDS_COUNT_PROFILE_ID,U6 as WORD_COUNTER_TYPE,ir as charCountDisplay,q6 as charExcludeProp,J6 as charLimitProp,Y6 as charProfileProp,X6 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-KMCy40U9.js";

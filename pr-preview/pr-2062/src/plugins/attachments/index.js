@@ -1,1 +1,0 @@
-export{IS as attachmentsPlugin}from"../../../chunks/app-KMCy40U9.js";

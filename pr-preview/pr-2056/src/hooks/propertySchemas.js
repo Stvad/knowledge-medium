@@ -1,1 +1,0 @@
-export{rZ as usePropertySchemas}from"../../chunks/app-f0Dj1-Fl.js";

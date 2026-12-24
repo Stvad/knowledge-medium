@@ -1,1 +1,0 @@
-export{jR as gestureBindingDescriptor,MR as matchesGestureEvent}from"../../chunks/app-C0JRsANv.js";

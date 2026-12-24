@@ -1,1 +1,0 @@
-export{f$ as tablesDataExtension}from"../../../chunks/app-f0Dj1-Fl.js";

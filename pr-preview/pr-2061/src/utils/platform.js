@@ -1,1 +1,0 @@
-export{UY as isIOS,WY as isMacPlatform}from"../../chunks/app-BNjFqvgy.js";

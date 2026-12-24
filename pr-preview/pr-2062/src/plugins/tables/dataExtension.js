@@ -1,1 +1,0 @@
-export{p$ as tablesDataExtension}from"../../../chunks/app-KMCy40U9.js";

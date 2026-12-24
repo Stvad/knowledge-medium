@@ -1,1 +1,0 @@
-export{GL as approveExtensionHere}from"../../chunks/app-CjSC0r63.js";

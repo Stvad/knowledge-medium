@@ -1,1 +1,0 @@
-export{mrt as kernelDataExtension}from"../../chunks/app-DBhHiiC3.js";

@@ -1,1 +1,0 @@
-export{K1 as htmlDocumentDataExtension}from"../../../chunks/app-f0Dj1-Fl.js";

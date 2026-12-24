@@ -1,1 +1,0 @@
-export{NS as richPasteDecisionContribution}from"../../../chunks/app-KMCy40U9.js";

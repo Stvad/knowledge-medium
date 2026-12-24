@@ -1,1 +1,0 @@
-export{YK as typePropertyGroups}from"../../chunks/app-C0JRsANv.js";

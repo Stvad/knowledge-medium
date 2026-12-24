@@ -1,1 +1,0 @@
-export{kbt as CHANGE_SCOPE_POLICIES,Abt as ChangeScope,jbt as UI_STATE_SCOPES,Mbt as isChangeScope,Nbt as isUiStateScope,Pbt as policyForScope,Fbt as scopeAllowedInReadOnly,Ibt as scopeIsUndoable,Lbt as scopePoliciesEquivalent,Rbt as scopeUploadsToServer,zbt as sourceForScope}from"../../../chunks/app-C0JRsANv.js";

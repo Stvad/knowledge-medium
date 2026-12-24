@@ -1,1 +1,0 @@
-export{g6 as contributorsDataExtension}from"../../../chunks/app-KMCy40U9.js";

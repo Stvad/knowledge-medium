@@ -1,1 +1,0 @@
-export{M8 as pluginPrefsExtension,N8 as pluginUIStateExtension}from"../../chunks/app-C0JRsANv.js";

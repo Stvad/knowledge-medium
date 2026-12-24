@@ -1,1 +1,0 @@
-export{bZ as adoptOrCreatePropertySchema}from"../../chunks/app-BNjFqvgy.js";

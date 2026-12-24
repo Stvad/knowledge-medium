@@ -1,1 +1,0 @@
-export{cR as appUpdatePromptExtension}from"../../../chunks/app-f0Dj1-Fl.js";

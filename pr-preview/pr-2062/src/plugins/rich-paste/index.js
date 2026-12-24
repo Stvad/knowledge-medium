@@ -1,1 +1,0 @@
-export{MS as richPastePlugin}from"../../../chunks/app-KMCy40U9.js";

@@ -1,1 +1,0 @@
-export{n2 as matchCharTrigger}from"../../chunks/app-C0JRsANv.js";

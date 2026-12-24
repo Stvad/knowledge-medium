@@ -1,1 +1,0 @@
-export{Vat as mergeProperties}from"../../chunks/app-DBhHiiC3.js";

@@ -1,1 +1,0 @@
-export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-f0Dj1-Fl.js";

@@ -1,1 +1,0 @@
-export{wK as BlockProperties}from"../../chunks/app-KMCy40U9.js";

@@ -1,1 +1,0 @@
-export{jR as gestureBindingDescriptor,MR as matchesGestureEvent}from"../../chunks/app-KMCy40U9.js";

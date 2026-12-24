@@ -1,1 +1,0 @@
-export{_6 as contributorsDataExtension}from"../../../chunks/app-BNjFqvgy.js";

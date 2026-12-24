@@ -1,1 +1,0 @@
-export{drt as kernelDataExtension}from"../../chunks/app-f0Dj1-Fl.js";

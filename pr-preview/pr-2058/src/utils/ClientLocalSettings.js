@@ -1,1 +1,0 @@
-export{HR as ClientLocalSettings,UR as clientLocalSettings}from"../../chunks/app-DBhHiiC3.js";

@@ -1,1 +1,0 @@
-export{mF as HIGHLIGHT_CLASS,hF as MOVED_HIGHLIGHT_CLASS,gF as SUGGESTION_HIGHLIGHT_CLASS,_F as coveringStyle,vF as highlightClasses,yF as highlightField,bF as highlightRange,xF as highlightRanges,SF as threadHighlights,CF as threadHighlightsContribution}from"../../../chunks/app-KMCy40U9.js";

@@ -1,1 +1,0 @@
-export{SL as BlockPasteShellDecorator,CL as blockPasteShellDecorator}from"../../chunks/app-KMCy40U9.js";

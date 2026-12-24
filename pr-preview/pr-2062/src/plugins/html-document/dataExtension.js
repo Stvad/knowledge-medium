@@ -1,1 +1,0 @@
-export{q1 as htmlDocumentDataExtension}from"../../../chunks/app-KMCy40U9.js";

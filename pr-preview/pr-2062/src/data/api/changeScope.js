@@ -1,1 +1,0 @@
-export{Ebt as CHANGE_SCOPE_POLICIES,Dbt as ChangeScope,Obt as UI_STATE_SCOPES,kbt as isChangeScope,Abt as isUiStateScope,jbt as policyForScope,Mbt as scopeAllowedInReadOnly,Nbt as scopeIsUndoable,Pbt as scopePoliciesEquivalent,Fbt as scopeUploadsToServer,Ibt as sourceForScope}from"../../../chunks/app-KMCy40U9.js";

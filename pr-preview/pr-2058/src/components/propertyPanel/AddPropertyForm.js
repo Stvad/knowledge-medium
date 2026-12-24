@@ -1,1 +1,0 @@
-export{XK as AddPropertyForm}from"../../../chunks/app-DBhHiiC3.js";

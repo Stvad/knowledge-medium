@@ -1,1 +1,0 @@
-export{mrt as kernelDataExtension}from"../../chunks/app-C0JRsANv.js";

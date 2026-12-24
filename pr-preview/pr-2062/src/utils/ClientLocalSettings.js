@@ -1,1 +1,0 @@
-export{HR as ClientLocalSettings,UR as clientLocalSettings}from"../../chunks/app-KMCy40U9.js";

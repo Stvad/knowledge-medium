@@ -1,1 +1,0 @@
-export{oZ as PropertyShapeButton,sZ as PropertyShapeGlyph}from"../../../chunks/app-C0JRsANv.js";

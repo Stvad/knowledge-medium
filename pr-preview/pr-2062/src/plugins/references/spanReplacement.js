@@ -1,1 +1,0 @@
-export{M1 as preferredSpanReplacement}from"../../../chunks/app-KMCy40U9.js";
