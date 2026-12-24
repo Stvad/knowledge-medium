@@ -1,0 +1,1 @@
+export{CQ as BootFallback}from"../../../chunks/app-CsPYDv06.js";

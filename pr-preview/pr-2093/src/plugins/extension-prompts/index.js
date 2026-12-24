@@ -1,0 +1,1 @@
+export{rR as ExtensionPromptSurface,iR as extensionPromptsExtension}from"../../../chunks/app-CsPYDv06.js";

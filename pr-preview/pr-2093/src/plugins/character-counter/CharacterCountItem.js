@@ -1,0 +1,1 @@
+export{Jn as characterCountItemContribution}from"../../../chunks/app-CsPYDv06.js";

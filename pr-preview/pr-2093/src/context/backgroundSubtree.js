@@ -1,0 +1,1 @@
+export{VX as BackgroundSubtreeContext,HX as BackgroundSubtreeProvider,UX as useIsBackgroundSubtree}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{Wc as MigrationGateDialog}from"../../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{f0 as preferredSpanReplacement}from"../../../chunks/app-CsPYDv06.js";

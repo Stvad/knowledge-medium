@@ -1,0 +1,1 @@
+export{cO as PromotableBreadcrumbList}from"../../../chunks/app-CsPYDv06.js";

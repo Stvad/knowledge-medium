@@ -1,0 +1,1 @@
+export{oW as BlockEditor}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{nO as mobileBottomNavItemsFacet}from"../../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{t2 as geoDataExtension}from"../../../chunks/app-CsPYDv06.js";

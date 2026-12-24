@@ -1,0 +1,1 @@
+export{gp as blockTagsConfigUi}from"../../../chunks/app-CsPYDv06.js";

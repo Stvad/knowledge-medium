@@ -1,0 +1,1 @@
+export{nV as CLOSE_CURRENT_PANEL_ACTION_ID,rV as CREATE_NODE_IN_ACTIVE_PANEL_ACTION_ID,iV as EDIT_MODE_CM_ACTION_PREFIX,aV as OPEN_PREFERENCES_ACTION_ID,oV as RELOAD_IN_SAFE_MODE_ACTION_ID,sV as TOGGLE_MAXIMIZE_PANEL_ACTION_ID,cV as defaultActionContextsExtension,lV as defaultActionsExtension,uV as getDefaultActionGroups,dV as getDefaultActions}from"../../chunks/app-CsPYDv06.js";

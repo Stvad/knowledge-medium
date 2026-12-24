@@ -1,0 +1,1 @@
+export{wQ as SuspenseFallback}from"../../../chunks/app-CsPYDv06.js";

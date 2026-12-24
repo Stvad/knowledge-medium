@@ -1,0 +1,1 @@
+export{L$ as tablesDataExtension}from"../../../chunks/app-CsPYDv06.js";

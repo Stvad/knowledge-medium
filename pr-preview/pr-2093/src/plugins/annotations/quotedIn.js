@@ -1,0 +1,1 @@
+export{Ym as quotedInFooterContribution}from"../../../chunks/app-CsPYDv06.js";

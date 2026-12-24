@@ -1,0 +1,1 @@
+export{HZ as adoptOrCreatePropertySchema}from"../../chunks/app-CsPYDv06.js";

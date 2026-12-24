@@ -1,0 +1,1 @@
+export{vq as typePropertyGroups}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{lz as ClientLocalSettings,uz as clientLocalSettings}from"../../chunks/app-CsPYDv06.js";

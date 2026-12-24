@@ -1,0 +1,1 @@
+export{eR as editorAutocompleteExtension}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{qot as mergeProperties}from"../../chunks/app-CsPYDv06.js";

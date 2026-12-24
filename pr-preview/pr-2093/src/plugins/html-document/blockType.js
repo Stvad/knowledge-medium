@@ -1,0 +1,1 @@
+export{T0 as htmlDocumentTypeSeed}from"../../../chunks/app-CsPYDv06.js";

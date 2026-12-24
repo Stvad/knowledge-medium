@@ -1,0 +1,1 @@
+export{vat as assertAliasClaimable,yat as claimedAliases}from"../../chunks/app-CsPYDv06.js";

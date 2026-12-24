@@ -1,0 +1,1 @@
+export{ZT as useIsReadOnly}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{BJ as anyBlockTombstoned,VJ as isBlockTombstoned}from"../../chunks/app-CsPYDv06.js";

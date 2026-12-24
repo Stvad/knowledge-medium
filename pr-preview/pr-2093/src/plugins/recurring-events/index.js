@@ -1,0 +1,1 @@
+export{df as recurringEventsPlugin}from"../../../chunks/app-CsPYDv06.js";

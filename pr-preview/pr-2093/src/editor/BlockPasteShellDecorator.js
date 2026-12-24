@@ -1,0 +1,1 @@
+export{UL as BlockPasteShellDecorator,WL as blockPasteShellDecorator}from"../../chunks/app-CsPYDv06.js";

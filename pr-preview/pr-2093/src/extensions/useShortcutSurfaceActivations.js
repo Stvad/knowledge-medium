@@ -1,0 +1,1 @@
+export{pW as useShortcutSurfaceActivations}from"../../chunks/app-CsPYDv06.js";

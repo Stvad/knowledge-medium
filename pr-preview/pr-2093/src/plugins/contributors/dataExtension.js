@@ -1,0 +1,1 @@
+export{b8 as contributorsDataExtension}from"../../../chunks/app-CsPYDv06.js";

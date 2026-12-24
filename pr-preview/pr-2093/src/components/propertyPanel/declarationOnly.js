@@ -1,0 +1,1 @@
+export{LZ as declarationOnlyDefinitionForName,RZ as declarationOnlyStatusText}from"../../../chunks/app-CsPYDv06.js";

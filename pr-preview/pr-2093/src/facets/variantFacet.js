@@ -1,0 +1,1 @@
+export{bK as defineVariant,xK as defineVariantFacet}from"../../chunks/app-CsPYDv06.js";

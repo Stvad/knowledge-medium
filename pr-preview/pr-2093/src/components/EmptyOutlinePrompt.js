@@ -1,0 +1,1 @@
+export{VK as EmptyOutlinePrompt}from"../../chunks/app-CsPYDv06.js";

@@ -1,0 +1,1 @@
+export{mT as videoPlayerMarkdownExtension}from"../../../chunks/app-CsPYDv06.js";

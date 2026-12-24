@@ -1,0 +1,1 @@
+export{ez as dispatchPointerAction,tz as setPointerActionDispatcher}from"../../chunks/app-CsPYDv06.js";
