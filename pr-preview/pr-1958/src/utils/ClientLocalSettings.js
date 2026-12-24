@@ -1,1 +1,1 @@
-export{WU as ClientLocalSettings,GU as clientLocalSettings}from"../../chunks/app-DPiCS1G8.js";
+export{WU as ClientLocalSettings,GU as clientLocalSettings}from"../../chunks/app-Bn4aMu2l.js";

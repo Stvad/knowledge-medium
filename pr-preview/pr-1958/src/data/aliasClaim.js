@@ -1,1 +1,1 @@
-export{bit as assertAliasClaimable,xit as claimedAliases}from"../../chunks/app-DPiCS1G8.js";
+export{bit as assertAliasClaimable,xit as claimedAliases}from"../../chunks/app-Bn4aMu2l.js";

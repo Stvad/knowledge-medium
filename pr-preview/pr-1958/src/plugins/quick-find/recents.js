@@ -1,1 +1,1 @@
-export{CA as RECENT_BLOCKS_LIMIT,wA as loadRecentBlockIds,TA as pushRecentBlockId,EA as quickFindUIStateType,DA as recentBlockIdsProp,OA as recentItemFromBlockData}from"../../../chunks/app-DPiCS1G8.js";
+export{CA as RECENT_BLOCKS_LIMIT,wA as loadRecentBlockIds,TA as pushRecentBlockId,EA as quickFindUIStateType,DA as recentBlockIdsProp,OA as recentItemFromBlockData}from"../../../chunks/app-Bn4aMu2l.js";

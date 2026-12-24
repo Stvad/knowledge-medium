@@ -1,1 +1,1 @@
-export{Fb as LazyBlockEntry}from"../../../chunks/app-DPiCS1G8.js";
+export{Fb as LazyBlockEntry}from"../../../chunks/app-Bn4aMu2l.js";
