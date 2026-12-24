@@ -1,4 +1,4 @@
-import CodeMirror, { ReactCodeMirrorRef, ReactCodeMirrorProps } from '@uiw/react-codemirror'
+import CodeMirror, { ExternalChange, ReactCodeMirrorRef, ReactCodeMirrorProps } from '@uiw/react-codemirror'
 import { Block } from '../data/block'
 import {
   editorSelection,
@@ -175,17 +175,13 @@ export const BlockEditor = ({
     editorView.dispatch({
       changes: {from: 0, to: live.length, insert: incoming},
       selection: clampSelectionToLength(editorView.state.selection, incoming.length),
+      // Not typed, so not for onChange to hold and save: the cache already has it.
+      annotations: ExternalChange.of(true),
     })
-    // Cancel any pushChange pending from the user's pre-adoption typing,
-    // and the one that the dispatch above just queued via onChange. The
-    // adopted content is, by construction, what the cache already has
-    // (`incoming`), so re-committing it would write a no-op tx that
-    // still records on the undo stack — clearing the redo branch and
-    // breaking redo-after-undo. The "user typed past" guard at line 129
-    // ensured `live === lastCommittedContent` before we got here, so
-    // there are no unflushed user keystrokes to lose.
+    // Typed and then taken back, by the guard above: saving it now would undo
+    // the change just adopted.
     pushChange.cancel()
-    releaseUnsavedEditorText(block)
+    releaseUnsavedEditorText(block, live)
     lastCommittedContent.current = incoming
     lastAdoptedUpdatedAt.current = incomingUpdatedAt
     // pushChange is the per-component-instance debounce captured from

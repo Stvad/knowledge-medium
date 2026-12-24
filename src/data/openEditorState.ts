@@ -11,24 +11,24 @@ import { CallbackSet } from '@/utils/callbackSet'
 
 const unsavedText = new WeakMap<Block, string>()
 
-/** The text of `block`'s editor until its save has landed. */
+/** What was last typed in an editor of `block` and is not saved yet. */
 export const unsavedEditorText = (block: Block): string | undefined => unsavedText.get(block)
 
 export const holdUnsavedEditorText = (block: Block, text: string): void => {
   unsavedText.set(block, text)
 }
 
-/** The editor's text is what the database has, so there is nothing to carry. */
-export const releaseUnsavedEditorText = (block: Block): void => {
-  unsavedText.delete(block)
+/** `text` needs no carrying over any more. Named, because every editor of the
+ *  block shares the entry, and newer text in it waits for a save of its own. */
+export const releaseUnsavedEditorText = (block: Block, text: string): void => {
+  if (unsavedText.get(block) === text) unsavedText.delete(block)
 }
 
 export const saveEditorText = async (block: Block, text: string): Promise<void> => {
   try {
     await block.setContent(text)
   } finally {
-    // Text typed since then waits for a save of its own.
-    if (unsavedText.get(block) === text) unsavedText.delete(block)
+    releaseUnsavedEditorText(block, text)
   }
 }
 

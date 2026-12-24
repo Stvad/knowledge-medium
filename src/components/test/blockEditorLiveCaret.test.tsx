@@ -216,6 +216,17 @@ describe('an open editor against what is stored of it', () => {
     expect(repo.block(ROW).peek()?.content).toBe('start one two three')
   })
 
+  it('a remounted editor has what was typed after another panel adopted the save before it', async () => {
+    const {remount} = await mount(PANELS)
+    type(' one')
+    flushPendingEditorContent()
+    type(' two')
+    await vi.waitFor(() => expect(editorIn('other-panel').state.doc.toString()).toBe('start one'))
+
+    remount()
+    expect(text()).toBe('start one two')
+  })
+
   it('a refocus that places no caret keeps the live one', async () => {
     const {remount} = await mount()
     type(' one')
