@@ -24,7 +24,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
-import { createTestRepo } from '@/data/test/createTestRepo'
+import { createTestRepo, type CreateTestRepoOptions } from '@/data/test/createTestRepo'
 import {
   createFakeSyncServer,
   MAX_TRUSTED_SKEW_MS,
@@ -43,6 +43,7 @@ import { ChangeScope } from '@/data/api'
 import type { MaterializeOutcome } from '@/data/internals/syncObserver/materialize.js'
 import type { Repo } from '@/data/repo'
 import type { BlockCache } from '@/data/blockCache'
+import { referencesDataExtension } from '@/plugins/references/dataExtension.js'
 
 const WS = 'ws-1'
 const ROOT = 'root'
@@ -115,7 +116,7 @@ afterAll(async () => {
 
 /** Two devices sharing one server, with TARGET already created and synced
  *  everywhere. Device A's clock leads B's by ~500s (see the module docblock). */
-const setup = async () => {
+const setup = async (extensions: CreateTestRepoOptions['extensions'] = []) => {
   await resetTestDb(dbA.db)
   await resetTestDb(dbB.db)
 
@@ -132,6 +133,7 @@ const setup = async () => {
       user: { id: `user-${tag}` },
       now: () => ++time,
       newId: () => `${tag}-gen-${++idCursor}`,
+      extensions,
     })
     repo.setActiveWorkspaceId(WS)
     return { db, repo, cache, cursor: 0 }
@@ -476,5 +478,51 @@ describe('concurrent edits on one row converge (issue #381)', () => {
     expect(outcome?.skippedStale, 'the uncontended echo is recognized as the author\'s own write')
       .toContain(TARGET)
     expect(outcome?.applied, 'and is NOT re-materialized').not.toContain(TARGET)
+  })
+})
+
+describe('two devices creating one deterministic id', () => {
+  const SHARED = '11111111-1111-4111-8111-111111111111'
+  const FIRST = '22222222-2222-4222-8222-222222222222'
+  const ADDED = '33333333-3333-4333-8333-333333333333'
+
+  /** What an importer does on every device that sees the same outside item. */
+  const mint = async (device: Device) => {
+    await device.repo.tx(async tx => {
+      await tx.create({
+        id: SHARED, workspaceId: WS, parentId: ROOT, orderKey: 'a2', content: `((${FIRST}))`,
+      })
+    }, { scope: ChangeScope.BlockDefault })
+    await device.repo.awaitProcessors()
+  }
+
+  const referencedIds = (json: unknown): string[] =>
+    (JSON.parse(json as string) as Array<{ id: string }>).map(ref => ref.id).sort()
+
+  it('a late create leaves the references of the row that already exists', async () => {
+    const { a, b, server } = await setup([referencesDataExtension])
+    await mint(a)
+    await a.repo.tx(async tx => {
+      await tx.update(SHARED, { content: `((${FIRST})) ((${ADDED}))` })
+    }, { scope: ChangeScope.BlockDefault })
+    await a.repo.awaitProcessors()
+    await upload(a, server)
+    expect(referencedIds(serverRow(server, SHARED)?.references_json)).toEqual([FIRST, ADDED])
+
+    // B has not received A's row yet.
+    await mint(b)
+    const minted = await b.db.get<{ references_json: string }>(
+      'SELECT references_json FROM blocks WHERE id = ?', [SHARED])
+    expect(referencedIds(minted.references_json), 'B derived from its own copy').toEqual([FIRST])
+    await quiesce([a, b], server)
+
+    for (const row of [
+      serverRow(server, SHARED),
+      ...await Promise.all([a, b].map(device =>
+        device.db.get<Record<string, unknown>>('SELECT content, references_json FROM blocks WHERE id = ?', [SHARED]))),
+    ]) {
+      expect(row?.content).toBe(`((${FIRST})) ((${ADDED}))`)
+      expect(referencedIds(row?.references_json)).toEqual([FIRST, ADDED])
+    }
   })
 })

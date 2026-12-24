@@ -166,6 +166,53 @@ describe('PowerSync upload compaction', () => {
     ])
   })
 
+  it('folds a references-only patch from a later tx into the create it derives from', () => {
+    const operations = __compactBlockCrudEntriesForTest([
+      put(1, 'block-a', {workspace_id: 'ws', content: '[[X]]', references_json: '[]', updated_at: 1}, 1),
+      patch(2, 'block-a', {
+        workspace_id: 'ws', references_json: '[{"id":"x","alias":"X"}]', updated_at: 2, base_updated_at: 1,
+      }, 2),
+    ])
+
+    expect(operations).toEqual([{
+      kind: 'create',
+      id: 'block-a',
+      order: 0,
+      payload: {
+        id: 'block-a', workspace_id: 'ws', content: '[[X]]',
+        references_json: '[{"id":"x","alias":"X"}]', updated_at: 2,
+      },
+    }])
+  })
+
+  it('ships references with the edit they derive from when one follows the create', () => {
+    const operations = __compactBlockCrudEntriesForTest([
+      put(1, 'block-a', {workspace_id: 'ws', content: 'A', references_json: '[]', updated_at: 1}, 1),
+      patch(2, 'block-a', {content: '[[X]]', user_updated_at: 2, updated_at: 2, base_updated_at: 1}, 2),
+      patch(3, 'block-a', {references_json: '[{"id":"x","alias":"X"}]', updated_at: 3, base_updated_at: 2}, 3),
+    ])
+
+    expect(operations.map(op => [op.kind, 'payload' in op ? op.payload : null])).toEqual([
+      ['create', {id: 'block-a', workspace_id: 'ws', content: 'A', references_json: '[]', updated_at: 1}],
+      ['patch', {
+        content: '[[X]]', references_json: '[{"id":"x","alias":"X"}]',
+        user_updated_at: 2, updated_at: 3, base_updated_at: 1,
+      }],
+    ])
+  })
+
+  it.each([
+    ['references written with an edited column', {references_json: '[]', properties_json: '{"a":1}', updated_at: 2}],
+    ['a patch without references', {updated_at: 2}],
+  ])('keeps %s apart from an earlier tx\'s create', (_name, data) => {
+    const operations = __compactBlockCrudEntriesForTest([
+      put(1, 'block-a', {workspace_id: 'ws', content: 'A', updated_at: 1}, 1),
+      patch(2, 'block-a', data, 2),
+    ])
+
+    expect(operations.map(op => op.kind)).toEqual(['create', 'patch'])
+  })
+
   it('emits a pure PUT as a single create op (insert-or-skip semantics on the server)', () => {
     const operations = __compactBlockCrudEntriesForTest([
       put(1, 'block-a', {

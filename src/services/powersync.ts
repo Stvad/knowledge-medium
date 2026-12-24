@@ -188,7 +188,8 @@ export interface BlockUploadSink {
 // PATCHes from a DIFFERENT tx than the create stay in the separate `patch`
 // slot so they still emit as their own wire op: the CREATE may be a no-op
 // insert-or-skip (server already has the row), but the cross-tx PATCH is a
-// user-intentional edit that must land regardless.
+// user-intentional edit that must land regardless. The exception is a patch
+// that only derives from the create (`isDerivedOnlyPatch`), which is folded in.
 type PerBlockState = {
   id: string
   order: number
@@ -293,6 +294,22 @@ const mergePatchPayloads = (
   return merged
 }
 
+/** `references_json` is a block's one uploaded column computed from its others;
+ *  the rest are what the upload trigger adds to every patch. */
+const DERIVED_ONLY_PATCH_KEYS: ReadonlySet<string> = new Set([
+  'references_json', 'updated_at', 'workspace_id', BASE_VERSION_KEY,
+])
+
+/** A follow-up processor's write (`references.parseReferences`), not an edit:
+ *  it holds only what was computed from the row's other columns. On its own it
+ *  would land on whatever row the server holds, even when that is another
+ *  device's row and the create it was computed from was ignored.
+ *
+ *  Covers one upload batch. A derived patch uploaded in a later pass than its
+ *  create still goes out as its own patch. */
+const isDerivedOnlyPatch = (patch: Record<string, unknown>): boolean =>
+  'references_json' in patch && Object.keys(patch).every(key => DERIVED_ONLY_PATCH_KEYS.has(key))
+
 const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockOperation[] => {
   const byId = new Map<string, PerBlockState>()
 
@@ -324,15 +341,15 @@ const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockO
       // shouldn't produce that sequence.
       if (existing?.deleted) continue
 
-      // Same-tx fusion: when the PATCH shares the create's tx, merge its
-      // columns into the create payload. The PATCH carries the final
-      // post-update value for each column it touches, so `{...create,
-      // ...patch}` is the right merge direction.
-      if (
-        existing?.create
-        && existing.createTxId !== undefined
+      // Fusion: when the PATCH shares the create's tx, or only derives from the
+      // create, merge its columns into the create payload. The PATCH carries the
+      // final post-update value for each column it touches, so `{...create,
+      // ...patch}` is the right merge direction. Once an edit sits between them
+      // the PATCH derives from the edit too, and ships with it.
+      const sharesCreateTx = existing?.createTxId !== undefined
         && existing.createTxId === entry.transactionId
-      ) {
+      const derivesFromCreate = existing?.patch === undefined && isDerivedOnlyPatch(patchData)
+      if (existing?.create && (sharesCreateTx || derivesFromCreate)) {
         // Drop the wire-only base on the way into a CREATE payload: creates go
         // to `apply_block_creates`, which has no drift concept (an INSERT has
         // no prior version, and the ON CONFLICT branch is a no-op TOUCH that
