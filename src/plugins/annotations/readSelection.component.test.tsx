@@ -236,6 +236,22 @@ describe('a read-mode selection, mapped to raw offsets', () => {
     ))
   })
 
+  it('costs nothing per key press while no text is selected', async () => {
+    await renderBlocks('embed-host')
+    const listen = vi.spyOn(document, 'addEventListener')
+    fireEvent.keyDown(document.body, {key: 'a'})
+    expect(listen).not.toHaveBeenCalled()
+    listen.mockRestore()
+  })
+
+  it('has the first item in focus when the menu key opens it', async () => {
+    await renderBlocks('rich')
+    const text = selectText('Some')
+    fireEvent.keyDown(text, {key: 'ContextMenu'})
+    fireEvent.contextMenu(text)
+    await waitFor(() => expect(screen.getByRole('menuitem', {name: 'Comment'})).toHaveFocus())
+  })
+
   it('uses the effective read-selection bindings for inline menu hints', async () => {
     repo.facetRuntime!.setRuntimeContributions(keybindingOverridesFacet, 'test', [
       {actionId: COMMENT_ON_READ_SELECTION_ACTION_ID, binding: {keys: 'F9'}, source: 'test'},

@@ -43,17 +43,23 @@ const TriggerHandlersOnly = ({ref, ...handlers}: TriggerHandlers & {ref?: React.
  * Spread `triggerProps` on the element and render `menu` beside it. The element
  * is not Radix's trigger, because mounting a trigger around it would replace it
  * mid-gesture; its events are handed to the trigger instead.
+ *
+ * `ready` mounts the menu ahead of any gesture, for an element that knows it
+ * may be about to open one.
  */
-export function useDeferredContextMenu(content: React.ReactNode) {
-  const [mounted, setMounted] = React.useState(false)
+export function useDeferredContextMenu(
+  content: React.ReactNode,
+  {ready = false, onOpenChange}: {ready?: boolean; onOpenChange?: (open: boolean) => void} = {},
+) {
+  const [used, setUsed] = React.useState(false)
   const trigger = React.useRef<TriggerHandlers>(null)
   // Synchronous, so the gesture that mounts the menu also reaches it.
-  const mount = () => { if (!trigger.current) flushSync(() => setMounted(true)) }
+  const mount = () => { flushSync(() => setUsed(true)) }
 
   return {
     triggerProps: {
       // Radix must hear the menu key's own keydown to focus the first item.
-      onFocus: () => setMounted(true),
+      onFocus: () => setUsed(true),
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         mount()
         trigger.current?.onContextMenu?.(event)
@@ -68,8 +74,8 @@ export function useDeferredContextMenu(content: React.ReactNode) {
       // iOS's own callout would take the long press.
       style: {WebkitTouchCallout: "none"} as React.CSSProperties,
     },
-    menu: mounted && (
-      <ContextMenu>
+    menu: (used || ready) && (
+      <ContextMenu onOpenChange={onOpenChange}>
         <ContextMenuTrigger asChild ref={trigger as React.Ref<never>}>
           <TriggerHandlersOnly/>
         </ContextMenuTrigger>
