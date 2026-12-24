@@ -120,20 +120,6 @@ const splice = (c: Case, replacement: SpanReplacement): string =>
     pinIfMisread: replacement.toTargetId === null ? {label: c.pinLabel, targetId: TARGET} : undefined,
   })
 
-/** What a pinned label shows of a link display with brackets or a line break. */
-const asLabel = (display: string): string => display.replace(/[[\]]/g, '').replace(/\n/g, ' ')
-
-/** Where the markdown link around the generated span opens: the nearest `[`
- *  with only matched brackets, and no paragraph break, up to its `](`. */
-const bracketedDisplayStart = (c: Case): number | null => {
-  if (!c.prefix.endsWith('](') || !c.suffix.startsWith(')')) return null
-  for (let at = c.prefix.length - 3; at >= 0; at--) {
-    const display = c.prefix.slice(at + 1, -2)
-    if (c.prefix[at] === '[' && unmatchedBrackets(display) === '') return display.includes('\n\n') ? null : at
-  }
-  return null
-}
-
 /** The range the splice must replace and what goes there, or null where a
  *  pinned form must leave the text alone: under a `!` it would be an image. */
 const expectedSplice = (
@@ -142,22 +128,25 @@ const expectedSplice = (
 ): {start: number; end: number; text: string} | null => {
   const start = c.prefix.length
   const end = start + c.old.length + 4
-  if (replacement.toTargetId === null) return {start, end, text: replacement.text}
   const wrapper = /(!?)\[([^[\]\n]*)\]\($/.exec(c.prefix)
+  const isDestination = c.prefix.endsWith('](') && c.suffix.startsWith(')')
+  const split = {start: start - 1, end, text: ` (${replacement.text}`}
+  if (replacement.toTargetId === null) {
+    return isDestination && wrapper === null && /\s/.test(c.old) && !/\s/.test(replacement.text)
+      ? split : {start, end, text: replacement.text}
+  }
   if (wrapper !== null && c.suffix.startsWith(')')) {
     if (wrapper[1] === '!') return null
-    return {start: wrapper.index, end: end + 1, text: `[${wrapper[2]}](((${replacement.toTargetId})))`}
+    return wrapper[2].includes('((') ? split
+      : {start: wrapper.index, end: end + 1, text: `[${wrapper[2]}](((${replacement.toTargetId})))`}
   }
-  const open = bracketedDisplayStart(c)
-  if (open !== null) {
-    const holdsReference = [...parseReferences(contentOf(c)), ...parseBlockRefs(contentOf(c))]
-      .some(ref => ref.startIndex >= open && ref.endIndex <= start)
-    if (c.prefix[open - 1] === '!' || holdsReference) return null
-    return {start: open, end: end + 1, text: `[${asLabel(c.prefix.slice(open + 1, -2))}](((${replacement.toTargetId})))`}
-  }
+  if (isDestination) return split
   if (c.prefix.endsWith('!')) return null
   return {start, end, text: replacement.text}
 }
+
+/** Whether a splice puts a space before the link's `(`, parting it from its display. */
+const splitsLink = (at: {text: string} | null): boolean => at?.text.startsWith(' (') === true
 
 /** The brackets of `text` left once every matched pair is taken out. */
 const unmatchedBrackets = (text: string): string => {
@@ -210,6 +199,7 @@ const expectOnlyTheLinkChanged = (c: Case, replacement: SpanReplacement): void =
   const outside = (span: Span) => span.endIndex <= at.start || span.startIndex >= at.end
   const encloses = (span: Span) => span.startIndex < at.start && span.endIndex > at.end
 
+  const readsFrom = at.start + (splitsLink(at) ? 2 : 0)
   const expected = [
     ...parseReferences(content).filter(ref => outside(ref) || encloses(ref)).map(ref => {
       const span = moved(ref)
@@ -219,8 +209,8 @@ const expectOnlyTheLinkChanged = (c: Case, replacement: SpanReplacement): void =
     ...parseBlockRefs(content).filter(outside).map(moved).map(ref =>
       JSON.stringify(['block', ref.blockId, ref.embed, ref.startIndex, ref.endIndex])),
     replacement.toTargetId === null
-      ? JSON.stringify(['page', replacement.refAlias, at.start, at.start + at.text.length])
-      : JSON.stringify(['block', replacement.refAlias, false, at.start, at.start + at.text.length]),
+      ? JSON.stringify(['page', replacement.refAlias, readsFrom, at.start + at.text.length])
+      : JSON.stringify(['block', replacement.refAlias, false, readsFrom, at.start + at.text.length]),
   ].sort()
   expect(readingOf(output)).toEqual(expected)
 }
@@ -271,10 +261,11 @@ describe('span replacement, spliced', () => {
         if (replacement === null || replacement.toTargetId !== null) return
         const output = splice(c, replacement)
         if (output === contentOf(c)) return
+        const at = c.prefix.length + (splitsLink(expectedSplice(c, replacement)) ? 1 : 0)
         const names = [
           ...parseReferences(output).map(ref => ({at: ref.startIndex, names: ref.alias})),
           ...parseBlockRefs(output).map(ref => ({at: ref.startIndex, names: ref.blockId})),
-        ].filter(ref => ref.at === c.prefix.length || ref.names === TARGET).map(ref => ref.names)
+        ].filter(ref => ref.at === at || ref.names === TARGET).map(ref => ref.names)
         // Pinned to the target would do as well as named.
         expect([[replacement.refAlias], [TARGET]]).toContainEqual(names)
       }),
@@ -342,22 +333,25 @@ const isInsideAnotherLink = (c: Case): boolean =>
 
 const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   const before = renderedReferences(contentOf(c)).find(ref => ref.kind === 'wikilink' && ref.names === c.old)
-  if (before === undefined || splice(c, replacement) === contentOf(c)) return
-  const wrapped = before.text !== c.old
-  const after = renderedReferences(splice(c, replacement))
-  if (replacement.toTargetId === null) {
-    const shown = after.filter(ref => ref.kind === 'wikilink' && ref.names === replacement.refAlias).map(ref => ref.text)
+  if (before === undefined) return
+  const output = splice(c, replacement)
+  // A splice that splits the link leaves the display beside it.
+  const keepsDisplay = before.text !== c.old && !splitsLink(expectedSplice(c, replacement))
+  const after = renderedReferences(output).filter(ref => replacement.toTargetId === null
+    ? ref.kind === 'wikilink' && ref.names === replacement.refAlias
+    : ref.kind === 'blockref' && ref.names === TARGET)
+  expect(after.length).toBeGreaterThan(0)
+  const texts = after.map(ref => ref.text)
+  const name = replacement.toTargetId === null ? replacement.refAlias : c.pinLabel
+  if (!keepsDisplay) {
+    if (!replacement.lossyLabel) expect(texts).toContain(name)
+  } else if (replacement.toTargetId === null && /[[\]]/.test(before.text) && /\s/.test(name)) {
     // Markdown makes no link of a destination with a space in it, and the text
     // form it is then read as takes no bracketed display: the name shows.
-    const texts = !wrapped ? [replacement.refAlias]
-      : /[[\]]/.test(before.text) ? [before.text, replacement.refAlias] : [before.text]
-    expect(shown.some(text => texts.includes(text)), `${JSON.stringify(shown)} shows one of ${JSON.stringify(texts)}`).toBe(true)
-    return
+    expect(texts).toContain(name)
+  } else {
+    expect(texts).toContain(before.text)
   }
-  const pinned = after.find(ref => ref.kind === 'blockref' && ref.names === TARGET)
-  expect(pinned).toBeDefined()
-  if (wrapped) expect(pinned!.text).toBe(asLabel(before.text))
-  else if (!replacement.lossyLabel) expect(pinned!.text).toBe(c.pinLabel)
 }
 
 describe('span replacement, rendered', () => {
@@ -368,10 +362,6 @@ describe('span replacement, rendered', () => {
         const replacement = ladder(c)
         if (replacement === null) return
         fc.pre(!isInsideAnotherLink(c))
-        // An image's destination renders no reference; a name with a space in it
-        // keeps markdown from reading one there, so a rename can make an image.
-        const link = bracketedDisplayStart(c)
-        fc.pre(link === null || c.prefix[link - 1] !== '!')
         fc.pre(replacement.toTargetId !== null
           || (bracketsReadTheSame(c, replacement) && unmatchedBrackets(replacement.text) === ''))
         expectStillRendered(c, replacement)

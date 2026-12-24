@@ -92,7 +92,9 @@ import {
 } from '@/data/internals/referenceTargetProcessor'
 import {
   parseReferences,
+  isStrandedAlias,
   rewriteWikilinksMulti,
+  wikilinkRewriteTo,
   type SpanReplacement,
 } from './referenceParser.ts'
 import {
@@ -560,13 +562,10 @@ export const splitBySurvivingSpan = (
   nextContent: string,
 ): {swapped: Rewrite[]; stranded: Rewrite[]} => {
   const remaining = new Set(parseReferences(nextContent).map(mark => mark.alias))
-  // The new name can be missing too: every span the rewrite had to pin instead
-  // (`pinIfMisread`). An entry naming it would announce a link no span makes.
-  const isSwapped = (rw: Rewrite): boolean =>
-    !remaining.has(rw.alias) && (rw.pinned || remaining.has(rw.refAlias))
+  const isStranded = (rw: Rewrite): boolean => isStrandedAlias(remaining, rw.alias, rw.pinned ? null : rw.refAlias)
   return {
-    swapped: rewrites.filter(isSwapped),
-    stranded: rewrites.filter(rw => !isSwapped(rw)),
+    swapped: rewrites.filter(rw => !isStranded(rw)),
+    stranded: rewrites.filter(isStranded),
   }
 }
 
@@ -583,15 +582,9 @@ const applyPlan = async (tx: Tx, plan: SourcePlan): Promise<void> => {
   // entry swap's own last-write-wins map.)
   const nextContent = rewriteWikilinksMulti(
     current.content,
-    new Map(plan.rewrites.map(rw => [rw.alias, {
-      text: rw.replacement,
-      skipEmbeds: rw.pinned,
-      // Set only for the pinned form, and it is what lets the splice widen
-      // over a `[display]([[α]])` wrapper instead of destroying it — see
-      // `linkFormWrapperAround`.
-      pinnedTargetId: rw.pinned ? rw.toTargetId : undefined,
-      pinIfMisread: rw.pinned ? undefined : {label: rw.alias, targetId: rw.toTargetId},
-    }])),
+    new Map(plan.rewrites.map(rw => [
+      rw.alias, wikilinkRewriteTo(rw.replacement, rw.pinned, {label: rw.alias, targetId: rw.toTargetId}),
+    ])),
   )
 
   const {swapped, stranded} = splitBySurvivingSpan(plan.rewrites, nextContent)

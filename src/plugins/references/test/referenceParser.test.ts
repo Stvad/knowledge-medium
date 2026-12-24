@@ -703,26 +703,24 @@ describe('pinned rewrites inside a [display]([[alias]]) wrapper', () => {
       .toBe(`[d](${PINNED} x`)
   })
 
-  it('splices only the bare span when the display could not be one link', () => {
-    expect(rewriteWikilinks('[a]b]([[Old]])', 'Old', PINNED, opts))
-      .toBe(`[a]b](${PINNED})`)
-    expect(rewriteWikilinks('[a\n\nb]([[Old]])', 'Old', PINNED, opts))
-      .toBe(`[a\n\nb](${PINNED})`)
+  it('splits the link when its display cannot be a label, keeping both halves', () => {
+    const cases = [
+      ['[a [z]](', ')'], ['[[Paris]](', ')'], [`[a ((${UUID})) b](`, ')'], ['[a\nb](', ')'], ['[a]b](', ')'],
+      ['[![alt](https://x.example/p.png)](', ')'], ['[`arr[0]` docs](', ')'],
+    ]
+    for (const [open, close] of cases) {
+      expect(rewriteWikilinks(`${open}[[Old]]${close}`, 'Old', PINNED, opts))
+        .toBe(`${open.slice(0, -1)} (${PINNED}${close}`)
+    }
   })
 
-  it('keeps the link when its display has brackets or a line break, which a label cannot', () => {
-    expect(rewriteWikilinks('x [a [z]]([[Old]]) y', 'Old', PINNED, opts))
-      .toBe(`x [a z](((${UUID}))) y`)
-    expect(rewriteWikilinks('[a\nb]([[Old]])', 'Old', PINNED, opts))
-      .toBe(`[a b](((${UUID})))`)
-    expect(rewriteWikilinks('![a [z]]([[Old]])', 'Old', PINNED, opts))
-      .toBe('![a [z]]([[Old]])')
-  })
-
-  it('leaves a link alone when its display holds a reference of its own', () => {
-    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', PINNED, opts)).toBe('[[z]]([[Old]])')
-    expect(rewriteWikilinks(`[a ((${UUID}))[z]]([[Old]])`, 'Old', PINNED, opts))
-      .toBe(`[a ((${UUID}))[z]]([[Old]])`)
+  it('splits the link a rename would otherwise make of two', () => {
+    expect(rewriteWikilinks('[[Paris]]([[United States]])', 'United States', '[[France]]'))
+      .toBe('[[Paris]] ([[France]])')
+    // Already one link to markdown, or still none: only the name changes.
+    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New]]')).toBe('[[z]]([[New]])')
+    expect(rewriteWikilinks('[[z]]([[Old]])', 'Old', '[[New one]]')).toBe('[[z]]([[New one]])')
+    expect(rewriteWikilinks('[d]([[Old one]])', 'Old one', '[[New]]')).toBe('[d]([[New]])')
   })
 
   it('leaves an image wrapper alone — it carries no reference to preserve', () => {

@@ -2,17 +2,10 @@ import { Plugin } from 'unified'
 import { visit, SKIP } from 'unist-util-visit'
 import { Link, Literal, Parent, RootContent } from 'mdast'
 import {
-  MAX_ALIAS_LENGTH,
   isPageEmbed,
   linkFormWrapperAround,
   parseOutermostReferences,
 } from '../../referenceParser.ts'
-
-/** Every pass finds its spans through `parseOutermostReferences`, so they all
- *  inherit `MAX_ALIAS_LENGTH` from it; pass 2 re-checks anyway, as defence in
- *  depth. A pass with a matcher of its own renders a live-looking link for a
- *  span the reference index reads differently or not at all. */
-const withinAliasCap = (alias: string) => alias.length <= MAX_ALIAS_LENGTH
 
 /** Degrade a rejected `[display]([[alias]])` link to literal markup while
  *  keeping its display content intact.
@@ -201,9 +194,7 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
     for (const ref of parseOutermostReferences(src)) {
       // `continue` leaves `last` where it was, so a skipped span's text is
       // carried through verbatim by the next match's prefix slice (or the
-      // trailing slice) — it renders as the literal markup it is, and a
-      // non-wrapped span falls through to the bare scan in pass four.
-      if (!ref.alias || !withinAliasCap(ref.alias)) continue
+      // trailing slice), and falls through to the bare scan in pass four.
       const wrapper = linkFormWrapperAround(src, ref)
       if (wrapper === null) continue
       if (wrapper.start < last) continue
