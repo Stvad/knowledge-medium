@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * What a transaction reads by id: the statements themselves, through the real
- * engine, schema and triggers.
+ * What a transaction reads by id, and which columns an update writes: the
+ * statements themselves, through the real engine, schema and triggers.
  * `txReads.fuzz.test.ts` compares every answer with a real SELECT.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -169,5 +169,89 @@ describe('by-id reads in a transaction', () => {
       /\b(INSERT\s+(OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+["'`]?blocks\b/i
         .test(sql.slice(sql.search(/\bBEGIN\b/i))))
     expect(writers.map(({name}) => name)).toEqual([])
+  })
+})
+
+describe('the columns an update writes', () => {
+  /** Give the row entries in every derived index, then mark them, so an entry
+   *  a trigger deletes and re-inserts is told apart from one left alone. */
+  const TARGET = 'target'
+  beforeEach(async () => {
+    await repo.tx(tx => tx.create({
+      id: TARGET, workspaceId: WS, parentId: null, orderKey: 'c0', content: 'searchable words',
+      properties: {alias: ['Name'], types: ['page']},
+      references: [{id: 'c0', alias: 'child 0'}],
+    }), SCOPE)
+    await h.db.execute(`UPDATE block_aliases SET alias_lower = 'MARK' WHERE block_id = ?`, [TARGET])
+    await h.db.execute(`UPDATE block_types SET workspace_id = 'MARK' WHERE block_id = ?`, [TARGET])
+    await h.db.execute(`UPDATE block_references SET workspace_id = 'MARK' WHERE source_id = ?`, [TARGET])
+    await h.db.execute(`UPDATE blocks_fts SET workspace_id = 'MARK' WHERE block_id = ?`, [TARGET])
+    await h.db.execute('DELETE FROM ps_crud')
+    await h.db.execute('DELETE FROM row_events')
+  })
+
+  const rebuilt = async (): Promise<string[]> => {
+    const mark = async (sql: string) =>
+      (await h.db.getAll<{mark: string}>(sql, [TARGET])).every(row => row.mark === 'MARK')
+    const untouched = {
+      alias: await mark('SELECT alias_lower AS mark FROM block_aliases WHERE block_id = ?'),
+      types: await mark('SELECT workspace_id AS mark FROM block_types WHERE block_id = ?'),
+      references: await mark('SELECT workspace_id AS mark FROM block_references WHERE source_id = ?'),
+      search: await mark('SELECT workspace_id AS mark FROM blocks_fts WHERE block_id = ?'),
+    }
+    return Object.entries(untouched).flatMap(([index, same]) => same ? [] : [index])
+  }
+
+  const uploaded = async (): Promise<Record<string, unknown>[]> =>
+    (await h.db.getAll<{data: string}>('SELECT data FROM ps_crud ORDER BY id'))
+      .map(row => (JSON.parse(row.data) as {data: Record<string, unknown>}).data)
+
+  const STAMPS = ['base_updated_at', 'updated_at', 'user_updated_at', 'workspace_id']
+
+  it.each([
+    ['content', {content: 'other words'}, ['search'], ['content']],
+    ['references', {references: [{id: 'c1', alias: 'child 1'}]}, ['references'], ['references_json']],
+    ['properties', {properties: {alias: ['Other'], types: ['page']}}, ['alias', 'types'], ['properties_json']],
+    // Named in the patch but equal to what is stored: only the content is a change.
+    ['content beside unchanged fields', {
+      content: 'other words', references: [{id: 'c0', alias: 'child 0'}],
+      properties: {types: ['page'], alias: ['Name']},
+    }, ['search'], ['content']],
+  ] as const)('%s: rebuilds only the indexes of what changed, and uploads the change', async (_, patch, indexes, columns) => {
+    const before = (await h.db.get<{properties_json: string}>('SELECT properties_json FROM blocks WHERE id = ?', [TARGET]))
+    await repo.tx(tx => tx.update(TARGET, structuredClone(patch) as never), SCOPE)
+
+    expect(await rebuilt()).toEqual(indexes)
+    const patches = await uploaded()
+    expect(patches).toHaveLength(1)
+    expect(Object.keys(patches[0]!).sort()).toEqual([...STAMPS, ...columns].sort())
+    expect((await h.db.get<{n: number}>('SELECT count(*) AS n FROM row_events')).n).toBe(1)
+    // What the transaction published is what it stored.
+    const stored = await repo.tx(tx => tx.get(TARGET), SCOPE)
+    expect(repo.block(TARGET).peek()).toEqual(stored)
+    if (!columns.includes('properties_json' as never)) {
+      expect(await h.db.get('SELECT properties_json FROM blocks WHERE id = ?', [TARGET])).toEqual(before)
+    }
+  })
+
+  it('is not refused for an alias it does not touch', async () => {
+    // Sync may deliver a second claimant; the uniqueness trigger lets it in.
+    await h.db.execute(
+      `INSERT INTO blocks (id, workspace_id, order_key, content, properties_json, references_json,
+         created_at, updated_at, created_by, updated_by)
+       VALUES ('twin', ?, 'd0', '', '{"alias":["Name"]}', '[]', 1, 1, 'peer', 'peer')`, [WS])
+    await repo.tx(tx => tx.update('twin', {content: 'edited here'}), SCOPE)
+    expect((await h.db.get<{content: string}>(`SELECT content FROM blocks WHERE id = 'twin'`)).content).toBe('edited here')
+    await expect(repo.tx(tx => tx.update('twin', {properties: {alias: ['Name', 'Second']}}), SCOPE)).rejects.toThrow()
+  })
+
+  it('leaves stored text it was not asked to change exactly as it is', async () => {
+    // Another writer's spelling of the same bag: parsing and re-encoding it would differ.
+    const spelled = '{ "types" : ["page"], "alias":["Name"] }'
+    await h.db.execute('UPDATE blocks SET properties_json = ? WHERE id = ?', [spelled, TARGET])
+    await repo.tx(tx => tx.update(TARGET, {content: 'other words'}), SCOPE)
+    expect((await h.db.get<{properties_json: string}>(
+      'SELECT properties_json FROM blocks WHERE id = ?', [TARGET])).properties_json).toBe(spelled)
+    expect(Object.keys((await uploaded())[0]!)).not.toContain('properties_json')
   })
 })

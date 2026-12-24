@@ -138,33 +138,30 @@ export interface TxDb {
   get<T>(sql: string, params?: unknown[]): Promise<T>
 }
 
-const updatePatchChangesBlock = (before: BlockData, patch: BlockDataPatch): boolean => {
-  if (patch.content !== undefined && patch.content !== before.content) return true
-  if (
-    patch.referenceTargetId !== undefined &&
-    patch.referenceTargetId !== (before.referenceTargetId ?? null)
-  ) {
-    return true
+const PATCH_COLUMNS = {
+  content: 'content',
+  referenceTargetId: 'reference_target_id',
+  isFieldForm: 'is_field_form',
+  references: 'references_json',
+  properties: 'properties_json',
+} as const satisfies Record<keyof BlockDataPatch, keyof BlockRow>
+
+/** The part of `patch` that differs from `before`. */
+const effectivePatch = (before: BlockData, patch: BlockDataPatch): BlockDataPatch => {
+  const {content, referenceTargetId, isFieldForm, references, properties} = patch
+  return {
+    ...(content !== undefined && content !== before.content ? {content} : {}),
+    ...(referenceTargetId !== undefined && referenceTargetId !== (before.referenceTargetId ?? null)
+      ? {referenceTargetId}
+      : {}),
+    ...(isFieldForm !== undefined && isFieldForm !== (before.isFieldForm ?? false) ? {isFieldForm} : {}),
+    // Canonicalized only to compare. What is written goes in as given: a
+    // same-tx processor (`core.normalizeReferences`) canonicalizes it.
+    ...(references !== undefined && !jsonValuesEqual(before.references, normalizeReferences(references))
+      ? {references}
+      : {}),
+    ...(properties !== undefined && !jsonValuesEqual(before.properties, properties) ? {properties} : {}),
   }
-  if (
-    patch.isFieldForm !== undefined &&
-    patch.isFieldForm !== (before.isFieldForm ?? false)
-  ) {
-    return true
-  }
-  if (
-    patch.references !== undefined &&
-    !jsonValuesEqual(before.references, normalizeReferences(patch.references))
-  ) {
-    return true
-  }
-  if (
-    patch.properties !== undefined &&
-    !jsonValuesEqual(before.properties, patch.properties)
-  ) {
-    return true
-  }
-  return false
 }
 
 /** A property's outline visibility is user-owned; all other seed metadata
@@ -1024,34 +1021,22 @@ export class TxImpl implements Tx {
   async update(id: string, patch: BlockDataPatch, opts?: EngineWriteOpts): Promise<void> {
     const before = await this.requireExisting(id)
     this.checkWorkspace(before.workspaceId)
-    if (!updatePatchChangesBlock(before, patch)) return
+    const changes = effectivePatch(before, patch)
+    const changedFields = Object.keys(changes) as (keyof BlockDataPatch)[]
+    if (changedFields.length === 0) return
     this.assertWritableWorkspace(before.workspaceId)
-    const after: BlockData = {
-      ...before,
-      ...(patch.content !== undefined ? {content: patch.content} : {}),
-      ...(patch.referenceTargetId !== undefined
-        ? {referenceTargetId: patch.referenceTargetId}
-        : {}),
-      ...(patch.isFieldForm !== undefined ? {isFieldForm: patch.isFieldForm} : {}),
-      // See note on `restore` above re: same-tx normalization.
-      ...(patch.references !== undefined ? {references: patch.references} : {}),
-      ...(patch.properties !== undefined ? {properties: patch.properties} : {}),
-      ...this.metadataPatch(id, before, opts),
-    }
+    const after: BlockData = {...before, ...changes, ...this.metadataPatch(id, before, opts)}
     const propertyWrites = await this.preparePropertyBagWrite(before, after)
+    // Changed columns only: the side indexes' triggers fire on the columns a
+    // statement NAMES, equal values included.
+    const columns = [
+      ...changedFields.map(field => PATCH_COLUMNS[field]),
+      'updated_at', 'user_updated_at', 'updated_by',
+    ] as const
+    const row = blockToRow(after)
     await this.ctx.txDb.execute(
-      `UPDATE blocks SET content = ?, reference_target_id = ?, is_field_form = ?, references_json = ?, properties_json = ?, updated_at = ?, user_updated_at = ?, updated_by = ? WHERE id = ?`,
-      [
-        after.content,
-        after.referenceTargetId ?? null,
-        after.isFieldForm ? 1 : null,
-        JSON.stringify(after.references),
-        JSON.stringify(after.properties),
-        after.updatedAt,
-        after.userUpdatedAt,
-        after.updatedBy,
-        id,
-      ],
+      `UPDATE blocks SET ${columns.map(column => `${column} = ?`).join(', ')} WHERE id = ?`,
+      [...columns.map(column => row[column]), id],
     )
     this.pinWorkspace(before.workspaceId)
     this.record(id, before, after)
