@@ -1,5 +1,15 @@
+import type { Handle } from '@/data/api'
+import type { Repo } from '@/data/repo'
 import { defineFacet } from '@/facets/facet.js'
 import type { ActionIcon } from '@/shortcuts/types.js'
+
+/** The backlinks view a group header sits in. */
+export interface GroupHeaderActionScope {
+  repo: Repo
+  workspaceId: string
+  /** The blocks whose backlinks are grouped. */
+  targetIds: readonly string[]
+}
 
 /** A group-header action entry. Each contribution renders one button
  *  in the grouped-backlinks group header that, when clicked, invokes
@@ -28,6 +38,10 @@ export interface GroupedBacklinksGroupHeaderAction {
    *  action handler. Lets a single action serve multiple buttons
    *  (the chip carries which variant the user picked). */
   triggerDetail?: Record<string, unknown>
+  /** The targets' backlinks this action may act on, as a live list; absent, it
+   *  acts on every member. The button gets the group's members among them and
+   *  shows how many those are. It stays hidden until the list has loaded. */
+  actsOn?: (scope: GroupHeaderActionScope) => Handle<readonly string[]>
 }
 
 const isGroupedBacklinksGroupHeaderAction = (

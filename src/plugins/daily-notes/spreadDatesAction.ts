@@ -6,6 +6,7 @@ import { showError, showSuccess } from '@/utils/toast.js'
 import { openDialog } from '@/utils/dialogs.js'
 import type { GroupedBacklinksGroupHeaderAction } from '@/plugins/grouped-backlinks/facet.js'
 import { hasAnyBlockDateAdapter } from './blockDateAdapter.ts'
+import { schedulableBacklinks } from './datedItemsQuery.ts'
 import { SpreadDatesDialog } from './SpreadDatesDialog.tsx'
 import { spreadBlockDates } from './spreadBlockDates.ts'
 
@@ -65,6 +66,9 @@ export const spreadBlockDateAction = pair.block
 export const spreadBlockDatesAction = pair.blocks
 export const SPREAD_BLOCK_DATES_BLOCKS_ACTION_ID = pair.blocks.id
 
+/** Narrowed to cards and date lines: from a group header the user has not
+ *  looked at each block, and spreading one rewrites the date in its text. */
 export const spreadBlockDatesGroupHeaderEntry: GroupedBacklinksGroupHeaderAction = {
   actionId: pair.blocks.id,
+  actsOn: ({repo, workspaceId, targetIds}) => schedulableBacklinks(repo, workspaceId, targetIds),
 }

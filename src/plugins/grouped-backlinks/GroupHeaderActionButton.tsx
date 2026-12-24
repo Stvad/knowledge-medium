@@ -1,8 +1,10 @@
 import { useMemo, type MouseEvent } from 'react'
+import type { Handle } from '@/data/api'
 import type { Block } from '@/data/block'
 import { Button } from '@/components/ui/button.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { useUIStateBlock } from '@/data/globalState.js'
+import { useHandle } from '@/hooks/block.js'
 import { dispatchActionWithDeps } from '@/shortcuts/runAction.js'
 import { getEffectiveActions } from '@/shortcuts/effectiveActions.js'
 import {
@@ -11,11 +13,15 @@ import {
   type ActionIcon,
   type MultiSelectModeDependencies,
 } from '@/shortcuts/types.js'
+import type { GroupedBacklinksGroupHeaderAction, GroupHeaderActionScope } from './facet.ts'
 
 interface GroupHeaderActionButtonProps {
   actionId: string
   /** Blocks to pass as `selectedBlocks` to the resolved action. */
   sourceBlocks: readonly Block[]
+  /** Size of the group `sourceBlocks` was narrowed from. Shown beside the icon
+   *  when the action skips some of it. */
+  groupSize?: number
   /** Falls back to the action's `icon` when omitted. */
   icon?: ActionIcon
   /** Falls back to the action's `description` when omitted. */
@@ -38,6 +44,7 @@ interface GroupHeaderActionButtonProps {
 export const GroupHeaderActionButton = ({
   actionId,
   sourceBlocks,
+  groupSize = sourceBlocks.length,
   icon: iconOverride,
   label: labelOverride,
   triggerDetail,
@@ -69,7 +76,9 @@ export const GroupHeaderActionButton = ({
   if (action.isVisible && !action.isVisible(deps)) return null
 
   const Icon = iconOverride ?? action.icon
-  const label = labelOverride ?? action.description
+  const isPartial = sourceBlocks.length < groupSize
+  const label = (labelOverride ?? action.description) +
+    (isPartial ? ` (${sourceBlocks.length} of ${groupSize})` : '')
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>): void => {
     event.stopPropagation()
@@ -90,12 +99,59 @@ export const GroupHeaderActionButton = ({
       type="button"
       variant="ghost"
       size="icon"
-      className="h-6 w-6 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
+      className={`h-6 shrink-0 rounded-sm text-muted-foreground hover:text-foreground ${isPartial ? 'w-auto gap-1 px-1' : 'w-6'}`}
       title={label}
       aria-label={label}
       onClick={handleClick}
     >
       {Icon && <Icon className="h-3.5 w-3.5" />}
+      {isPartial && <span className="text-xs">{sourceBlocks.length}/{groupSize}</span>}
     </Button>
   )
 }
+
+interface GroupHeaderActionProps {
+  entry: GroupedBacklinksGroupHeaderAction
+  /** Every member of the group. */
+  sourceBlocks: readonly Block[]
+  scope: GroupHeaderActionScope
+}
+
+/** One facet entry's button, on the members its `actsOn` allows. */
+export const GroupHeaderAction = ({entry, sourceBlocks, scope}: GroupHeaderActionProps) => {
+  const allowed = useMemo(() => entry.actsOn?.(scope), [entry, scope])
+  return allowed
+    ? <NarrowedGroupHeaderAction entry={entry} sourceBlocks={sourceBlocks} allowed={allowed}/>
+    : <EntryButton entry={entry} sourceBlocks={sourceBlocks}/>
+}
+
+const NarrowedGroupHeaderAction = ({entry, sourceBlocks, allowed}: {
+  entry: GroupedBacklinksGroupHeaderAction
+  sourceBlocks: readonly Block[]
+  allowed: Handle<readonly string[]>
+}) => {
+  const memberIds = useHandle(allowed, {
+    selector: ids => sourceBlocks.map(block => block.id).filter(id => ids?.includes(id)),
+  })
+  const members = useMemo(
+    () => sourceBlocks.filter(block => memberIds.includes(block.id)),
+    [memberIds, sourceBlocks],
+  )
+  if (members.length === 0) return null
+  return <EntryButton entry={entry} sourceBlocks={members} groupSize={sourceBlocks.length}/>
+}
+
+const EntryButton = ({entry, sourceBlocks, groupSize}: {
+  entry: GroupedBacklinksGroupHeaderAction
+  sourceBlocks: readonly Block[]
+  groupSize?: number
+}) => (
+  <GroupHeaderActionButton
+    actionId={entry.actionId}
+    sourceBlocks={sourceBlocks}
+    groupSize={groupSize}
+    icon={entry.icon}
+    label={entry.label}
+    triggerDetail={entry.triggerDetail}
+  />
+)

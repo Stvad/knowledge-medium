@@ -21,8 +21,8 @@ import {
   GROUPED_BACKLINKS_FOR_BLOCK_QUERY,
   type GroupedBacklinksResult,
 } from './query.ts'
-import { groupedBacklinksGroupHeaderActionsFacet } from './facet.ts'
-import { GroupHeaderActionButton } from './GroupHeaderActionButton.tsx'
+import { groupedBacklinksGroupHeaderActionsFacet, type GroupHeaderActionScope } from './facet.ts'
+import { GroupHeaderAction } from './GroupHeaderActionButton.tsx'
 
 interface GroupedBacklinksSnapshot {
   unfilteredBacklinks: Block[]
@@ -364,10 +364,12 @@ const GroupItems = ({
   sourceBlocks,
   group,
   parentsBySourceId,
+  actionScope,
 }: {
   group: GroupedBacklinkGroup
   sourceBlocks: Block[]
   parentsBySourceId: ReadonlyMap<string, Block[]>
+  actionScope: GroupHeaderActionScope
 }) => {
   const runtime = useAppRuntime()
   const headerActions = runtime.read(groupedBacklinksGroupHeaderActionsFacet)
@@ -388,13 +390,11 @@ const GroupItems = ({
         {headerActions.length > 0 && (
           <div className="flex shrink-0 items-center gap-0.5">
             {headerActions.map((entry, index) => (
-              <GroupHeaderActionButton
+              <GroupHeaderAction
                 key={`${entry.actionId}:${index}`}
-                actionId={entry.actionId}
+                entry={entry}
                 sourceBlocks={sourceBlocks}
-                icon={entry.icon}
-                label={entry.label}
-                triggerDetail={entry.triggerDetail}
+                scope={actionScope}
               />
             ))}
           </div>
@@ -419,9 +419,11 @@ const GroupItems = ({
 const GroupedReferencesGroup = ({
   group,
   parentsBySourceId,
+  actionScope,
 }: {
   group: GroupedBacklinkGroup
   parentsBySourceId: ReadonlyMap<string, Block[]>
+  actionScope: GroupHeaderActionScope
 }) => {
   const repo = useRepo()
   const sourceBlocks = useMemo(
@@ -434,6 +436,7 @@ const GroupedReferencesGroup = ({
       group={group}
       sourceBlocks={sourceBlocks}
       parentsBySourceId={parentsBySourceId}
+      actionScope={actionScope}
     />
   )
 }
@@ -665,6 +668,7 @@ function GroupedBacklinksLiveBridge({
 }
 
 function GroupedReferencesView({
+  block,
   workspaceId,
   controls,
   data,
@@ -685,6 +689,10 @@ function GroupedReferencesView({
   onToggleLiveUpdates: () => void
 }) {
   const {unfilteredBacklinks, grouped, initialParentsByBacklinkId} = data
+  const actionScope = useMemo<GroupHeaderActionScope>(
+    () => ({repo: block.repo, workspaceId, targetIds: [block.id]}),
+    [block, workspaceId],
+  )
 
   if (unfilteredBacklinks.length === 0) return <BacklinksEmptyState controls={controls}/>
 
@@ -758,6 +766,7 @@ function GroupedReferencesView({
                     key={group.groupId}
                     group={group}
                     parentsBySourceId={initialParentsByBacklinkId}
+                    actionScope={actionScope}
                   />
                 ))}
               </div>
