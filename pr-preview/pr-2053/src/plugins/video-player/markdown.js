@@ -1,1 +1,1 @@
-export{Hw as videoPlayerMarkdownExtension}from"../../../chunks/app-b7ggZ_Cb.js";
+export{Hw as videoPlayerMarkdownExtension}from"../../../chunks/app-DVGmK5kf.js";

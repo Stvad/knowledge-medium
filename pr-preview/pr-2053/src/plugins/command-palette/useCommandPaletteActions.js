@@ -1,1 +1,1 @@
-export{WF as useCommandPaletteActions}from"../../../chunks/app-b7ggZ_Cb.js";
+export{WF as useCommandPaletteActions}from"../../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,1 @@
-export{uct as ENVELOPE_PREFIX,dct as GCM_TAG_BYTES,fct as NONCE_BYTES,pct as SCHEMA_VERSION,mct as decodeEnvelope,hct as encodeEnvelope,gct as hasEnvelopePrefix}from"../../../chunks/app-b7ggZ_Cb.js";
+export{dct as ENVELOPE_PREFIX,fct as GCM_TAG_BYTES,pct as NONCE_BYTES,mct as SCHEMA_VERSION,hct as decodeEnvelope,gct as encodeEnvelope,_ct as hasEnvelopePrefix}from"../../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,1 @@
-export{Sz as EXTENSION_BABEL_PRESETS,Cz as extensionSourceFilename,wz as transpileExtension}from"../../chunks/app-b7ggZ_Cb.js";
+export{Sz as EXTENSION_BABEL_PRESETS,Cz as extensionSourceFilename,wz as transpileExtension}from"../../chunks/app-DVGmK5kf.js";

@@ -1,1 +1,1 @@
-export{rpt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,ipt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,apt as __resetLayoutSessionIdForTesting,opt as getLayoutSessionId,spt as isInstalledAppDisplayMode,cpt as readOrCreateLayoutSessionId}from"../../chunks/app-b7ggZ_Cb.js";
+export{ipt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,apt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,opt as __resetLayoutSessionIdForTesting,spt as getLayoutSessionId,cpt as isInstalledAppDisplayMode,lpt as readOrCreateLayoutSessionId}from"../../chunks/app-DVGmK5kf.js";
