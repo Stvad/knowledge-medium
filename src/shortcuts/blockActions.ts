@@ -17,6 +17,7 @@ import {
   showPropertiesProp,
   type EditorSelectionState,
 } from '@/data/properties.js'
+import { dropLiveEditorCaret } from '@/data/openEditorState.js'
 import { outlineSurfaceOf, type OutlineSurface } from '@/data/outlineSurface.js'
 import { indentDrawnBlock, moveDrawnBlock, outdentDrawnBlock } from '@/data/structuralEditPolicy.js'
 import { deleteBlockThroughUi } from '@/utils/deleteBlockThroughUi.js'
@@ -103,7 +104,10 @@ export const enterEditMode = (uiStateBlock: Block, selection?: EditorSelectionSt
   void resetBlockSelection(uiStateBlock)
   // Before the edit flag: the editor places the caret in the commit that
   // mounts it (see focusBlock's `selection`).
-  if (selection) void uiStateBlock.set(editorSelection, selection)
+  if (selection) {
+    dropLiveEditorCaret(uiStateBlock)
+    void uiStateBlock.set(editorSelection, selection)
+  }
   setIsEditing(uiStateBlock, true)
   requestEditorFocus(uiStateBlock)
 }

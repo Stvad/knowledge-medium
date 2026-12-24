@@ -1,0 +1,48 @@
+/** What a block editor holds that the database does not have yet, kept per tab
+ *  so an editor that is remounted (its row moved to another parent) carries on
+ *  where the outgoing one stopped.
+ *
+ *  Both the text and the caret are stored on a debounce, so the stored values
+ *  lag the keys. None of this is written anywhere. */
+
+import type { Block } from './block'
+import type { EditorSelectionState } from './properties'
+
+const unsavedText = new WeakMap<Block, string>()
+
+/** The text of `block`'s editor until its save has landed. */
+export const unsavedEditorText = (block: Block): string | undefined => unsavedText.get(block)
+
+export const holdUnsavedEditorText = (block: Block, text: string): void => {
+  unsavedText.set(block, text)
+}
+
+/** The editor's text is what the database has, so there is nothing to carry. */
+export const releaseUnsavedEditorText = (block: Block): void => {
+  unsavedText.delete(block)
+}
+
+export const saveEditorText = async (block: Block, text: string): Promise<void> => {
+  try {
+    await block.setContent(text)
+  } finally {
+    // Text typed since then waits for a save of its own.
+    if (unsavedText.get(block) === text) unsavedText.delete(block)
+  }
+}
+
+/** Per ui-state block, where its last editor left the caret. */
+const liveCarets = new WeakMap<Block, EditorSelectionState>()
+
+export const liveEditorCaret = (uiStateBlock: Block): EditorSelectionState | undefined =>
+  liveCarets.get(uiStateBlock)
+
+export const recordLiveEditorCaret = (uiStateBlock: Block, caret: EditorSelectionState): void => {
+  liveCarets.set(uiStateBlock, caret)
+}
+
+/** Whoever stores a caret placement calls this first: an editor reads the live
+ *  caret before the stored one, so one left behind would hide the placement. */
+export const dropLiveEditorCaret = (uiStateBlock: Block): void => {
+  liveCarets.delete(uiStateBlock)
+}

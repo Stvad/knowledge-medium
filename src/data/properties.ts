@@ -14,6 +14,7 @@ import {
   type PropertySeedDeclaration,
 } from './propertySeeds'
 import { flushPendingEditorContent } from './pendingEditorContent'
+import { dropLiveEditorCaret } from './openEditorState'
 import { decodeRowProperty, safeDecodeRowProperty } from './rowProperty'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 import { propertyDisplayDefaultProp, propertyDisplayProp } from './propertyDisplayMode'
@@ -794,6 +795,7 @@ export const focusBlock = async (
     targetEdit,
     selection,
   }
+  if (selection) dropLiveEditorCaret(uiStateBlock)
   flushPendingEditorContent()
 
   let queued = queuedFocusWrites.get(repo)

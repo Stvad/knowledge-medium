@@ -7,6 +7,14 @@ import {
   storeEditorSelectionIfFocused,
   type EditorSelectionState,
 } from '@/data/properties.js'
+import {
+  holdUnsavedEditorText,
+  liveEditorCaret,
+  recordLiveEditorCaret,
+  releaseUnsavedEditorText,
+  saveEditorText,
+  unsavedEditorText,
+} from '@/data/openEditorState.js'
 import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
@@ -45,14 +53,15 @@ export const BlockEditor = ({
   const renderScopeId = typeof blockContext.renderScopeId === 'string'
     ? blockContext.renderScopeId
     : undefined
-  const initialContent = useRef(blockEditData?.content ?? '')
+  // An outgoing editor of this block may still be saving what was typed in it.
+  const [initialContent] = useState(() => unsavedEditorText(block) ?? blockEditData?.content ?? '')
   // Last value we handed to `block.setContent` (or adopted from an
   // external change). Decides whether a `blockData` update is (a) our
   // own committed echo / a no-op (live === incoming), (b) an external
   // change we should adopt (live matches lastCommittedContent), or
   // (c) an arrival that would clobber edits the user has typed past
   // their last commit (skip; the next debounced commit reconciles).
-  const lastCommittedContent = useRef(blockEditData?.content ?? '')
+  const lastCommittedContent = useRef(initialContent)
   // Highest `updatedAt` we've adopted from blockData. Ratchets forward
   // monotonically so a stale snapshot (older or same-ms with different
   // content) can't clobber the editor — the cache layer has its own LWW
@@ -80,7 +89,7 @@ export const BlockEditor = ({
   // genuinely confirms our write.
   const pushChange = useRef(
     debounce((value: string) => {
-      void block.setContent(value)
+      void saveEditorText(block, value)
     }, 300),
   ).current
 
@@ -170,6 +179,7 @@ export const BlockEditor = ({
     // ensured `live === lastCommittedContent` before we got here, so
     // there are no unflushed user keystrokes to lose.
     pushChange.cancel()
+    releaseUnsavedEditorText(block)
     lastCommittedContent.current = incoming
     lastAdoptedUpdatedAt.current = incomingUpdatedAt
     // pushChange is the per-component-instance debounce captured from
@@ -194,10 +204,13 @@ export const BlockEditor = ({
   useLayoutEffect(() => {
     if (!isEditing || !inEditMode || !editorView) return
 
+    // The user may be typing in an editor that has focus: its caret is theirs.
+    const hadFocus = editorView.hasFocus
     editorView.focus()
 
-    const selection = uiStateBlock.peekProperty(editorSelection)
-    if (selection?.blockId === block.id) {
+    const live = liveEditorCaret(uiStateBlock)
+    const selection = live?.blockId === block.id ? live : uiStateBlock.peekProperty(editorSelection)
+    if (!hadFocus && selection?.blockId === block.id) {
       if (selection.x !== undefined && selection.y !== undefined) {
         placeCursorAtCoords(editorView, {x: selection.x, y: selection.y})
       } else if (selection.x !== undefined) {
@@ -287,17 +300,18 @@ export const BlockEditor = ({
       }}
       // CodeMirror is uncontrolled here — we feed the *first-render*
       // content via initialContent and apply later updates by dispatching
-      // changes (see the useEffect above). Reading the ref during render
-      // is the deliberate uncontrolled-init pattern.
-      // eslint-disable-next-line react-hooks/refs
-      value={initialContent.current}
+      // changes (see the useEffect above).
+      value={initialContent}
       onChange={(value) => {
+        holdUnsavedEditorText(block, value)
         pushChange(value)
       }}
       onUpdate={(viewUpdate) => {
         if (viewUpdate.selectionSet) {
-          const selection = viewUpdate.state.selection.main
-          pushSelection({blockId: block.id, start: selection.from, end: selection.to})
+          const {from, to} = viewUpdate.state.selection.main
+          const caret = {blockId: block.id, start: from, end: to}
+          recordLiveEditorCaret(uiStateBlock, caret)
+          pushSelection(caret)
         }
       }}
       onBlur={() => {
