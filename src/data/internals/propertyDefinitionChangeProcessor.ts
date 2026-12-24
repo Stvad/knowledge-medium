@@ -125,6 +125,7 @@ import {
   convertValueChildContent,
   valueChildContentToEncoded,
   fieldRowValues,
+  memberKeysFor,
   propertyCellValueRejection,
   projectedValueCount,
   propertiesEqual,
@@ -772,8 +773,9 @@ export const countConsumingParents = async (
 /** A value row carrying the text the edit rewrites it to. */
 type CanonicalValueRow = Pick<BlockData, 'id' | 'content' | 'referenceTargetId'>
 
-/** The rows a cell's value comes from: every readable member of a list, the
- *  one row a scalar shows. */
+/** The rows a cell's value can be carried from: the one row a scalar shows, or
+ *  every readable member of a list. A list member awaiting its reference target
+ *  is not one, so a re-type over it is refused until it resolves. */
 const rowsHeldByCell = (
   schema: AnyPropertySchema, perFieldRow: readonly (readonly BlockData[])[],
 ): BlockData[] => {
@@ -782,14 +784,8 @@ const rowsHeldByCell = (
     const shown = scalarValueRow(schema, rows)
     return shown === undefined ? [] : [shown]
   }
-  return rows.filter(row => {
-    try {
-      valueChildContentToEncoded(schema, row)
-      return true
-    } catch {
-      return false
-    }
-  })
+  const keys = memberKeysFor(schema)
+  return rows.filter(row => keys.row(row).denotesValue)
 }
 
 /** How many values this change takes away from ONE parent, comparing what the
