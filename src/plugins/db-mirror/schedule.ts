@@ -45,9 +45,9 @@ export const FAILURE_RETRY_MS = 5 * 60_000
  *
  * Doubling, capped at the user's own interval. A flat retry is right for a
  * transient failure and badly wrong for a permanent one: a destination that
- * cannot finish inside the export's deadline fails after holding PowerSync's
- * write lock for its full three minutes, and at a fixed five-minute retry that
- * is well over a third of the session spent with every write blocked, forever.
+ * cannot finish inside the export's deadline fails after three minutes of
+ * reading the database and holding up its checkpoints, and at a fixed
+ * five-minute retry that is well over a third of the session, forever.
  * Capping at the interval means a mirror that never succeeds costs no more
  * than one that always does — and a runaway exponent reaches `Infinity`, which
  * the cap answers correctly, so it needs no clamp of its own.
@@ -157,7 +157,7 @@ export const createDbMirrorSchedule = ({
    *  every effect on a workspace change, so a per-effect counter made every
    *  attempt a first attempt for anyone who switches workspaces at all — the
    *  ladder never widened, and a destination that always reaches the export's
-   *  three-minute deadline then held the write lock for most of every cycle.
+   *  three-minute deadline then kept a copy running for most of every cycle.
    *  Any run that gets through resets it. */
   let consecutiveFailures = 0
 
@@ -325,7 +325,7 @@ export const createDbMirrorSchedule = ({
     // A run that THREW holds the device off too, but only for the first retry
     // step rather than the whole interval — long enough that an effect restart
     // (every workspace change) or a second tab does not immediately repeat an
-    // attempt that holds PowerSync's write lock for its full deadline, and
+    // attempt that copies for its full deadline, and
     // short enough that it never defers the retry the failing tab itself asked
     // for, which is what stamping `lastCheckedAt` here used to do.
     //

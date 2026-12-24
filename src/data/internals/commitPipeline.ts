@@ -92,6 +92,8 @@ export interface PowerSyncDb {
    *  statements that must run back to back with no other writer between them
    *  (`writeAheadLog`'s drain, the raw-file export). */
   writeLock<R>(fn: (tx: TxDb) => Promise<R>): Promise<R>
+  /** One snapshot for every read in `fn`, on whichever connection is free. */
+  readTransaction<R>(fn: (tx: TxDb) => Promise<R>): Promise<R>
   getAll<T>(sql: string, params?: unknown[]): Promise<T[]>
   getOptional<T>(sql: string, params?: unknown[]): Promise<T | null>
   get<T>(sql: string, params?: unknown[]): Promise<T>

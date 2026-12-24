@@ -182,7 +182,8 @@ const assertOpfsAvailable = (): Promise<void> => {
 // `additionalReaders` opens read-only connections in their own workers, so a
 // read no longer queues behind an in-flight write on PowerSync's single
 // connection. Only OPFSWriteAheadVFS supports it; PowerSync ignores it for the
-// others.
+// others. The database export needs at least one (`withStillDbFile`): it holds
+// the writer while it waits for a read to start.
 const ADDITIONAL_READERS = 1
 
 // SQLite's default 2000 pages (~8 MB) leaves every cold page a synchronous OPFS
