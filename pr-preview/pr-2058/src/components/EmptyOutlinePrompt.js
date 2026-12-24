@@ -1,0 +1,1 @@
+export{_K as EmptyOutlinePrompt}from"../../chunks/app-DI7nhYbz.js";

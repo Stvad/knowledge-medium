@@ -1,0 +1,1 @@
+export{_ht as deriveWorkspaceIdNamespace}from"../../../chunks/app-DI7nhYbz.js";

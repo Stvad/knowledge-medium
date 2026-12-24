@@ -1,0 +1,1 @@
+export{drt as kernelDataExtension}from"../../chunks/app-DI7nhYbz.js";

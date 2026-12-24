@@ -1,0 +1,1 @@
+export{JB as DialogHost,YB as dialogAppMountExtension}from"../../chunks/app-DI7nhYbz.js";

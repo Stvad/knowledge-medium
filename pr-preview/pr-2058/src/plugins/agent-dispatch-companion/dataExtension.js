@@ -1,0 +1,1 @@
+export{a7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DI7nhYbz.js";
