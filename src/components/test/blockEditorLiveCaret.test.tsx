@@ -259,6 +259,21 @@ describe('an open editor against what is stored of it', () => {
     expect(text()).toBe('elsewhere')
   })
 
+  it('an outside change stands when it arrives over typing that was taken back', async () => {
+    await mount()
+    type('x')
+    act(() => editorIn('panel').dispatch({changes: {from: 'start'.length, to: 'startx'.length}}))
+    await act(() => repo.block(ROW).setContent('adopted'))
+    await vi.waitFor(() => expect(text()).toBe('adopted'))
+
+    act(() => flushPendingEditorContent())
+    await settled()
+    expect(repo.block(ROW).peek()?.content).toBe('adopted')
+    act(() => cleanup())
+    await mount()
+    expect(text()).toBe('adopted')
+  })
+
   it.each([
     ['focusBlock', () => focusBlock(repo.block('panel'), ROW, {edit: true, renderScopeId: SCOPE, selection: {start: 1}})],
     ['enterEditMode', async () => enterEditMode(repo.block('panel'), {blockId: ROW, start: 1})],
