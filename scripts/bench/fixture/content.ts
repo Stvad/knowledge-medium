@@ -9,18 +9,21 @@
  *  Suites find rows here by their text (`Topic-0-0 note 4%`), and edit those of
  *  `Topic-3` and `Topic-7` as rows no open page shows or links to: neither may
  *  name `Topic-0` or the last day, nor be the agent's, whose rows cost more to
- *  edit. */
+ *  edit.
+ *
+ *  Imports no plugin's `index.js`: that loads app modules, which `fanout` may
+ *  do only once it has installed a DOM. */
 
-import {ChangeScope, type Tx} from '@/data/api'
+import {ChangeScope, propertyValue, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
 import {PAGE_TYPE} from '@/data/blockTypes.js'
 import type {Repo} from '@/data/repo.js'
 import {addComment} from '@/plugins/annotations/addComment.js'
 import {createContributor} from '@/plugins/contributors/profiles.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
-import {applySrsReschedulePlan} from '@/plugins/srs-rescheduling/index.js'
-import {SrsSignal} from '@/plugins/srs-rescheduling/scheduler.js'
-import {dailyNoteDateValue} from '@/plugins/daily-notes/dailyNotes.js'
+import {
+  SRS_SM25_TYPE, srsFactorProp, srsGradeProp, srsIntervalProp, srsNextReviewDateProp, srsReviewCountProp, srsSnapshotHistoryProp,
+} from '@/plugins/srs-rescheduling/schema.js'
 import {JOURNAL_IN_TEMPLATE, UPCOMING_IN_TEMPLATE, type Calendar, type Day} from './calendar.js'
 
 const UNITS = 40
@@ -70,14 +73,19 @@ const makeTodo = async (repo: Repo, tx: Tx, id: string, status: 'open' | 'done')
   await tx.setProperty(id, statusProp, status)
 }
 
-/** Makes `id` a card reviewed three times, last on `reviewed`, and due on `due`. */
-const makeCard = async (repo: Repo, id: string, reviewed: Day, due: Day): Promise<void> => {
-  await applySrsReschedulePlan(repo.block(id), {
-    signal: SrsSignal.GOOD, grade: 4, workspaceId: repo.activeWorkspaceId!,
-    previousInterval: 6, newInterval: 15, newFactor: 2.5, previousReviewCount: 2, nextReviewCount: 3, history: [],
-    reviewedIso: reviewed[0], nextReviewIso: due[0], nextReviewDate: dailyNoteDateValue(due[0]),
-  })
-}
+/** Makes `id` a card reviewed three times, last on `reviewed`, and due on `due`:
+ *  the properties a review stores. */
+const makeCard = (repo: Repo, id: string, [, reviewed]: Day, [, due]: Day) => repo.tx(async tx => {
+  await repo.addTypeInTx(tx, id, SRS_SM25_TYPE)
+  await tx.setProperties(id, {set: [
+    propertyValue(srsIntervalProp, 15),
+    propertyValue(srsFactorProp, 2.5),
+    propertyValue(srsNextReviewDateProp, due),
+    propertyValue(srsReviewCountProp, 3),
+    propertyValue(srsGradeProp, 4),
+    propertyValue(srsSnapshotHistoryProp, [{reviewedAt: reviewed, grade: 4, interval: 15, factor: 2.5, reviewCount: 3}]),
+  ]})
+}, BLOCKS)
 
 /** A thread on `targetId` with these comments. */
 const discuss = async (repo: Repo, targetId: string, [comment, ...replies]: string[], quote?: string): Promise<void> => {
