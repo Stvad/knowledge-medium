@@ -53,7 +53,7 @@ export const recordLiveEditorCaret = (uiStateBlock: Block, caret: EditorSelectio
   liveCarets.set(uiStateBlock, caret)
 }
 
-/** Whoever stores a caret placement calls this first: an editor reads the live
+/** For `focusBlock`, the one way to place the caret: an editor reads the live
  *  caret before the stored one, so one left behind would hide the placement. */
 export const dropLiveEditorCaret = (uiStateBlock: Block): void => {
   liveCarets.delete(uiStateBlock)

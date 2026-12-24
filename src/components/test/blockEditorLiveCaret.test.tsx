@@ -275,6 +275,17 @@ describe('an open editor against what is stored of it', () => {
     expect(caret()).toBe(1)
   })
 
+  it('entering edit mode at a place moves the caret of an editor that is mounted without focus', async () => {
+    await mount()
+    type(' one')
+    act(() => editorIn('panel').contentDOM.blur())
+    await settled()
+
+    act(() => enterEditMode(repo.block('panel'), {blockId: ROW, start: 1}))
+    await vi.waitFor(() => expect(editorIn('panel').hasFocus).toBe(true))
+    expect(caret()).toBe(1)
+  })
+
   it('a focus request reaches only the panel it names when two show the same row', async () => {
     await mount(PANELS)
     for (const id of [...PANELS, 'panel']) {

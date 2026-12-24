@@ -7,7 +7,6 @@ import { absoluteAppUrl, buildAppHash } from '@/utils/routing.js'
 import { withMoveTransition } from '@/utils/viewTransition.js'
 import { withRowSlide } from '@/utils/flipSlide.js'
 import {
-  editorSelection,
   isCollapsedProp,
   focusBlock,
   isEditingProp,
@@ -17,7 +16,6 @@ import {
   showPropertiesProp,
   type EditorSelectionState,
 } from '@/data/properties.js'
-import { dropLiveEditorCaret } from '@/data/openEditorState.js'
 import { outlineSurfaceOf, type OutlineSurface } from '@/data/outlineSurface.js'
 import { indentDrawnBlock, moveDrawnBlock, outdentDrawnBlock } from '@/data/structuralEditPolicy.js'
 import { deleteBlockThroughUi } from '@/utils/deleteBlockThroughUi.js'
@@ -102,11 +100,12 @@ export const enterEditMode = (uiStateBlock: Block, selection?: EditorSelectionSt
   if (uiStateBlock.repo.isReadOnly) return
 
   void resetBlockSelection(uiStateBlock)
-  // Before the edit flag: the editor places the caret in the commit that
-  // mounts it (see focusBlock's `selection`).
   if (selection) {
-    dropLiveEditorCaret(uiStateBlock)
-    void uiStateBlock.set(editorSelection, selection)
+    const {blockId, ...caret} = selection
+    // Focus once the caret is stored: a mounted editor places it on taking focus.
+    void focusBlock(uiStateBlock, blockId, {edit: true, selection: caret})
+      .then(() => requestEditorFocus(uiStateBlock))
+    return
   }
   setIsEditing(uiStateBlock, true)
   requestEditorFocus(uiStateBlock)
