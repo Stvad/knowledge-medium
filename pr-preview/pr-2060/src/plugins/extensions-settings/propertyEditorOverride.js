@@ -1,0 +1,1 @@
+export{Wr as extensionsOverridesUi}from"../../../chunks/app-DMeWa2cg.js";

@@ -1,0 +1,1 @@
+export{cR as appUpdatePromptExtension}from"../../../chunks/app-DMeWa2cg.js";

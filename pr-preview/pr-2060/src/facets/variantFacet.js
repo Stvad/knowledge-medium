@@ -1,0 +1,1 @@
+export{XG as defineVariant,ZG as defineVariantFacet}from"../../chunks/app-DMeWa2cg.js";

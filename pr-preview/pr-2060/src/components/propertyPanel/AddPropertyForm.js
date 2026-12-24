@@ -1,0 +1,1 @@
+export{YK as AddPropertyForm}from"../../../chunks/app-DMeWa2cg.js";

@@ -1,0 +1,1 @@
+export{WR as resolveAppRuntime,GR as resolveAppRuntimeSync}from"../../chunks/app-DMeWa2cg.js";

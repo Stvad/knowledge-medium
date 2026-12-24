@@ -1,0 +1,1 @@
+export{gx as referencesMarkdownExtension}from"../../../../chunks/app-DMeWa2cg.js";

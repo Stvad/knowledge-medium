@@ -1,0 +1,1 @@
+export{vI as SwipeActionMenu}from"../../../chunks/app-DMeWa2cg.js";

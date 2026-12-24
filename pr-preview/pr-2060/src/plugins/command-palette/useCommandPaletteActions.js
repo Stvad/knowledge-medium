@@ -1,0 +1,1 @@
+export{WF as useCommandPaletteActions}from"../../../chunks/app-DMeWa2cg.js";

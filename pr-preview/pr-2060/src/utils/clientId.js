@@ -1,0 +1,1 @@
+export{$ft as deviceSurface,ept as getClientId,tpt as getDeviceLabel,npt as isClientIdPersistent,rpt as resetClientIdCache}from"../../chunks/app-DMeWa2cg.js";

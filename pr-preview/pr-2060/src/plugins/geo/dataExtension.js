@@ -1,0 +1,1 @@
+export{x0 as geoDataExtension}from"../../../chunks/app-DMeWa2cg.js";

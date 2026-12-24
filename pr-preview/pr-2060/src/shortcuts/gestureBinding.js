@@ -1,0 +1,1 @@
+export{AR as gestureBindingDescriptor,jR as matchesGestureEvent}from"../../chunks/app-DMeWa2cg.js";

@@ -1,0 +1,1 @@
+export{IS as attachmentsPlugin}from"../../../chunks/app-DMeWa2cg.js";

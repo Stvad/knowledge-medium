@@ -1,0 +1,1 @@
+export{TU as defaultPasteDecision,EU as pasteDecisionVerb}from"../../chunks/app-DMeWa2cg.js";

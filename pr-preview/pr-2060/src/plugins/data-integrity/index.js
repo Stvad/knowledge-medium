@@ -1,0 +1,1 @@
+export{Jl as dataIntegrityPlugin}from"../../../chunks/app-DMeWa2cg.js";

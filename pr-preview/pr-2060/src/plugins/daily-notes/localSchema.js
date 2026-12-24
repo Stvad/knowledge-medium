@@ -1,0 +1,1 @@
+export{M2 as dailyNotesLocalSchema}from"../../../chunks/app-DMeWa2cg.js";

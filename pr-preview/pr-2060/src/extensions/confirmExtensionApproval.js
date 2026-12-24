@@ -1,0 +1,1 @@
+export{JL as confirmExtensionApproval}from"../../chunks/app-DMeWa2cg.js";

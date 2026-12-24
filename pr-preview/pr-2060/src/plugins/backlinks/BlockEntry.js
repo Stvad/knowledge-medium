@@ -1,0 +1,1 @@
+export{Fb as LazyBlockEntry}from"../../../chunks/app-DMeWa2cg.js";

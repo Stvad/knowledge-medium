@@ -1,0 +1,1 @@
+export{Vit as NAMES_IN_A_SENTENCE,Hit as describeNames,Uit as firstFew}from"../../chunks/app-DMeWa2cg.js";

@@ -1,0 +1,1 @@
+export{wT as useIsReadOnly}from"../../chunks/app-DMeWa2cg.js";

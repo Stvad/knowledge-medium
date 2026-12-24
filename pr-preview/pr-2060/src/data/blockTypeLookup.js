@@ -1,0 +1,1 @@
+export{Prt as loadTypeIdsByBlock}from"../../chunks/app-DMeWa2cg.js";
