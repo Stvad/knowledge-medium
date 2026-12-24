@@ -142,11 +142,12 @@ import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
 import type { TxDb, TxImpl } from './internals/txEngine'
-import { CHILDREN_SQL, SUBTREE_SQL } from './internals/treeQueries'
+import { SUBTREE_SQL } from './internals/treeQueries'
 import { ancestorWalk } from './internals/ancestorBatch'
+import { childRows, liveBlockRow } from './internals/blockReads'
 import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL,
-  SELECT_BLOCK_BY_ID_SQL,
+  ALL_CHILD_ROWS,
 } from './internals/kernelQueries'
 import {
   KERNEL_FIELD_RECOGNITION_CHANNEL,
@@ -1675,7 +1676,8 @@ export class Repo {
    *  caller would see the plain promise resolve and miss the children.
    *  Load-dedup that matters for Suspense lives one layer up, at the
    *  `Block` facade (`block.load()`, keyed by Block identity). Inlining
-   *  here costs at most one extra row read per concurrent caller; the
+   *  here costs at most one extra row read per concurrent caller, and
+   *  loads that start in the same microtask share one statement; the
    *  cache's `setSnapshot` is fingerprint-deduplicated so listeners
    *  don't fire twice. */
   async load(
@@ -1684,9 +1686,7 @@ export class Repo {
   ): Promise<BlockData | null> {
     const fence = this.cache.openReadFence()
     try {
-      const row = await this.db.getOptional<BlockRow>(
-        'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
-      )
+      const row = await liveBlockRow(this.db, id)
       if (row === null) {
         fence.markMissing(id)
         return null
@@ -1695,8 +1695,7 @@ export class Repo {
       fence.hydrate(data)
 
       if (opts?.children) {
-        const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [id])
-        this.hydrateRows(rows, fence)
+        this.hydrateRows(await childRows<BlockRow>(this.db, id, ALL_CHILD_ROWS), fence)
       }
 
       if (opts?.ancestors) {
@@ -1728,8 +1727,7 @@ export class Repo {
   async exists(id: string): Promise<boolean> {
     const cached = this.cache.getSnapshot(id)
     if (cached !== undefined) return !cached.deleted
-    const row = await this.db.getOptional<{id: string}>(SELECT_BLOCK_BY_ID_SQL, [id])
-    return row !== null
+    return await liveBlockRow(this.db, id) !== null
   }
 
   // ──── Acting-as delegation shims (state lives on `this._client`) ────

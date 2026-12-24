@@ -33,7 +33,8 @@
  * - `cycleScanSql(ids)`: every member of each cycle that some scanned id
  *   lies ON (deleted rows included); an id on a tail leading into a cycle
  *   reports nothing.
- * - `CHILDREN_SQL`: live rows naming the parent, by `(order_key, id)`.
+ * - `CHILDREN_SQL`: live rows naming the parent, by `(order_key, id)`; read one
+ *   parent at a time, and every parent in one microtask through `childRows`.
  *
  * ──── Generator emphasis ────
  *
@@ -63,6 +64,7 @@ import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { ancestorWalk } from './ancestorBatch'
+import { childRows, type ChildListing } from './blockReads'
 import {
   CHILDREN_SQL,
   IS_DESCENDANT_OF_SQL,
@@ -317,6 +319,8 @@ interface SqlChainRow {
   parent_id: string | null
 }
 
+const ALL_CHILDREN: ChildListing = {sql: CHILDREN_SQL, params: []}
+
 const runWorld = async (world: World, model: TreeModel) => {
   const db = sharedDb.db
   const ids = world.ids
@@ -327,7 +331,7 @@ const runWorld = async (world: World, model: TreeModel) => {
     expect({root, subtree: rows.map(r => ({id: r.id, depth: r.depth}))})
       .toEqual({root, subtree: model.subtree(root)})
 
-    const children = await db.getAll<{id: string}>(CHILDREN_SQL, [root])
+    const children = await db.getAll<{id: string}>(CHILDREN_SQL, [JSON.stringify([root])])
     expect({root, children: children.map(r => r.id)})
       .toEqual({root, children: model.children(root).map(n => n.id)})
   }
@@ -339,6 +343,9 @@ const runWorld = async (world: World, model: TreeModel) => {
 
   // One microtask, duplicates included: the batcher answers them together.
   const requested = [...probes, ...seeds]
+  const listings = await Promise.all(requested.map(id => childRows(db, id, ALL_CHILDREN)))
+  expect(requested.map((id, i) => ({id, children: listings[i]!.map(r => r.id)})))
+    .toEqual(requested.map(id => ({id, children: model.children(id).map(n => n.id)})))
   const walks = await Promise.all(requested.map(id => ancestorWalk(db, id)))
   expect(requested.map((id, i) => ({
     id,

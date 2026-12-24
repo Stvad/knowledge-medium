@@ -245,7 +245,7 @@ describe('materializePropertySeeds', () => {
     const getAll = vi.spyOn(repo.db, 'getAll')
     const first = await materializePropertySeeds(repo, WS, [seed, seedWithoutDefault])
     expect(first).toEqual({created: 2, restored: 0, skippedReadOnly: false})
-    expect(getAll.mock.calls.filter(([sql]) => String(sql).includes('WHERE id IN'))).toHaveLength(1)
+    expect(getAll.mock.calls.filter(([sql]) => String(sql).includes('WHERE id IN (?'))).toHaveLength(1)
 
     const id = propertyDefinitionBlockId(WS, seed.seedKey)
     const row = await sharedDb.db.get<{parent_id: string; properties_json: string; updated_at: number}>(
