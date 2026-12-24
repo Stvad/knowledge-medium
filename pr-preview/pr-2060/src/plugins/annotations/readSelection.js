@@ -1,1 +1,1 @@
-export{CP as holdsSelection,wP as locateReadSelection,TP as mapReadSelection,EP as recordedTexts,DP as useHoldsReadSelection}from"../../../chunks/app-DMeWa2cg.js";
+export{wP as holdsSelection,TP as locateReadSelection,EP as mapReadSelection,DP as recordedTexts,OP as useHoldsReadSelection}from"../../../chunks/app-CjSC0r63.js";

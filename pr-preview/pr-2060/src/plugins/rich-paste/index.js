@@ -1,1 +1,1 @@
-export{MS as richPastePlugin}from"../../../chunks/app-DMeWa2cg.js";
+export{MS as richPastePlugin}from"../../../chunks/app-CjSC0r63.js";
