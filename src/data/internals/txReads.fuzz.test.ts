@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import {
-  ChangeScope, codecs, defineProperty, defineSameTxProcessor, type BlockData, type Tx,
+  ChangeScope, codecs, defineProperty, defineSameTxProcessor, type Tx,
 } from '@/data/api'
 import { blockToRow, parseBlockRow, SELECT_BLOCK_COLUMNS_SQL, type BlockRow } from '@/data/blockSchema'
 import { sameTxProcessorsFacet } from '@/data/facets'
@@ -159,7 +159,7 @@ describe('by-id reads in a transaction', () => {
     })
     const expectCacheMatchesDatabase = async (repo: Repo, when: string): Promise<void> => {
       for (const rowId of IDS) {
-        const cached: BlockData | undefined = repo.block(rowId).peek()
+        const cached = repo.block(rowId).peek()
         if (!cached) continue
         // The cache holds the values as written; `NaN` is stored as null.
         expect(parseBlockRow(blockToRow(cached)), `${rowId} ${when}`).toEqual(parseBlockRow(await h.db.get<BlockRow>(SELECT, [rowId])))
