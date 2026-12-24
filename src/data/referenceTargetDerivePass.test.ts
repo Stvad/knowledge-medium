@@ -10,10 +10,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ChangeScope, codecs, defineProperty, type BlockData } from '@/data/api'
 import {
   BLOCKS_REFERENCE_CANDIDATES_INDEX,
+  BLOCKS_SYNCED_RAW_TABLE,
   BLOCKS_TABLE_COLUMN_NAMES,
   REFERENCE_TARGET_REDERIVE_CANDIDATES_SQL,
   REFERENCE_TARGET_SWEEP_CANDIDATES_SQL,
   blockToRowParams,
+  blockToSyncedRowParams,
 } from '@/data/blockSchema'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -1357,6 +1359,165 @@ describe('late-binding stamp → owner-cell re-projection (§9 recognition, issu
     // recognition, and the pass leaves those stored references untouched.
     expect(await refsOf('row')).toEqual([{id: STATUS_FIELD_ID, alias: STATUS_FIELD_ID}])
     expect(await refsOf('value')).toEqual([{id: 'target-page', alias: 'Target'}])
+  })
+
+  // A backlog drains in windows, so a value row and the page it names can be
+  // applied while a newer version of their owner is still staged.
+  describe('while a newer synced version of the owner waits to be applied', () => {
+    const newerOwner = seededBlock({id: 'named-owner', updatedAt: 5000,
+      properties: {'named-refs': ['late'], severity: 'mild', certainty: 'likely'}})
+
+    /** Through PowerSync's own put, so the row stages as an arrival does. */
+    const deliver = (row: BlockData): Promise<unknown> =>
+      sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql, blockToSyncedRowParams(row))
+
+    /** The local owner still at its old version, over a value row whose page has just arrived. */
+    const seedOldOwner = async (overrides: Partial<BlockData> = {}): Promise<BlockData> => {
+      const owner = seededBlock({id: 'named-owner', properties: {legacy: 'old'}, ...overrides})
+      await seedRow(owner)
+      await seedRow({id: 'named-field', parentId: 'named-owner', content: '::((named-ref-field))',
+        referenceTargetId: 'named-ref-field', isFieldForm: true})
+      await seedRow({id: 'named-value', parentId: 'named-field', content: '[[Late]]'})
+      await seedRow({id: 'late', properties: {[aliasesProp.name]: ['Late']}})
+      return owner
+    }
+
+    it.each([
+      ['queued for the drain', false],
+      ['left unapplied by a drain that could not open it', true],
+    ])('a resolved value does not upload the old cell (%s)', async (_state, consumed) => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+      if (consumed) await sharedDb.db.execute('DELETE FROM blocks_synced_changes')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      // Precondition: the value did resolve, so its projection reached the owner.
+      expect(await readColumn('named-value')).toBe('late')
+      expect(await sharedDb.db.getAll('SELECT data FROM ps_crud')).toEqual([])
+
+      if (consumed) return
+      repo.startSyncObserver()
+      await repo.flushSyncObserver()
+      for (const [name, value] of Object.entries(newerOwner.properties)) {
+        expect(await cellOf('named-owner', name)).toEqual(value)
+      }
+      expect(await cellOf('named-owner', 'legacy')).toBeUndefined()
+    })
+
+    it('a late-bound field row does not upload the old cell', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      await seedRow({id: 'named-owner', properties: {legacy: 'old'}})
+      await seedRow({id: STATUS_FIELD_ID, properties: {[aliasesProp.name]: ['Foo']}})
+      await seedRow({id: 'row', parentId: 'named-owner', content: '::[[Foo]]'})
+      await seedRow({id: 'value', parentId: 'row', content: 'done'})
+      await deliver(newerOwner)
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('row')).toBe(STATUS_FIELD_ID)
+      expect(await sharedDb.db.getAll('SELECT data FROM ps_crud')).toEqual([])
+    })
+
+    it('still projects when the staged version is what the owner already holds', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await deliver(await seedOldOwner())
+      // A bulk load logs no version for the rows it creates.
+      await sharedDb.db.execute('DELETE FROM row_events')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+      expect(await cellOf('named-owner', 'legacy')).toBe('old')
+    })
+
+    it('still projects when the owner was edited here after its synced version was applied', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      const owner = await seedOldOwner()
+      await deliver({...owner, updatedAt: 500, content: 'before the edit'})
+      await sharedDb.db.execute('UPDATE blocks_synced SET needs_apply = 0')
+      await sharedDb.db.execute('DELETE FROM blocks_synced_changes')
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['late'])
+    })
+
+    it.each([
+      ['a version this device already moved on from', 1000, ['late']],
+      // Every device mints at stamp 0, so holding it says nothing about whose row this is.
+      ['another device\'s mint at stamp 0', 0, undefined],
+    ])('judges %s by whether this device has held it', async (_case, updatedAt, projected) => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner({updatedAt})
+      await deliver(seededBlock({id: 'named-owner', updatedAt, properties: {legacy: updatedAt === 0 ? 'theirs' : 'old'}}))
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited again'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(projected)
+    })
+
+    it('a pending edit of the owner does not let the old cell upload', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+      await repo.tx(tx => tx.update('named-owner', {content: 'edited'}), {scope: ChangeScope.BlockDefault})
+
+      await runPass(repo)
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('late')
+      expect((await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join())
+        .not.toContain('properties_json')
+    })
+
+    // The write shape a page rename, a merge and a deleted-reference inlining give a value row.
+    it('a bookkeeping rewrite of the value does not upload the old cell', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+
+      await repo.tx(tx => tx.update('named-value', {content: '((moved))'}, {skipMetadata: true}),
+        {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+
+      expect(await readColumn('named-value')).toBe('moved')
+      expect(await cellOf('named-owner', 'named-refs')).toBeUndefined()
+    })
+
+    it('a user edit of the value still reaches the owner', async () => {
+      await flipWorkspace()
+      const repo = setup()
+      registerNamedRefs(repo)
+      await seedOldOwner()
+      await deliver(newerOwner)
+
+      await repo.tx(tx => tx.update('named-value', {content: '((typed))'}), {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+
+      expect(await cellOf('named-owner', 'named-refs')).toEqual(['typed'])
+    })
   })
 })
 
