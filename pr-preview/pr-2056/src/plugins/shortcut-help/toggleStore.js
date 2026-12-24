@@ -1,1 +1,1 @@
-export{FF as SHORTCUT_HELP_ACTION_ID,IF as shortcutHelpToggle}from"../../../chunks/app-C9hIUaIK.js";
+export{FF as SHORTCUT_HELP_ACTION_ID,IF as shortcutHelpToggle}from"../../../chunks/app-f0Dj1-Fl.js";

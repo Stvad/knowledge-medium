@@ -1,1 +1,1 @@
-export{Sv as buildBlockView,Cv as renderBlockView}from"../../../../chunks/app-C9hIUaIK.js";
+export{Sv as buildBlockView,Cv as renderBlockView}from"../../../../chunks/app-f0Dj1-Fl.js";
