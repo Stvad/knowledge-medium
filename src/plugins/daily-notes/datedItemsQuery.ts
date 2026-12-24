@@ -44,21 +44,25 @@ const readRows = async (ctx: QueryCtx, ids: readonly string[]): Promise<Readonly
   return new Map(ctx.hydrateBlocks(rows as unknown as Record<string, unknown>[], {declareRowDeps: false}).map(row => [row.id, row]))
 }
 
+/** Pinned to the source's own links: without statistics the planner reads every
+ *  link of the workspace once per source. */
+export const SELECT_LINKS_SQL = `
+  WITH targets(id) AS (SELECT value FROM json_each(?))
+  SELECT DISTINCT r.source_id AS id, r.source_field AS field
+    FROM json_each(?) s
+    CROSS JOIN block_references r INDEXED BY sqlite_autoindex_block_references_1 ON r.source_id = s.value
+   WHERE r.workspace_id = ?
+     AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
+       SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
+`
+
 /** How each source links the target days: the properties it does so through,
  *  and `''` for its text. Seen from a page that is not a day, any target
  *  counts: a card is due whenever it is due. */
 const readLinks = async (
   ctx: QueryCtx, workspaceId: string, targetIds: readonly string[], sourceIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly string[]>> => {
-  const rows = await ctx.db.getAll<{id: string; field: string}>(`
-    WITH targets(id) AS (SELECT value FROM json_each(?))
-    SELECT DISTINCT r.source_id AS id, r.source_field AS field
-      FROM json_each(?) s
-      CROSS JOIN block_references r ON r.source_id = s.value
-     WHERE r.workspace_id = ?
-       AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
-         SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
-  `, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
+  const rows = await ctx.db.getAll<{id: string; field: string}>(SELECT_LINKS_SQL, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
   const links = new Map<string, string[]>()
   for (const {id, field} of rows) links.set(id, [...links.get(id) ?? [], field])
   return links
