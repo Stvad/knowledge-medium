@@ -59,8 +59,6 @@ export function useDeferredContextMenu(content: React.ReactNode) {
         trigger.current?.onContextMenu?.(event)
       },
       onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-        // Only touch and pen long-press; a mouse opens with `contextmenu`.
-        if (event.pointerType === "mouse") return
         mount()
         trigger.current?.onPointerDown?.(event)
       },
