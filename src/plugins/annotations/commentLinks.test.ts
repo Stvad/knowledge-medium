@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {afterAll, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest'
 import {ChangeScope, type User} from '@/data/api'
 import {PAGE_TYPE} from '@/data/blockTypes'
 import {isCollapsedProp, peekFocusedBlockLocation, typesProp} from '@/data/properties'
@@ -16,7 +16,8 @@ import {goToComment} from './commentLinks'
 import {contributorsDataExtension} from '@/plugins/contributors/dataExtension'
 import {attributionCreatorsProp} from '@/plugins/contributors/schema'
 import {annotationsPlugin} from './index'
-import {COMMENT_LINKS_FOR_BLOCK_QUERY} from './queries'
+import {COMMENT_LINKS_FOR_BLOCK_QUERY, type CommentLink} from './queries'
+import {THREAD_TYPE} from './schema'
 import {createThread, moveToOwnThread, setThreadStatus} from './threads'
 import {cardRenderScopeId} from './uiStore'
 
@@ -187,20 +188,205 @@ describe('the comments that link a block, as threads change', () => {
     await repo.tx(tx => tx.create({id: LINKED, workspaceId: WS, parentId: 'page', orderKey: 'a1', content: 'Linked'}), opts)
   })
 
+  const link = `[it](((${LINKED})))`
+  const create = (id: string, parentId: string | null, content = id, properties = {}) =>
+    repo.tx(tx => tx.create({id, workspaceId: WS, parentId, orderKey: 'a0', content, properties}), opts)
+  const threadOn = async (targetId = 'point', comment = 'A comment') => {
+    const {threadId, commentId} = await createThread(repo, {targetId, anchor: null, comment})
+    return {threadId, commentId: commentId!}
+  }
+
+  /** The pill's answer, kept current by its subscription alone. */
+  const watch = async () => {
+    const handle = repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: LINKED})
+    let shown: CommentLink[] = []
+    onTestFinished(handle.subscribe(value => { shown = value }))
+    shown = await handle.loadFresh()
+    return {
+      shows: async (links: CommentLink[]) => {
+        await vi.waitFor(() => expect(shown).toEqual(links))
+        // A load still in flight re-runs on ANY write, which would hide a
+        // missing dependency from the next step.
+        await handle.loadFresh()
+        expect(shown).toEqual(links)
+      },
+      shown: () => shown,
+    }
+  }
+
   it('follows a reply whose parent comment moves to an open thread', async () => {
-    const resolved = await createThread(repo, {targetId: 'point', anchor: null, comment: 'Parent'})
-    const reply = await repo.mutate.createChild({parentId: resolved.commentId!, content: `See [it](((${LINKED})))`})
+    const resolved = await threadOn()
+    const reply = await repo.mutate.createChild({parentId: resolved.commentId, content: `See ${link}`})
     await repo.mutate.createChild({parentId: resolved.threadId, content: 'Another'})
     await setThreadStatus(repo, resolved.threadId, 'resolved')
-    const handle = repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: LINKED})
-    const seen: unknown[] = []
-    const stop = handle.subscribe(value => { seen.push(value) })
-    await vi.waitFor(async () => expect(await handle.load()).toEqual([]))
+    const pill = await watch()
+    expect(pill.shown()).toEqual([])
 
-    const moved = await moveToOwnThread(repo, {commentId: resolved.commentId!, targetId: 'elsewhere'})
+    const moved = await moveToOwnThread(repo, {commentId: resolved.commentId, targetId: 'elsewhere'})
 
-    await vi.waitFor(() => expect(seen.at(-1)).toEqual([{commentId: reply, threadId: moved}]))
-    stop()
+    await pill.shows([{commentId: reply, threadId: moved}])
+  })
+
+  it('follows a block, or one above it, into a thread and out again', async () => {
+    const {threadId, commentId} = await threadOn()
+    await create('above', 'page')
+    await create('source', 'above', `See ${link}`)
+    const pill = await watch()
+    expect(pill.shown()).toEqual([])
+
+    await repo.mutate.move({id: 'source', parentId: commentId, position: {kind: 'last'}})
+    await pill.shows([{commentId: 'source', threadId}])
+    await repo.mutate.move({id: 'source', parentId: 'above', position: {kind: 'last'}})
+    await pill.shows([])
+    await repo.mutate.move({id: 'above', parentId: threadId, position: {kind: 'last'}})
+    await pill.shows([{commentId: 'source', threadId}])
+    await repo.mutate.move({id: 'above', parentId: 'page', position: {kind: 'last'}})
+    await pill.shows([])
+  })
+
+  it('follows a thread being resolved, reopened, deleted and restored', async () => {
+    const {threadId, commentId} = await threadOn('point', `See ${link}`)
+    const pill = await watch()
+    const links = [{commentId, threadId}]
+    await pill.shows(links)
+
+    await setThreadStatus(repo, threadId, 'resolved')
+    await pill.shows([])
+    await setThreadStatus(repo, threadId, 'open')
+    await pill.shows(links)
+    await repo.mutate.delete({id: threadId})
+    await pill.shows([])
+    await repo.undo()
+    await pill.shows(links)
+  })
+
+  it('lists newest first, leaving out a comment that links itself', async () => {
+    const {threadId, commentId} = await threadOn()
+    await create('older', commentId, `See ${link}`)
+    await create('newer', commentId, `Also ${link}`)
+    await repo.mutate.move({id: LINKED, parentId: commentId, position: {kind: 'last'}})
+    await repo.mutate.setContent({id: LINKED, content: `Myself, ${link}`})
+    await vi.waitFor(async () => expect(await db.db.getAll(
+      'SELECT 1 FROM block_references WHERE source_id = ? AND target_id = ?', [LINKED, LINKED],
+    )).toHaveLength(1))
+    expect((await watch()).shown()).toEqual([{commentId: 'newer', threadId}, {commentId: 'older', threadId}])
+  })
+
+  it('follows a comment that gains and loses the link, and one that is deleted', async () => {
+    const {threadId, commentId} = await threadOn()
+    const pill = await watch()
+    expect(pill.shown()).toEqual([])
+
+    await repo.mutate.setContent({id: commentId, content: `Now ${link}`})
+    await pill.shows([{commentId, threadId}])
+    await repo.mutate.setContent({id: commentId, content: 'No link'})
+    await pill.shows([])
+    const reply = await repo.mutate.createChild({parentId: commentId, content: `See ${link}`})
+    await pill.shows([{commentId: reply, threadId}])
+    await repo.mutate.delete({id: reply})
+    await pill.shows([])
+  })
+
+  it('follows a block above it becoming a thread root, the first in the workspace', async () => {
+    await create('root', 'elsewhere')
+    await create('source', 'root', `See ${link}`)
+    const pill = await watch()
+    expect(pill.shown()).toEqual([])
+
+    await repo.tx(tx => tx.setProperty('root', typesProp, [THREAD_TYPE]), opts)
+    await pill.shows([{commentId: 'source', threadId: 'root'}])
+    await repo.tx(tx => tx.setProperty('root', typesProp, []), opts)
+    await pill.shows([])
+  })
+
+  it('follows a parent that comes back between a comment and its thread', async () => {
+    const {threadId, commentId} = await threadOn()
+    const reply = await repo.mutate.createChild({parentId: commentId, content: `See ${link}`})
+    // Deletes the one block: a tombstone over a live child, as sync can leave.
+    await repo.tx(tx => tx.delete(commentId), opts)
+    expect((await repo.load(reply))?.deleted).toBe(false)
+    const pill = await watch()
+    expect(pill.shown()).toEqual([])
+
+    await repo.tx(tx => tx.restore(commentId), opts)
+    await pill.shows([{commentId: reply, threadId}])
+  })
+})
+
+describe('what the comments that link a block cost', () => {
+  const LINKED = '6d1f3e0a-2b7c-4c1e-9a55-0f1d2c3b4a59'
+  const link = `[it](((${LINKED})))`
+  const SOURCES = 5
+
+  beforeEach(async () => {
+    await repo.tx(async tx => {
+      await tx.create({id: LINKED, workspaceId: WS, parentId: 'page', orderKey: 'a1', content: 'Linked'})
+      for (let i = 0; i < SOURCES; i++) {
+        await tx.create({id: `source-${i}`, workspaceId: WS, parentId: 'section', orderKey: `b${i}`, content: `${i} ${link}`})
+      }
+    }, opts)
+    await vi.waitFor(async () => expect(await db.db.getAll(
+      'SELECT 1 FROM block_references WHERE target_id = ?', [LINKED],
+    )).toHaveLength(SOURCES))
+  })
+
+  const commentLinks = (id = LINKED) => repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id})
+
+  /** Every row the repo's db hands back while `run` resolves. */
+  const rowsRead = async (run: () => Promise<unknown>): Promise<Record<string, unknown>[]> => {
+    const read = db.db.getAll.bind(db.db) as (...args: unknown[]) => Promise<Record<string, unknown>[]>
+    const rows: Record<string, unknown>[] = []
+    const spy = vi.spyOn(db.db, 'getAll').mockImplementation((async (...args: unknown[]) => {
+      const answer = await read(...args)
+      rows.push(...answer)
+      return answer
+    }) as never)
+    try { await run() } finally { spy.mockRestore() }
+    return rows
+  }
+
+  it('reads nothing back while the workspace has no thread', async () => {
+    expect(await rowsRead(() => commentLinks().load())).toEqual([])
+  })
+
+  it('loads the comments among the sources, not the rest', async () => {
+    const {commentId} = await createThread(repo, {targetId: 'point', anchor: null, comment: `See ${link}`})
+    await vi.waitFor(async () => {
+      const rows = await rowsRead(() => { repo.handleStore.clear(); return commentLinks().load() })
+      const loaded = new Set(rows.filter(row => 'content' in row).map(row => row.id))
+      expect(loaded).toContain(commentId)
+      expect([...loaded].filter(id => String(id).startsWith('source-') || id === 'section')).toEqual([])
+    })
+  })
+
+  it('answers every block of a wave with one statement', async () => {
+    await createThread(repo, {targetId: 'point', anchor: null, comment: 'Unrelated'})
+    const statements = vi.spyOn(db.db, 'getAll')
+    try {
+      await Promise.all([LINKED, 'point', 'section', 'page'].map(id => commentLinks(id).load()))
+      expect(statements).toHaveBeenCalledTimes(1)
+    } finally { statements.mockRestore() }
+  })
+
+  it('is not woken by an edit to a source that is not a comment, or to a block above one', async () => {
+    const {threadId, commentId} = await createThread(repo, {targetId: 'point', anchor: null, comment: `See ${link}`})
+    const handle = commentLinks()
+    let shown: CommentLink[] = []
+    onTestFinished(handle.subscribe(value => { shown = value }))
+    await handle.load()
+    await vi.waitFor(() => expect(shown).toEqual([{commentId, threadId}]))
+
+    const before = repo.handleStore.metrics.loaderInvalidations
+    await repo.tx(async tx => {
+      await tx.update('source-0', {content: `Edited ${link}`})
+      await tx.setProperty('source-1', isCollapsedProp, true)
+      await tx.update('section', {content: 'Renamed section'})
+    }, opts)
+    expect(repo.handleStore.metrics.loaderInvalidations).toBe(before)
+
+    // The same handle still hears a change that matters.
+    await setThreadStatus(repo, threadId, 'resolved')
+    await vi.waitFor(() => expect(shown).toEqual([]))
   })
 })
 
