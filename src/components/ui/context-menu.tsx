@@ -47,21 +47,27 @@ const TriggerHandlersOnly = ({ref, ...handlers}: TriggerHandlers & {ref?: React.
  * iOS answers the long press with its own callout.
  *
  * `ready` mounts the menu ahead of any gesture, for an element that knows it
- * may be about to open one.
+ * may be about to open one. `disabled` leaves every gesture to the browser and
+ * gives up a long press in progress. To stop offering the menu, pass it rather
+ * than withhold `triggerProps`: the press is timed by the menu, not the element.
  */
 export function useDeferredContextMenu(
   content: React.ReactNode,
-  {ready = false, onOpenChange}: {ready?: boolean; onOpenChange?: (open: boolean) => void} = {},
+  {ready = false, disabled = false, onOpenChange}: {
+    ready?: boolean
+    disabled?: boolean
+    onOpenChange?: (open: boolean) => void
+  } = {},
 ) {
   const [used, setUsed] = React.useState(false)
   const trigger = React.useRef<TriggerHandlers>(null)
   // Synchronous, so the gesture that mounts the menu also reaches it.
-  const mount = () => { flushSync(() => setUsed(true)) }
+  const mount = () => { if (!disabled) flushSync(() => setUsed(true)) }
 
   return {
     triggerProps: {
       // Radix must hear the menu key's own keydown to focus the first item.
-      onFocus: () => setUsed(true),
+      onFocus: () => { if (!disabled) setUsed(true) },
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         mount()
         trigger.current?.onContextMenu?.(event)
@@ -76,7 +82,7 @@ export function useDeferredContextMenu(
     },
     menu: (used || ready) && (
       <ContextMenu onOpenChange={onOpenChange}>
-        <ContextMenuTrigger asChild ref={trigger as React.Ref<never>}>
+        <ContextMenuTrigger asChild disabled={disabled} ref={trigger as React.Ref<never>}>
           <TriggerHandlersOnly/>
         </ContextMenuTrigger>
         {content}

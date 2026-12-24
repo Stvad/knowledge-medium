@@ -5,9 +5,10 @@ import { ContextMenuContent, ContextMenuItem, useDeferredContextMenu } from './c
 
 const LONG_PRESS_MS = 700
 
-function Target({name}: {name: string}) {
+function Target({name, disabled}: {name: string; disabled?: boolean}) {
   const {triggerProps, menu} = useDeferredContextMenu(
     <ContextMenuContent><ContextMenuItem>Item of {name}</ContextMenuItem></ContextMenuContent>,
+    {disabled},
   )
   return <><a href="#target" {...triggerProps}>{name}</a>{menu}</>
 }
@@ -51,6 +52,22 @@ it('puts the first item in focus when the menu key opens the menu', () => {
   expect(screen.getByRole('menuitem')).toHaveFocus()
 })
 
+it('leaves the browser its menu while disabled', () => {
+  render(<Target name="one" disabled/>)
+  expect(fireEvent.contextMenu(screen.getByText('one'))).toBe(true)
+  expect(screen.queryByRole('menuitem')).toBeNull()
+})
+
+it('adds no document listener for a disabled menu that was pressed and focused', () => {
+  render(<Target name="one" disabled/>)
+  const target = screen.getByText('one')
+  fireEvent.pointerDown(target)
+  act(() => target.focus())
+  const listen = vi.spyOn(document, 'addEventListener')
+  fireEvent.keyDown(document.body, {key: 'a'})
+  expect(listen).not.toHaveBeenCalled()
+})
+
 describe('on touch', () => {
   beforeEach(() => { vi.useFakeTimers() })
   const press = (target: Element) =>
@@ -69,6 +86,14 @@ describe('on touch', () => {
     const target = screen.getByText('one')
     press(target)
     fireEvent[event](target, {pointerType: 'touch', pointerId: 1})
+    hold(LONG_PRESS_MS)
+    expect(screen.queryByRole('menuitem')).toBeNull()
+  })
+
+  it('gives the press up when it is disabled under it', () => {
+    const {rerender} = render(<Target name="one"/>)
+    press(screen.getByText('one'))
+    rerender(<Target name="one" disabled/>)
     hold(LONG_PRESS_MS)
     expect(screen.queryByRole('menuitem')).toBeNull()
   })

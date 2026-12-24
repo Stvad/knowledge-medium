@@ -85,12 +85,13 @@ export const ReadSelectionMenu = ({block, className, children}: {
     </ContextMenuContent>,
     {
       ready: offersMenu,
+      disabled: !offersMenu,
       onOpenChange: open => setTarget(open ? readSelectionTarget(block.repo, document.getSelection()) : null),
     },
   )
   return (
     <>
-      <div {...(offersMenu ? triggerProps : {})} className={className}>{children}</div>
+      <div {...triggerProps} className={className}>{children}</div>
       {menu}
     </>
   )
