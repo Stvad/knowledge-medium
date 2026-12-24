@@ -1,1 +1,1 @@
-export{Bh as contributorsPlugin}from"../../../chunks/app-DI7nhYbz.js";
+export{Bh as contributorsPlugin}from"../../../chunks/app-DBhHiiC3.js";

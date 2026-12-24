@@ -1,1 +1,1 @@
-export{JK as typePropertyGroups}from"../../chunks/app-DI7nhYbz.js";
+export{YK as typePropertyGroups}from"../../chunks/app-DBhHiiC3.js";

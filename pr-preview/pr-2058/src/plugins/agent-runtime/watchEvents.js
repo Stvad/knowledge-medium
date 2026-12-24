@@ -1,1 +1,1 @@
-export{av as BACKLINKS_WATCH_SQL,ov as createWatchEventsRegistry,sv as watchEventsRegistry}from"../../../chunks/app-DI7nhYbz.js";
+export{av as BACKLINKS_WATCH_SQL,ov as createWatchEventsRegistry,sv as watchEventsRegistry}from"../../../chunks/app-DBhHiiC3.js";
