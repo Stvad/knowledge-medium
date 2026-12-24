@@ -19,9 +19,9 @@
  *   - `typedBlocks.refsOf`    — a known block's outgoing reference set
  *                               changed (for aggregate context queries)
  *   - `typedBlocks.typesOf`   — a known block's type set changed, or the
- *                               block entered or left the live set with
- *                               types (for queries that read the types of
- *                               the blocks they show)
+ *                               block entered or left the live set, typed
+ *                               or not (for queries that read the types of
+ *                               the blocks they show, or would show)
  *   - `typedBlocks.label`     — content or alias changed for a known
  *                               block used as a display label
  *
@@ -126,19 +126,16 @@ export const encodedEqual = (a: unknown, b: unknown): boolean => {
 
 type Emit = (channel: string, key: string) => void
 
-/** `type` joined or left the block's type set: by type, and by block. */
-const emitTypeChannels = (
+const emitTypeChannel = (
   emit: Emit,
   emitted: Set<string>,
   workspaceId: string,
   type: string,
-  blockId: string | undefined,
 ): void => {
   const key = typedBlocksTypeKey(workspaceId, type)
   if (emitted.has(key)) return
   emitted.add(key)
   emit(TYPED_BLOCKS_TYPE_CHANNEL, key)
-  if (blockId) emit(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(workspaceId, blockId))
 }
 
 const emitPropertyChannel = (
@@ -248,6 +245,7 @@ export const emitKernelInvalidations = (
   const emittedContent = new Set<string>()
   const emittedStructure = new Set<string>()
   const emittedRefsOf = new Set<string>()
+  const emittedTypesOf = new Set<string>()
   const emittedLabels = new Set<string>()
 
   const emitAliasesOnce = (workspaceId: string): void => {
@@ -280,6 +278,16 @@ export const emitKernelInvalidations = (
       blockId,
     )
   }
+  const emitTypesOf = (workspaceId: string): void => {
+    emitBlockChannel(
+      emit,
+      emittedTypesOf,
+      TYPED_BLOCKS_TYPES_OF_CHANNEL,
+      typedBlocksTypesOfKey,
+      workspaceId,
+      blockId,
+    )
+  }
   const emitLabel = (workspaceId: string): void => {
     emitBlockChannel(
       emit,
@@ -295,7 +303,7 @@ export const emitKernelInvalidations = (
     if (!workspaceId) return
     emit(TYPED_BLOCKS_LIVE_CHANNEL, typedBlocksLiveKey(workspaceId))
     for (const t of decodeTypes(side.properties)) {
-      emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
+      emitTypeChannel(emit, emittedTypes, workspaceId, t)
     }
     if (side.properties) {
       for (const name of Object.keys(side.properties)) {
@@ -317,6 +325,7 @@ export const emitKernelInvalidations = (
     emitContentOnce(workspaceId)
     emitStructure(workspaceId)
     emitRefsOf(workspaceId)
+    emitTypesOf(workspaceId)
     emitLabel(workspaceId)
     if (hasAlias(side.properties)) emitAliasesOnce(workspaceId)
   }
@@ -357,12 +366,12 @@ export const emitKernelInvalidations = (
   if (beforeTypes.length > 0 || afterTypes.length > 0) {
     const beforeTypeSet = new Set(beforeTypes)
     const afterTypeSet = new Set(afterTypes)
-    for (const t of beforeTypes) {
-      if (!afterTypeSet.has(t)) emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
-    }
-    for (const t of afterTypes) {
-      if (!beforeTypeSet.has(t)) emitTypeChannels(emit, emittedTypes, workspaceId, t, blockId)
-    }
+    const changed = [
+      ...beforeTypes.filter(t => !afterTypeSet.has(t)),
+      ...afterTypes.filter(t => !beforeTypeSet.has(t)),
+    ]
+    for (const t of changed) emitTypeChannel(emit, emittedTypes, workspaceId, t)
+    if (changed.length > 0) emitTypesOf(workspaceId)
   }
 
   const beforeProps = snapshot.before?.properties ?? {}

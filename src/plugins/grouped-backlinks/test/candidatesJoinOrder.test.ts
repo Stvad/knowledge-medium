@@ -76,12 +76,18 @@ it('drives the candidates walk from the chain, not from every workspace edge', a
   })
 })
 
-it('looks up each context block of the candidates by primary key', async () => {
+it('looks up each context block of the candidates by primary key, with and without stats', async () => {
+  const params = [SOURCE_IDS, WS, 't-0', WS]
+  const seeksGroupBlockById = (plan: readonly string[]): boolean =>
+    !plan.some(detail => /AUTOMATIC/.test(detail)) &&
+    plan.some(detail => /^SEARCH group_block USING INDEX sqlite_autoindex_blocks_1 \(id=\?\) LEFT-JOIN$/.test(detail))
+  expect(await planner.plan(SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, params)).toSatisfy(seeksGroupBlockById)
+  expect(await unanalyzedPlanner.plan(SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, params)).toSatisfy(seeksGroupBlockById)
   await stalePlanner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0', WS],
-    pin: 'CROSS JOIN blocks group_block ON group_block.id = cr.context_id',
-    unpinned: 'JOIN blocks group_block ON group_block.id = cr.context_id',
-    check: plan => plan.some(detail => /^SEARCH group_block USING INDEX sqlite_autoindex_blocks_1 \(id=\?\)$/.test(detail)),
+    params,
+    pin: 'LEFT JOIN blocks group_block',
+    unpinned: 'JOIN blocks group_block',
+    check: seeksGroupBlockById,
   })
 })

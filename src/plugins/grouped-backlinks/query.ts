@@ -56,10 +56,14 @@ export interface GroupedBacklinksResult {
   sourceParents: GroupedBacklinkSourceParents[]
 }
 
-type CandidateRow = BlockRow & {
+interface ContextRow {
   source_id: string
+  context_id: string
   context_kind: 'ref' | 'root'
 }
+type CandidateRow = ContextRow & BlockRow
+/** A context block that is deleted, missing or in another workspace. */
+type AbsentContextRow = ContextRow & {id: null}
 
 interface FieldCandidateRow {
   source_id: string
@@ -187,7 +191,11 @@ export const SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL = `
   WHERE b.deleted = 0
 `
 
-/** Group context = (refs from source + each ancestor) UNION (root
+/** Every context block of each source. One that is deleted, missing or in
+ *  another workspace comes back with null block columns: the caller depends on
+ *  it, since it is a group once it returns or arrives.
+ *
+ *  Group context = (refs from source + each ancestor) UNION (root
  *  ancestor's own id). Roam-style: "what context is each backlink
  *  in?" — the page it lives on plus any tags/refs anywhere up the
  *  chain. Source ids come pre-filtered from the backlinks wrapper
@@ -237,14 +245,16 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
     )
   SELECT DISTINCT
     cr.source_id AS source_id,
+    cr.context_id AS context_id,
     cr.context_kind AS context_kind,
     ${buildQualifiedBlockColumnsSql('group_block')}
   FROM group_context_refs cr
-  -- CROSS JOIN pins the order: left free, SQLite drives from every live block
-  -- in the workspace and builds an automatic index on the context rows instead
-  -- of looking up each group block by id.
-  CROSS JOIN blocks group_block ON group_block.id = cr.context_id
-  WHERE group_block.deleted = 0
+  -- LEFT JOIN also pins the order: as an inner join, SQLite drives from every
+  -- live block in the workspace and builds an automatic index on the context
+  -- rows instead of looking up each group block by id. A condition on the block
+  -- in a WHERE would make it one.
+  LEFT JOIN blocks group_block ON group_block.id = cr.context_id
+    AND group_block.deleted = 0
     -- A sync-applied edge (a parent or a reference) can reach another
     -- workspace's block; it is not a group of this one. The requested
     -- workspace is bound, not read off the source: sync rewrites a row's
@@ -386,10 +396,16 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     )
     ctx.hydrateBlocks(asBlockRows(memberRows), {declareRowDeps: false})
 
-    const candidateRows = await ctx.db.getAll<CandidateRow>(
+    const contextRows = await ctx.db.getAll<CandidateRow | AbsentContextRow>(
       SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
       [sourceIdsJson, workspaceId, id, workspaceId],
     )
+    const candidateRows: CandidateRow[] = []
+    for (const row of contextRows) {
+      // `typesOf` fires when the block returns or arrives, typed or not.
+      if (row.id === null) dependOnTypesOf(ctx, workspaceId, row.context_id)
+      else candidateRows.push(row)
+    }
     const fieldCandidateRows = await ctx.db.getAll<FieldCandidateRow>(
       SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
       [sourceIdsJson, workspaceId, id],

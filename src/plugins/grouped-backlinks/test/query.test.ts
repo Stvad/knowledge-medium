@@ -5,6 +5,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { Repo } from '@/data/repo'
 import type { BlockCache } from '@/data/blockCache'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { applySyncInvalidation } from '@/data/internals/syncObserver/invalidate'
 import { resolveFacetRuntimeSync, type AppExtension } from '@/facets/facet.js'
 import { kernelDataExtension } from '@/data/kernelDataExtension.js'
 import { typesProp } from '@/data/properties.js'
@@ -91,6 +92,22 @@ const create = async (args: {
 }
 
 const sorted = (ids: readonly string[]) => [...ids].sort()
+
+/** Opens the target's panel, and returns a check of its group labels, which
+ *  only its subscription keeps current. */
+const watchTarget = async () => {
+  const handle = env.repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'target'})
+  let labels: string[] = []
+  onTestFinished(handle.subscribe(value => { labels = value.groups.map(group => group.label) }))
+  await handle.load()
+  return async (expected: string[]) => {
+    await vi.waitFor(() => expect(labels).toEqual(expected))
+    // A load still in flight re-runs on ANY write, which would hide a
+    // missing dependency from the next step.
+    await handle.loadFresh()
+    expect(labels).toEqual(expected)
+  }
+}
 
 describe('groupedBacklinksDataExtension query', () => {
   it('contributes groupedBacklinks.forBlock through queriesFacet', () => {
@@ -949,6 +966,69 @@ describe('groupedBacklinksDataExtension query', () => {
   // `isa` to typed-block membership: backlinks that share an "is-a"
   // semantic type — even when no single peer ref unifies them —
   // accumulate under that type name.
+  describe('a referenced block that is not there', () => {
+    // On pages of their own, so nothing but the shared reference groups them.
+    const linkFromPages = async (references: readonly BlockReference[]) => {
+      await create({id: 'target', content: 'Target'})
+      for (const n of [1, 2]) {
+        await create({id: `page-${n}`})
+        await create({id: `src-${n}`, parentId: `page-${n}`, references: [{id: 'target', alias: 'T'}, ...references]})
+      }
+    }
+    const kinds = [['typed', ['page']], ['untyped', []]] as const
+
+    it.each(kinds)('groups again once a deleted %s block is back by undo', async (_, types) => {
+      env.repo.setActiveWorkspaceId(WS)
+      await create({id: 'tag', types})
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const shows = await watchTarget()
+      await shows(['tag'])
+      await env.repo.mutate.delete({id: 'tag'})
+      await shows(['Other'])
+      await env.repo.undo()
+      await shows(['tag'])
+    })
+
+    it.each(kinds)('groups once an absent %s block arrives after the backlinks', async (_, types) => {
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const shows = await watchTarget()
+      await shows(['Other'])
+      await create({id: 'tag', types})
+      await shows(['tag'])
+    })
+
+    it.each(kinds)('groups once the %s block a tag is grouped with arrives', async (_, types) => {
+      await linkFromPages([])
+      for (const n of [1, 2]) {
+        await create({id: `tag-${n}`, references: [{id: 'umbrella', alias: 'U', sourceField: 'groupWith'}]})
+        await env.repo.tx(tx => tx.update(`src-${n}`, {
+          references: [{id: 'target', alias: 'T'}, {id: `tag-${n}`, alias: 'Tag'}],
+        }), {scope: ChangeScope.BlockDefault})
+      }
+      const shows = await watchTarget()
+      await shows(['Other'])
+      await create({id: 'umbrella', types})
+      await shows(['umbrella'])
+    })
+
+    it('groups once the block moves into the workspace', async () => {
+      await create({id: 'tag'})
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const moveTag = async (workspaceId: string) => {
+        const before = await env.repo.load('tag')
+        await env.h.db.execute('UPDATE blocks SET workspace_id = ? WHERE id = ?', [workspaceId, 'tag'])
+        applySyncInvalidation(env.cache, env.repo.handleStore, new Map([
+          ['tag', {before, after: {...before!, workspaceId}}],
+        ]), env.repo.facetRuntime!.read(invalidationRulesFacet))
+      }
+      const shows = await watchTarget()
+      await moveTag('ws-2')
+      await shows(['Other'])
+      await moveTag(WS)
+      await shows(['tag'])
+    })
+  })
+
   describe('type enrichment', () => {
     it('surfaces a type group from the root context block\'s own types', async () => {
       // Two backlinks parented by a project-typed page. The page's content
@@ -1086,8 +1166,7 @@ describe('groupedBacklinksDataExtension query', () => {
 
       /** Two backlinks with nothing in common but the shape of their context:
        *  each sits on a page of its own, which references a note, which
-       *  references a block. Types on one of those levels group them. Returns
-       *  the panel's labels, kept current by its subscription alone. */
+       *  references a block. Types on one of those levels group them. */
       const openPanel = async ({people = ['person-1', 'person-2']} = {}) => {
         await create({id: 'target', content: 'Target'})
         await create({id: 'plain'})
@@ -1097,17 +1176,7 @@ describe('groupedBacklinksDataExtension query', () => {
           await create({id: `page-${n}`, references: [{id: `note-${n}`, alias: `N${n}`}]})
           await create({id: `src-${n}`, parentId: `page-${n}`, references: [{id: 'target', alias: 'T'}]})
         }
-        const handle = env.repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'target'})
-        let labels: string[] = []
-        onTestFinished(handle.subscribe(value => { labels = value.groups.map(group => group.label) }))
-        await handle.load()
-        return async (expected: string[]) => {
-          await vi.waitFor(() => expect(labels).toEqual(expected))
-          // A load still in flight re-runs on ANY write, which would hide a
-          // missing dependency from the next step.
-          await handle.loadFresh()
-          expect(labels).toEqual(expected)
-        }
+        return watchTarget()
       }
 
       it.each([

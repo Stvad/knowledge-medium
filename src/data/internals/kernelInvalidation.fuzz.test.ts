@@ -294,8 +294,7 @@ const requiredInvalidations = (snapshot: Snap, fallbackBlockId: string | undefin
       add(TYPED_BLOCKS_STRUCTURE_CHANNEL, typedBlocksStructureKey(ws, blockId))
       add(TYPED_BLOCKS_REFS_OF_CHANNEL, typedBlocksRefsOfKey(ws, blockId))
       add(TYPED_BLOCKS_LABEL_CHANNEL, typedBlocksLabelKey(ws, blockId))
-      // A block with no type is in no by-type answer, live or not.
-      if (modelTypes(side.properties).length > 0) add(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(ws, blockId))
+      add(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(ws, blockId))
     }
     if (modelHasAlias(side.properties)) add(KERNEL_ALIASES_CHANNEL, kernelAliasesKey(ws))
   }
