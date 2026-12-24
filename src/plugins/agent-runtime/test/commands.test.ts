@@ -1439,8 +1439,9 @@ describe('agent runtime commands', () => {
       const installed = await installReviewed()
       await swapSource(installed.id)
 
-      await expect(enable({label: 'Pin target', sourceHash: installed.sourceHash}))
-        .rejects.toThrow(/not the source/)
+      const attempt = enable({label: 'Pin target', sourceHash: installed.sourceHash})
+      await expect(attempt).rejects.toThrow(/not the source/)
+      await expect(attempt).rejects.not.toThrow(await hashExtensionSource(SWAPPED))
       expect(await readApproval(installed.id)).toBeUndefined()
       const prefs = await getPluginPrefsBlock(env.repo, WS, env.repo.user, extensionsPrefsType)
       expect(prefs.peekProperty(extensionsOverridesProp)?.has(installed.id)).not.toBe(true)

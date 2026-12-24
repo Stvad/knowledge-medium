@@ -1569,12 +1569,11 @@ const approveNamedSource = async (
   const storedHash = await hashExtensionSource(stored)
   const wanted = named ?? (await readApproval(block.id))?.sourceHash
   if (storedHash !== wanted) {
-    const name = label ?? block.id
-    throw new Error(named
-      ? `Not enabling "${name}": the stored source (sha256 ${storedHash}) is not the source --hash names. `
-        + 'Read the stored source before enabling it.'
-      : `Not enabling "${name}": this device has not approved the stored source (sha256 ${storedHash}). `
-        + 'Read it, then pass that hash as --hash.')
+    // The stored hash is left out: pasted back, it would approve source nobody read.
+    throw new Error(`Not enabling "${label ?? block.id}": ${named
+      ? 'the stored source is not the source --hash names'
+      : 'this device has not approved the stored source, and no --hash names it'}. `
+      + 'Run install-extension with a file you have read; it returns the sourceHash to pass as --hash.')
   }
   await approveExtension(block.id, stored)
 }
