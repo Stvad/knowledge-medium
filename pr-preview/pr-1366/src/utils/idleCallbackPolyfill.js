@@ -1,1 +1,1 @@
-export{St as installIdleCallbackPolyfill}from"../../chunks/app-DIjdqrP9.js";
+export{St as installIdleCallbackPolyfill}from"../../chunks/app-D5vKoVsq.js";

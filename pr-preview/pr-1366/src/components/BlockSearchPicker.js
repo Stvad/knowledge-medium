@@ -1,1 +1,1 @@
-export{WC as BlockSearchPicker}from"../../chunks/app-DIjdqrP9.js";
+export{xS as BlockSearchPicker}from"../../chunks/app-D5vKoVsq.js";

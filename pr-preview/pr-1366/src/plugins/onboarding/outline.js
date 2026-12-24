@@ -1,1 +1,1 @@
-export{GP as EXTENSIONS_PAGE_TITLE,KP as TUTORIAL_DEFAULT_TITLE,qP as TUTORIAL_VIM_TITLE,JP as extensionsPageOutline,YP as tutorialOutline}from"../../../chunks/app-DIjdqrP9.js";
+export{gN as EXAMPLE_EXTENSIONS_TITLE,_N as HANDBOOK_TITLE,vN as TUTORIAL_TITLE,yN as exampleExtensionsOutline,bN as handbookOutline,xN as tutorialOutline}from"../../../chunks/app-D5vKoVsq.js";
