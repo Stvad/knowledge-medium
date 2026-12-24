@@ -1,0 +1,1 @@
+export{Syt as defineQuery}from"../../../chunks/app-Ctnn2biX.js";

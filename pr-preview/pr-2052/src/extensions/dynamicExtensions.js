@@ -1,0 +1,1 @@
+export{JR as dynamicExtensionsExtension,YR as isExtensionContribution}from"../../chunks/app-Ctnn2biX.js";

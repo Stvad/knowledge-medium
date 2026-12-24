@@ -1,0 +1,1 @@
+export{S5 as aliasDataExtension}from"../../../chunks/app-Ctnn2biX.js";

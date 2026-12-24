@@ -1,0 +1,1 @@
+export{ap as blockTaggingDataExtension}from"../../../chunks/app-Ctnn2biX.js";

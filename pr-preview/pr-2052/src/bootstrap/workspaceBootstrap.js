@@ -1,0 +1,1 @@
+export{kt as bootstrapWorkspace}from"../../chunks/app-Ctnn2biX.js";

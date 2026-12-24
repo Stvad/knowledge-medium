@@ -1,0 +1,1 @@
+export{ght as deriveWorkspaceIdNamespace}from"../../../chunks/app-Ctnn2biX.js";

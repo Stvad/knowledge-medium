@@ -1,0 +1,1 @@
+export{tZ as floatingAnchorFromRect,nZ as useAnchoredFloating}from"../../../chunks/app-Ctnn2biX.js";

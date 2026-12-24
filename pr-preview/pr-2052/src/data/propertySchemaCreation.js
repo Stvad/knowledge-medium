@@ -1,0 +1,1 @@
+export{_Z as adoptOrCreatePropertySchema}from"../../chunks/app-Ctnn2biX.js";

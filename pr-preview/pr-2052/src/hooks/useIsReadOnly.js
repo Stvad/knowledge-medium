@@ -1,0 +1,1 @@
+export{wT as useIsReadOnly}from"../../chunks/app-Ctnn2biX.js";

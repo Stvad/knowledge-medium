@@ -1,0 +1,1 @@
+export{MS as richPastePlugin}from"../../../chunks/app-Ctnn2biX.js";

@@ -1,0 +1,1 @@
+export{f6 as contributorsDataExtension}from"../../../chunks/app-Ctnn2biX.js";
