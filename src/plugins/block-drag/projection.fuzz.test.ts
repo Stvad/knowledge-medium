@@ -203,7 +203,8 @@ const pointerArb = fc.record({
   // Fraction down the row's own line, or past it into what it renders below.
   down: fc.double({min: 0, max: 0.999, noNaN: true}),
   belowLine: rarely,
-  x: fc.double({min: -200, max: 600, noNaN: true}),
+  // In indents from the root's column, so most land on or between real columns.
+  column: fc.double({min: -2, max: 7, noNaN: true}),
   indent: fc.integer({min: 8, max: 60}),
 })
 
@@ -242,10 +243,11 @@ describe('a drop applied to the outline', () => {
         expect([above.excluded, above.deferred, below?.excluded, below?.deferred])
           .toEqual([false, false, below ? false : undefined, below ? false : undefined])
 
-        const {depth, parentId, position} = projectDrop(above, below, pointer.x, pointer.indent)
+        const x = 10 + pointer.column * pointer.indent
+        const {depth, parentId, position} = projectDrop(above, below, x, pointer.indent)
 
         // No allowed column is nearer the pointer than the chosen one.
-        const distance = (d: number) => Math.abs(pointer.x - (above.x + (d - above.depth) * pointer.indent))
+        const distance = (d: number) => Math.abs(x - (above.x + (d - above.depth) * pointer.indent))
         for (let d = below?.depth ?? 1; d <= above.depth + 1; d++) {
           expect(distance(depth)).toBeLessThanOrEqual(distance(d) + 1e-9)
         }
