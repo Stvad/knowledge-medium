@@ -23,7 +23,8 @@ import {join} from 'node:path'
 import {ChangeScope, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
 import {PAGE_TYPE} from '@/data/blockTypes.js'
-import {runAnalyzeInstalledTables} from '@/data/maintenance.js'
+import {runAnalyzeTables} from '@/data/maintenance.js'
+import {resolveAnalyzeTables, resolveLocalSchemaContributions} from '@/data/localSchema.js'
 import {ensureLocalPersonalWorkspace} from '@/data/workspaces.js'
 import {noteColdFirstSync} from '@/data/workspaceFirstSync.js'
 import type {Repo} from '@/data/repo.js'
@@ -37,7 +38,7 @@ import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
 import {cloneRows, readRows, stageRows, type StoredRow} from './cloneRows.js'
 
 /** Bump when the shape built below changes: a cached graph is keyed on it. */
-const SHAPE = 1
+const SHAPE = 2
 
 export const BENCH_USER = {id: 'bench-user', name: 'Bench'}
 
@@ -224,7 +225,10 @@ const buildGraph = async (blocks: number, into: string): Promise<void> => {
     await repo.flushSyncObserver()
     await Promise.all(await openWorkspaceData(repo, manifest.workspaceId))
     await releaseRepo(repo)
-    await runAnalyzeInstalledTables(second.db)
+    // Named here because a process that only copied its schema has not recorded
+    // the plugins' tables as installed.
+    await runAnalyzeTables(second.db,
+      resolveAnalyzeTables(resolveLocalSchemaContributions(staticDataExtensions)).map(table => table.name))
     const count = await second.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')
     await second.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
     const complete: GraphManifest = {
@@ -267,7 +271,7 @@ export const readManifest = (dir: string): GraphManifest =>
   JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as GraphManifest
 
 /** A private copy of the graph. */
-export const openGraph = async (blocks: number, options?: {rebuild?: boolean}): Promise<TestDb & {manifest: GraphManifest}> => {
+export const openGraph = async (blocks: number, options?: {rebuild?: boolean}): Promise<Awaited<ReturnType<typeof createTestDb>> & {manifest: GraphManifest}> => {
   const dir = await graphDir(blocks, options)
   return {...await createTestDb({from: dir}), manifest: readManifest(dir)}
 }

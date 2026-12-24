@@ -5,8 +5,9 @@ import type {Repo} from '@/data/repo.js'
 import type {TestDb} from '@/data/test/createTestDb.js'
 import type {Probe} from './measure.js'
 
-const flat = (repo: Repo): Record<string, number> => {
-  const {handleStore, blockCache, queries} = repo.metrics()
+type RepoMetrics = Pick<ReturnType<Repo['metrics']>, 'handleStore' | 'blockCache' | 'queries'>
+
+export const flattenMetrics = ({handleStore, blockCache, queries}: RepoMetrics): Record<string, number> => {
   const out: Record<string, number> = {}
   for (const [name, value] of Object.entries(handleStore)) out[`handles.${name}`] = value
   for (const [name, value] of Object.entries(blockCache)) out[`cache.${name}`] = value
@@ -17,10 +18,10 @@ const flat = (repo: Repo): Record<string, number> => {
 export const repoProbe = (repo: Repo): Probe => {
   let before: Record<string, number> = {}
   return {
-    start() { before = flat(repo) },
+    start() { before = flattenMetrics(repo.metrics()) },
     stop() {
       const out: Record<string, number> = {}
-      for (const [name, value] of Object.entries(flat(repo))) out[name] = value - (before[name] ?? 0)
+      for (const [name, value] of Object.entries(flattenMetrics(repo.metrics()))) out[name] = value - (before[name] ?? 0)
       return out
     },
   }

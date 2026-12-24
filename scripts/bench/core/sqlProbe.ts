@@ -12,6 +12,8 @@ export interface StatementTally {
   rows: number
   /** Issue to completion, queueing included. */
   ms: number
+  /** Lines printed under the statement, when a suite knows more about it. */
+  detail?: string[]
 }
 
 const STATEMENT_METHODS = new Set(['execute', 'getAll', 'getOptional', 'get'])
@@ -19,7 +21,7 @@ const STATEMENT_METHODS = new Set(['execute', 'getAll', 'getOptional', 'get'])
 type Call = (sql: string, params?: unknown[]) => Promise<unknown>
 
 /** Statements that differ only in how many values they bind are one statement. */
-const normalize = (sql: string): string => sql.replace(/\s+/g, ' ').trim()
+export const normalizeSql = (sql: string): string => sql.replace(/\s+/g, ' ').trim()
   .replace(/\((\s*\?\s*,?)+\)/g, '(?…)')
   .replace(/(\(\?…\)\s*,\s*)+\(\?…\)/g, '(?…)…')
 
@@ -32,11 +34,13 @@ const rowsOf = (result: unknown): number => {
 export class SqlProbe implements Probe {
   private tallies = new Map<string, StatementTally>()
   private transactions = 0
+  private repeated = 0
   private counting = false
 
   start(): void {
     this.tallies = new Map()
     this.transactions = 0
+    this.repeated = 0
     this.counting = true
   }
 
@@ -47,6 +51,8 @@ export class SqlProbe implements Probe {
     return {
       txs: this.transactions,
       txStatements: sum('tx', 'calls'),
+      /** Reads a transaction had already sent with the same values. */
+      txRepeatedReads: this.repeated,
       reads: sum('read', 'calls'),
       rowsRead: sum('tx', 'rows') + sum('read', 'rows'),
     }
@@ -58,12 +64,18 @@ export class SqlProbe implements Probe {
   }
 
   private count<T extends object>(target: T, lane: StatementTally['lane']): T {
+    const sent = new Set<string>()
     return new Proxy(target, {
       get: (inner, key) => {
         const value = Reflect.get(inner, key, inner) as unknown
         if (typeof value !== 'function') return value
         if (STATEMENT_METHODS.has(key as string)) {
           return async (sql: string, params?: unknown[]) => {
+            if (lane === 'tx' && this.counting && key !== 'execute') {
+              const read = JSON.stringify([sql, params])
+              if (sent.has(read)) this.repeated++
+              sent.add(read)
+            }
             const started = performance.now()
             const result = await (value as Call).call(inner, sql, params)
             this.record(lane, sql, rowsOf(result), performance.now() - started)
@@ -85,7 +97,7 @@ export class SqlProbe implements Probe {
 
   private record(lane: StatementTally['lane'], sql: string, rows: number, ms: number): void {
     if (!this.counting) return
-    const text = normalize(sql)
+    const text = normalizeSql(sql)
     const key = `${lane}\0${text}`
     const tally = this.tallies.get(key) ?? {sql: text, lane, calls: 0, rows: 0, ms: 0}
     tally.calls++

@@ -8,7 +8,23 @@ pnpm bench writes --out before.json       # keep a report
 pnpm bench compare before.json after.json
 ```
 
+| suite | what it covers |
+| --- | --- |
+| `writes` | one editing gesture each, with nothing on screen: the cost of the write itself |
+| `fanout` | what a write wakes once one to three pages are open |
+| `reads` | the queries behind opening, searching and completing, at two graph sizes and without planner statistics |
+| `bulk` | paste, import, large deletes and undo, selections, sync arrivals, reopening a workspace |
+| `cpu` | markdown, parsing, caches, shortcut resolution, heap per block |
+| `boot` | production build in Chromium: first visit, return visits, script use |
+| `editing` | typing, splitting, moving focus, collapsing, completing, in Chromium |
+| `navigation` | opening pages, panels and dialogs, scrolling, and leaks over repeated visits, in Chromium |
+
 A suite is a file in `suites/` with a default export; its name is the filename.
+The browser suites build the app once per source state (`tmp/bench-build/`) and
+need Playwright's Chromium (`pnpm exec playwright install chromium`). `reads`
+compiles a small SQLite extension and needs a C compiler.
+
+`pnpm bench` runs the app's code through the React Compiler, as the build does.
 
 ## Reading a report
 

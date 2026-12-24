@@ -1,0 +1,304 @@
+/** The counters that run inside the app's page, as `window.__bench`. */
+
+import type {Repo} from '@/data/repo.js'
+
+export interface PageStatement {
+  sql: string
+  lane: 'tx' | 'read'
+  calls: number
+  rows: number
+  ms: number
+}
+
+export interface PageWork {
+  txs: number
+  txStatements: number
+  reads: number
+  rowsRead: number
+  commits: number
+  renders: number
+  /** Main-thread tasks over 50 ms, and the part of each past 50 ms. */
+  longTasks: number
+  longTaskMs: number
+  blockingMs: number
+  /** Animation frames over 50 ms, whatever number of tasks filled them. */
+  longFrames: number
+  /** From the gesture's start; null when nothing marked one. */
+  paintMs: number | null
+  quietMs: number | null
+}
+
+export interface PageBench {
+  /** The app's own instance of `src/<path>`: the build emits every source module
+   *  at its own path. */
+  module<M>(path: string): Promise<M>
+  reset(): void
+  read(): PageWork
+  statements(): PageStatement[]
+  /** Component renders since `reset`, by component name. */
+  renders(): Record<string, number>
+  /** Resolves once the app has nothing running and there has been no input, SQL,
+   *  React commit or long task for `gapMs`. */
+  quiet(gapMs: number, timeoutMs: number): Promise<void>
+  /** Starts the gesture's clock. The first pointer or key press after `watch`
+   *  starts it too, so only a gesture made by script calls this. */
+  begin(): void
+  /** Watches for `shown` to turn true, from the gesture's start. */
+  watch(shown: () => unknown): void
+  /** Resolves when the frame in which `shown` was first true has been painted. */
+  painted(timeoutMs: number): Promise<number>
+}
+
+declare global {
+  interface Window {
+    __bench: PageBench
+  }
+}
+
+/** Runs before any of the page's own scripts. Sent to the page as source, so it
+ *  can name nothing outside itself. */
+export const installPageCounters = (userId: string): void => {
+  // Not in frames, nor in the origin's other documents, where importing one of
+  // the app's modules would start the app.
+  if (window !== top || location.protocol !== 'http:' || location.pathname !== '/') return
+
+  let [commits, renderCount, txs] = [0, 0, 0]
+  let renders = new Map<string, number>()
+  let statements = new Map<string, PageStatement>()
+  let inFlight = 0
+  let lastActivity = 0
+  let tasks: {end: number; ms: number}[] = []
+  let longFrames = 0
+  let started: number | null = null
+  let paintedAt: number | null = null
+  let shown: (() => unknown) | null = null
+
+  // Built from text: vite-node rewrites an `import()` it can see into its own.
+  const importUrl = new Function('url', 'return import(url)') as (url: string) => Promise<unknown>
+  const appModule = <M>(path: string) => importUrl(`/src/${path}.js`) as Promise<M>
+
+  const touch = (at = performance.now()) => { lastActivity = Math.max(lastActivity, at) }
+
+  // ── React: production builds report every commit to this hook.
+  interface Fiber {
+    tag: number
+    flags: number
+    type: unknown
+    child: Fiber | null
+    sibling: Fiber | null
+    alternate: Fiber | null
+  }
+  /** Function, class, forward-ref, memo and simple-memo components. */
+  const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15])
+  const PERFORMED_WORK = 1
+  const nameOf = (type: unknown): string => {
+    const component = type as {displayName?: string; name?: string; type?: unknown; render?: {name?: string}} | null
+    return component?.displayName || component?.name || (component?.type ? nameOf(component.type) : component?.render?.name) || '(anonymous)'
+  }
+  const countRenders = (root: Fiber) => {
+    const pending: {fiber: Fiber; mounted: boolean}[] = [{fiber: root, mounted: !root.alternate}]
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      const {fiber, mounted} = next
+      if (COMPONENT_TAGS.has(fiber.tag) && fiber.flags & PERFORMED_WORK) {
+        const name = nameOf(fiber.type)
+        renderCount++
+        renders.set(name, (renders.get(name) ?? 0) + 1)
+      }
+      // The same child list means React skipped everything below this fiber.
+      if (!mounted && fiber.child === fiber.alternate?.child) continue
+      for (let child = fiber.child; child; child = child.sibling) {
+        pending.push({fiber: child, mounted: !child.alternate})
+      }
+    }
+  }
+  Object.assign(window, {
+    __REACT_DEVTOOLS_GLOBAL_HOOK__: {
+      renderers: new Map(),
+      supportsFiber: true,
+      inject: () => 1,
+      onCommitFiberRoot: (_renderer: number, root: {current: Fiber}) => {
+        commits++
+        countRenders(root.current)
+        touch()
+      },
+      onCommitFiberUnmount: () => {},
+      onPostCommitFiberRoot: () => {},
+    },
+  })
+
+  // ── Main thread
+  const observe = (type: string, each: (entry: PerformanceEntry) => void): (() => void) => {
+    const observer = new PerformanceObserver(list => list.getEntries().forEach(each))
+    observer.observe({type, buffered: true})
+    return () => observer.takeRecords().forEach(each)
+  }
+  const flushTasks = observe('longtask', ({startTime, duration}) => {
+    tasks.push({end: startTime + duration, ms: duration})
+    touch(startTime + duration)
+  })
+  const flushFrames = observe('long-animation-frame', () => { longFrames++ })
+
+  // ── SQL: every statement passes one of the adapter's two locks.
+  type Lock = (fn: (context: object) => Promise<unknown>, options?: unknown) => Promise<unknown>
+  const METHODS = new Set(['execute', 'executeRaw', 'executeBatch', 'getAll', 'getOptional', 'get'])
+  const rowsOf = (result: unknown): number => {
+    const rows = Array.isArray(result) ? result : (result as {rows?: {length?: number}} | null)?.rows
+    return rows ? rows.length ?? 0 : result ? 1 : 0
+  }
+  const counted = (context: object, lane: PageStatement['lane']): object => new Proxy(context, {
+    get: (inner, key) => {
+      const value = Reflect.get(inner, key, inner) as unknown
+      if (typeof value !== 'function') return value
+      if (!METHODS.has(key as string)) return value.bind(inner) as unknown
+      return async (sql: string, ...rest: unknown[]) => {
+        const at = performance.now()
+        const result = await (value as (...args: unknown[]) => Promise<unknown>).call(inner, sql, ...rest)
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return result
+        const id = `${lane}\0${sql}`
+        const tally = statements.get(id) ?? {sql, lane, calls: 0, rows: 0, ms: 0}
+        tally.calls++
+        tally.rows += rowsOf(result)
+        tally.ms += performance.now() - at
+        statements.set(id, tally)
+        return result
+      }
+    },
+  })
+  const tapLocks = (adapter: object) => {
+    // The app's adapter is a proxy whose own locks call the target's. Setting a
+    // lock through it lands on the target, so read the target's too: the
+    // proxy's would call back into the replacement.
+    const target = Object.getPrototypeOf(adapter) as Record<string, Lock>
+    for (const [name, lane] of [['readLock', 'read'], ['writeLock', 'tx']] as const) {
+      const take = (Object.getOwnPropertyDescriptor(adapter, name)?.value as Lock | undefined ?? target[name]).bind(adapter)
+      const lock: Lock = async (fn, options) => {
+        if (lane === 'tx') txs++
+        inFlight++
+        try {
+          return await take(context => fn(counted(context, lane)), options)
+        } finally {
+          inFlight--
+          touch()
+        }
+      }
+      Reflect.set(adapter, name, lock)
+    }
+  }
+  const tapDatabase = async () => {
+    const {getPowerSyncDb} = await appModule<typeof import('@/data/repoProvider.js')>('data/repoProvider')
+    const attempt = () => {
+      try {
+        tapLocks(getPowerSyncDb(userId).database)
+      } catch {
+        // It refuses until the app has prepared the database file.
+        setTimeout(attempt, 1)
+      }
+    }
+    attempt()
+  }
+  // Once the document is parsed (an import before its import map would disable
+  // the map) and before the app's own module script runs.
+  document.addEventListener('readystatechange', () => { void tapDatabase() }, {once: true})
+
+  // ── Gesture clock
+  const begin = (at = performance.now()) => {
+    started ??= at
+    touch(at)
+  }
+  for (const type of ['pointerdown', 'keydown', 'wheel']) {
+    addEventListener(type, event => {
+      if (shown) begin(event.timeStamp)
+      // Work an input only schedules, such as the editor's debounced save, is
+      // still to come: `quiet` waits its gap from here.
+      touch(event.timeStamp)
+    }, {capture: true, passive: true})
+  }
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+  const afterPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => {
+    const {port1, port2} = new MessageChannel()
+    port1.onmessage = () => resolve()
+    port2.postMessage(null)
+  }))
+  const within = async <T>(promise: Promise<T>, ms: number, what: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} within ${ms} ms`)), ms)
+    })
+    try {
+      return await Promise.race([promise, late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  let watching: Promise<number> | null = null
+  const watchFrames = async (test: () => unknown): Promise<number> => {
+    while (started === null || !test()) {
+      if (shown !== test) throw new Error('Another gesture replaced this one')
+      await nextFrame()
+    }
+    await afterPaint()
+    paintedAt = performance.now()
+    return paintedAt - started
+  }
+
+  window.__bench = {
+    module: appModule,
+    reset() {
+      flushTasks()
+      flushFrames();
+      [commits, renderCount, txs, longFrames] = [0, 0, 0, 0]
+      renders = new Map()
+      statements = new Map()
+      tasks = []
+      started = paintedAt = shown = watching = null
+    },
+    read() {
+      flushTasks()
+      flushFrames()
+      const of = (lane: PageStatement['lane']) => [...statements.values()].filter(s => s.lane === lane)
+      const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+      return {
+        txs,
+        txStatements: sum(of('tx').map(s => s.calls)),
+        reads: sum(of('read').map(s => s.calls)),
+        rowsRead: sum([...statements.values()].map(s => s.rows)),
+        commits,
+        renders: renderCount,
+        longTasks: tasks.length,
+        longTaskMs: sum(tasks.map(t => t.ms)),
+        blockingMs: sum(tasks.map(t => t.ms - 50)),
+        longFrames,
+        paintMs: started !== null && paintedAt !== null ? paintedAt - started : null,
+        quietMs: started !== null ? Math.max(0, lastActivity - started) : null,
+      }
+    },
+    statements: () => [...statements.values()],
+    renders: () => Object.fromEntries([...renders].sort((a, b) => b[1] - a[1])),
+    quiet: (gapMs, timeoutMs) => {
+      const deadline = performance.now() + timeoutMs
+      const settle = async () => {
+        while (performance.now() < deadline) {
+          const repo = (window.__omniliner as {repo?: Repo} | undefined)?.repo
+          await repo?.awaitDeferredWork()
+          await new Promise(resolve => requestIdleCallback(resolve, {timeout: 1000}))
+          flushTasks()
+          if (inFlight === 0 && performance.now() - lastActivity >= gapMs) return
+          await new Promise(resolve => setTimeout(resolve, 20))
+        }
+      }
+      return within(settle(), timeoutMs, 'The app did not go quiet')
+    },
+    begin: () => begin(),
+    watch(test) {
+      started = paintedAt = null
+      shown = test
+      watching = watchFrames(test)
+      watching.catch(() => {})
+    },
+    painted: timeoutMs => {
+      if (!watching) throw new Error('No gesture is being watched')
+      return within(watching, timeoutMs, 'The gesture\'s result was not painted')
+    },
+  }
+}

@@ -52,10 +52,14 @@ const main = async (): Promise<void> => {
       blocks,
       reps,
       only,
-      explain: (id, sql) => {
+      explain: (id, sql, notes = []) => {
         if (!values.explain) return
         console.log(`\n${id}`)
-        for (const s of sql.statements()) console.log(`  ${s.lane} ×${s.calls} rows=${s.rows} ${s.ms.toFixed(1)}ms  ${s.sql.slice(0, 300)}`)
+        for (const s of sql.statements()) {
+          console.log(`  ${s.lane} ×${s.calls} rows=${s.rows} ${s.ms.toFixed(1)}ms  ${s.sql.slice(0, 300)}`)
+          for (const line of s.detail ?? []) console.log(`      ${line}`)
+        }
+        for (const note of notes) console.log(`  ${note}`)
       },
     }))
   }

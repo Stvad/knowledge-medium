@@ -27,18 +27,14 @@
  */
 
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
-import { createTestRepo } from '@/data/test/createTestRepo.js'
-import { resolveFacetRuntimeSync } from '@/facets/facet.js'
-import { staticDataExtensions } from '@/extensions/staticDataExtensions.js'
 import { openWorkspaceData } from '@/bootstrap/openWorkspaceData.js'
 import { ChangeScope } from '@/data/api'
-import { BLOCKS_SYNCED_RAW_TABLE, BLOCK_STORAGE_COLUMNS } from '@/data/blockSchema.js'
 import { dailyNoteBlockId } from '@/plugins/daily-notes/dailyNotes.js'
 import { noteColdFirstSync } from '@/data/workspaceFirstSync.js'
-import type { Repo } from '@/data/repo.js'
+import { ensureLocalPersonalWorkspace } from '@/data/workspaces.js'
+import { cloneRows, readRows, stageRows, type StoredRow } from './fixture/cloneRows.js'
+import { openRepo, releaseRepo, settleRepo } from './fixture/graph.js'
 
-const WS = '3f2b7c10-9d4e-4a61-8c2f-15b0e7a94d33'
-const USER = 'user-1'
 const TEMPLATE_UNITS = 40
 
 const arg = (flag: string, fallback: number) => {
@@ -64,115 +60,71 @@ const quietConsole = () => {
   }
 }
 
-/** The workspace row, and the member row seed materialization waits for. */
-const insertWorkspace = async (db: TestDb['db']) => {
-  await db.execute(
-    `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time, encryption_mode, properties_migration)
-     VALUES (?, 'bench', ?, 1, 1, 'none', 'children')`, [WS, USER])
-  await db.execute(
-    `INSERT INTO workspace_members (id, workspace_id, user_id, role, create_time) VALUES (?, ?, ?, 'owner', 1)`,
-    [`member-${USER}`, WS, USER])
-}
-
-const makeRepo = (db: TestDb['db'], observer: boolean): Repo => {
-  const {repo} = createTestRepo({db, user: {id: USER}, appGenerators: true, startSyncObserver: false})
-  repo.setFacetRuntime(resolveFacetRuntimeSync(staticDataExtensions))
-  repo.setActiveWorkspaceId(WS)
-  if (observer) repo.startSyncObserver()
-  return repo
-}
-
 /** Deferred jobs fire on `setTimeout(0)` in Node; their drains only wait on
  *  jobs that have started. */
 const fired = () => new Promise(resolve => setTimeout(resolve, 5))
 
-const settle = async (repo: Repo) => {
-  for (let i = 0; i < 4; i++) { await fired(); await repo.awaitDeferredWork() }
-}
-
 /** Device A: seeds + a production-written template. Returns every row and the
  *  ids of the rows that make up one clonable unit set. */
 const buildTemplate = async (db: TestDb['db']) => {
-  await insertWorkspace(db)
-  const repo = makeRepo(db, false)
-  await Promise.all(await openWorkspaceData(repo, WS))
-  await settle(repo)
+  const repo = openRepo(db, null)
+  const {workspace: {id: workspaceId}} = await ensureLocalPersonalWorkspace(repo)
+  repo.setActiveWorkspaceId(workspaceId)
+  await Promise.all(await openWorkspaceData(repo, workspaceId))
+  await settleRepo(repo)
   const before = new Set((await db.getAll<{id: string}>('SELECT id FROM blocks')).map(r => r.id))
   const nextReview = repo.snapshotTypeRegistries().propertySchemas.get('next-review-date')!
   const firstChild: string[] = []
   for (let u = 0; u < TEMPLATE_UNITS; u++) {
     await repo.tx(async tx => {
-      const page = await tx.create({workspaceId: WS, parentId: null, orderKey: `a${u}`, content: `Unit ${u} root`})
-      const c0 = await tx.create({workspaceId: WS, parentId: page, orderKey: 'b0',
+      const page = await tx.create({workspaceId, parentId: null, orderKey: `a${u}`, content: `Unit ${u} root`})
+      const c0 = await tx.create({workspaceId, parentId: page, orderKey: 'b0',
         content: `note ${u}: see [[Topic-${(u + 1) % TEMPLATE_UNITS}]]${u > 0 ? ` and ((${firstChild[u - 1]}))` : ''}`})
       firstChild.push(c0)
-      const c1 = await tx.create({workspaceId: WS, parentId: page, orderKey: 'b1', content: `review item ${u}`})
+      const c1 = await tx.create({workspaceId, parentId: page, orderKey: 'b1', content: `review item ${u}`})
       const iso = `2026-${String(1 + (u % 12)).padStart(2, '0')}-${String(1 + (u % 28)).padStart(2, '0')}`
-      await tx.setProperty(c1, nextReview, dailyNoteBlockId(WS, iso))
-      await tx.create({workspaceId: WS, parentId: page, orderKey: 'b2', content: `[[Topic-${(u + 2) % TEMPLATE_UNITS}]]`})
-      await tx.create({workspaceId: WS, parentId: page, orderKey: 'b3', content: `((${c0}))`})
-      await tx.create({workspaceId: WS, parentId: page, orderKey: 'b4', content: `[[Ghost-${u}]]`})
+      await tx.setProperty(c1, nextReview, dailyNoteBlockId(workspaceId, iso))
+      await tx.create({workspaceId, parentId: page, orderKey: 'b2', content: `[[Topic-${(u + 2) % TEMPLATE_UNITS}]]`})
+      await tx.create({workspaceId, parentId: page, orderKey: 'b3', content: `((${c0}))`})
+      await tx.create({workspaceId, parentId: page, orderKey: 'b4', content: `[[Ghost-${u}]]`})
       for (let p = 5; p < 12; p++) {
-        await tx.create({workspaceId: WS, parentId: page, orderKey: `b${p}`,
+        await tx.create({workspaceId, parentId: page, orderKey: `b${p}`,
           content: `A realistic paragraph ${u}.${p}: planning, notes, and a few ordinary words.`})
       }
     }, {scope: ChangeScope.BlockDefault})
   }
-  await settle(repo)
-  const rows = await db.getAll<Record<string, unknown>>(
-    `SELECT ${BLOCK_STORAGE_COLUMNS.map(c => c.name).join(', ')} FROM blocks`)
-  const isDaily = (row: Record<string, unknown>) => String(row.properties_json).includes('"daily-note:date"')
+  await releaseRepo(repo)
+  const rows = await readRows(db)
+  const isDaily = (row: StoredRow) => String(row.properties_json).includes('"daily-note:date"')
   const unit = rows.filter(r => !before.has(String(r.id)) && !isDaily(r))
   const shared = rows.filter(r => before.has(String(r.id)) || isDaily(r))
-  // Its 4 s orphan-alias cleanups would fire after this database closes.
-  repo.cancelDelayedProcessors()
-  return {unit, shared}
+  return {workspaceId, unit, shared}
 }
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-const cloneId = (k: number, n: number) =>
-  `${(Math.imul(k * 100_003 + n, 0x9e3779b1) >>> 0).toString(16).padStart(8, '0')}-${(k % 65536).toString(16).padStart(4, '0')}-4000-8000-${n.toString(16).padStart(12, '0')}`
-
-const cloneUnits = (unit: Record<string, unknown>[], copies: number) => {
-  const index = new Map(unit.map((r, n) => [String(r.id), n]))
-  const out: Record<string, unknown>[] = []
+const cloneUnits = (unit: StoredRow[], copies: number) => {
+  const clones = cloneRows(unit, copies, (text, copy) => text
+    .replace(/Topic-(\d+)/g, `Topic-$1-${copy}`)
+    .replace(/Ghost-(\d+)/g, `Ghost-$1-${copy}`))
+  const out: StoredRow[] = []
   let ghostsDropped = 0
   let staled = 0
-  for (let k = 0; k < copies; k++) {
-    const rewrite = (value: unknown) => typeof value !== 'string' ? value : value
-      .replace(UUID, id => index.has(id) ? cloneId(k, index.get(id)!) : id)
-      .replace(/Topic-(\d+)/g, `Topic-$1-${k}`)
-      .replace(/Ghost-(\d+)/g, `Ghost-$1-${k}`)
-    for (const row of unit) {
-      const copy = Object.fromEntries(Object.entries(row).map(([key, v]) =>
-        [key, key === 'id' || key === 'parent_id' || key === 'content' || key.endsWith('_json') ? rewrite(v) : v]))
-      // A ghost PAGE (the alias target) is dropped at the requested rate: the
-      // rows naming it then stay unresolved on the second device.
-      const ghost = /^Ghost-(\d+)-\d+$/.exec(String(copy.content))
-      if (ghost && (Number(ghost[1]) + k * TEMPLATE_UNITS) % 100 < ghostRate * 100) { ghostsDropped++; continue }
-      if (String(copy.properties_json).includes('"next-review-date"') && (k * 7 + out.length) % 100 < staleRate * 100) {
-        const refs = JSON.parse(String(copy.references_json)) as {id: string; alias: string; sourceField?: string}[]
-        copy.references_json = JSON.stringify([
-          ...refs.filter(ref => ref.sourceField === undefined),
-          {id: cloneId(k, 0xfffff), alias: 'Gone'},
-        ])
-        staled++
-      }
-      out.push(copy)
+  for (const [n, row] of clones.rows.entries()) {
+    const k = Math.floor(n / unit.length)
+    // A ghost PAGE (the alias target) is dropped at the requested rate: the
+    // rows naming it then stay unresolved on the second device.
+    const ghost = /^Ghost-(\d+)-\d+$/.exec(String(row.content))
+    if (ghost && (Number(ghost[1]) + k * TEMPLATE_UNITS) % 100 < ghostRate * 100) { ghostsDropped++; continue }
+    if (String(row.properties_json).includes('"next-review-date"') && (k * 7 + out.length) % 100 < staleRate * 100) {
+      const refs = JSON.parse(String(row.references_json)) as {id: string; alias: string; sourceField?: string}[]
+      row.references_json = JSON.stringify([
+        ...refs.filter(ref => ref.sourceField === undefined),
+        {id: `00000000-0000-4000-8000-${k.toString(16).padStart(12, '0')}`, alias: 'Gone'},
+      ])
+      staled++
     }
+    out.push(row)
   }
   return {rows: out, ghostsDropped, staled}
-}
-
-const stage = async (db: TestDb['db'], rows: Record<string, unknown>[]) => {
-  const names = BLOCK_STORAGE_COLUMNS.map(c => c.name)
-  for (let i = 0; i < rows.length; i += 5000) {
-    await db.writeTransaction(async tx => {
-      for (const row of rows.slice(i, i + 5000)) {
-        await tx.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql, names.map(n => row[n] ?? null))
-      }
-    })
-  }
 }
 
 interface ProbeStats { samples: number; maxMs: number; p95Ms: number; over1s: number }
@@ -231,20 +183,22 @@ const main = async () => {
   const b = await createTestDb()
   try {
     const t0 = performance.now()
-    const {unit, shared} = await buildTemplate(a.db)
+    const {workspaceId, unit, shared} = await buildTemplate(a.db)
     const copies = Math.max(1, Math.ceil((targetRows - shared.length) / unit.length))
     const {rows: clones, ghostsDropped, staled} = cloneUnits(unit, copies)
     console.log(JSON.stringify({template: {unitRows: unit.length, sharedRows: shared.length, copies, rows: shared.length + clones.length, ghostsDropped, staled, ms: Math.round(performance.now() - t0)}}))
 
-    await insertWorkspace(b.db)
+    const seedRepo = openRepo(b.db, null)
+    await ensureLocalPersonalWorkspace(seedRepo)
+    await releaseRepo(seedRepo)
     const t1 = performance.now()
-    await stage(b.db, [...shared, ...clones])
+    await stageRows(b.db, [...shared, ...clones])
     // As the host's cold first sync does (`scripts/headless/host.ts`): note it
     // before the Repo, drain through the observer under the bulk hold, and
     // record no rescan marker, so the open's rescan picks its own scope.
-    if (!fullRescan) await noteColdFirstSync(b.db, WS)
-    const repo = makeRepo(b.db, true)
-    const releaseBulk = repo.holdBulkSyncLoad(WS)
+    if (!fullRescan) await noteColdFirstSync(b.db, workspaceId)
+    const repo = openRepo(b.db, workspaceId, {observer: true})
+    const releaseBulk = repo.holdBulkSyncLoad(workspaceId)
     await repo.flushSyncObserver()
     releaseBulk()
     await repo.flushSyncObserver()
@@ -252,42 +206,39 @@ const main = async () => {
     const unresolved = (await b.db.get<{n: number}>(
       "SELECT count(*) n FROM blocks WHERE reference_target_id IS NULL AND (content LIKE '[[%]]' OR content LIKE '((%))')")).n
     console.log(JSON.stringify({firstSync: {ms: Math.round(performance.now() - t1), blocks, unresolvedWholeRefs: unresolved}}))
-    await repo.whenPropertyDefinitionsReady(WS)
+    await repo.whenPropertyDefinitionsReady(workspaceId)
 
     await timed(b.db, 'refBackfill', async () => {
-      repo.scheduleWorkspaceRefBackfill(WS)
+      repo.scheduleWorkspaceRefBackfill(workspaceId)
       await fired()
       await repo.awaitReprojections()
       await repo.awaitProcessors()
     })
     await timed(b.db, 'referenceTargetSweep', async () => {
-      repo.scheduleReferenceTargetDerivePass(WS)
+      repo.scheduleReferenceTargetDerivePass(workspaceId)
       await fired()
       await repo.awaitReferenceTargetDerive()
       await repo.awaitProcessors()
     })
     await timed(b.db, 'reconcileRescan', async () => {
-      repo.scheduleReconcileRescan(WS)
+      repo.scheduleReconcileRescan(workspaceId)
       await fired()
       await repo.awaitReconcileRescans()
       await repo.awaitProcessors()
     })
     await timed(b.db, 'systemPagesAndSeeds', async () => {
-      await repo.ensureSystemPages(WS)
-      repo.scheduleWorkspaceSeedMaterialization(WS, false)
+      await repo.ensureSystemPages(workspaceId)
+      repo.scheduleWorkspaceSeedMaterialization(workspaceId, false)
       await fired()
       await repo.awaitSeedMaterialization()
       await repo.awaitProcessors()
     })
     await timed(b.db, 'secondOpen', async () => {
-      const second = makeRepo(b.db, false)
-      await Promise.all(await openWorkspaceData(second, WS))
-      await settle(second)
-      second.cancelDelayedProcessors()
+      const second = openRepo(b.db, workspaceId)
+      await Promise.all(await openWorkspaceData(second, workspaceId))
+      await releaseRepo(second)
     })
-    await settle(repo)
-    repo.cancelDelayedProcessors()
-    repo.stopSyncObserver()
+    await releaseRepo(repo)
   } finally {
     await a.cleanup()
     await b.cleanup()

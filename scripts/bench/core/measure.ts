@@ -6,6 +6,9 @@ import {quantile, summarize, type CaseResult} from './report.js'
 export interface Probe {
   start(): void | Promise<void>
   stop(): Record<string, number> | Promise<Record<string, number>>
+  /** After `stop`: what the repetition took in figures that move with machine
+   *  load, reported as the case's `gauges`. */
+  gauges?(): Record<string, number>
 }
 
 export interface MeasureOptions<T> {
@@ -27,6 +30,7 @@ export const measure = async <T = void>(options: MeasureOptions<T>): Promise<Cas
   const {id, what, reps = 15, warmup = 3, probes = [], prepare, run, settle} = options
   const samples: number[] = []
   const counts = new Map<string, number[]>()
+  const gauges = new Map<string, number[]>()
   for (let rep = 0; rep < warmup + reps; rep++) {
     const prepared = await prepare?.(rep) as T
     await settle?.()
@@ -39,6 +43,9 @@ export const measure = async <T = void>(options: MeasureOptions<T>): Promise<Cas
     for (const probe of probes) Object.assign(work, await probe.stop())
     if (rep < warmup) continue
     samples.push(elapsed)
+    for (const probe of probes) {
+      for (const [name, value] of Object.entries(probe.gauges?.() ?? {})) gauges.set(name, [...gauges.get(name) ?? [], value])
+    }
     for (const [name, value] of Object.entries(work)) {
       const seen = counts.get(name) ?? []
       // A counter first seen late was zero in every repetition before it.
@@ -55,5 +62,10 @@ export const measure = async <T = void>(options: MeasureOptions<T>): Promise<Cas
     medians[name] = quantile(sorted, 0.5)
     if (sorted[0] !== sorted[sorted.length - 1]) varied[name] = [sorted[0], sorted[sorted.length - 1]]
   }
-  return {id, what, reps, ms: summarize(samples), counts: medians, ...(Object.keys(varied).length ? {varied} : {})}
+  const gaugeMedians = Object.fromEntries([...gauges].map(([name, values]) => [name, summarize(values).median]))
+  return {
+    id, what, reps, ms: summarize(samples), counts: medians,
+    ...(Object.keys(varied).length ? {varied} : {}),
+    ...(gauges.size ? {gauges: gaugeMedians} : {}),
+  }
 }
