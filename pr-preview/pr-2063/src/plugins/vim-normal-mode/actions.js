@@ -1,1 +1,1 @@
-export{RT as JUMP_BLOCK_COUNT,zT as getVimNormalModeActions,BT as jumpVisibleBlocks,VT as vimNormalModeActionsExtension}from"../../../chunks/app-nCd_Eavu.js";
+export{RT as JUMP_BLOCK_COUNT,zT as getVimNormalModeActions,BT as jumpVisibleBlocks,VT as vimNormalModeActionsExtension}from"../../../chunks/app-Dx6McZCU.js";

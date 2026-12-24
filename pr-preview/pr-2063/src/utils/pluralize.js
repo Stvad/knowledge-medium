@@ -1,1 +1,1 @@
-export{Uit as agree,Wit as pluralize}from"../../chunks/app-nCd_Eavu.js";
+export{Kit as agree,qit as pluralize}from"../../chunks/app-Dx6McZCU.js";

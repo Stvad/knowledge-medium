@@ -1,1 +1,1 @@
-export{Wr as extensionsOverridesUi}from"../../../chunks/app-nCd_Eavu.js";
+export{Wr as extensionsOverridesUi}from"../../../chunks/app-Dx6McZCU.js";
