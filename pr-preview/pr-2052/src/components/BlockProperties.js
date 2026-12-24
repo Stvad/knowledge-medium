@@ -1,1 +1,1 @@
-export{VK as BlockProperties}from"../../chunks/app-BTk6wy43.js";
+export{KK as BlockProperties}from"../../chunks/app-Uqe7iz_1.js";

@@ -1,1 +1,1 @@
-export{Drt as Block,Ort as requireLoadedBlock}from"../../chunks/app-BTk6wy43.js";
+export{git as Block,_it as requireLoadedBlock}from"../../chunks/app-Uqe7iz_1.js";

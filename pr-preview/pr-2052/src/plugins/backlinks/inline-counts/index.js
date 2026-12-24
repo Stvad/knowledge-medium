@@ -1,1 +1,1 @@
-export{Pb as inlineBacklinkCountsExtension}from"../../../../chunks/app-BTk6wy43.js";
+export{Hb as inlineBacklinkCountsExtension}from"../../../../chunks/app-Uqe7iz_1.js";
