@@ -21,6 +21,9 @@ import {
 const UUID = '11111111-1111-4111-8111-111111111111'
 const OTHER_UUID = '22222222-2222-4222-8222-222222222222'
 
+/** `inlineBlockRefs` lookup that knows one target. */
+const textOf = (id: string, text: string) => (blockId: string) => blockId === id ? text : undefined
+
 describe('referenceParser', () => {
   describe('parseReferences', () => {
     it('should parse basic [[alias]] syntax', () => {
@@ -280,7 +283,7 @@ Another [[normal-ref]]
       // mark renders like a plain ref (remark-blockrefs emits no
       // display children for '', so BlockRef shows target content) —
       // it takes the inlineContent path.
-      expect(inlineBlockRefs(`[](((${id})))`, id, 'target content')).toBe('target content')
+      expect(inlineBlockRefs(`[](((${id})))`, textOf(id, 'target content'))).toBe('target content')
     })
 
     it('parses an aliased [label](((uuid))) ref as one block ref span', () => {
@@ -455,40 +458,50 @@ Another [[normal-ref]]
 
   describe('inlineBlockRefs', () => {
     it('replaces a plain block-ref with the inline content', () => {
-      expect(inlineBlockRefs(`before ((${UUID})) after`, UUID, 'BODY')).toBe(
+      expect(inlineBlockRefs(`before ((${UUID})) after`, textOf(UUID, 'BODY'))).toBe(
         'before BODY after',
       )
     })
 
     it('replaces an embed mark with the inline content', () => {
-      expect(inlineBlockRefs(`x !((${UUID})) y`, UUID, 'BODY')).toBe('x BODY y')
+      expect(inlineBlockRefs(`x !((${UUID})) y`, textOf(UUID, 'BODY'))).toBe('x BODY y')
     })
 
     it('keeps an aliased mark\'s label instead of the content', () => {
-      expect(inlineBlockRefs(`see [label](((${UUID}))) ok`, UUID, 'BODY')).toBe(
+      expect(inlineBlockRefs(`see [label](((${UUID}))) ok`, textOf(UUID, 'BODY'))).toBe(
         'see label ok',
       )
     })
 
+    it('inlines what a kept label cites', () => {
+      const texts: Record<string, string> = {[UUID]: 'BODY', [OTHER_UUID]: 'OTHER'}
+      expect(inlineBlockRefs(`[see ((${OTHER_UUID}))](((${UUID})))`, id => texts[id])).toBe('see OTHER')
+    })
+
+    it('leaves a mark in the inserted text alone', () => {
+      expect(inlineBlockRefs(`((${UUID})) ((${OTHER_UUID}))`, id => id === UUID ? `((${OTHER_UUID}))` : `((${UUID}))`))
+        .toBe(`((${OTHER_UUID})) ((${UUID}))`)
+    })
+
     it('only rewrites marks for the target id', () => {
       expect(
-        inlineBlockRefs(`((${UUID})) and ((${OTHER_UUID}))`, UUID, 'BODY'),
+        inlineBlockRefs(`((${UUID})) and ((${OTHER_UUID}))`, textOf(UUID, 'BODY')),
       ).toBe(`BODY and ((${OTHER_UUID}))`)
     })
 
     it('matches the target id case-insensitively', () => {
-      expect(inlineBlockRefs(`((${UUID.toUpperCase()}))`, UUID, 'BODY')).toBe('BODY')
+      expect(inlineBlockRefs(`((${UUID.toUpperCase()}))`, textOf(UUID, 'BODY'))).toBe('BODY')
     })
 
     it('inserts the content literally (no String.replace $-interpolation)', () => {
-      expect(inlineBlockRefs(`a ((${UUID})) b`, UUID, '$& $1 text')).toBe(
+      expect(inlineBlockRefs(`a ((${UUID})) b`, textOf(UUID, '$& $1 text'))).toBe(
         'a $& $1 text b',
       )
     })
 
     it('returns input unchanged when no mark targets the id', () => {
       const content = `nothing ((${OTHER_UUID})) here`
-      expect(inlineBlockRefs(content, UUID, 'BODY')).toBe(content)
+      expect(inlineBlockRefs(content, textOf(UUID, 'BODY'))).toBe(content)
     })
   })
 
