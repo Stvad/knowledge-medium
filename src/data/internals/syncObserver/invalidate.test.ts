@@ -46,18 +46,52 @@ const arr = (x?: ReadonlySet<string> | readonly string[]): string[] =>
   x ? Array.from(x) : []
 
 describe('applySyncInvalidation', () => {
-  it('writes after-snapshots to the cache and invalidates rowIds + workspaceIds', () => {
+  it('leaves a row nothing holds or watches out of the cache, and still invalidates it', () => {
     const cache = new BlockCache()
     const handle = target()
 
     const after = block({ content: 'from server' })
     const out = applySyncInvalidation(cache, handle, snapshots({ b1: { before: null, after } }))
 
-    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'from server' })
+    expect(cache.getSnapshot('b1')).toBeUndefined()
+    expect(cache.metrics.snapshot().setSnapshotCalls).toBe(0)
     expect(handle.calls).toHaveLength(1)
     expect(out).not.toBeNull()
     expect(arr(out!.rowIds)).toEqual(['b1'])
     expect(arr(out!.workspaceIds)).toEqual(['ws-1'])
+  })
+
+  it('updates a cached row', () => {
+    const cache = new BlockCache()
+    cache.applyIfNewer(block({ content: 'local', updatedAt: 1000 }), 'hydrate')
+    const handle = target()
+
+    const after = block({ content: 'from server', updatedAt: 2000 })
+    const out = applySyncInvalidation(cache, handle, snapshots({ b1: { before: null, after } }))
+
+    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'from server' })
+    expect(arr(out!.rowIds)).toEqual(['b1'])
+  })
+
+  it('writes a row that has a subscriber but no snapshot yet, and notifies the subscriber', () => {
+    const cache = new BlockCache()
+    const notified = vi.fn()
+    cache.subscribe('b1', notified)
+
+    applySyncInvalidation(cache, target(), snapshots({ b1: { before: null, after: block({ content: 'from server' }) } }))
+
+    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'from server' })
+    expect(notified).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces a confirmed-missing marker with the arriving row', () => {
+    const cache = new BlockCache()
+    cache.markMissing('b1')
+
+    applySyncInvalidation(cache, target(), snapshots({ b1: { before: null, after: block({ content: 'from server' }) } }))
+
+    expect(cache.isMissing('b1')).toBe(false)
+    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'from server' })
   })
 
   it('emits a parent-edge invalidation when a new child appears under a parent', () => {

@@ -100,7 +100,11 @@ import {
   type PropertySchemaResolver,
 } from './propertySchemaResolution'
 import { readIsChildBackedWorkspace, readWorkspaceEncryptionMode } from '@/data/workspaceSchema'
-import { viewGapReadsOver, type ViewGapReads } from '@/data/internals/syncObserver/reconcile'
+import {
+  BLOCK_AWAITS_SYNCED_VERSION_SQL,
+  viewGapReadsOver,
+  type ViewGapReads,
+} from '@/data/internals/syncObserver/reconcile'
 import { readLivePropertyDefinitionNames } from '@/data/internals/propertyKeyScan'
 import {
   encodedPropertyValueToChildContents,
@@ -633,6 +637,10 @@ export class TxImpl implements Tx {
   workspaceUnappliedCount(workspaceId: string): Promise<number> {
     return this.viewGapReadsBeforeAnyWrite('workspaceUnappliedCount')
       .workspaceUnappliedCount(workspaceId)
+  }
+
+  async awaitsSyncedVersion(id: string): Promise<boolean> {
+    return await this.ctx.txDb.getOptional(BLOCK_AWAITS_SYNCED_VERSION_SQL, [id]) !== null
   }
 
   createdInThisTx(id: string): boolean {
@@ -1543,6 +1551,23 @@ export class TxImpl implements Tx {
       if (current !== null && replayConflicts(current, from, target)) return true
     }
     return false
+  }
+
+  /** The rows of an entry whose whole-block reference resolved after the entry
+   *  left them, as they are now. Resolving a property value's row also wrote its
+   *  owner's cell, in a transaction the entry does not hold. Read before the
+   *  replay writes anything. */
+  async replayRowsResolvedSince(
+    rows: ReadonlyArray<readonly [id: string, from: BlockData | null]>,
+  ): Promise<BlockData[]> {
+    const resolved: BlockData[] = []
+    for (const [id, from] of rows) {
+      if (from === null) continue
+      const current = await this.get(id)
+      if (current !== null && current.content === from.content
+        && (current.referenceTargetId ?? null) !== (from.referenceTargetId ?? null)) resolved.push(current)
+    }
+    return resolved
   }
 
   /** Refuse a replay that left a parent cycle: `applyRaw` skips `move`'s

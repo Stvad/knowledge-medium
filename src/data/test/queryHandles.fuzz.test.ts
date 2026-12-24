@@ -228,6 +228,8 @@ const seedIds = [ROOT, SEED_B1, SEED_B2, SEED_B3] as const
 
 const buildProbes = (targets: readonly number[]): Probe[] => [
   {name: 'subtree', args: {id: pick(targets[0], seedIds)}},
+  {name: 'subtree', args: {id: pick(targets[0], seedIds), ignorePaneInteraction: true}},
+  {name: 'subtree', args: {id: pick(targets[1], seedIds), propertyChildren: 'none', ignorePaneInteraction: true}},
   {name: 'children', args: {id: pick(targets[1], seedIds)}},
   {name: 'childIds', args: {id: pick(targets[2], seedIds)}},
   {name: 'ancestors', args: {id: pick(targets[3], seedIds)}},

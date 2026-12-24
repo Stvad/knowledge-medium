@@ -405,8 +405,7 @@ describe('materializePropertySeeds', () => {
     expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
   })
 
-  it('revalidates every seed in the write transaction before materializing any', async () => {
-    await materializePropertySeeds(repo, WS, [seed])
+  it('writes none of a batch when one of its ids is taken after the probe', async () => {
     const poisonedId = propertyDefinitionBlockId(WS, seed.seedKey)
     const untouchedId = propertyDefinitionBlockId(WS, seedWithoutDefault.seedKey)
     const originalGetAll = repo.db.getAll.bind(repo.db)
@@ -414,7 +413,12 @@ describe('materializePropertySeeds', () => {
       const rows = await originalGetAll(sql, params)
       // Automation scope: the raced impostor mimics a synced/legacy write, not
       // a (guarded) user edit to the seed row.
-      await repo.tx(tx => tx.update(poisonedId, {
+      await repo.tx(tx => tx.create({
+        id: poisonedId,
+        workspaceId: WS,
+        parentId: propertiesPageBlockId(WS),
+        orderKey: 'a0',
+        content: 'raced impostor',
         properties: {
           ...canonicalPropertySeedProperties(seed),
           [seedKeyProp.name]: 'system:test/property/raced-impostor',
@@ -423,9 +427,100 @@ describe('materializePropertySeeds', () => {
       return rows
     })
 
-    await expect(materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+    await expect(materializePropertySeeds(repo, WS, [seedWithoutDefault, seed]))
       .rejects.toThrow(`seed id ${poisonedId} does not carry expected seed key ${seed.seedKey}`)
     expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
+  })
+
+  it('leaves a seed alone when its valid row arrives after the probe', async () => {
+    const originalGetAll = repo.db.getAll.bind(repo.db)
+    vi.spyOn(repo.db, 'getAll').mockImplementationOnce(async (sql, params) => {
+      const rows = await originalGetAll(sql, params)
+      await materializePropertySeeds(repo, WS, [seed])
+      return rows
+    })
+
+    expect(await materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+      .toEqual({created: 1, restored: 0, skippedReadOnly: false})
+  })
+
+  describe('a pass over many seeds', () => {
+    const seeds = Array.from({length: 24}, (_, index) => seedProperty({
+      seedKey: `system:test/property/bulk-${index}`,
+      revision: 1,
+      name: `test:bulk-${index}`,
+      preset: 'string',
+      changeScope: ChangeScope.BlockDefault,
+    }))
+    const seedRowCount = async (read: Pick<TestDb['db'], 'get'>): Promise<number> =>
+      (await read.get<{count: number}>(
+        `SELECT COUNT(*) AS count FROM blocks WHERE id IN (${seeds.map(() => '?').join(', ')})`,
+        seeds.map(({seedKey}) => propertyDefinitionBlockId(WS, seedKey)),
+      )).count
+    const seedTxCount = async (): Promise<number> =>
+      (await sharedDb.db.get<{count: number}>(
+        'SELECT COUNT(*) AS count FROM command_events WHERE description = ?',
+        ['materialize property definitions'],
+      )).count
+    /** Run `during` once, inside the pass's first write transaction: before the
+     *  pass's own work in it, or after. */
+    const onFirstSeedTx = (when: 'before' | 'after', during: () => void): void => {
+      const realTx = repo.tx.bind(repo)
+      let fired = false
+      vi.spyOn(repo, 'tx').mockImplementation(((fn, opts) => realTx(async tx => {
+        const fires = !fired && opts.description === 'materialize property definitions'
+        if (fires) fired = true
+        if (fires && when === 'before') during()
+        const result = await fn(tx)
+        if (fires && when === 'after') during()
+        return result
+      }, opts)) as typeof repo.tx)
+    }
+
+    it('lets a write queued behind it land before it finishes', async () => {
+      let queuedWrite: Promise<number> | undefined
+      onFirstSeedTx('after', () => { queuedWrite = sharedDb.db.writeTransaction(seedRowCount) })
+
+      expect((await materializePropertySeeds(repo, WS, seeds)).created).toBe(seeds.length)
+      const materializedWhenItLanded = await queuedWrite!
+      expect(materializedWhenItLanded).toBeGreaterThan(0)
+      expect(materializedWhenItLanded).toBeLessThan(seeds.length)
+      expect(await seedRowCount(sharedDb.db)).toBe(seeds.length)
+    })
+
+    it('stops when aborted part-way, and the next pass creates the rest', async () => {
+      const controller = new AbortController()
+      onFirstSeedTx('after', () => controller.abort())
+
+      const {created} = await materializePropertySeeds(repo, WS, seeds, controller.signal)
+      expect(created).toBeGreaterThan(0)
+      expect(created).toBeLessThan(seeds.length)
+      expect(await seedRowCount(sharedDb.db)).toBe(created)
+      expect(await seedTxCount()).toBe(1)
+
+      expect((await materializePropertySeeds(repo, WS, seeds)).created).toBe(seeds.length - created)
+      expect(await seedRowCount(sharedDb.db)).toBe(seeds.length)
+    })
+
+    it('opens no further transactions once demoted to viewer part-way', async () => {
+      onFirstSeedTx('after', () => repo.setReadOnly(true))
+      const {created} = await materializePropertySeeds(repo, WS, seeds)
+      expect(await seedRowCount(sharedDb.db)).toBe(created)
+      expect(await seedTxCount()).toBe(1)
+    })
+
+    it.each(['abort', 'demotion to viewer'] as const)(
+      'writes nothing when the %s lands inside the write transaction',
+      async event => {
+        const controller = new AbortController()
+        onFirstSeedTx('before', () => {
+          if (event === 'abort') controller.abort()
+          else repo.setReadOnly(true)
+        })
+        expect((await materializePropertySeeds(repo, WS, seeds, controller.signal)).created).toBe(0)
+        expect(await seedRowCount(sharedDb.db)).toBe(0)
+      },
+    )
   })
 
   it('never restores a tombstoned deterministic-id occupant with missing provenance', async () => {
@@ -1392,7 +1487,7 @@ describe('type definition materialization', () => {
     )
   })
 
-  it('does not open the write tx when the generation aborts during the probe', async () => {
+  it('writes nothing, the parent page included, when the generation aborts during the probe', async () => {
     // The switch-away window: the abort lands AFTER the caller's pre-probe check,
     // while the seed-id probe is in flight. materializeSeeds must recheck the
     // signal and skip the write — not create a backing block in the workspace the
@@ -1405,10 +1500,13 @@ describe('type definition materialization', () => {
       return []
     }) as typeof repo.db.getAll)
 
-    expect(await materializeTypeSeeds(repo, WS, [typeSeed], controller.signal))
+    const freshWs = 'ws-abort-in-probe'
+    repo.setActiveWorkspaceId(freshWs)
+    expect(await materializeTypeSeeds(repo, freshWs, [typeSeed], controller.signal))
       .toEqual({created: 0, restored: 0, skippedReadOnly: false})
-    expect(await sharedDb.db.getOptional('SELECT id FROM blocks WHERE id = ?',
-      [typeDefinitionBlockId(WS, typeSeed.seedKey)])).toBeNull()
+    for (const id of [typesPageBlockId(freshWs), typeDefinitionBlockId(freshWs, typeSeed.seedKey)]) {
+      expect(await sharedDb.db.getOptional('SELECT id FROM blocks WHERE id = ?', [id])).toBeNull()
+    }
   })
 
   it('ensures its own Types page when it does not exist yet (self-sufficient before bootstrap)', async () => {
@@ -1439,8 +1537,8 @@ describe('type definition materialization', () => {
     // Distinct switch-away window from the probe test above: the pre-tx check
     // passes, then `ensureParent` awaits — an abort landing THERE must still skip
     // the seed write. Abort while the parent page is loaded (inside ensureParent);
-    // the recheck at the top of the write tx must commit nothing, even though the
-    // page itself gets created (ensureParent ignores the signal).
+    // the pass must end before its first batch, even though the page itself gets
+    // created (ensureParent ignores the signal).
     const freshWs = 'ws-abort-in-ensure'
     repo.setActiveWorkspaceId(freshWs)
     const controller = new AbortController()
@@ -1466,14 +1564,13 @@ describe('type definition materialization', () => {
       [typeDefinitionBlockId(freshWs, typeSeed.seedKey)])).toBeNull()
   })
 
-  it('skips the seed write when the role demotes to viewer before the write loop', async () => {
+  it('skips the seed write when the role demotes to viewer before the first batch', async () => {
     // `ChangeScope.Automation` is permitted in read-only mode, so a demotion that
-    // lands after the top-of-fn read-only check + access gate but before the write
-    // loop must be caught at the final checkpoint — else a viewer gets backing rows
-    // and RLS-rejected writes. WS's Types page already exists (beforeEach), so
-    // `ensureParent` is a no-op read; demote during that read (still returning the
-    // real page so ensureParent doesn't try a read-only-blocked create), then the
-    // write loop must skip.
+    // lands after the top-of-fn read-only check + access gate must still end the
+    // pass — else a viewer gets backing rows and RLS-rejected writes. WS's Types
+    // page already exists (beforeEach), so `ensureParent` is a no-op read; demote
+    // during that read, still returning the real page so ensureParent doesn't try a
+    // read-only-blocked create.
     const realLoad = repo.load.bind(repo)
     vi.spyOn(repo, 'load').mockImplementation((async (
       id: string,

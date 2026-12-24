@@ -55,15 +55,15 @@ const packageJson = (slug: string): string => `${JSON.stringify({
     types: 'kmagent types ./types --force',
   },
   devDependencies: {
-    '@types/node': '^26.6.6',
-    '@types/react': '^19.3.0',
+    '@types/node': '^26.6.11',
+    '@types/react': '^19.3.3',
     '@types/react-dom': '^19.3.0',
-    '@vitejs/plugin-react': '^6.3.0',
+    '@vitejs/plugin-react': '^6.3.1',
     react: '^19.3.1',
     'react-dom': '^19.3.1',
     typescript: '^6.0.3',
-    vite: '^8.3.8',
-    vitest: '^5.1.1',
+    vite: '^8.4.2',
+    vitest: '^5.1.2',
   },
 }, null, 2)}\n`
 

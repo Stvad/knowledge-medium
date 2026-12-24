@@ -3,7 +3,7 @@ import type { Block } from '@/data/block.js'
 import { useBlockTitleTextClass } from './blockTitleText.js'
 import { useGutterText } from './BlockGutter.js'
 
-const DEFAULT_LAYOUT = 'min-h-[1.7em] whitespace-pre-wrap overflow-x-clip overflow-y-visible max-w-full'
+const DEFAULT_LAYOUT = 'min-h-[1.7em] whitespace-pre-wrap max-w-full'
 
 /** The layout and typography of a block's own read-mode text. */
 export function BlockReadText({block, as: Container = 'div', className, layoutClassName, children}: {

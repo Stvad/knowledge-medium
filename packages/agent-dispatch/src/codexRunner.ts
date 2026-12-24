@@ -161,8 +161,24 @@ export const createCodexJsonlParser = (onEvent?: (event: RunEvent) => void) => {
     return 'Using a tool'
   }
 
+  let producedOutput = false
+  const noteModelOutput = () => {
+    if (producedOutput) return
+    producedOutput = true
+    emit({kind: 'model-output'})
+  }
+  /** A stream that broke off was accepted, and billed, first: codex's
+   *  counterpart of claude's `message_start`, since `exec --json` reports
+   *  nothing for a response still streaming. */
+  const noteError = (message: string) => {
+    if (/stream disconnected before completion/i.test(message)) noteModelOutput()
+  }
   const activityForItem = (item: Record<string, unknown>, eventType: 'item.started' | 'item.updated' | 'item.completed') => {
     const type = item.type
+    // Every item but an error is the model's work (reasoning, a plan, a
+    // patch), even the ones the chip does not show.
+    if (type !== 'error') noteModelOutput()
+    else if (typeof item.message === 'string') noteError(item.message)
     const stepId = item.id
     if (typeof stepId !== 'string' || !stepId || (type !== 'command_execution' && type !== 'web_search' && type !== 'mcp_tool_call')) return
     if (eventType === 'item.completed') {
@@ -211,7 +227,10 @@ export const createCodexJsonlParser = (onEvent?: (event: RunEvent) => void) => {
 
     if (type === 'error') {
       const message = line.message
-      if (typeof message === 'string') errorMessage = message
+      if (typeof message === 'string') {
+        errorMessage = message
+        noteError(message)
+      }
       return
     }
 
@@ -227,7 +246,10 @@ export const createCodexJsonlParser = (onEvent?: (event: RunEvent) => void) => {
       const error = line.error
       if (error && typeof error === 'object') {
         const message = (error as Record<string, unknown>).message
-        if (typeof message === 'string') errorMessage = message
+        if (typeof message === 'string') {
+          errorMessage = message
+          noteError(message)
+        }
       }
       return
     }
@@ -334,6 +356,10 @@ export const runCodex = async (
     exitCode,
     timedOut,
     stderr: effectiveStderr,
+    // Only the STRUCTURED error (error / turn.failed) — never resultText,
+    // which for codex accumulates agent messages, i.e. the assistant's own
+    // words. See runFailure.ts on why that separation matters.
+    failureText: ok ? '' : (parsed.errorMessage ?? ''),
     raw: parsed.raw,
     usage: codexUsageFrom(parsed.raw),
   }

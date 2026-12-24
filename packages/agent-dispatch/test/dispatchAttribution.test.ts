@@ -40,7 +40,8 @@ const inProcessClient = () => createInProcessBridgeClient(context)
 
 beforeEach(async () => {
   await resetTestDb(db.db)
-  repo = createTestRepo({db: db.db, user: {id: 'vlad', name: 'Vlad'}}).repo
+  // Real uuids: the prompt names the memory block bare, which reads as an id only in that shape.
+  repo = createTestRepo({db: db.db, user: {id: 'vlad', name: 'Vlad'}, newId: () => crypto.randomUUID()}).repo
   context = createTestAgentContext(repo, WS, staticDataExtensions)
   // The person's note, written in the tab: a human-only write records no
   // attribution.

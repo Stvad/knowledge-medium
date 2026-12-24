@@ -24,7 +24,7 @@ export interface AppEffectContext {
  *  resolver decides what block the user lands on — e.g. today's daily
  *  note. `freshlyCreated` is true on the very first run for a brand-
  *  new personal workspace; resolvers use it to seed first-run
- *  affordances (a [[Tutorial]] bullet etc.).
+ *  affordances (a link to the tutorial etc.).
  *
  *  Runs BEFORE React mounts (inside App.tsx's bootstrap chain), so
  *  resolvers cannot use hooks or read the live `FacetRuntime`. Talk to the

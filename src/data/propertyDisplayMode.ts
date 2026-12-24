@@ -5,7 +5,7 @@
  * Three modes, each a view over the same structural children:
  *   - `all`        every property row, hidden-tier definitions included;
  *   - `non-hidden` property rows whose definition is not hidden;
- *   - `none`       no property rows — the outline before properties-as-blocks.
+ *   - `none`       no property rows.
  *
  * The mode is set at three levels, most specific wins: block > panel >
  * workspace (a per-user preference). {@link resolvePropertyDisplayMode} is the
@@ -28,10 +28,9 @@ export type PropertyDisplayMode = PropertyChildrenView
  *  specific level decides). */
 export type PropertyDisplaySetting = PropertyDisplayMode | 'inherit'
 
-/** What an un-switched user sees on a child-backed workspace. `none` while
- *  the rows roll out: identical to the outline before them, so changing this
- *  default is the switch-over. */
-export const DEFAULT_PROPERTY_DISPLAY_MODE: PropertyDisplayMode = 'none'
+/** What an un-switched user sees on a child-backed workspace: a property they
+ *  add stays where they typed it. */
+export const DEFAULT_PROPERTY_DISPLAY_MODE: PropertyDisplayMode = 'non-hidden'
 
 export const PROPERTY_DISPLAY_MODE_LABELS: Record<PropertyDisplayMode, string> = {
   'all': 'Show all properties',
