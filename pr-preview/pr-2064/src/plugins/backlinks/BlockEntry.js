@@ -1,0 +1,1 @@
+export{Ub as LazyBlockEntry}from"../../../chunks/app-BUdEOZQE.js";

@@ -1,0 +1,1 @@
+export{A6 as COMMENTS_PAGE_ALIAS,j6 as commentsPageBlockId,M6 as commentsPageSpec,N6 as getOrCreateCommentsPage}from"../../../chunks/app-BUdEOZQE.js";

@@ -1,0 +1,1 @@
+export{B1 as RENAME_BACKLINKS_PRECEDENCE,V1 as RENAME_BACKLINKS_PROCESSOR,H1 as applyRefRewrites,U1 as renameBacklinksProcessor,W1 as renameSameTxProcessors,G1 as replacementFor,K1 as splitBySurvivingSpan}from"../../../chunks/app-BUdEOZQE.js";

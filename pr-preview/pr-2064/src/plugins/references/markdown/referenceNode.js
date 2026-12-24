@@ -1,0 +1,1 @@
+export{Ax as EmbedComponent,jx as referenceTargetOf}from"../../../../chunks/app-BUdEOZQE.js";

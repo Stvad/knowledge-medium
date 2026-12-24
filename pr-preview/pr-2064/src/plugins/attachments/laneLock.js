@@ -1,0 +1,1 @@
+export{VC as runSingleOwner}from"../../../chunks/app-BUdEOZQE.js";

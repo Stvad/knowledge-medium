@@ -1,0 +1,1 @@
+export{ZR as dynamicExtensionsExtension,QR as isExtensionContribution}from"../../chunks/app-BUdEOZQE.js";

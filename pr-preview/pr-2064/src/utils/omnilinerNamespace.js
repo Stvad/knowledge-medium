@@ -1,0 +1,1 @@
+export{jQ as omnilinerNamespace}from"../../chunks/app-BUdEOZQE.js";

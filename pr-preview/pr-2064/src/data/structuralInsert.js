@@ -1,0 +1,1 @@
+export{dV as insertDrawnBlock}from"../../chunks/app-BUdEOZQE.js";

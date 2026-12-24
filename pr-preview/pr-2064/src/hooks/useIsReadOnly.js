@@ -1,0 +1,1 @@
+export{MT as useIsReadOnly}from"../../chunks/app-BUdEOZQE.js";

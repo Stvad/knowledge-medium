@@ -1,0 +1,1 @@
+export{YA as useAncestorCrumbs}from"../../chunks/app-BUdEOZQE.js";

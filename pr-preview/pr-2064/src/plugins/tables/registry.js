@@ -1,0 +1,1 @@
+export{R$ as TABLE_SURFACE,z$ as gridDrawing,B$ as gridInScope,V$ as gridOfHost,H$ as isGridMounted,U$ as notesInScope,W$ as registerGrid,G$ as tableNotesScopeId,K$ as tableRenderScopeId}from"../../../chunks/app-BUdEOZQE.js";

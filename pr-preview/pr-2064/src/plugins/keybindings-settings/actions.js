@@ -1,0 +1,1 @@
+export{jF as openKeybindingsSettingsAction}from"../../../chunks/app-BUdEOZQE.js";

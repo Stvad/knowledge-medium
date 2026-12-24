@@ -1,0 +1,1 @@
+export{Oat as agree,kat as pluralize}from"../../chunks/app-BUdEOZQE.js";

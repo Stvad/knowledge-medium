@@ -1,0 +1,1 @@
+export{JA as BlockCrumbs}from"../../chunks/app-BUdEOZQE.js";

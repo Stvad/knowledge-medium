@@ -1,0 +1,1 @@
+export{eB as LazyBlockComponent}from"../../chunks/app-BUdEOZQE.js";

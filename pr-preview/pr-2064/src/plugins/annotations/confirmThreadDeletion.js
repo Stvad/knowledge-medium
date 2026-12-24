@@ -1,0 +1,1 @@
+export{SP as confirmThreadDeletion}from"../../../chunks/app-BUdEOZQE.js";

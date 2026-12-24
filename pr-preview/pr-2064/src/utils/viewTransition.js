@@ -1,0 +1,1 @@
+export{pX as withMoveTransition}from"../../chunks/app-BUdEOZQE.js";

@@ -1,0 +1,1 @@
+export{Abt as defineQuery}from"../../../chunks/app-BUdEOZQE.js";

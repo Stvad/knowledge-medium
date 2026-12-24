@@ -1,0 +1,1 @@
+export{EB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,DB as openExtensionsSettings}from"../../chunks/app-BUdEOZQE.js";

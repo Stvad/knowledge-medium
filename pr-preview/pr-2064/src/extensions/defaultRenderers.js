@@ -1,0 +1,1 @@
+export{dB as defaultRegistry,fB as defaultRendererContributions,pB as defaultRenderersExtension}from"../../chunks/app-BUdEOZQE.js";

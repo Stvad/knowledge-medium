@@ -1,0 +1,1 @@
+export{KD as Breadcrumbs}from"../../../chunks/app-BUdEOZQE.js";

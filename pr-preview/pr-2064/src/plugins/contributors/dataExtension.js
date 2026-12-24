@@ -1,0 +1,1 @@
+export{e8 as contributorsDataExtension}from"../../../chunks/app-BUdEOZQE.js";

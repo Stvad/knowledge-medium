@@ -1,0 +1,1 @@
+export{rL as BlockEmbed}from"../../../chunks/app-BUdEOZQE.js";

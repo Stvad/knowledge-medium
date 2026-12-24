@@ -1,0 +1,1 @@
+export{Aat as NAMES_IN_A_SENTENCE,jat as describeNames,Mat as firstFew}from"../../chunks/app-BUdEOZQE.js";

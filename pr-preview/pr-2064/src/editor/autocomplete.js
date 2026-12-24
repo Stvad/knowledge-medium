@@ -1,0 +1,1 @@
+export{FL as editorAutocompleteExtension}from"../../chunks/app-BUdEOZQE.js";

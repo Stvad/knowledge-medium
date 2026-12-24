@@ -1,0 +1,1 @@
+export{KC as useAssetObjectUrl}from"../../../chunks/app-BUdEOZQE.js";

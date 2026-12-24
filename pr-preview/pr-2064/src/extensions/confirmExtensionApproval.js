@@ -1,0 +1,1 @@
+export{ZL as confirmExtensionApproval}from"../../chunks/app-BUdEOZQE.js";

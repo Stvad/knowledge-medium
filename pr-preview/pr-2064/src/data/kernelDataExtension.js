@@ -1,0 +1,1 @@
+export{eit as kernelDataExtension}from"../../chunks/app-BUdEOZQE.js";

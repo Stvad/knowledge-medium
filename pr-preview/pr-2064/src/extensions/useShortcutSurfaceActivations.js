@@ -1,0 +1,1 @@
+export{JU as useShortcutSurfaceActivations}from"../../chunks/app-BUdEOZQE.js";

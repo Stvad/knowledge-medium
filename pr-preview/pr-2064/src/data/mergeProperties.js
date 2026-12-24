@@ -1,0 +1,1 @@
+export{Dot as mergeProperties}from"../../chunks/app-BUdEOZQE.js";

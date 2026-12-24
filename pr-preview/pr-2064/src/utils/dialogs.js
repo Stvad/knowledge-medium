@@ -1,0 +1,1 @@
+export{eU as __resetDialogsForTests,tU as getDialogQueue,nU as isDialogOpenForWorkspace,rU as openDialog,iU as subscribeDialogs}from"../../chunks/app-BUdEOZQE.js";

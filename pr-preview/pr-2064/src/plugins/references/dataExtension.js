@@ -1,0 +1,1 @@
+export{f1 as referencesDataExtension}from"../../../chunks/app-BUdEOZQE.js";

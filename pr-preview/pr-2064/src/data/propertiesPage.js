@@ -1,0 +1,1 @@
+export{Mht as getOrCreatePropertiesPage,Nht as propertiesPageBlockId,Pht as propertiesPageSpec}from"../../chunks/app-BUdEOZQE.js";

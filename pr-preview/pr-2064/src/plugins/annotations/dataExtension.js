@@ -1,0 +1,1 @@
+export{G4 as annotationsDataExtension}from"../../../chunks/app-BUdEOZQE.js";

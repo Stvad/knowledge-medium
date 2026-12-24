@@ -1,0 +1,1 @@
+export{r8 as CHOOSE_CONTRIBUTOR_MESSAGE,i8 as contributorAttributionProcessor}from"../../../chunks/app-BUdEOZQE.js";
