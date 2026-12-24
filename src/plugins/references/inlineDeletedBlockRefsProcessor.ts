@@ -21,11 +21,10 @@
  * block deleted in the same tx (e.g. deleting a subtree where a child
  * embeds a sibling). `apply` collects every deleted block's content up
  * front and resolves those nested refs (`resolveInlineContent`) before
- * inlining, so the text spliced into a referrer never contains a `((id))`
- * mark for an also-deleted block — otherwise post-commit `parseReferences`
- * would re-derive a brand-new dangling ref from the inlined text, the exact
- * failure mode this feature exists to prevent. Reference cycles among
- * deleted blocks fall back to raw content (bounded, no fixpoint).
+ * inlining — otherwise post-commit `parseReferences` would re-derive a
+ * brand-new dangling ref from the inlined text, the exact failure mode this
+ * feature exists to prevent. Only a reference cycle among deleted blocks
+ * leaves a mark behind, where the cited text is already around it.
  *
  * One row shape is exempt: a property VALUE child keeps its dangling
  * `((deletedId))` rather than being inlined — see `isPropertyValueRow`.
@@ -45,7 +44,7 @@ import {
   sameTxReferenceTargetLookups,
 } from '@/data/internals/referenceTargetProcessor'
 import { isPropertyFieldRow, isPropertyValueRow } from '@/data/propertyChildren'
-import { extractBlockRefIds, inlineBlockRefs, parseBlockRefs } from './referenceParser.ts'
+import { inlineBlockRefs } from './referenceParser.ts'
 import { hasSourceContent, takesTextEdit } from '@/data/blockTypes'
 
 export const INLINE_DELETED_BLOCK_REFERENCES_PROCESSOR =
@@ -62,46 +61,35 @@ export const SELECT_LIVE_REFERENCE_SOURCE_IDS_SQL = `
 `
 
 /** True for a `references` entry that came from `((id))` block-ref syntax
- *  in content: those project to `{id, alias: id}` with no `sourceField`
- *  (see the reference parser). Wikilink refs (`alias !== id`) and
- *  property-derived refs (`sourceField` set) to the same id are NOT block
+ *  in content, to a block in `deleted`: those project to `{id, alias: id}` with
+ *  no `sourceField` (see the reference parser). Wikilink refs (`alias !== id`)
+ *  and property-derived refs (`sourceField` set) to the same id are NOT block
  *  refs — we only rewrote block-ref content, so those entries stay. */
-const isContentBlockRefTo = (ref: BlockReference, deletedId: string): boolean =>
-  ref.id === deletedId && ref.alias === deletedId && ref.sourceField === undefined
+const isContentBlockRefInto = (ref: BlockReference, deleted: ReadonlyMap<string, string>): boolean =>
+  deleted.has(ref.id) && ref.alias === ref.id && ref.sourceField === undefined
 
-/** The blocks `text` cites, in the order to inline them. Inlining a labelled
- *  mark leaves its label, so what a label cites comes after the marks. */
-const citedIds = (text: string): string[] => [
-  ...extractBlockRefIds(text),
-  ...parseBlockRefs(text).flatMap(mark => mark.label ? extractBlockRefIds(mark.label) : []),
-]
-
-/** The text to splice in for refs to `id`: its own content with refs to
- *  the OTHER blocks deleted in this tx already inlined, so the result holds
- *  no `((alsoDeleted))` marks. Follows only the refs a content has: recursing
- *  over every deleted block nests one frame per block and overflows on a large
- *  page. Memoized; a ref cycle among deleted blocks short-circuits to raw
- *  content (the `stack` guard) rather than looping. */
+/** The text to splice in for refs to `id`: its own content with refs to the
+ *  other blocks deleted in this tx already inlined.
+ *
+ *  A ref to a block whose text is being resolved (`stack`) stays a mark: the
+ *  result lands inside that text. So one resolution's `memo` holds texts cut
+ *  short by the blocks around them, and must not answer for another.
+ *
+ *  ACCEPTED: recurses once per link, so a genuine chain of a few thousand
+ *  deleted blocks, each citing the next, overflows and refuses the delete. */
 const resolveInlineContent = (
   id: string,
   deletedContent: ReadonlyMap<string, string>,
-  memo: Map<string, string>,
-  stack: Set<string>,
+  memo = new Map<string, string>(),
+  stack = new Set<string>(),
 ): string => {
   const cached = memo.get(id)
   if (cached !== undefined) return cached
-  const raw = deletedContent.get(id) ?? ''
-  if (stack.has(id)) return raw
   stack.add(id)
-  let resolved = raw
-  for (const otherId of citedIds(raw)) {
-    if (otherId === id || !deletedContent.has(otherId)) continue
-    resolved = inlineBlockRefs(
-      resolved,
-      otherId,
-      resolveInlineContent(otherId, deletedContent, memo, stack),
-    )
-  }
+  const resolved = inlineBlockRefs(deletedContent.get(id) ?? '', otherId =>
+    stack.has(otherId) || !deletedContent.has(otherId)
+      ? undefined
+      : resolveInlineContent(otherId, deletedContent, memo, stack))
   stack.delete(id)
   memo.set(id, resolved)
   return resolved
@@ -121,15 +109,10 @@ const resolveInlineContent = (
 const inlineSource = async (
   ctx: SameTxCtx,
   sourceId: string,
-  deletedId: string,
-  inlineContent: string,
+  deletedContent: ReadonlyMap<string, string>,
+  inlineTextOf: (blockId: string) => string | undefined,
 ): Promise<void> => {
   const tx = ctx.tx
-  // Re-read staged state: the source may itself have been deleted earlier
-  // in this same tx (subtree delete). It's then excluded by the SQL's
-  // `source.deleted = 0` filter too, but a referrer queued from an earlier
-  // event could have been deleted by a later write in the same fn — re-read
-  // and skip, there's nothing to inline into a block that's going away.
   const current = await tx.get(sourceId)
   if (!takesTextEdit(current)) return
   // Property machinery keeps its dangling ref rather than being inlined —
@@ -141,9 +124,9 @@ const inlineSource = async (
   if (await isPropertyValueRow(tx, current)) return
   if (await isPropertyFieldRow(tx, current)) return
 
-  const nextContent = inlineBlockRefs(current.content, deletedId, inlineContent)
+  const nextContent = inlineBlockRefs(current.content, inlineTextOf)
   const nextReferences = normalizeReferences(
-    current.references.filter(ref => !isContentBlockRefTo(ref, deletedId)),
+    current.references.filter(ref => !isContentBlockRefInto(ref, deletedContent)),
   )
 
   const patch: Partial<Pick<BlockData, 'content' | 'references' | 'referenceTargetId' | 'isFieldForm'>> = {}
@@ -180,11 +163,11 @@ export const inlineDeletedBlockRefsProcessor = defineSameTxProcessor({
   name: INLINE_DELETED_BLOCK_REFERENCES_PROCESSOR,
   watches: {kind: 'event', events: [CORE_BLOCK_DELETED_EVENT]},
   apply: async (event, ctx) => {
-    // Gather every block deleted in this tx first (soft-delete leaves
-    // `content` intact, so staged rows still carry the text). The map lets
-    // resolveInlineContent splice nested deleted-refs transitively.
+    // Every block deleted in this tx first (soft-delete leaves `content`
+    // intact, so staged rows still carry the text), so that nested refs
+    // between them resolve.
     const deletedContent = new Map<string, string>()
-    const workspaceById = new Map<string, string>()
+    const sourceIds = new Set<string>()
     for (const emitted of event.emittedEvents) {
       const {blockId, workspaceId} = emitted.payload as CoreBlockDeletedEvent
       const block = await ctx.tx.get(blockId)
@@ -192,22 +175,20 @@ export const inlineDeletedBlockRefsProcessor = defineSameTxProcessor({
       // would be parsed as prose.
       if (block !== null && hasSourceContent(block)) continue
       deletedContent.set(blockId, block?.content ?? '')
-      workspaceById.set(blockId, workspaceId)
-    }
-
-    const memo = new Map<string, string>()
-    for (const [blockId, workspaceId] of workspaceById) {
-      const sourceRows = await ctx.db.getAll<{id: string}>(
+      const sources = await ctx.db.getAll<{id: string}>(
         SELECT_LIVE_REFERENCE_SOURCE_IDS_SQL,
         [workspaceId, blockId],
       )
-      if (sourceRows.length === 0) continue
-      const inlineContent = resolveInlineContent(
-        blockId, deletedContent, memo, new Set(),
-      )
-      for (const {id} of sourceRows) {
-        await inlineSource(ctx, id, blockId, inlineContent)
-      }
+      for (const {id} of sources) sourceIds.add(id)
     }
+
+    const resolved = new Map<string, string>()
+    const inlineTextOf = (blockId: string): string | undefined => {
+      if (!deletedContent.has(blockId)) return undefined
+      const text = resolved.get(blockId) ?? resolveInlineContent(blockId, deletedContent)
+      resolved.set(blockId, text)
+      return text
+    }
+    for (const id of sourceIds) await inlineSource(ctx, id, deletedContent, inlineTextOf)
   },
 })

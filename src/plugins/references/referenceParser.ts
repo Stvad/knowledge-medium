@@ -925,35 +925,30 @@ export const rewriteWikilinksMulti = (
   }
 }
 
-/** Replace block-ref marks targeting `blockId` with inline text — used
- *  when the target block is deleted so its references degrade gracefully
- *  to the text they displayed rather than dangling. Plain `((id))` and
- *  embed `!((id))` marks (which display the target's content) become
- *  `inlineContent`; aliased `[label](((id)))` marks (which display the
- *  label) keep their `label`. Marks targeting other ids are untouched.
- *  Mirrors `rewriteBlockRefs`'s parse-spans-and-slice approach so
- *  `inlineContent` is inserted literally (no `String.replace` `$&`
- *  pitfall) and overlapping/nested marks don't corrupt the slicing. */
+/** Replace block-ref marks with the text they displayed — used when their
+ *  targets are deleted, so the references degrade gracefully rather than
+ *  dangling. `textOf` gives a target's text, or `undefined` to leave marks to
+ *  it untouched. Plain `((id))` and embed `!((id))` marks (which display the
+ *  target's content) become that text; aliased `[label](((id)))` marks (which
+ *  display the label) keep their label, itself inlined the same way.
+ *
+ *  One pass over `content`: what `textOf` returns is inserted literally and
+ *  never searched for marks, so it cannot be replaced again. */
 export const inlineBlockRefs = (
   content: string,
-  blockId: string,
-  inlineContent: string,
+  textOf: (blockId: string) => string | undefined,
 ): string => {
-  const normalizedId = blockId.toLowerCase()
-  const marks = parseBlockRefs(content)
-  if (marks.length === 0) return content
   let result = ''
   let cursor = 0
-  for (const mark of marks) {
+  for (const mark of parseBlockRefs(content)) {
     if (mark.startIndex < cursor) continue
-    if (mark.blockId !== normalizedId) continue
+    const text = textOf(mark.blockId)
+    if (text === undefined) continue
     result += content.slice(cursor, mark.startIndex)
-    // Degrade to what the mark DISPLAYED: the label for labeled marks;
-    // the target's content otherwise. An EMPTY-label aliased mark
-    // renders like a plain ref (remark-blockrefs emits no display
-    // children for it, so BlockRef falls back to target content) —
-    // it takes the inlineContent path too.
-    result += mark.label ? mark.label : inlineContent
+    // An EMPTY-label aliased mark renders like a plain ref (remark-blockrefs
+    // emits no display children for it, so BlockRef falls back to target
+    // content) — it takes the target's text too.
+    result += mark.label ? inlineBlockRefs(mark.label, textOf) : text
     cursor = mark.endIndex
   }
   return cursor === 0 ? content : result + content.slice(cursor)

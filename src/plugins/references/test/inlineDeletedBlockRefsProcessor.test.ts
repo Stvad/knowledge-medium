@@ -318,16 +318,59 @@ describe('references.inlineDeletedBlockReferences', () => {
       ['a label that cites another block', {a: 'A', b: 'B', c: 'C [see <a>](<b>)', d: 'D <c>'}, ['A', 'B', 'C see A', 'D C see A']],
       ['a block that also cites a live one', {a: `A <b> ((${OTHER}))`, b: 'B'}, ['A B <live>', 'B']],
       ['a block citing itself', {a: 'A <a>'}, ['A <a>']],
-      ['two blocks citing each other', {a: 'A <b>', b: 'B <a>'}, ['A B <a>', 'B A B <a>']],
-      ['a ring of three', {a: 'A <b>', b: 'B <c>', c: 'C <a>'}, ['A B C <a>', 'B C <a>', 'C A B C <a>']],
-      ['a chain into a cycle', {a: 'A <b>', b: 'B <c>', c: 'C <b>'}, ['A B C <b>', 'B C <b>', 'C B C <b>']],
+      ['two blocks citing each other', {a: 'A <b>', b: 'B <a>'}, ['A B <a>', 'B A <b>']],
+      ['a ring of three', {a: 'A <b>', b: 'B <c>', c: 'C <a>'}, ['A B C <a>', 'B C A <b>', 'C A B <c>']],
+      ['a chain into a cycle', {a: 'A <b>', b: 'B <c>', c: 'C <b>'}, ['A B C <b>', 'B C <b>', 'C B <c>']],
+      ['a cycle entered at both of its blocks', {a: 'A <b> <c>', b: 'B <c>', c: 'C <b>'}, ['A B C <b> C <b>', 'B C <b>', 'C B <c>']],
     ])('%s', async (_name, contents, expected) => {
       expect(await quotesAfterDeleting(contents, Object.keys(contents))).toEqual(expected)
     })
 
+    /** What a live block quoting an index reads once the index and its `n`
+     *  items are deleted, each item `itemText(i)` citing the others by number
+     *  and the index by 0. */
+    const quoteOfDeletedIndex = async (n: number, itemText: (i: number) => string): Promise<string> => {
+      const key = (i: number) => String.fromCharCode(97 + i)
+      const items = Array.from({length: n}, (_, i) => i + 1)
+      const cite = (text: string) => text.replace(/<(\d+)>/g, (_, i: string) => `<${key(Number(i))}>`)
+      const [quote] = await quotesAfterDeleting({
+        [key(0)]: cite(`Index ${items.map(i => `<${i}>`).join(' ')}`),
+        ...Object.fromEntries(items.map(i => [key(i), cite(itemText(i))])),
+      }, [key(0)])
+      return quote
+    }
+
+    it('an index whose items all link back to it: each item once', async () => {
+      const items = Array.from({length: 24}, (_, i) => `item${i + 1} <a>`)
+      expect(await quoteOfDeletedIndex(24, i => `item${i} <0>`)).toBe(`Index ${items.join(' ')}`)
+    })
+
+    it('an index whose items link to it and to the items beside them: no more than each item under each', async () => {
+      const n = 24
+      const quote = await quoteOfDeletedIndex(n, i =>
+        `item${i} <0>${i > 1 ? ` <${i - 1}>` : ''}${i < n ? ` <${i + 1}>` : ''}`)
+      expect(quote.match(/item/g)!.length).toBeLessThanOrEqual(n * n)
+      expect(new Set(quote.match(/item\d+/g)).size).toBe(n)
+    })
+
+    it('a live block quoting two blocks of a cycle: each quote whole', async () => {
+      const [a, b] = ['a', 'b'].map((_, n) => `${String(n).padStart(8, '0')}-2222-4111-8111-111111111111`)
+      await env.repo.tx(async tx => {
+        await tx.create({id: a, workspaceId: WS, parentId: null, orderKey: 'a0', content: `A ((${b}))`})
+        await tx.create({id: b, workspaceId: WS, parentId: null, orderKey: 'a1', content: `B ((${a}))`})
+        await tx.create({id: 'live', workspaceId: WS, parentId: null, orderKey: 'a2', content: `((${a})) / ((${b}))`,
+          references: [{id: a, alias: a}, {id: b, alias: b}]})
+      }, {scope: ChangeScope.BlockDefault})
+      await env.repo.awaitProcessors()
+
+      await env.repo.tx(async tx => { for (const id of [a, b]) await tx.run(deleteBlock, {id}) }, {scope: ChangeScope.BlockDefault})
+
+      expect(env.read('live')!.content).toBe(`A B ((${a})) / B A ((${b}))`)
+    })
+
     it('a page of 6,000 blocks, one of them quoted from outside through a chain into a cycle', async () => {
       const contents = {a: 'A <b>', b: 'B <c>', c: 'C <b>', d: 'D <e>', e: 'E'}
-      expect(await quotesAfterDeleting(contents, ['a'], 6000)).toEqual(['A B C B <c>'])
+      expect(await quotesAfterDeleting(contents, ['a'], 6000)).toEqual(['A B C <b>'])
     }, 30_000)
   })
 
