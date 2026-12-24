@@ -1,1 +1,1 @@
-export{KV as CodeMirrorExtensionBlockRenderer,qV as ExtensionEditor}from"../../../chunks/app-C4wn7UFO.js";
+export{qV as CodeMirrorExtensionBlockRenderer,JV as ExtensionEditor}from"../../../chunks/app-KMCy40U9.js";

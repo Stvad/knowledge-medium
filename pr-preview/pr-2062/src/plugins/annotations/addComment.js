@@ -1,1 +1,1 @@
-export{R_ as addComment,z_ as anchorForQuote,B_ as suggestedContent}from"../../../chunks/app-C4wn7UFO.js";
+export{R_ as addComment,z_ as anchorForQuote,B_ as suggestedContent}from"../../../chunks/app-KMCy40U9.js";

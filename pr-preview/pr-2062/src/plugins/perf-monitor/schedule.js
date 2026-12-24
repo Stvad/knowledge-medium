@@ -1,1 +1,1 @@
-export{ai as nextAnalysisDelayMs,oi as perfAnalysisEffect,si as perfAnalysisEffectContribution,ci as runPerfAnalysisNow}from"../../../chunks/app-C4wn7UFO.js";
+export{ai as nextAnalysisDelayMs,oi as perfAnalysisEffect,si as perfAnalysisEffectContribution,ci as runPerfAnalysisNow}from"../../../chunks/app-KMCy40U9.js";

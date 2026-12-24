@@ -1,1 +1,1 @@
-export{JB as DialogHost,YB as dialogAppMountExtension}from"../../chunks/app-C4wn7UFO.js";
+export{YB as DialogHost,XB as dialogAppMountExtension}from"../../chunks/app-KMCy40U9.js";
