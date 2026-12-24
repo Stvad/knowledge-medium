@@ -826,8 +826,8 @@ export const CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL = `
 //
 // UPDATE trigger fires on `parent_id` OR `deleted` change. The deleted
 // gate matters for two cases: (a) `tx.restore` flips `deleted = 0` while
-// `parent_id` stays pinned, (b) `applyRaw` (undo/redo) UPDATEs all
-// columns including `deleted`. Both must respect the rule. Subtree-
+// `parent_id` stays pinned, (b) `applyRaw` (undo/redo) can change both
+// columns in one statement. Both must respect the rule. Subtree-
 // delete cascading is unaffected — `softDeleteSubtree` visits the parent
 // first, so by the time a descendant is processed its parent is already
 // tombstoned but the descendant's UPDATE has `NEW.deleted = 1`, which

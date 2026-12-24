@@ -1618,7 +1618,7 @@ export class TxImpl implements Tx {
       // doesn't hard-delete, so this is mostly defensive) or was
       // already tombstoned, nothing to do.
       if (beforeData === null || beforeData.deleted) return
-      const after: BlockData = {
+      await this.updateRow(beforeData, {
         ...beforeData,
         deleted: true,
         // Row-version stays locally monotonic (invariant I3) even on undo: a
@@ -1627,13 +1627,7 @@ export class TxImpl implements Tx {
         updatedAt: Math.max(now, beforeData.updatedAt + 1),
         userUpdatedAt: now,
         updatedBy: userId,
-      }
-      await this.ctx.txDb.execute(
-        `UPDATE blocks SET deleted = 1, updated_at = ?, user_updated_at = ?, updated_by = ? WHERE id = ?`,
-        [after.updatedAt, now, userId, id],
-      )
-      this.pinWorkspace(beforeData.workspaceId)
-      this.record(id, beforeData, after)
+      })
       return
     }
 
@@ -1669,42 +1663,21 @@ export class TxImpl implements Tx {
 
     // Row exists: with `merge`, restore the parts of it the entry changed,
     // onto the row as it is now (`replayTarget`); else the far side whole.
+    // That includes the local derived columns: same-tx processors are skipped
+    // on replay (`isReplay`), so the snapshot is their only source (invariants
+    // index: "undo restores what processors won't re-derive").
     // workspace_id, id, created_at, created_by
     // are immutable by contract (§4.1.1); updated_at / updated_by stamp the
     // replay action.
-    const restored = merge ? replayTarget(beforeData, from, target) : target
-    const after: BlockData = {
-      ...restored,
+    await this.updateRow(beforeData, {
+      ...(merge ? replayTarget(beforeData, from, target) : target),
       // Locally monotonic row-version (invariant I3) — see the soft-delete
       // branch above. Undo IS a user action → fresh display stamp (also
       // overrides a pre-migration snapshot's missing `userUpdatedAt`).
       updatedAt: Math.max(now, beforeData.updatedAt + 1),
       userUpdatedAt: now,
       updatedBy: userId,
-    }
-    await this.ctx.txDb.execute(
-      `UPDATE blocks SET parent_id = ?, reference_target_id = ?, is_field_form = ?, order_key = ?, content = ?, properties_json = ?, references_json = ?, deleted = ?, updated_at = ?, user_updated_at = ?, updated_by = ? WHERE id = ?`,
-      [
-        restored.parentId,
-        // Undo replay must restore the local derived columns too: same-tx
-        // processors are skipped on replay (`isReplay`), so nothing
-        // re-derives them — the snapshot is the only source (invariants
-        // index: "undo restores what processors won't re-derive").
-        restored.referenceTargetId ?? null,
-        restored.isFieldForm ? 1 : null,
-        restored.orderKey,
-        restored.content,
-        JSON.stringify(restored.properties),
-        JSON.stringify(restored.references),
-        restored.deleted ? 1 : 0,
-        after.updatedAt,
-        now,
-        userId,
-        id,
-      ],
-    )
-    this.pinWorkspace(beforeData.workspaceId)
-    this.record(id, beforeData, after)
+    })
   }
 
   // ──── Internal helpers ────
