@@ -1,1 +1,1 @@
-export{_at as assertAliasClaimable,vat as claimedAliases}from"../../chunks/app-Db97RVwo.js";
+export{_at as assertAliasClaimable,vat as claimedAliases}from"../../chunks/app-HpUlVmg8.js";

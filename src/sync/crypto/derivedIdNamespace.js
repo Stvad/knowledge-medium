@@ -1,1 +1,1 @@
-export{Ngt as deriveWorkspaceIdNamespace}from"../../../chunks/app-Db97RVwo.js";
+export{Pgt as deriveWorkspaceIdNamespace}from"../../../chunks/app-HpUlVmg8.js";
