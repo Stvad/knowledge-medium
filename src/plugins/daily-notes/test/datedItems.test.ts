@@ -4,7 +4,7 @@ import { classifyDatedItem, tagSet, type DatedItem } from '../datedItems.ts'
 
 const tags = {record: tagSet(['Log']), dateLine: tagSet(['i'])}
 const kindOf = (content: string, over: Partial<DatedItem> = {}) => classifyDatedItem({
-  content, parentContent: 'do a thing', isDue: false, isEvent: false, isPropertyValue: false, createdDay: null, hasNotes: false, ...over,
+  content, parentContent: 'do a thing', isDue: false, isTextDate: true, isEvent: false, isPropertyValue: false, createdDay: null, hasNotes: false, ...over,
 }, tags)
 
 describe('classifyDatedItem', () => {
@@ -22,6 +22,15 @@ describe('classifyDatedItem', () => {
     for (const text of ['visit 2: [[November 5th, 2026]], exam', '[[November 5th, 2026]] - [[November 9th, 2026]]', '[[November 5th, 2026]] [[plan]]']) {
       expect(kindOf(text), text).toBe('mention')
     }
+  })
+
+  it('leaves a date line whose date is not the one a move would change', () => {
+    expect(kindOf('[[November 5th, 2026]]', {isTextDate: false})).toBe('mention')
+    expect(kindOf('[[December 10th, 2026]]', {isTextDate: false, parentContent: 'log', createdDay: '2026-12-03'})).toBe('mention')
+  })
+
+  it('reads a tag written as a link as its name', () => {
+    expect([...tagSet(['[[Journal]]', ' log ', '', '[[]]'])]).toEqual(['journal', 'log'])
   })
 
   it('calls an event a mention even when its text is only the date', () => {

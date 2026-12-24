@@ -13,7 +13,7 @@ import {
   type ActionIcon,
   type MultiSelectModeDependencies,
 } from '@/shortcuts/types.js'
-import type { GroupedBacklinksGroupHeaderAction, GroupHeaderActionScope } from './facet.ts'
+import type { GroupedBacklinksGroupHeaderAction, GroupHeaderActionScope, NarrowedTriggerDetail } from './facet.ts'
 
 interface GroupHeaderActionButtonProps {
   actionId: string
@@ -119,7 +119,8 @@ interface GroupHeaderActionProps {
 
 /** One facet entry's button, on the members its `actsOn` allows. */
 export const GroupHeaderAction = ({entry, sourceBlocks, scope}: GroupHeaderActionProps) => {
-  const allowed = useMemo(() => entry.actsOn?.(scope), [entry, scope])
+  const runtime = useAppRuntime()
+  const allowed = useMemo(() => entry.actsOn?.(scope, runtime), [entry, scope, runtime])
   return allowed
     ? <NarrowedGroupHeaderAction entry={entry} sourceBlocks={sourceBlocks} allowed={allowed}/>
     : <EntryButton entry={entry} sourceBlocks={sourceBlocks}/>
@@ -138,13 +139,14 @@ const NarrowedGroupHeaderAction = ({entry, sourceBlocks, allowed}: {
     [memberIds, sourceBlocks],
   )
   if (members.length === 0) return null
-  return <EntryButton entry={entry} sourceBlocks={members} groupSize={sourceBlocks.length}/>
+  return <EntryButton entry={entry} sourceBlocks={members} groupSize={sourceBlocks.length} allowed={allowed}/>
 }
 
-const EntryButton = ({entry, sourceBlocks, groupSize}: {
+const EntryButton = ({entry, sourceBlocks, groupSize, allowed}: {
   entry: GroupedBacklinksGroupHeaderAction
   sourceBlocks: readonly Block[]
   groupSize?: number
+  allowed?: Handle<readonly string[]>
 }) => (
   <GroupHeaderActionButton
     actionId={entry.actionId}
@@ -152,6 +154,6 @@ const EntryButton = ({entry, sourceBlocks, groupSize}: {
     groupSize={groupSize}
     icon={entry.icon}
     label={entry.label}
-    triggerDetail={entry.triggerDetail}
+    triggerDetail={allowed ? {...entry.triggerDetail, allowed} satisfies NarrowedTriggerDetail : entry.triggerDetail}
   />
 )

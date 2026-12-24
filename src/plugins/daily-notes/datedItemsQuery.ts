@@ -3,10 +3,11 @@ import { defineQuery, type BlockData, type Handle, type QueryCtx, type Schema } 
 import type {} from '@/data/internals/kernelQueries'
 import type { BlockRow } from '@/data/blockSchema'
 import { hasBlockType } from '@/data/properties'
-import type { Repo } from '@/data/repo'
 import { pluginPrefsBlockUnder, preferencesRootId, readPluginPref } from '@/data/stateBlocks'
+import type { FacetRuntime } from '@/facets/facet.js'
+import type { GroupHeaderActionScope } from '@/plugins/grouped-backlinks/facet.js'
 import { backlinkSourceIds } from '@/plugins/backlinks/sourceBatch.js'
-import { blockDateAdapterFacet } from './blockDateAdapter.ts'
+import { pickBlockDateAdapter } from './blockDateAdapter.ts'
 import { todayIso } from './dailyNotes.ts'
 import {
   classifyDatedItem,
@@ -32,61 +33,76 @@ const readTags = async (ctx: QueryCtx, workspaceId: string): Promise<DatedItemTa
   return {record: tagSet(record), dateLine: tagSet(dateLine)}
 }
 
-/** Declares a row dependency on each: a kind is read off the row. */
+/** Depends on every id asked for, found or not: a kind is read off the row, and
+ *  sync can deliver a block before its parent. */
 const readRows = async (ctx: QueryCtx, ids: readonly string[]): Promise<ReadonlyMap<string, BlockData>> => {
+  for (const id of ids) ctx.depend({kind: 'row', id})
   const rows = await ctx.db.getAll<BlockRow>(
     'SELECT b.* FROM json_each(?) ids CROSS JOIN blocks b ON b.id = ids.value', [JSON.stringify(ids)])
-  return new Map(ctx.hydrateBlocks(rows as unknown as Record<string, unknown>[]).map(row => [row.id, row]))
+  return new Map(ctx.hydrateBlocks(rows as unknown as Record<string, unknown>[], {declareRowDeps: false}).map(row => [row.id, row]))
 }
 
-/** The sources a `dueProperty` ties to one of the target days. Seen from a
- *  page that is not a day, any day counts: the card is due whenever it is due. */
-const readDueSources = async (
+/** How each source links the target days: the properties it does so through,
+ *  and `''` for its text. Seen from a page that is not a day, any target
+ *  counts: a card is due whenever it is due. */
+const readLinks = async (
   ctx: QueryCtx, workspaceId: string, targetIds: readonly string[], sourceIds: readonly string[],
-): Promise<ReadonlySet<string>> => {
-  const dueProperties = ctx.repo.facetRuntime?.read(blockDateAdapterFacet)
-    .flatMap(adapter => adapter.dueProperty ?? []) ?? []
-  if (dueProperties.length === 0) return new Set()
-  const rows = await ctx.db.getAll<{id: string}>(`
+): Promise<ReadonlyMap<string, readonly string[]>> => {
+  const rows = await ctx.db.getAll<{id: string; field: string}>(`
     WITH targets(id) AS (SELECT value FROM json_each(?))
-    SELECT DISTINCT r.source_id AS id
+    SELECT DISTINCT r.source_id AS id, r.source_field AS field
       FROM json_each(?) s
       CROSS JOIN block_references r ON r.source_id = s.value
      WHERE r.workspace_id = ?
-       AND r.source_field IN (SELECT value FROM json_each(?))
        AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
          SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
-  `, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, JSON.stringify(dueProperties), DAILY_NOTE_TYPE])
-  return new Set(rows.map(row => row.id))
+  `, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
+  const links = new Map<string, string[]>()
+  for (const {id, field} of rows) links.set(id, [...links.get(id) ?? [], field])
+  return links
 }
 
 const hasNotes = async (ctx: QueryCtx, id: string): Promise<boolean> =>
   (await ctx.run('core.children', {id, propertyChildren: 'none'})).some(child => child.content.trim() !== '')
 
-/** The kind of every backlink of `targetIds`, newest first per target. */
+export interface DatedItemsArgs {
+  workspaceId: string
+  targetIds: string[]
+  /** `eventTypesFacet`'s types. An argument, so that an extension that loads
+   *  after a list is on screen asks a new question instead of leaving the old
+   *  answer up. */
+  eventTypes: string[]
+}
+
+/** The kind of every backlink of `targetIds`. */
 const datedItemKinds = async (
-  ctx: QueryCtx, workspaceId: string, targetIds: readonly string[],
+  ctx: QueryCtx, {workspaceId, targetIds, eventTypes}: DatedItemsArgs,
 ): Promise<ReadonlyMap<string, DatedItemKind>> => {
   // Asked for in one tick, the per-target reads run as a single statement.
   const perTarget = await Promise.all(targetIds.map(id => backlinkSourceIds(ctx, workspaceId, id)))
   const sourceIds = [...new Set(perTarget.flat())]
   if (sourceIds.length === 0) return new Map()
 
-  const [tags, rows, due] = await Promise.all([
+  const [tags, rows, links] = await Promise.all([
     readTags(ctx, workspaceId),
     readRows(ctx, sourceIds),
-    readDueSources(ctx, workspaceId, targetIds, sourceIds),
+    readLinks(ctx, workspaceId, targetIds, sourceIds),
   ])
   const parents = await readRows(ctx, [...new Set([...rows.values()].flatMap(row => row.parentId ?? []))])
-  const eventTypes = ctx.repo.facetRuntime?.read(eventTypesFacet) ?? []
+  const runtime = ctx.repo.facetRuntime
 
   const kinds = new Map<string, DatedItemKind>()
   for (const [id, row] of rows) {
     const parent = row.parentId ? parents.get(row.parentId) : undefined
+    const linkedThrough = links.get(id) ?? []
+    // The adapter a bulk gesture would write through, so a kind never promises
+    // a move that would land somewhere else.
+    const dueProperty = runtime && pickBlockDateAdapter(runtime, ctx.repo.block(id))?.dueProperty
     const text = {content: row.content, parentContent: parent?.content ?? null}
     kinds.set(id, classifyDatedItem({
       ...text,
-      isDue: due.has(id),
+      isDue: dueProperty !== undefined && dueProperty !== null && linkedThrough.includes(dueProperty),
+      isTextDate: !dueProperty && linkedThrough.includes(''),
       isEvent: eventTypes.some(type => hasBlockType(row, type)),
       isPropertyValue: parent?.isFieldForm === true,
       createdDay: row.createdAt > 0 ? todayIso(new Date(row.createdAt)) : null,
@@ -96,23 +112,29 @@ const datedItemKinds = async (
   return kinds
 }
 
-const argsSchema = z.object({workspaceId: z.string(), targetIds: z.array(z.string())})
+const argsSchema = z.object({
+  workspaceId: z.string(),
+  targetIds: z.array(z.string()),
+  eventTypes: z.array(z.string()),
+})
 const idsSchema: Schema<string[]> = {parse: input => input as string[]}
 
 /** The backlinks of `targetIds` whose date a bulk gesture may move: cards and
  *  date lines, never records, events or a date inside a sentence. */
-export const schedulableBacklinksQuery = defineQuery<{workspaceId: string; targetIds: string[]}, string[]>({
+export const schedulableBacklinksQuery = defineQuery<DatedItemsArgs, string[]>({
   name: SCHEDULABLE_BACKLINKS_QUERY,
   argsSchema,
   resultSchema: idsSchema,
-  resolve: async ({workspaceId, targetIds}, ctx) =>
-    [...await datedItemKinds(ctx, workspaceId, targetIds)]
+  resolve: async (args, ctx) =>
+    [...await datedItemKinds(ctx, args)]
       .flatMap(([id, kind]) => isSchedulable(kind) ? [id] : []),
 })
 
 export const schedulableBacklinks = (
-  repo: Repo, workspaceId: string, targetIds: readonly string[],
-): Handle<string[]> => repo.query[SCHEDULABLE_BACKLINKS_QUERY]({workspaceId, targetIds: [...targetIds]})
+  {repo, workspaceId, targetIds}: GroupHeaderActionScope, runtime: FacetRuntime,
+): Handle<string[]> => repo.query[SCHEDULABLE_BACKLINKS_QUERY]({
+  workspaceId, targetIds: [...targetIds], eventTypes: [...runtime.read(eventTypesFacet)],
+})
 
 declare module '@/data/api' {
   interface QueryRegistry {

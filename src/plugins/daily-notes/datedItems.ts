@@ -23,7 +23,7 @@ export type DatedItemKind = 'card' | 'date' | 'mention'
 export const isSchedulable = (kind: DatedItemKind | undefined): boolean =>
   kind === 'card' || kind === 'date'
 
-/** Tag names, compared case-insensitively. */
+/** Tags by name, compared case-insensitively; `[[name]]` is read as `name`. */
 export interface DatedItemTags {
   /** Mark the lines directly under them as records. */
   record: ReadonlySet<string>
@@ -31,20 +31,22 @@ export interface DatedItemTags {
   dateLine: ReadonlySet<string>
 }
 
+const unlinked = (text: string): string => /^\[\[(.*)\]\]$/.exec(text.trim())?.[1] ?? text
+
+const tagKey = (name: string): string => name.trim().toLowerCase()
+
 export const tagSet = (names: readonly string[]): ReadonlySet<string> =>
-  new Set(names.map(name => name.trim().toLowerCase()).filter(Boolean))
+  new Set(names.map(name => tagKey(unlinked(name))).filter(Boolean))
 
 const isTag = (alias: string, tags: ReadonlySet<string>): boolean =>
-  tags.has(alias.trim().toLowerCase())
+  tags.has(tagKey(alias))
 
 const hasTag = (content: string, tags: ReadonlySet<string>): boolean =>
   parseReferences(content).some(ref => isTag(ref.alias, tags))
 
 /** A line that is only a record tag, linked or as plain text: `log`, `[[log]]:`. */
-const isRecordHeading = (content: string, tags: ReadonlySet<string>): boolean => {
-  const text = content.trim().replace(/\s*:$/, '')
-  return isTag(/^\[\[(.*)\]\]$/.exec(text)?.[1] ?? text, tags)
-}
+const isRecordHeading = (content: string, tags: ReadonlySet<string>): boolean =>
+  isTag(unlinked(content.trim().replace(/\s*:$/, '')), tags)
 
 /** The day a line holding only a date names, or null for any other line. */
 const dateLineDay = (content: string, tags: ReadonlySet<string>): string | null => {
@@ -60,8 +62,10 @@ const dateLineDay = (content: string, tags: ReadonlySet<string>): string | null 
 export interface DatedItem {
   content: string
   parentContent: string | null
-  /** Linked to the day through a property that says when it is due. */
+  /** Moving its date moves the property that ties it to the day. */
   isDue: boolean
+  /** Linked to the day in its text, and moving its date rewrites that text. */
+  isTextDate: boolean
   /** Has one of `eventTypesFacet`'s types. */
   isEvent: boolean
   /** The value of a property on another block, not a line of its own. */
@@ -87,9 +91,9 @@ export const classifyDatedItem = (item: DatedItem, tags: DatedItemTags): DatedIt
   // Under a record heading a date is either an entry or the next check. The
   // next check was written ahead and has nothing under it yet.
   if (isRecordHeading(parent, tags.record)) {
-    return day && item.createdDay && item.createdDay < day && !item.hasNotes ? 'date' : 'mention'
+    return day && item.isTextDate && item.createdDay && item.createdDay < day && !item.hasNotes ? 'date' : 'mention'
   }
   // Only the direct parent counts: a task further down in a log is still a task.
   if (hasTag(parent, tags.record)) return 'mention'
-  return day ? 'date' : 'mention'
+  return day && item.isTextDate ? 'date' : 'mention'
 }

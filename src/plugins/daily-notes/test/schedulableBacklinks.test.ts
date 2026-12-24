@@ -7,6 +7,7 @@ import type { Repo } from '@/data/repo'
 import { getPluginPrefsBlock } from '@/data/stateBlocks'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { backlinksDataExtension } from '@/plugins/backlinks/dataExtension'
 import { referencesDataExtension } from '@/plugins/references/dataExtension'
 import { SRS_SM25_TYPE, srsNextReviewDateProp } from '@/plugins/srs-rescheduling/schema'
@@ -15,6 +16,7 @@ import { srsBlockDateAdapter } from '@/plugins/srs-rescheduling/srsBlockDateAdap
 import { blockDateAdapterFacet } from '../blockDateAdapter.ts'
 import { dailyNotesDataExtension } from '../dataExtension.ts'
 import { getOrCreateDailyNote } from '../dailyNotes.ts'
+import { DAILY_NOTE_TYPE } from '../schema.ts'
 import { eventTypesFacet } from '../datedItems.ts'
 import { schedulableBacklinks } from '../datedItemsQuery.ts'
 import { referenceDateAdapter } from '../referenceDateAdapter.ts'
@@ -30,6 +32,11 @@ const EVENT_TYPE = 'test:event'
 const onsetProp = seedProperty({
   seedKey: 'test/property/onset', revision: 1, name: 'test:onset', preset: 'string',
   defaultValue: '', changeScope: ChangeScope.BlockDefault,
+})
+
+const bookedOnProp = seedProperty({
+  seedKey: 'test/property/booked-on', revision: 1, name: 'test:booked-on', preset: 'ref',
+  config: {targetTypes: [DAILY_NOTE_TYPE]}, defaultValue: '', changeScope: ChangeScope.BlockDefault,
 })
 
 let db: TestDb
@@ -53,6 +60,7 @@ beforeEach(async () => {
       blockDateAdapterFacet.of(srsBlockDateAdapter, {source: 'test'}),
       blockDateAdapterFacet.of(referenceDateAdapter, {source: 'test'}),
       definitionSeedsFacet.of(onsetProp, {source: 'test'}),
+      definitionSeedsFacet.of(bookedOnProp, {source: 'test'}),
       eventTypesFacet.of(EVENT_TYPE, {source: 'test'}),
     ],
   }))
@@ -79,7 +87,7 @@ const card = async (id: string, content: string, dueId: string) => {
 }
 
 const schedulable = async (targetIds = [day]) =>
-  [...await schedulableBacklinks(repo, WS, targetIds).load()].sort()
+  [...await schedulableBacklinks({repo, workspaceId: WS, targetIds}, repo.facetRuntime!).load()].sort()
 
 const setPref = async (prop: typeof recordTagsProp, value: string[]) => {
   const block = await getPluginPrefsBlock(repo, WS, USER, dailyNotesPrefsType)
@@ -102,6 +110,29 @@ describe('schedulableBacklinks', () => {
   it('leaves a card that mentions the day but is due on another', async () => {
     const other = (await getOrCreateDailyNote(repo, WS, '2026-12-20')).id
     await card('due-later', `met on [[${DAY}]]`, other)
+
+    expect(await schedulable()).toEqual([])
+  })
+
+  it('leaves a former card, whose review date outlives its type', async () => {
+    await card('former', `met on [[${DAY}]], he agreed`, day)
+    expect(await schedulable()).toEqual(['former'])
+    await repo.removeType('former', SRS_SM25_TYPE)
+    await repo.awaitProcessors()
+
+    expect(await schedulable()).toEqual([])
+  })
+
+  it('leaves a date line when moving its date would move another one', async () => {
+    const other = (await getOrCreateDailyNote(repo, WS, '2027-06-01')).id
+    // The review date would move, not the line's.
+    await card('reviewed-later', `[[${DAY}]]`, other)
+    // The line's own date would move, not the one that links it here.
+    await line('trip', '[[2027-06-01]]')
+    await repo.tx(tx => tx.setProperty('trip', bookedOnProp, day), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+    expect(await repo.query['backlinks.forBlock']({workspaceId: WS, id: day}).load())
+      .toEqual(expect.arrayContaining(['reviewed-later', 'trip']))
 
     expect(await schedulable()).toEqual([])
   })
@@ -146,7 +177,7 @@ describe('schedulableBacklinks', () => {
   it('follows edits that change no reference: the text, the parent, a note underneath', async () => {
     await line('parent', 'log')
     await line('entry', `[[${DAY}]]`, {parentId: 'parent'})
-    const handle = schedulableBacklinks(repo, WS, [day])
+    const handle = schedulableBacklinks({repo, workspaceId: WS, targetIds: [day]}, repo.facetRuntime!)
     const unsubscribe = handle.subscribe(() => {})
     const settles = (ids: string[]) => vi.waitFor(() => expect(handle.peek()).toEqual(ids))
     const write = (id: string, content: string) =>
@@ -166,12 +197,37 @@ describe('schedulableBacklinks', () => {
     }
   })
 
+  it('notices a parent that syncs in after its child', async () => {
+    await db.db.writeTransaction(async tx => {
+      await tx.execute(`INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json, references_json, created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+        SELECT 'orphan', workspace_id, 'late', 'k', ?, '{}', ?, created_at, updated_at, user_updated_at, created_by, updated_by, 0 FROM blocks WHERE id = ?`,
+      [`[[${DAY}]]`, JSON.stringify([{id: day, alias: DAY}]), day])
+    })
+    const handle = schedulableBacklinks({repo, workspaceId: WS, targetIds: [day]}, repo.facetRuntime!)
+    const unsubscribe = handle.subscribe(() => {})
+    try {
+      expect(await handle.load()).toEqual(['orphan'])
+      await line('late', 'visits [[log]]')
+      await vi.waitFor(() => expect(handle.peek()).toEqual([]))
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('asks again when an extension that loads later adds an event type', async () => {
+    await line('festival', `[[${DAY}]]`, {types: ['test:festival']})
+    expect(await schedulable()).toEqual(['festival'])
+    const later = resolveFacetRuntimeSync(eventTypesFacet.of('test:festival', {source: 'later'}))
+
+    expect(await schedulableBacklinks({repo, workspaceId: WS, targetIds: [day]}, later).load()).toEqual([])
+  })
+
   it('reads the tags from the preferences, and follows a change to them', async () => {
     await line('journal', 'journal')
     await line('entry', `[[${DAY}]]`, {parentId: 'journal'})
     await line('note', 'measured it', {parentId: 'entry'})
     await line('important', `[[${DAY}]] [[i]]`)
-    const handle = schedulableBacklinks(repo, WS, [day])
+    const handle = schedulableBacklinks({repo, workspaceId: WS, targetIds: [day]}, repo.facetRuntime!)
     const unsubscribe = handle.subscribe(() => {})
     try {
       expect(await handle.load()).toEqual(['entry'])
@@ -192,7 +248,7 @@ it('spreading a daily-note group moves its date lines and leaves a log entry as 
   await line('entry', `[[${DAY}]]`, {parentId: 'log'})
   await line('visit', `visit on [[${DAY}]], exam`)
 
-  const allowed = await spreadBlockDatesGroupHeaderEntry.actsOn!({repo, workspaceId: WS, targetIds: [day]}).load()
+  const allowed = await spreadBlockDatesGroupHeaderEntry.actsOn!({repo, workspaceId: WS, targetIds: [day]}, repo.facetRuntime!).load()
   const members = ['date', 'entry', 'visit'].filter(id => allowed.includes(id)).map(id => repo.block(id))
   await spreadBlockDates(repo.facetRuntime!, members, {days: 1, now: new Date(2026, 11, 23, 12)})
 

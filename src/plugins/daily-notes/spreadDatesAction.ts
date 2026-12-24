@@ -1,10 +1,11 @@
 import { Shuffle } from 'lucide-react'
 import type { Block } from '@/data/block'
 import type { FacetRuntime } from '@/facets/facet.js'
+import type { ActionTrigger } from '@/shortcuts/types.js'
 import { defineBlocksAction } from '@/shortcuts/utils.js'
 import { showError, showSuccess } from '@/utils/toast.js'
 import { openDialog } from '@/utils/dialogs.js'
-import type { GroupedBacklinksGroupHeaderAction } from '@/plugins/grouped-backlinks/facet.js'
+import { stillAllowed, type GroupedBacklinksGroupHeaderAction } from '@/plugins/grouped-backlinks/facet.js'
 import { hasAnyBlockDateAdapter } from './blockDateAdapter.ts'
 import { schedulableBacklinks } from './datedItemsQuery.ts'
 import { SpreadDatesDialog } from './SpreadDatesDialog.tsx'
@@ -19,6 +20,7 @@ export const SPREAD_BLOCK_DATES_ACTION_ID = 'block.date.spread'
 const runSpreadFlow = async (
   blocks: readonly Block[],
   runtime: FacetRuntime | null,
+  trigger?: ActionTrigger,
 ): Promise<void> => {
   if (blocks.length === 0) return
   if (!runtime) {
@@ -28,7 +30,8 @@ const runSpreadFlow = async (
   const choice = await openDialog(SpreadDatesDialog)
   if (!choice) return
   try {
-    const result = await spreadBlockDates(runtime, blocks, {days: choice.days})
+    const current = trigger ? await stillAllowed(trigger, blocks) : blocks
+    const result = await spreadBlockDates(runtime, current, {days: choice.days})
     if (result.updated > 0) {
       showSuccess(
         `Spread ${result.updated} date${result.updated === 1 ? '' : 's'}`,
@@ -63,12 +66,16 @@ const pair = defineBlocksAction({
 })
 
 export const spreadBlockDateAction = pair.block
-export const spreadBlockDatesAction = pair.blocks
+export const spreadBlockDatesAction: typeof pair.blocks = {
+  ...pair.blocks,
+  handler: ({selectedBlocks}, trigger) =>
+    runSpreadFlow(selectedBlocks, selectedBlocks[0]?.repo.facetRuntime ?? null, trigger),
+}
 export const SPREAD_BLOCK_DATES_BLOCKS_ACTION_ID = pair.blocks.id
 
 /** Narrowed to cards and date lines: from a group header the user has not
  *  looked at each block, and spreading one rewrites the date in its text. */
 export const spreadBlockDatesGroupHeaderEntry: GroupedBacklinksGroupHeaderAction = {
   actionId: pair.blocks.id,
-  actsOn: ({repo, workspaceId, targetIds}) => schedulableBacklinks(repo, workspaceId, targetIds),
+  actsOn: schedulableBacklinks,
 }
