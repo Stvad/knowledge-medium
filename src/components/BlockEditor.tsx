@@ -1,4 +1,4 @@
-import CodeMirror, { ReactCodeMirrorRef, ReactCodeMirrorProps } from '@uiw/react-codemirror'
+import CodeMirror, { ExternalChange, ReactCodeMirrorRef, ReactCodeMirrorProps } from '@uiw/react-codemirror'
 import { Block } from '../data/block'
 import {
   editorSelection,
@@ -46,41 +46,56 @@ export const BlockEditor = ({
     ? blockContext.renderScopeId
     : undefined
   const initialContent = useRef(blockEditData?.content ?? '')
-  // Last value we handed to `block.setContent` (or adopted from an
-  // external change). Decides whether a `blockData` update is (a) our
-  // own committed echo / a no-op (live === incoming), (b) an external
-  // change we should adopt (live matches lastCommittedContent), or
-  // (c) an arrival that would clobber edits the user has typed past
-  // their last commit (skip; the next debounced commit reconciles).
+  // The stored text this editor last showed as its own: what it saved, or
+  // adopted. While the view matches it, the view holds nothing the store lacks.
   const lastCommittedContent = useRef(blockEditData?.content ?? '')
-  // Highest `updatedAt` we've adopted from blockData. Ratchets forward
-  // monotonically so a stale snapshot (older or same-ms with different
-  // content) can't clobber the editor — the cache layer has its own LWW
-  // gate via applyIfNewer, this is defense-in-depth at the React
-  // layer for paths that bypass it (e.g. blockData arriving via React
-  // batching after a stale-but-published snapshot).
-  const lastAdoptedUpdatedAt = useRef(blockEditData?.updatedAt ?? 0)
+  // The latest typed text, from the keystroke until its own write is stored.
+  // Meanwhile a stored change can be an echo of an older write of this editor,
+  // and comparing texts can't tell: typing back to the last committed text
+  // looks the same as not having typed.
+  const unsavedEdit = useRef<{text: string} | null>(null)
   const uiStateBlock = useUIStateBlock()
   const [focusRequestId] = usePropertyValue(uiStateBlock, editorFocusRequestProp)
 
-  // useRef-wrapped debounce is the per-component-instance idiom; its
-  // body runs on debounce-fire (not during render), so the ref writes
-  // inside are safe even though the new react-hooks rule flags the
-  // closure-construction itself.
-  //
-  // Note: `lastCommittedContent` is NOT updated here. Doing so used to
-  // open a race — between this synchronous ref write and the tx
-  // actually committing, a re-render driven by a PRIOR (still in-flight)
-  // commit's late notification would arrive with `incoming` = the prior
-  // content but `lastCommittedContent` already optimistically advanced
-  // to the value we just queued, so the "user typed past" guard
-  // wouldn't trip and the editor would clobber back to the prior value.
-  // Instead, the adoption useEffect advances `lastCommittedContent`
-  // when it observes `live === incoming` — i.e. when the cache
-  // genuinely confirms our write.
+  /** Show the stored content if someone else changed it, unless the view holds
+   *  text the store lacks: that text's own write is still to come and wins.
+   *  Which of two versions is newer is the cache's call (`applyIfNewer`): it
+   *  takes a synced row that ties on `updatedAt`, so refusing one here would
+   *  leave this editor on old text, to be saved over that row. */
+  const adoptStoredContent = useCallback(() => {
+    const view = cm.current?.view
+    const stored = block.peek()
+    if (!view || !stored || unsavedEdit.current) return
+    const live = view.state.doc.toString()
+    if (live === stored.content) {
+      lastCommittedContent.current = stored.content
+      return
+    }
+    // The view differs from what was saved without the user having typed: a
+    // paste shows its text ahead of its own transaction.
+    if (live !== lastCommittedContent.current) return
+    view.dispatch({
+      changes: {from: 0, to: live.length, insert: stored.content},
+      // Clamped because the new text can end before the cursor. Leaving the
+      // selection out would collapse it to 0, as it sits inside the replaced
+      // range.
+      selection: clampSelectionToLength(view.state.selection, stored.content.length),
+      // Not typing: saving it back would commit a no-op, which clears redo.
+      annotations: ExternalChange.of(true),
+    })
+    lastCommittedContent.current = stored.content
+  }, [block])
+
   const pushChange = useRef(
-    debounce((value: string) => {
-      void block.setContent(value)
+    // eslint-disable-next-line react-hooks/refs -- the body runs when the debounce fires, never during render
+    debounce((edit: {text: string}) => {
+      void block.setContent(edit.text).then(() => {
+        if (unsavedEdit.current !== edit) return
+        unsavedEdit.current = null
+        lastCommittedContent.current = edit.text
+        // A write from elsewhere may have been skipped while this was in flight.
+        adoptStoredContent()
+      })
     }, 300),
   ).current
 
@@ -121,66 +136,8 @@ export const BlockEditor = ({
   useEffect(() => () => notifyBlockEditSettled(block.id), [block.id])
 
   useEffect(() => {
-    if (!blockEditData || !editorView) return
-    // Ratchet the high-water `updatedAt` on every observation — including
-    // our own committed-echoes that fall through to the early return
-    // below. This is what makes the staleness check below trustworthy:
-    // without it, a stale snapshot whose `updatedAt` is older than our
-    // own latest commit (but newer than the previous external adoption)
-    // would slip through.
-    const incomingUpdatedAt = blockEditData.updatedAt
-    const live = editorView.state.doc.toString()
-    const incoming = blockEditData.content
-    if (live === incoming) {
-      // Cache has confirmed the editor's current value — either our own
-      // committed write echoing back, or coincidentally identical
-      // external state. Advance the "last committed" marker so the
-      // user-typed-past guard below can be trusted: it can't trip on a
-      // value the cache has already absorbed.
-      lastCommittedContent.current = incoming
-      if (incomingUpdatedAt > lastAdoptedUpdatedAt.current) {
-        lastAdoptedUpdatedAt.current = incomingUpdatedAt
-      }
-      return
-    }
-    // Stale snapshot (older or equal-ms with different content). The
-    // cache's LWW gate normally catches this, but a same-ms collision
-    // window can squeeze a stale snapshot through to React; refuse to
-    // roll back.
-    if (incomingUpdatedAt <= lastAdoptedUpdatedAt.current) return
-    // User has typed past the last commit — adopting `incoming` here
-    // would discard those characters. Skip; the user's next debounced
-    // commit will catch the editor up.
-    if (live !== lastCommittedContent.current) return
-    // Clamp the existing selection to the new doc length before dispatch —
-    // an external change can shorten the doc below the cursor (see
-    // clampSelectionToLength; omitting the selection instead would let
-    // default mapping collapse the cursor to 0, since it sits inside the
-    // replaced range [0, live.length]).
-    editorView.dispatch({
-      changes: {from: 0, to: live.length, insert: incoming},
-      selection: clampSelectionToLength(editorView.state.selection, incoming.length),
-    })
-    // Cancel any pushChange pending from the user's pre-adoption typing,
-    // and the one that the dispatch above just queued via onChange. The
-    // adopted content is, by construction, what the cache already has
-    // (`incoming`), so re-committing it would write a no-op tx that
-    // still records on the undo stack — clearing the redo branch and
-    // breaking redo-after-undo. The "user typed past" guard at line 129
-    // ensured `live === lastCommittedContent` before we got here, so
-    // there are no unflushed user keystrokes to lose.
-    pushChange.cancel()
-    lastCommittedContent.current = incoming
-    lastAdoptedUpdatedAt.current = incomingUpdatedAt
-    // pushChange is the per-component-instance debounce captured from
-    // useRef.current; its identity is stable across renders so it
-    // doesn't need to be a dep here. Adding it would cause the lint
-    // rule to surface the ref-during-render flag on the `useRef(...)
-    // .current` capture above (a deliberate idiom called out in the
-    // comment block on `pushChange`'s creation), without changing
-    // behavior.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blockEditData, editorView, block.id])
+    if (blockEditData && editorView) adoptStoredContent()
+  }, [blockEditData, editorView, adoptStoredContent])
 
   // Focus in place, in the task of the commit that swaps editors: that commit
   // unmounts the editor edit mode is leaving, so until this runs nothing
@@ -291,8 +248,9 @@ export const BlockEditor = ({
       // is the deliberate uncontrolled-init pattern.
       // eslint-disable-next-line react-hooks/refs
       value={initialContent.current}
-      onChange={(value) => {
-        pushChange(value)
+      onChange={(text) => {
+        unsavedEdit.current = {text}
+        pushChange(unsavedEdit.current)
       }}
       onUpdate={(viewUpdate) => {
         if (viewUpdate.selectionSet) {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import { mergeBlocksInTx } from '@/data/blockMerge'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   ChangeScope,
@@ -106,6 +107,35 @@ describe('references.retargetMergedBlockReferences', () => {
       {id: intoId, alias: 'Source page'},
       {id: intoId, alias: intoId},
     ]))
+  })
+
+  it('pins a link the surviving name would misread, and announces no edge under that name', async () => {
+    const intoId = '11111111-1111-4111-8111-111111111111'
+    const fromId = '22222222-2222-4222-8222-222222222222'
+    const refId = '33333333-3333-4333-8333-333333333333'
+    await env.repo.tx(async tx => {
+      await tx.create({id: intoId, workspaceId: WS, parentId: null, orderKey: 'a0', content: 'half [0, 1)', properties: aliasProperty(['half [0, 1)'])})
+      await tx.create({id: fromId, workspaceId: WS, parentId: null, orderKey: 'a1', content: 'Old', properties: aliasProperty(['Old'])})
+      await tx.create({
+        id: refId, workspaceId: WS, parentId: null, orderKey: 'a2',
+        content: '[see [[Old]]]', references: [{id: fromId, alias: 'Old'}],
+      })
+    }, {scope: ChangeScope.BlockDefault})
+    await env.repo.awaitProcessors()
+
+    await env.repo.tx(async tx => {
+      await mergeBlocksInTx(tx, {
+        into: (await tx.get(intoId))!, from: (await tx.get(fromId))!, contentStrategy: 'keepTarget',
+        mergeProperties: into => into,
+        aliasRewrites: [{fromAlias: 'Old', toAlias: 'half [0, 1)'}],
+      })
+    }, {scope: ChangeScope.BlockDefault})
+
+    expect(env.read(refId)!.content).toBe(`[see [half [0, 1)](((${intoId})))]`)
+    // Before the re-parse: the merge itself must not write an entry no span makes.
+    expect(env.read(refId)!.references).toEqual([])
+    await env.repo.awaitProcessors()
+    expect(env.read(refId)!.references).toEqual([{id: intoId, alias: intoId}])
   })
 
   // Tagging only clears a block's edges at the next parse, so the edge query can
