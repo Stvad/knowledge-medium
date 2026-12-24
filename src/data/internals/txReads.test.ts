@@ -245,6 +245,18 @@ describe('the columns an update writes', () => {
     expect(statements.filter(sql => sql.startsWith('UPDATE blocks'))).toEqual([])
   })
 
+  it('sends no statement when what it was asked to write is already stored, stamps included', async () => {
+    // References in an order the engine would canonicalize count as a change
+    // in the patch, and a row minted in this transaction keeps its stamp.
+    const references = [{id: 'c1', alias: 'b'}, {id: 'c0', alias: 'a'}]
+    const statements = await recordTxStatements(h.db, () => repo.tx(async tx => {
+      await tx.create({id: 'minted', workspaceId: WS, parentId: null, orderKey: 'd0', references}, {systemMint: true})
+      await tx.update('minted', {references}, {skipMetadata: true})
+      expect(await tx.get('minted')).toMatchObject({references, updatedAt: 0})
+    }, SCOPE))
+    expect(statements.filter(sql => sql.startsWith('UPDATE blocks'))).toEqual([])
+  })
+
   it('is not refused for an alias it does not touch', async () => {
     // Sync may deliver a second claimant; the uniqueness trigger lets it in.
     await h.db.execute(

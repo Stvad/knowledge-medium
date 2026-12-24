@@ -34,7 +34,8 @@ const listProp = defineProperty<readonly string[]>('fuzz-list', {
   codec: codecs.list(codecs.string), defaultValue: [], changeScope: ChangeScope.BlockDefault,
 })
 
-type Op =
+type Op = SingleOp | {op: 'overlap'; id: number; writes: SingleOp[]}
+type SingleOp =
   | {op: 'get' | 'children' | 'parent' | 'deletedChildren' | 'delete' | 'unset' | 'getProperty'; id: number}
   | {op: 'create' | 'createOrGet'; id: number; parent: number | null; key: string; content: string; props: unknown}
   | {op: 'createMany'; first: number; parent: number | null; content: string}
@@ -54,15 +55,23 @@ const props = fc.oneof(
   fc.dictionary(fc.constantFrom('x', 'y', '7', 'fuzz-list'),
     fc.oneof(fc.jsonValue({maxDepth: 2}), fc.constantFrom(undefined, NaN, new Date(0))), {maxKeys: 3}),
 )
-const opArb: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({op: fc.constantFrom('get', 'children', 'parent', 'deletedChildren', 'delete', 'delete', 'unset', 'getProperty'), id}),
-  fc.record({op: fc.constantFrom('create', 'createOrGet'), id, parent, key, content, props}),
-  fc.record({op: fc.constant('createMany' as const), first: fc.nat(IDS.length - 2), parent, content}),
+/** The writes to one existing row. */
+const rowWriteArb = fc.oneof(
   fc.record({op: fc.constantFrom('update', 'update', 'restore'), id, content, props, refs: fc.array(id, {maxLength: 3})},
     {requiredKeys: ['op', 'id']}),
-  fc.record({op: fc.constant('move' as const), id, parent, key}),
-  fc.record({op: fc.constant('setProperty' as const), id, value: fc.array(fc.string({maxLength: 3}), {maxLength: 2})}),
-  fc.record({op: fc.constant('stamp' as const), id, target: parent, field: fc.boolean()}),
+  fc.record({op: fc.constant('delete'), id}),
+  fc.record({op: fc.constant('move'), id, parent, key}),
+  fc.record({op: fc.constant('setProperty'), id, value: fc.array(fc.string({maxLength: 3}), {maxLength: 2})}),
+  fc.record({op: fc.constant('stamp'), id, target: parent, field: fc.boolean()}),
+) as fc.Arbitrary<SingleOp>
+const opArb: fc.Arbitrary<Op> = fc.oneof(
+  fc.record({op: fc.constantFrom('get', 'children', 'parent', 'deletedChildren', 'unset', 'getProperty'), id}),
+  fc.record({op: fc.constantFrom('create', 'createOrGet'), id, parent, key, content, props}),
+  fc.record({op: fc.constant('createMany' as const), first: fc.nat(IDS.length - 2), parent, content}),
+  {arbitrary: rowWriteArb, weight: 4},
+  // Writes to one row that all read it before any of them wrote it.
+  {arbitrary: fc.record({op: fc.constant('overlap' as const), id, writes: fc.array(rowWriteArb, {minLength: 2, maxLength: 3})})
+    .map(({op, id, writes}) => ({op, id, writes: writes.map(write => ({...write, id}))})), weight: 2},
 ) as fc.Arbitrary<Op>
 const caseArb = fc.record({
   txs: fc.array(fc.array(opArb, {minLength: 1, maxLength: 8}), {minLength: 1, maxLength: 4}),
@@ -84,6 +93,13 @@ const scribble = (value: unknown): void => {
 }
 
 const apply = async (tx: Tx, op: Op): Promise<void> => {
+  if (op.op !== 'overlap') return applyOne(tx, op)
+  const settled = await Promise.allSettled(op.writes.map(write => applyOne(tx, write)))
+  const failed = settled.find(result => result.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+const applyOne = async (tx: Tx, op: SingleOp): Promise<void> => {
   const target = 'id' in op ? IDS[op.id]! : ''
   switch (op.op) {
     case 'get': return scribble(await tx.get(target))
@@ -194,6 +210,7 @@ describe('by-id reads in a transaction', () => {
           } catch (error) {
             if (!isTriggerRefusal(error)) assertLegalKernelRejection(error, JSON.stringify(ops))
           }
+          await expectCacheMatchesDatabase(repo, `after ${JSON.stringify(ops)}`)
         }
         for (const action of replays) {
           try {
