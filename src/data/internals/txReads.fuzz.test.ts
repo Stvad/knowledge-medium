@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import {
-  ChangeScope, codecs, defineProperty, defineSameTxProcessor, type Tx,
+  ChangeScope, CodecError, codecs, defineProperty, defineSameTxProcessor, type Tx,
 } from '@/data/api'
 import { blockToRow, parseBlockRow, SELECT_BLOCK_COLUMNS_SQL, type BlockRow } from '@/data/blockSchema'
 import { sameTxProcessorsFacet } from '@/data/facets'
@@ -106,7 +106,10 @@ const applyOne = async (tx: Tx, op: SingleOp): Promise<void> => {
     case 'children': return scribble(await tx.childrenOf(target))
     case 'parent': return scribble(await tx.parentOf(target))
     case 'deletedChildren': return scribble(await tx.deletedChildrenOf(target))
-    case 'getProperty': return scribble(await tx.getProperty(target, listProp))
+    case 'getProperty': return scribble(await tx.getProperty(target, listProp).catch((error: unknown) => {
+      // A generated bag may hold something that is not a list under this name.
+      if (!(error instanceof CodecError)) throw error
+    }))
     case 'delete': return tx.delete(target)
     case 'unset': return tx.unsetProperty(target, listProp)
     case 'move': return tx.move(target, {parentId: at(op.parent), orderKey: op.key})
