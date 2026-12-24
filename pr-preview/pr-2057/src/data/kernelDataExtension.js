@@ -1,0 +1,1 @@
+export{frt as kernelDataExtension}from"../../chunks/app-neVdhb5I.js";

@@ -1,0 +1,1 @@
+export{kM as CompactReferenceLink}from"../../../chunks/app-neVdhb5I.js";

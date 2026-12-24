@@ -1,0 +1,1 @@
+export{NR as dispatchPointerAction,PR as setPointerActionDispatcher}from"../../chunks/app-neVdhb5I.js";

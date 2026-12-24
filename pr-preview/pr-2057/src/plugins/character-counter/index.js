@@ -1,0 +1,1 @@
+export{L6 as CHAR_COUNTER_TYPE,H6 as RAW_CHARACTER_COUNT_PROFILE_ID,U6 as WORDS_COUNT_PROFILE_ID,B6 as WORD_COUNTER_TYPE,ir as charCountDisplay,W6 as charExcludeProp,G6 as charLimitProp,K6 as charProfileProp,q6 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-neVdhb5I.js";

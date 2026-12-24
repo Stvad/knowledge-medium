@@ -1,0 +1,1 @@
+export{p6 as contributorsDataExtension}from"../../../chunks/app-neVdhb5I.js";

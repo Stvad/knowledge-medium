@@ -1,0 +1,1 @@
+export{wyt as defineQuery}from"../../../chunks/app-neVdhb5I.js";

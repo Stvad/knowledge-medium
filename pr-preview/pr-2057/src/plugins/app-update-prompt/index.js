@@ -1,0 +1,1 @@
+export{lR as appUpdatePromptExtension}from"../../../chunks/app-neVdhb5I.js";

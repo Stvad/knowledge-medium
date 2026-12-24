@@ -1,0 +1,1 @@
+export{BD as plainOutlinerPlugin}from"../../../chunks/app-neVdhb5I.js";

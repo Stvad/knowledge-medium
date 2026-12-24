@@ -1,0 +1,1 @@
+export{apt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,opt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,spt as __resetLayoutSessionIdForTesting,cpt as getLayoutSessionId,lpt as isInstalledAppDisplayMode,upt as readOrCreateLayoutSessionId}from"../../chunks/app-neVdhb5I.js";

@@ -1,0 +1,1 @@
+export{Vw as videoPlayerPlugin}from"../../../chunks/app-neVdhb5I.js";

@@ -1,0 +1,1 @@
+export{Bit as agree,Vit as pluralize}from"../../chunks/app-neVdhb5I.js";

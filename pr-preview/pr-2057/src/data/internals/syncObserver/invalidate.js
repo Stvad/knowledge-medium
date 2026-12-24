@@ -1,0 +1,1 @@
+export{Vet as applySyncInvalidation}from"../../../../chunks/app-neVdhb5I.js";

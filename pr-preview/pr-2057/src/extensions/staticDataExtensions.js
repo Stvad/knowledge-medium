@@ -1,0 +1,1 @@
+export{QQ as staticDataExtensions}from"../../chunks/app-neVdhb5I.js";

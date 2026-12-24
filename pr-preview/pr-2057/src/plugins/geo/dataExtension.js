@@ -1,0 +1,1 @@
+export{S0 as geoDataExtension}from"../../../chunks/app-neVdhb5I.js";

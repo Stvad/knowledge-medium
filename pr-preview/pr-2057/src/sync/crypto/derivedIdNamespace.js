@@ -1,0 +1,1 @@
+export{vht as deriveWorkspaceIdNamespace}from"../../../chunks/app-neVdhb5I.js";

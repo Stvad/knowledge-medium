@@ -1,0 +1,1 @@
+export{YL as confirmExtensionApproval}from"../../chunks/app-neVdhb5I.js";

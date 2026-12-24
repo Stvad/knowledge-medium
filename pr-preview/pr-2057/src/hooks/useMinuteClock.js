@@ -1,0 +1,1 @@
+export{pA as useMinuteClock}from"../../chunks/app-neVdhb5I.js";

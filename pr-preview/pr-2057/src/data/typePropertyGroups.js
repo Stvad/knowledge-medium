@@ -1,0 +1,1 @@
+export{YK as typePropertyGroups}from"../../chunks/app-neVdhb5I.js";

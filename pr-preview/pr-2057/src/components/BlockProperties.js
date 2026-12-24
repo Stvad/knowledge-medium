@@ -1,0 +1,1 @@
+export{wK as BlockProperties}from"../../chunks/app-neVdhb5I.js";

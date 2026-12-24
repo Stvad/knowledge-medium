@@ -1,0 +1,1 @@
+export{_bt as CHANGE_SCOPE_POLICIES,vbt as ChangeScope,ybt as UI_STATE_SCOPES,bbt as isChangeScope,xbt as isUiStateScope,Sbt as policyForScope,Cbt as scopeAllowedInReadOnly,wbt as scopeIsUndoable,Tbt as scopePoliciesEquivalent,Ebt as scopeUploadsToServer,Dbt as sourceForScope}from"../../../chunks/app-neVdhb5I.js";

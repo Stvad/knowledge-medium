@@ -1,0 +1,1 @@
+export{rx as geoPlugin}from"../../../chunks/app-neVdhb5I.js";
