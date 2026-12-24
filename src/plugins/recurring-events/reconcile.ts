@@ -2,13 +2,14 @@
  *
  *  The pass reads what is there and writes what is missing, so it can run any
  *  number of times and on any device. It re-dates only lines it wrote and
- *  nobody has moved, and never deletes. The behaviour, case by case, is in
+ *  nobody has moved or checked off, and never deletes. The behaviour, case by case, is in
  *  docs/recurring-events.md. */
 import { ChangeScope, propertyValue, type BlockData, type Tx } from '@/data/api'
 import { hasBlockType } from '@/data/properties'
+import { parseExactReferenceBlockContent, referenceBlockContentForLabel } from '@/data/referenceBlock'
 import type { Repo } from '@/data/repo'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
-import { getOrCreateTypedChild } from '@/data/typedRecords'
+import { createTypedChild, getOrCreateTypedChild } from '@/data/typedRecords'
 import { addDaysIso, dailyNoteDateValue, dailyNoteTitle } from '@/plugins/daily-notes/dailyNotes.js'
 import { replaceSingleDateReferenceContent, singleDateReferenceMatch } from '@/plugins/daily-notes/referenceDateAdapter.js'
 import { statusProp, TODO_TYPE } from '@/plugins/todo/schema.js'
@@ -20,17 +21,20 @@ const LINE_NS = 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71'
 const writtenDay = (line: BlockData): string | undefined =>
   safeDecodeRowProperty(line, writtenDayProp)?.toISOString().slice(0, 10)
 
-/** The day the app wrote, while the text still names it. */
-const unmovedDay = (line: BlockData): string | undefined => {
+const isOccurrenceFor = (line: BlockData, day: string): boolean =>
+  hasBlockType(line, OCCURRENCE_TYPE) && writtenDay(line) === day
+
+/** The day the app wrote, on a line it may still re-date: nobody has moved the
+ *  line or checked it off. */
+const redatableDay = (line: BlockData): string | undefined => {
   const day = writtenDay(line)
-  return day !== undefined && singleDateReferenceMatch(line.content)?.iso === day ? day : undefined
+  return day !== undefined && singleDateReferenceMatch(line.content)?.iso === day &&
+    safeDecodeRowProperty(line, statusProp) !== 'done' ? day : undefined
 }
 
-const holdsOnly = (line: BlockData, day: string): boolean => {
-  const match = singleDateReferenceMatch(line.content)
-  return match?.iso === day &&
-    line.content.trim() === line.content.slice(match.ref.startIndex, match.ref.endIndex)
-}
+const holdsOnly = (line: BlockData, day: string): boolean =>
+  singleDateReferenceMatch(line.content)?.iso === day &&
+  parseExactReferenceBlockContent(line.content)?.kind === 'alias'
 
 const liveLines = (tx: Tx, parentId: string): Promise<BlockData[]> =>
   tx.childrenOf(parentId, undefined, {propertyChildren: 'none'})
@@ -40,21 +44,27 @@ const redate = async (tx: Tx, line: BlockData, day: string): Promise<void> => {
   await tx.setProperty(line.id, writtenDayProp, dailyNoteDateValue(day))
 }
 
-/** Null when the line's id is taken: it was deleted, or dragged elsewhere. */
-const writeLine = async (
-  repo: Repo, tx: Tx,
-  line: {event: BlockData; occurrence: string; kind: 'occurrence' | 'reminder'; type: string; parentId: string; day: string},
-): Promise<string | null> => {
-  const {event, occurrence, kind, type, parentId, day} = line
+const lineSpec = (parentId: string, type: string, day: string) => ({
+  parentId,
+  content: referenceBlockContentForLabel(dailyNoteTitle(day)),
+  types: [type],
+  properties: [propertyValue(writtenDayProp, dailyNoteDateValue(day))],
+})
+
+/** Null when the line exists somewhere already: deleted, or dragged elsewhere. */
+const writeOccurrence = async (repo: Repo, tx: Tx, event: BlockData, day: string): Promise<string | null> => {
+  const spec = lineSpec(event.id, OCCURRENCE_TYPE, day)
   const outcome = await getOrCreateTypedChild(repo, tx, {
-    identity: {namespace: LINE_NS, key: `${event.workspaceId}|${event.id}|${occurrence}|${kind}`},
-    parentId,
-    content: `[[${dailyNoteTitle(day)}]]`,
-    types: [type],
-    properties: [propertyValue(writtenDayProp, dailyNoteDateValue(day))],
+    ...spec,
+    identity: {namespace: LINE_NS, key: `${event.workspaceId}|${event.id}|${day}`},
     adoptable: () => false,
   })
-  return outcome.status === 'created' ? outcome.id : null
+  if (outcome.status === 'created') return outcome.id
+  // The written day says which day a line is for; the id only keeps two devices
+  // from writing it twice. A re-dated line keeps the id of its first day, and
+  // must not stand in the way when that day comes round again.
+  // Accepted: a line re-dated to this day and then dragged away is written again.
+  return outcome.block && writtenDay(outcome.block) !== day ? createTypedChild(repo, tx, spec) : null
 }
 
 /** The id of the app's line for `day`, or null when it has none to maintain. */
@@ -62,22 +72,21 @@ const ensureOccurrence = async (
   repo: Repo, tx: Tx, event: BlockData, rule: RecurrenceRule, day: string, today: string,
 ): Promise<string | null> => {
   const lines = await liveLines(tx, event.id)
-  const mine = lines.find(line => writtenDay(line) === day)
+  const mine = lines.find(line => isOccurrenceFor(line, day))
   if (mine) return mine.id
   if (lines.some(line => holdsOnly(line, day))) return null
-  if ((await tx.deletedChildrenOf(event.id)).some(line => writtenDay(line) === day)) return null
+  if ((await tx.deletedChildrenOf(event.id)).some(line => isOccurrenceFor(line, day))) return null
 
   const offRule = lines.find(line => {
-    const written = unmovedDay(line)
-    return written !== undefined && written >= today && nextOccurrence(rule, written) !== written
+    const written = hasBlockType(line, OCCURRENCE_TYPE) ? redatableDay(line) : undefined
+    // Today's line may already hold a record of today, so only later ones move.
+    return written !== undefined && written > today && nextOccurrence(rule, written) !== written
   })
   if (offRule) {
     await redate(tx, offRule, day)
     return offRule.id
   }
-  return writeLine(repo, tx, {
-    event, occurrence: day, kind: 'occurrence', type: OCCURRENCE_TYPE, parentId: event.id, day,
-  })
+  return writeOccurrence(repo, tx, event, day)
 }
 
 const ensureReminder = async (
@@ -89,15 +98,17 @@ const ensureReminder = async (
 
   const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
   if (!reminder) {
-    if (day <= today || (await tx.deletedChildrenOf(occurrenceId)).some(line => writtenDay(line) !== undefined)) return
-    await writeLine(repo, tx, {
-      event, occurrence: day, kind: 'reminder', type: TODO_TYPE, parentId: occurrenceId,
-      day: planned > today ? planned : today,
+    if (day <= today) return
+    // One per occurrence line, for good: a deleted or dragged-away one still holds the id.
+    await getOrCreateTypedChild(repo, tx, {
+      ...lineSpec(occurrenceId, TODO_TYPE, planned > today ? planned : today),
+      identity: {namespace: LINE_NS, key: `${occurrenceId}|reminder`},
+      adoptable: () => false,
     })
     return
   }
-  const written = unmovedDay(reminder)
-  if (written === undefined || safeDecodeRowProperty(reminder, statusProp) === 'done') return
+  const written = redatableDay(reminder)
+  if (written === undefined) return
   // One already due keeps its day, or it would move on every morning.
   const wanted = planned > today ? planned : written > today ? today : written
   if (wanted !== written) await redate(tx, reminder, wanted)

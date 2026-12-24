@@ -33,15 +33,10 @@ const setup = async (options: Partial<CreateTestRepoOptions> = {}): Promise<Repo
   return repo
 }
 
-const addEvent = async (repo: Repo, rule: string): Promise<string> => {
-  let id = ''
-  await repo.tx(async tx => {
-    id = await createTypedChild(repo, tx, {
-      parentId: 'page', content: 'event', types: [RECURRING_EVENT_TYPE], properties: [propertyValue(ruleProp, rule)],
-    })
-  }, {scope: ChangeScope.BlockDefault})
-  return id
-}
+const addEvent = (repo: Repo, rule: string): Promise<string> =>
+  repo.tx(tx => createTypedChild(repo, tx, {
+    parentId: 'page', content: 'event', types: [RECURRING_EVENT_TYPE], properties: [propertyValue(ruleProp, rule)],
+  }), {scope: ChangeScope.BlockDefault})
 
 const occurrences = async (repo: Repo): Promise<string[]> =>
   (await repo.queryBlocks({workspaceId: WS, types: [OCCURRENCE_TYPE]})).map(row => row.content).toSorted()
