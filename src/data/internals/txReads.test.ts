@@ -269,6 +269,23 @@ describe('the columns an update writes', () => {
     await expect(repo.tx(tx => tx.update('twin', {properties: {alias: ['Name', 'Second']}}), SCOPE)).rejects.toThrow()
   })
 
+  it('keeps the edit time of a row stored without one, which is read from its `updated_at`', async () => {
+    await h.db.execute('UPDATE blocks SET user_updated_at = NULL, updated_at = 7 WHERE id = ?', [TARGET])
+    await h.db.execute('DELETE FROM ps_crud')
+    await repo.tx(async tx => {
+      await tx.stampReferenceTarget(TARGET, 'c1', false)
+      await tx.update(TARGET, {content: 'bookkeeping'}, {skipMetadata: true})
+      expect((await tx.get(TARGET))?.userUpdatedAt).toBe(7)
+    }, SCOPE)
+    expect(repo.block(TARGET).peek()?.userUpdatedAt).toBe(7)
+    const stored = await h.db.get<{updated_at: number; user_updated_at: number | null}>(
+      'SELECT updated_at, user_updated_at FROM blocks WHERE id = ?', [TARGET])
+    expect(stored.updated_at).toBeGreaterThan(7)
+    expect(stored.user_updated_at).toBe(7)
+    // The stamp alone is local: only the update uploads.
+    expect(await uploaded()).toHaveLength(1)
+  })
+
   it('leaves stored text it was not asked to change exactly as it is', async () => {
     // Another writer's spelling of the same bag: parsing and re-encoding it would differ.
     const spelled = '{ "types" : ["page"], "alias":["Name"] }'

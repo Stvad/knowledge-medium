@@ -82,6 +82,7 @@ import {
   BLOCKS_TABLE_COLUMN_NAMES,
   blockToRow,
   blockToRowParams,
+  editTimeSql,
   parseBlockRow,
   type BlockRow,
 } from '@/data/blockSchema'
@@ -737,8 +738,9 @@ export class TxImpl implements Tx {
   /** Change the stored row from `before`, as the caller read it, to `after`,
    *  and answer the row as it is stored now. The one UPDATE of `blocks` here.
    *
-   *  It names the columns that differ, and otherwise none: the side indexes'
-   *  triggers fire on the columns a statement NAMES, equal values included.
+   *  It names the columns that differ, and beyond them only what the body
+   *  states: the side indexes' triggers fire on the columns a statement NAMES,
+   *  equal values included.
    *
    *  What is recorded is those columns over the row as stored just before the
    *  statement, not `after` whole: when two writes overlap (`Promise.all`),
@@ -750,13 +752,19 @@ export class TxImpl implements Tx {
     const changed = MUTABLE_FIELDS.filter(field => from[MUTABLE_COLUMNS[field]] !== to[MUTABLE_COLUMNS[field]])
     if (changed.length === 0) return before
     const columns = changed.map(field => MUTABLE_COLUMNS[field])
+    const sets = columns.map(column => `${column} = ?`)
+    // A row stored without an edit time reads it from the `updated_at` this
+    // statement moves (`parseBlockRow`).
+    if (changed.includes('updatedAt') && !changed.includes('userUpdatedAt')) {
+      sets.push(`user_updated_at = ${editTimeSql()}`)
+    }
     // The search trigger fires on `content` and reads from these two columns
     // whether a field row belongs in the index.
     const movesInSearch = (before.isFieldForm || after.isFieldForm)
       && (changed.includes('isFieldForm') || changed.includes('referenceTargetId'))
-    const reindex = movesInSearch && !changed.includes('content') ? ', content = content' : ''
+    if (movesInSearch && !changed.includes('content')) sets.push('content = content')
     await this.ctx.txDb.execute(
-      `UPDATE blocks SET ${columns.map(column => `${column} = ?`).join(', ')}${reindex} WHERE id = ?`,
+      `UPDATE blocks SET ${sets.join(', ')} WHERE id = ?`,
       [...columns.map(column => to[column]), id],
     )
     this.pinWorkspace(before.workspaceId)
