@@ -1,0 +1,1 @@
+export{ID as BreadcrumbRenderer}from"../../../chunks/app-C4wn7UFO.js";

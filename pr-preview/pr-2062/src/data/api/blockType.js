@@ -1,0 +1,1 @@
+export{Fbt as INFRASTRUCTURE_TYPE_DISPLAY}from"../../../chunks/app-C4wn7UFO.js";

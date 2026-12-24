@@ -1,0 +1,1 @@
+export{K1 as htmlDocumentDataExtension}from"../../../chunks/app-C4wn7UFO.js";

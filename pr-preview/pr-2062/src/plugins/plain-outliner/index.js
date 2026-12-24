@@ -1,0 +1,1 @@
+export{BD as plainOutlinerPlugin}from"../../../chunks/app-C4wn7UFO.js";

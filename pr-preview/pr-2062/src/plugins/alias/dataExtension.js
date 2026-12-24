@@ -1,0 +1,1 @@
+export{w5 as aliasDataExtension}from"../../../chunks/app-C4wn7UFO.js";

@@ -1,0 +1,1 @@
+export{Uit as NAMES_IN_A_SENTENCE,Wit as describeNames,Git as firstFew}from"../../chunks/app-C4wn7UFO.js";

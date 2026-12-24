@@ -1,0 +1,1 @@
+export{IV as PropertyDisplayScope}from"../../../chunks/app-C4wn7UFO.js";

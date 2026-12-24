@@ -1,0 +1,1 @@
+export{WL as approveExtensionHere}from"../../chunks/app-C4wn7UFO.js";

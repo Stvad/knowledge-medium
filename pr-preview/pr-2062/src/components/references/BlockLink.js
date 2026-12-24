@@ -1,0 +1,1 @@
+export{AM as BlockLink}from"../../../chunks/app-C4wn7UFO.js";

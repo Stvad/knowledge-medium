@@ -1,0 +1,1 @@
+export{wbt as CHANGE_SCOPE_POLICIES,Tbt as ChangeScope,Ebt as UI_STATE_SCOPES,Dbt as isChangeScope,Obt as isUiStateScope,kbt as policyForScope,Abt as scopeAllowedInReadOnly,jbt as scopeIsUndoable,Mbt as scopePoliciesEquivalent,Nbt as scopeUploadsToServer,Pbt as sourceForScope}from"../../../chunks/app-C4wn7UFO.js";

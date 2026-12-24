@@ -1,0 +1,1 @@
+export{Uc as MigrationGate}from"../../../chunks/app-C4wn7UFO.js";

@@ -1,0 +1,1 @@
+export{s7 as agentDispatchCompanionDataExtension}from"../../../chunks/app-C4wn7UFO.js";

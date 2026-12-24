@@ -1,0 +1,1 @@
+export{np as blockTagsConfigUi}from"../../../chunks/app-C4wn7UFO.js";

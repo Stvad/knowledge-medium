@@ -1,0 +1,1 @@
+export{CK as BlockProperties}from"../../chunks/app-C4wn7UFO.js";

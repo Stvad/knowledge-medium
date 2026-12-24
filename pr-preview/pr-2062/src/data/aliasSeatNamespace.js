@@ -1,0 +1,1 @@
+export{Gmt as aliasSeatNamespacesInTx,Kmt as resolveAliasSeatNamespaces}from"../../chunks/app-C4wn7UFO.js";

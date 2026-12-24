@@ -1,0 +1,1 @@
+export{JL as confirmExtensionApproval}from"../../chunks/app-C4wn7UFO.js";

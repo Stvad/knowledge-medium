@@ -1,0 +1,1 @@
+export{x0 as geoDataExtension}from"../../../chunks/app-C4wn7UFO.js";

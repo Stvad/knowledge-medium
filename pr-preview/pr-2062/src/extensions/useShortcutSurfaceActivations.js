@@ -1,0 +1,1 @@
+export{UU as useShortcutSurfaceActivations}from"../../chunks/app-C4wn7UFO.js";

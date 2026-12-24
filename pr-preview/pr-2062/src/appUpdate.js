@@ -1,0 +1,1 @@
+export{yR as appUpdate,bR as useAppUpdateAvailable}from"../chunks/app-C4wn7UFO.js";

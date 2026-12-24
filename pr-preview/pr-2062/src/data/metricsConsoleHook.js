@@ -1,0 +1,1 @@
+export{ZB as ensureMetricsConsoleHook}from"../../chunks/app-C4wn7UFO.js";

@@ -1,0 +1,1 @@
+export{spt as deviceSurface,cpt as getClientId,lpt as getDeviceLabel,upt as isClientIdPersistent,dpt as resetClientIdCache}from"../../chunks/app-C4wn7UFO.js";

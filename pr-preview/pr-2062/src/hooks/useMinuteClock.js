@@ -1,0 +1,1 @@
+export{fA as useMinuteClock}from"../../chunks/app-C4wn7UFO.js";

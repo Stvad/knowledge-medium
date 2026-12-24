@@ -1,0 +1,1 @@
+export{RC as useAssetObjectUrl}from"../../../chunks/app-C4wn7UFO.js";

@@ -1,0 +1,1 @@
+export{ZL as ConsentDialog,QL as textReview}from"../../chunks/app-C4wn7UFO.js";
