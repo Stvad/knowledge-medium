@@ -2195,7 +2195,7 @@ describe('references.reapOrphanAliasSeats — reference-drop reaping (#402)', ()
     // tx that adopts the seat can land in between. Deterministic stand-in
     // for that race: the MINT-TIME
     // cleanup's read phase probes only referrers — no shape gates — so a
-    // seat renamed before its 4s check reaches `reapSeatsInTx` exactly
+    // seat renamed before its 4s check reaches `reapUntouchedAliasSeat` exactly
     // like a seat adopted mid-race, and only the in-tx re-check
     // (seed shape + slot id against the row's CURRENT content) stands
     // between the rename and a wrong tombstone of the user's page.
@@ -2225,7 +2225,7 @@ describe('references.reapOrphanAliasSeats — reference-drop reaping (#402)', ()
     // §9 keeps value children visible, so a comment thread under a
     // property VALUE child is reachable user content. The direct-children
     // gate sees only generated field rows and passes — the deep guard in
-    // `reapSeatsInTx` must catch the nested comment, or the
+    // `reapUntouchedAliasSeat` must catch the nested comment, or the
     // deleteSubtreeInTx sweep takes it with the machinery.
     await sharedDb.db.execute(
       `INSERT INTO workspaces

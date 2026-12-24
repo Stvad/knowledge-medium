@@ -14,15 +14,14 @@ import { backlinkSourceIds } from '@/plugins/backlinks/sourceBatch.js'
 import { filteredBacklinkSourceIds } from '@/plugins/backlinks/sources.js'
 import {
   TYPED_BLOCKS_LABEL_CHANNEL,
-  TYPED_BLOCKS_PROPERTY_CHANNEL,
   TYPED_BLOCKS_REFS_OF_CHANNEL,
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
+  TYPED_BLOCKS_TYPES_OF_CHANNEL,
   typedBlocksLabelKey,
-  typedBlocksPropertyKey,
   typedBlocksRefsOfKey,
   typedBlocksStructureKey,
+  typedBlocksTypesOfKey,
 } from '@/data/invalidation'
-import { typesProp } from '@/data/properties.js'
 import {
   buildGroupedBacklinks,
   type GroupedBacklinkCandidate,
@@ -57,10 +56,14 @@ export interface GroupedBacklinksResult {
   sourceParents: GroupedBacklinkSourceParents[]
 }
 
-type CandidateRow = BlockRow & {
+interface ContextRow {
   source_id: string
+  context_id: string
   context_kind: 'ref' | 'root'
 }
+type CandidateRow = ContextRow & BlockRow
+/** A context block that is deleted, missing or in another workspace. */
+type AbsentContextRow = ContextRow & {id: null}
 
 interface FieldCandidateRow {
   source_id: string
@@ -73,7 +76,10 @@ type AttributeCandidateRow = BlockRow & {
 
 interface TypeCandidateRow {
   context_id: string
-  type_name: string
+  /** The context block, or a block it references. */
+  typed_id: string
+  /** Null for a block with no type. */
+  type_name: string | null
 }
 
 const groupedBacklinksSchema: Schema<GroupedBacklinksResult> = {
@@ -100,10 +106,22 @@ const dependOnSourceContextNode = (
     channel: TYPED_BLOCKS_STRUCTURE_CHANNEL,
     key: typedBlocksStructureKey(workspaceId, id),
   })
+  dependOnRefsOf(ctx, workspaceId, id)
+}
+
+const dependOnRefsOf = (ctx: QueryCtx, workspaceId: string, id: string): void => {
   ctx.depend({
     kind: 'plugin',
     channel: TYPED_BLOCKS_REFS_OF_CHANNEL,
     key: typedBlocksRefsOfKey(workspaceId, id),
+  })
+}
+
+const dependOnTypesOf = (ctx: QueryCtx, workspaceId: string, id: string): void => {
+  ctx.depend({
+    kind: 'plugin',
+    channel: TYPED_BLOCKS_TYPES_OF_CHANNEL,
+    key: typedBlocksTypesOfKey(workspaceId, id),
   })
 }
 
@@ -126,23 +144,20 @@ const resolveSourceParents = async (
 ): Promise<GroupedBacklinkSourceParents[]> => {
   if (sourceIds.length === 0) return []
 
-  // core.manyAncestors returns one entry per input id (input order), each
-  // with the leaf-to-root chain (depth-asc, excluding self) as hydrated
-  // BlockData — the same ordering manyAncestorsSql produced. deps:'none'
-  // because the context-node deps declared below are the point of the walk;
-  // grouping itself reads the context chain from its own candidates SQL.
-  const entries = await ctx.run('core.manyAncestors', {ids: sourceIds}, {deps: 'none'})
-  for (const sourceId of sourceIds) dependOnSourceContextNode(ctx, workspaceId, sourceId)
-  for (const entry of entries) {
-    for (const ancestor of entry.ancestors) {
-      dependOnSourceContextNode(ctx, ancestor.workspaceId, ancestor.id)
-    }
-  }
-
-  return entries.map(entry => ({
-    sourceId: entry.startId,
-    parentIds: entry.ancestors.map(ancestor => ancestor.id).reverse(),
-  }))
+  // The walks start in one tick, so they share a statement. Each chain is
+  // leaf-to-root, excluding the source. deps:'none' because the context-node
+  // deps declared below are the point of the walk; grouping itself reads the
+  // context chain from its own candidates SQL.
+  const walks = await Promise.all(sourceIds.map(id => ctx.run('core.ancestors', {id}, {deps: 'none'})))
+  return sourceIds.map((sourceId, index) => {
+    const {ancestors, stoppedAtParentId} = walks[index]
+    dependOnSourceContextNode(ctx, workspaceId, sourceId)
+    for (const ancestor of ancestors) dependOnSourceContextNode(ctx, ancestor.workspaceId, ancestor.id)
+    // A parent the walk could not include is context again once it comes back. By
+    // row: the parent may arrive in another workspace, under that one's keys.
+    if (stoppedAtParentId !== null) ctx.depend({kind: 'row', id: stoppedAtParentId})
+    return {sourceId, parentIds: ancestors.map(ancestor => ancestor.id).reverse()}
+  })
 }
 
 /** Source ids ride in a single JSON-array bind parameter and unpack
@@ -150,6 +165,16 @@ const resolveSourceParents = async (
  *  the SQLite parameter ceiling that would have been hit by a
  *  per-id `VALUES (?)` list on heavily-linked targets. */
 const SOURCE_IDS_CTE = `source_ids(id) AS (SELECT value FROM json_each(?))`
+
+/** Joins `refs`, the edges out of each row before it, on `refs.source_id = …`.
+ *
+ *  Both pins are load-bearing. A CTE carries no cardinality estimate, so the
+ *  `CROSS JOIN` keeps it outer: left free, the planner drives from every edge
+ *  of the workspace. The `INDEXED BY` makes each row's lookup seek its own
+ *  edges: without statistics (a device's first sync until its first ANALYZE)
+ *  the planner takes the workspace or target index and walks all of those
+ *  edges once per row. */
+const JOIN_EDGES_BY_SOURCE = `CROSS JOIN block_references refs INDEXED BY sqlite_autoindex_block_references_1`
 
 /** Hydrate the member (source/backlink) rows by id. Grouping consumes the
  *  members' *references* (via `block_references`) and their parent edges, but
@@ -167,7 +192,11 @@ export const SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL = `
   WHERE b.deleted = 0
 `
 
-/** Group context = (refs from source + each ancestor) UNION (root
+/** Every context block of each source. One that is deleted, missing or in
+ *  another workspace comes back with null block columns: the caller depends on
+ *  it, since it is a group once it returns or arrives.
+ *
+ *  Group context = (refs from source + each ancestor) UNION (root
  *  ancestor's own id). Roam-style: "what context is each backlink
  *  in?" — the page it lives on plus any tags/refs anywhere up the
  *  chain. Source ids come pre-filtered from the backlinks wrapper
@@ -204,16 +233,7 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
         refs.target_id AS context_id,
         'ref' AS context_kind
       FROM ancestor_chain
-      -- CROSS JOIN pins the join ORDER (results are identical either way).
-      -- Here refs is constrained only by workspace_id -- no target_id, unlike
-      -- the sibling statements -- so idx_block_references_ws_alias looks usable
-      -- on its leading column, and a recursive CTE carries no cardinality
-      -- estimate for the planner to weigh against it. It therefore drove from
-      -- every edge in the workspace and built a throwaway index on the chain,
-      -- instead of probing the (source_id, ...) primary key once per chain row.
-      -- ANALYZE does not fix this: the table stats are already right, it is the
-      -- CTE's size that is unknown.
-      CROSS JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id
+      ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = ancestor_chain.anc_id
       WHERE refs.workspace_id = ?
         AND (refs.source_field = '' OR refs.target_id != ?)
       UNION
@@ -226,14 +246,16 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
     )
   SELECT DISTINCT
     cr.source_id AS source_id,
+    cr.context_id AS context_id,
     cr.context_kind AS context_kind,
     ${buildQualifiedBlockColumnsSql('group_block')}
   FROM group_context_refs cr
-  -- CROSS JOIN for the same reason as refs above: left free, SQLite drives
-  -- from every live block in the workspace and builds an automatic index on
-  -- the context rows instead of looking up each group block by id.
-  CROSS JOIN blocks group_block ON group_block.id = cr.context_id
-  WHERE group_block.deleted = 0
+  -- LEFT JOIN also pins the order: as an inner join, SQLite drives from every
+  -- live block in the workspace and builds an automatic index on the context
+  -- rows instead of looking up each group block by id. A condition on the block
+  -- in a WHERE would make it one.
+  LEFT JOIN blocks group_block ON group_block.id = cr.context_id
+    AND group_block.deleted = 0
     -- A sync-applied edge (a parent or a reference) can reach another
     -- workspace's block; it is not a group of this one. The requested
     -- workspace is bound, not read off the source: sync rewrites a row's
@@ -248,10 +270,7 @@ export const SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL = `
     refs.source_id AS source_id,
     refs.source_field AS source_field
   FROM source_ids s
-  -- CROSS JOIN keeps the id list outer, probing the (source_id, ...) primary
-  -- key per source. Left free, the planner drives from the target's edges and
-  -- rescans the whole list per edge: quadratic in a hub's backlink count.
-  CROSS JOIN block_references refs ON refs.source_id = s.id
+  ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = s.id
   WHERE refs.workspace_id = ?
     AND refs.target_id = ?
     AND refs.source_field != ''
@@ -272,7 +291,7 @@ export const SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL = `
     refs.source_id AS context_id,
     ${buildQualifiedBlockColumnsSql('group_block')}
   FROM context_ids c
-  JOIN block_references refs ON refs.source_id = c.id
+  ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = c.id
   JOIN blocks group_block ON group_block.id = refs.target_id
   WHERE refs.workspace_id = ?
     AND refs.source_field = ?
@@ -286,30 +305,28 @@ export const SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL = `
 `
 
 /** Type enrichment. For each distinct context block C the main query
- *  surfaced, contribute the type names of (A) C itself and (B) blocks
- *  that C references one hop out. The result is keyed by the original
- *  context_id so the JS side can fan out: every source whose context
- *  chain reached C also picks up the produced type names as group
- *  candidates. UNION dedupes across A and B (e.g. when D is reached
- *  via both paths through different context blocks for the same
- *  source). The context block ids ride in via the same JSON-array
- *  bind trick as `SOURCE_IDS_CTE` so we don't hit the SQLite
+ *  surfaced, the types of (A) C itself and (B) blocks that C references one
+ *  hop out. The result is keyed by the original context_id so the JS side can
+ *  fan out: every source whose context chain reached C also picks up the
+ *  produced type names as group candidates. A block with no type comes back
+ *  too, with a null: the caller depends on every block read here, since any of
+ *  them can gain a first type. The context block ids ride in via the same
+ *  JSON-array bind trick as `SOURCE_IDS_CTE` so we don't hit the SQLite
  *  parameter ceiling. */
 export const SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL = `
-  WITH context_ids(id) AS (SELECT value FROM json_each(?))
-  SELECT bt.block_id AS context_id, bt.type AS type_name
-    FROM context_ids c
-    JOIN block_types bt
-      ON bt.block_id = c.id
-     AND bt.workspace_id = ?
-  UNION
-  SELECT refs.source_id AS context_id, bt.type AS type_name
-    FROM context_ids c
-    JOIN block_references refs
-      ON refs.source_id = c.id
-     AND refs.workspace_id = ?
-    JOIN block_types bt
-      ON bt.block_id = refs.target_id
+  WITH context_ids(id) AS (SELECT value FROM json_each(?)),
+  typed(context_id, id) AS (
+    SELECT c.id, c.id FROM context_ids c
+    UNION
+    SELECT refs.source_id, refs.target_id
+      FROM context_ids c
+      ${JOIN_EDGES_BY_SOURCE} ON refs.source_id = c.id
+     WHERE refs.workspace_id = ?
+  )
+  SELECT typed.context_id AS context_id, typed.id AS typed_id, bt.type AS type_name
+    FROM typed
+    LEFT JOIN block_types bt
+      ON bt.block_id = typed.id
      AND bt.workspace_id = ?
   ORDER BY context_id, type_name
 `
@@ -350,20 +367,6 @@ export const groupedBacklinksForBlockQuery = defineQuery<
       key: typedBlocksStructureKey(workspaceId, id),
     })
 
-    // Type-enrichment dep. `types` is a plain string-list property, not a
-    // refList, so it doesn't project into `block_references` — the
-    // refs-of channel on each context block (registered via
-    // `dependOnSourceContextNode` during ancestor resolution) won't see
-    // type changes. Subscribe at the property channel for the workspace
-    // so any `types` write wakes the handle. Coarser than the per-block
-    // refs-of channels but it's the granularity the kernel exposes for
-    // non-refList property changes.
-    ctx.depend({
-      kind: 'plugin',
-      channel: TYPED_BLOCKS_PROPERTY_CHANNEL,
-      key: typedBlocksPropertyKey(workspaceId, typesProp.name),
-    })
-
     // Inline-resolve the typed-block-id calls so their deps (typed-blocks
     // reference/property/type channels, plus structural deps for filters)
     // register against THIS handle, not the sub-query's handle. A
@@ -394,10 +397,16 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     )
     ctx.hydrateBlocks(asBlockRows(memberRows), {declareRowDeps: false})
 
-    const candidateRows = await ctx.db.getAll<CandidateRow>(
+    const contextRows = await ctx.db.getAll<CandidateRow | AbsentContextRow>(
       SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
       [sourceIdsJson, workspaceId, id, workspaceId],
     )
+    const candidateRows: CandidateRow[] = []
+    for (const row of contextRows) {
+      // `typesOf` fires when the block returns or arrives, typed or not.
+      if (row.id === null) dependOnTypesOf(ctx, workspaceId, row.context_id)
+      else candidateRows.push(row)
+    }
     const fieldCandidateRows = await ctx.db.getAll<FieldCandidateRow>(
       SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
       [sourceIdsJson, workspaceId, id],
@@ -408,9 +417,7 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     // input set: for each, look up `block_references` rows with
     // `source_field='groupWith'` and treat the targets as additional
     // group candidates for every source whose context chain reached
-    // that context block. Refs invalidation on each context block is
-    // already registered below via `dependOnSourceContextNode`, so a
-    // groupWith property write re-fires the handle for free.
+    // that context block.
     const sourcesByContextId = new Map<string, Set<string>>()
     for (const row of candidateRows) {
       let sources = sourcesByContextId.get(row.id)
@@ -421,6 +428,8 @@ export const groupedBacklinksForBlockQuery = defineQuery<
       sources.add(row.source_id)
     }
     const contextIds = Array.from(sourcesByContextId.keys())
+    // Both enrichments below read each context block's outgoing references.
+    for (const contextId of contextIds) dependOnRefsOf(ctx, workspaceId, contextId)
     const contextIdsJson = contextIds.length === 0 ? '[]' : JSON.stringify(contextIds)
     const attributeCandidateRows = contextIds.length === 0
       ? []
@@ -437,8 +446,11 @@ export const groupedBacklinksForBlockQuery = defineQuery<
       ? []
       : await ctx.db.getAll<TypeCandidateRow>(
         SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
-        [contextIdsJson, workspaceId, workspaceId, workspaceId],
+        [contextIdsJson, workspaceId, workspaceId],
       )
+    for (const typedId of new Set(typeCandidateRows.map(row => row.typed_id))) {
+      dependOnTypesOf(ctx, workspaceId, typedId)
+    }
 
     // User-defined types store the block-type block's id in `types[]`
     // (not its label string), so a raw `type_name` is a UUID we have
@@ -510,6 +522,7 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     // ingested would still re-trigger label/priority bookkeeping.
     const emittedTypeCandidates = new Set<string>()
     for (const row of typeCandidateRows) {
+      if (row.type_name === null) continue
       const sources = sourcesByContextId.get(row.context_id)
       if (!sources) continue
       const groupId = `type:${row.type_name}`

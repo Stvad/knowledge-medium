@@ -199,16 +199,21 @@ describe('a revival yields a name taken while the block was dead (#883)', () => 
       await repo.awaitProcessors()
       const [seat] = await holders('Inbox')
       expect(seat).not.toBe(PAGE)
+      mintedSeat = seat
     })
+    let mintedSeat: string
 
-    it('undoes the delete', async () => {
+    it('undoes the delete, taking the name back from the untouched seat', async () => {
       expect(await repo.undo()).toBe(true)
-      expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page']})
+      expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page', 'Inbox']})
+      expect((await stored(mintedSeat)).deleted).toBe(true)
+      expect(await holders('Inbox')).toEqual([PAGE])
     })
 
-    it('restores the page', async () => {
+    it('restores the page, yielding the name to the seat', async () => {
       await repo.mutate.restore({id: PAGE})
       expect(await stored(PAGE)).toMatchObject({deleted: false, aliases: ['My Page']})
+      expect(await holders('Inbox')).toEqual([mintedSeat])
     })
   })
 })
@@ -357,5 +362,25 @@ describe('undo replay yields only to a holder that keeps the name', () => {
     await expect(repo.undo()).rejects.toThrow()
     expect(await holders('foo')).toEqual(['b'])
     expect(await holders('bar')).toEqual(['a'])
+  })
+
+  it('reports the name, not the missing parent, when a cycle blocks a page and its child', async () => {
+    await createPage('p', 'P', ['foo'])
+    await createPage('q', 'Q', ['bar'], 'a1')
+    await repo.tx(
+      tx => tx.create({id: 's', workspaceId: WS, parentId: 'p', orderKey: 'a0', content: 'S'}),
+      {scope: ChangeScope.BlockDefault},
+    )
+    await repo.tx(async tx => {
+      await tx.move('s', {parentId: null, orderKey: 'a2'})
+      await tx.delete('p')
+      await tx.setProperty('q', aliasesProp, ['foo'])
+      await tx.setProperty('s', aliasesProp, ['bar'])
+    }, {scope: ChangeScope.BlockDefault})
+
+    // p wants `foo` back from q, q wants `bar` back from s, and s goes back
+    // under p. Every holder lets go of its name in the same replay.
+    await expect(repo.undo()).rejects.toMatchObject({code: 'alias.collision'})
+    expect((await stored('p')).deleted).toBe(true)
   })
 })

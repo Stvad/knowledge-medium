@@ -1,12 +1,11 @@
-import {useState, type ReactElement} from 'react'
+import {useState, type ReactNode} from 'react'
 import type {Block} from '@/data/block'
 import {useBlockContext} from '@/context/block.js'
 import {
-  ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuShortcut,
-  ContextMenuTrigger,
+  useDeferredContextMenu,
 } from '@/components/ui/context-menu.js'
 import type {AppMountContribution} from '@/extensions/core.js'
 import {cachedContentDecorator, type BlockContentDecoratorContribution} from '@/extensions/blockInteraction.js'
@@ -63,40 +62,43 @@ const ReadSelectionMenuItems = ({gestures, target}: {
 }
 
 /**
- * The read-mode gestures on a right-click inside a selection in `block`'s
- * content. Anywhere else the browser's own menu shows: the trigger is enabled
- * only while this block holds the selection, and it is always mounted, since
- * mounting it around the content would replace the very text that is
- * selected.
+ * A block's content, with the read-mode gestures on a right-click inside a
+ * selection in it. Anywhere else the browser's own menu shows: the content
+ * triggers the menu only while this block holds the selection.
  *
  * The target is read as the menu opens, before focus moves into it.
  */
-export const ReadSelectionMenu = ({block, children}: {block: Block; children: ReactElement}) => {
+export const ReadSelectionMenu = ({block, className, children}: {
+  block: Block
+  className?: string
+  children: ReactNode
+}) => {
   const {renderScopeId} = useBlockContext()
   const gestures = readSelectionGesturesIn(renderScopeId)
-  const holds = useHoldsReadSelection(block.id, renderScopeId)
+  const offersMenu = useHoldsReadSelection(block.id, renderScopeId) && gestures.length > 0
   const [target, setTarget] = useState<SelectionTarget | string | null>(null)
+  const {triggerProps, menu} = useDeferredContextMenu(
+    <ContextMenuContent
+      className="min-w-[160px] bg-background rounded-md p-1 shadow-md border border-border"
+    >
+      <ReadSelectionMenuItems gestures={gestures} target={target}/>
+    </ContextMenuContent>,
+    {
+      ready: offersMenu,
+      disabled: !offersMenu,
+      onOpenChange: open => setTarget(open ? readSelectionTarget(block.repo, document.getSelection()) : null),
+    },
+  )
   return (
-    <ContextMenu onOpenChange={open => setTarget(open ? readSelectionTarget(block.repo, document.getSelection()) : null)}>
-      {/* Radix sets a touch-callout of none on its trigger, for a menu of
-          its own on long-press; this trigger is the content, which keeps the
-          callout its ancestors give it (touch selection turns it off). */}
-      <ContextMenuTrigger asChild disabled={!holds || gestures.length === 0} style={{WebkitTouchCallout: 'inherit'}}>
-        {children}
-      </ContextMenuTrigger>
-      <ContextMenuContent
-        className="min-w-[160px] bg-background rounded-md p-1 shadow-md border border-border"
-      >
-        <ReadSelectionMenuItems gestures={gestures} target={target}/>
-      </ContextMenuContent>
-    </ContextMenu>
+    <>
+      <div {...triggerProps} className={className}>{children}</div>
+      {menu}
+    </>
   )
 }
 
 const NestedReadSelectionMenu = ({block, Inner}: {block: Block; Inner: BlockRenderer}) => (
-  <ReadSelectionMenu block={block}>
-    <div className="min-w-0 w-full"><Inner block={block}/></div>
-  </ReadSelectionMenu>
+  <ReadSelectionMenu block={block} className="min-w-0 w-full"><Inner block={block}/></ReadSelectionMenu>
 )
 
 const decorateNestedMenu = cachedContentDecorator(NestedReadSelectionMenu, 'WithReadSelectionMenu')

@@ -198,7 +198,7 @@ describe('range selection and the data walker step onto drawn property rows', ()
   })
 
   it('a range from `a` to `b` covers the drawn row between them', async () => {
-    expect(await getBlocksInRange('a', 'b', DRAWN, repo)).toEqual(['a', statusRow, 'b'])
+    expect(await getBlocksInRange('a', 'b', DRAWN, repo)).toEqual(['a', statusRow, draftRow, 'b'])
     expect(await getBlocksInRange('a', 'b', HIDDEN, repo)).toEqual(['a', 'b'])
   })
 

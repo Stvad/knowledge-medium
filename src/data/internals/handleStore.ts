@@ -736,8 +736,8 @@ export class LoaderHandle<T> implements Handle<T>, RegisteredHandle {
     this.deps = priorDeps.slice()
     const collected: Dependency[] = []
     // Dedup ctx.depend(...) calls against the keys already collected
-    // this run. A resolver that walks a DAG (e.g. manyAncestors
-    // converging on a shared workspace-root id from many sources) can
+    // this run. A resolver that walks a DAG (e.g. grouped backlinks
+    // converging on a shared root from many sources) can
     // call ctx.depend with the same dep dozens of times; without dedup
     // each duplicate inflates the matches() walk cost on future
     // invalidations. `priorKeys` lets the live this.deps publish skip

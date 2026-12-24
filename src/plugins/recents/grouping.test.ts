@@ -18,7 +18,7 @@ interface Spec {
 /** Build a tiny block world: `specs` in creation order, with edit times
  *  derived from `ago`. Returns the pieces `groupRecentActivity` takes —
  *  rows newest-first, and each row's leaf-to-root chain (self excluded),
- *  which is exactly the shape `core.manyAncestors` returns. */
+ *  which is exactly the shape `core.recentActivity` returns. */
 const world = (specs: readonly Spec[]) => {
   const byId = new Map<string, {spec: Spec; data: BlockData}>()
   for (const spec of specs) {
@@ -204,7 +204,7 @@ describe('groupRecentActivity', () => {
       {id: 'edit', parentId: 'foreign-page', ago: 1},
     ])
     // The shape sync can apply: a parent edge across workspaces, which
-    // `manyAncestors` follows because it has no workspace predicate.
+    // the ancestor walk follows because it has no workspace predicate.
     const foreign = ancestorsById.get('edit')!.map(a => ({...a, workspaceId: 'other-ws'}))
 
     const groups = groupRecentActivity(rows, new Map([['edit', foreign]]))

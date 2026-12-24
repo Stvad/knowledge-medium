@@ -1,19 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * A touch hold against the bullet's real context menu (Radix), which arms
+ * A touch hold against the bullet's real context menu, which arms
  * a touch long-press of its own: the drag takes the press from it, and
  * opens it when a hold is let go in place.
  */
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Repo } from '@/data/repo.js'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuPortal,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu.js'
+import { ContextMenuContent, ContextMenuItem, useDeferredContextMenu } from '@/components/ui/context-menu.js'
 import { createBlockDragController } from './dragController.ts'
 
 /** Longer than the menu's own touch long-press (700ms). */
@@ -21,19 +15,15 @@ const LONG_HOLD_MS = 1_000
 
 const repo = {isReadOnly: false, activeWorkspaceId: 'ws', user: {id: 'u'}} as unknown as Repo
 
+const Bullet = () => {
+  const {triggerProps, menu} = useDeferredContextMenu(
+    <ContextMenuContent><ContextMenuItem>Copy ID</ContextMenuItem></ContextMenuContent>,
+  )
+  return <><a {...triggerProps} href="#a" data-block-bullet="true" data-testid="bullet">•</a>{menu}</>
+}
+
 const renderBullet = () => render(
-  <div data-block-shell="true" data-block-id="a" data-render-scope-id="panel:p1:root">
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <a href="#a" data-block-bullet="true" data-testid="bullet">•</a>
-      </ContextMenuTrigger>
-      <ContextMenuPortal>
-        <ContextMenuContent>
-          <ContextMenuItem>Copy ID</ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenuPortal>
-    </ContextMenu>
-  </div>,
+  <div data-block-shell="true" data-block-id="a" data-render-scope-id="panel:p1:root"><Bullet/></div>,
 )
 
 const touch = (type: string, target: EventTarget) => act(() => {
