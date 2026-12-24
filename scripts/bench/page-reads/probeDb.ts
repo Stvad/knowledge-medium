@@ -15,7 +15,8 @@ import {existsSync, mkdirSync, renameSync, statSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {DatabaseSync, type SQLInputValue, type StatementSync} from 'node:sqlite'
-import type {PowerSyncDb, TxDb} from '@/data/internals/commitPipeline'
+import type {PowerSyncDb} from '@/data/internals/commitPipeline'
+import type {TxDb} from '@/data/internals/txEngine'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const EXTENSION_SOURCE = join(here, 'cachestat.c')
