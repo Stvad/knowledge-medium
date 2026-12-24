@@ -38,7 +38,7 @@ const checkShape = (db: Database.Database, {workspaceId, blocks, days, upcoming,
   const due = ids('SELECT target_id FROM block_references WHERE source_field = ?', srsNextReviewDateProp.name)
   expect(due.length).toBe(cards.size)
   // Two copies' cards are due on other days.
-  expect(new Set(due).size).toBeGreaterThan(cards.size / 2)
+  expect(new Set(due).size).toBeGreaterThan(cards.size * 0.6)
   // Copies are moved to other days in every place a row names one.
   expect(ids(`
     SELECT day.id FROM block_references due JOIN blocks day ON day.id = due.target_id

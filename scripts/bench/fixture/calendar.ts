@@ -11,6 +11,10 @@ export const JOURNAL_IN_TEMPLATE = 60
 export const UPCOMING_IN_TEMPLATE = 40
 const BLOCKS_PER_DAY = 250
 const NOTES_PER_TX = 100
+/** Days from one copy of the template to the next. A divisor of neither
+ *  calendar's shortest length, which would leave copies on the same days, and
+ *  enough for the copies of any graph to reach all of its journal. */
+const DAYS_PER_COPY = 17
 
 export type Day = [iso: string, id: string]
 
@@ -55,11 +59,11 @@ const namesOf = ([iso, id]: Day): string[] => [id, iso, dailyNoteTitle(iso)]
  *  turns over the whole calendar. Copy 0 keeps them. */
 export const dayShifter = ({journal, upcoming}: Calendar): (text: string, copy: number) => string => {
   const places = new Map<string, (copy: number) => string>()
-  for (const [days, step] of [[journal, JOURNAL_IN_TEMPLATE], [upcoming, UPCOMING_IN_TEMPLATE]] as const) {
+  for (const days of [journal, upcoming]) {
     const names = days.map(namesOf)
     for (const [at, forms] of names.entries()) {
       for (const [form, name] of forms.entries()) {
-        places.set(name, copy => names[(at + copy * step) % names.length][form])
+        places.set(name, copy => names[(at + copy * DAYS_PER_COPY) % names.length][form])
       }
     }
   }
