@@ -57,6 +57,7 @@ import { appIntentsPlugin } from '@/plugins/app-intents'
 import { roamImportPlugin } from '@/plugins/roam-import'
 import { blockTaggingPlugin } from '@/plugins/block-tagging'
 import { srsReschedulingPlugin } from '@/plugins/srs-rescheduling'
+import { recurringEventsPlugin } from '@/plugins/recurring-events'
 import { srsReviewPlugin } from '@/plugins/srs-review'
 import { todoPlugin } from '@/plugins/todo'
 import { systemStatusPlugin } from '@/plugins/system-status'
@@ -174,6 +175,7 @@ export const staticAppExtensions = ({repo}: {repo: Repo}): AppExtension[] => [
   extractTypePlugin,
   srsReschedulingPlugin,
   srsReviewPlugin({repo}),
+  recurringEventsPlugin,
   systemStatusPlugin,
   storagePersistencePlugin,
   searchHealthExtension,
