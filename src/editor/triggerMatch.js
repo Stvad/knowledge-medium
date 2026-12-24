@@ -1,1 +1,1 @@
-export{n2 as matchCharTrigger}from"../../chunks/app-D9AeE1DX.js";
+export{n2 as matchCharTrigger}from"../../chunks/app-BSMF1HqK.js";

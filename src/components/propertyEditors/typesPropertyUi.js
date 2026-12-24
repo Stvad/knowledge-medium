@@ -1,1 +1,1 @@
-export{aL as kernelPropertyUiExtension,oL as typesPropertyUi,sL as typesPropertyUiExtension}from"../../../chunks/app-D9AeE1DX.js";
+export{aL as kernelPropertyUiExtension,oL as typesPropertyUi,sL as typesPropertyUiExtension}from"../../../chunks/app-BSMF1HqK.js";

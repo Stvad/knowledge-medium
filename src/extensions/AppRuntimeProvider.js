@@ -1,1 +1,1 @@
-export{en as AppRuntimeProvider}from"../../chunks/app-D9AeE1DX.js";
+export{en as AppRuntimeProvider}from"../../chunks/app-BSMF1HqK.js";
