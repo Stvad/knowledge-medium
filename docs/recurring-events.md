@@ -83,7 +83,7 @@ Accepted limits:
 
 ## Telling an event from a task
 
-An occurrence happens on its day and is never due then; its reminder is a task and becomes overdue until dealt with. A view that lists overdue items has to skip the type `recurring-event:occurrence`; nothing declares that yet.
+An occurrence happens on its day and is never due then; its reminder is a task and becomes overdue until dealt with. The plugin declares `recurring-event:occurrence` in `eventTypesFacet`, so "Spread dates" on a backlink group never moves an occurrence and the overdue view counts it under Mentions, which are hidden until asked for. Reminders are ordinary date lines in both.
 
 ## What belongs here
 
