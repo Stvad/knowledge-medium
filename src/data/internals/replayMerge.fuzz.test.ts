@@ -69,7 +69,7 @@ const KEY_POOL = [
  *  holds, so a part taken from the wrong row always shows. */
 interface ContentSpec {
   writer: Writer
-  how: 'text' | 'target' | 'refs'
+  how: 'typing' | 'retarget' | 'target' | 'refs'
   baseRefs: number
   freshRefs: number
 }
@@ -79,7 +79,7 @@ interface KeySpec {
   writer: Writer
   inSide: boolean
   how: 'value' | 'remove' | 'refs'
-  shape: 'scalar' | 'object' | 'list' | 'null'
+  shape: 'scalar' | 'object' | 'list' | 'null' | 'empty'
   baseRefs: number
   freshRefs: number
 }
@@ -104,7 +104,7 @@ const caseArb = (overlap: boolean): fc.Arbitrary<Case> => {
   const refCount = fc.nat({max: 2})
   return fc.record({
     content: fc.record({
-      writer, how: fc.constantFrom<ContentSpec['how']>('text', 'target', 'refs'), baseRefs: refCount, freshRefs: refCount,
+      writer, how: fc.constantFrom<ContentSpec['how']>('typing', 'retarget', 'target', 'refs'), baseRefs: refCount, freshRefs: refCount,
     }),
     position: fc.record({
       writer, how: fc.constantFrom<PositionSpec['how']>('reparent', 'reorder', 'both'), atRoot: fc.boolean(),
@@ -115,7 +115,7 @@ const caseArb = (overlap: boolean): fc.Arbitrary<Case> => {
       writer,
       inSide: fc.boolean(),
       how: fc.constantFrom<KeySpec['how']>('value', 'remove', 'refs'),
-      shape: fc.constantFrom<KeySpec['shape']>('scalar', 'object', 'list', 'null'),
+      shape: fc.constantFrom<KeySpec['shape']>('scalar', 'object', 'list', 'null', 'empty'),
       baseRefs: refCount,
       freshRefs: refCount,
     }), {selector: spec => spec.key, maxLength: 5}),
@@ -154,7 +154,9 @@ const contentPart = (spec: ContentSpec, row: RowName): ContentPart => {
   }
   if (!wrote(spec.writer, row)) return base
   switch (spec.how) {
-    case 'text': return {
+    // Text that names the same blocks as before.
+    case 'typing': return {...base, content: `text ${row}`, isFieldForm: true}
+    case 'retarget': return {
       content: `text ${row}`,
       referenceTargetId: row === 'to' ? null : `target-${row}`,
       isFieldForm: true,
@@ -175,14 +177,15 @@ const positionPart = (spec: PositionSpec, row: RowName): PositionPart => {
   }
 }
 
-/** `null` is a stored value distinct from an absent key; only one row's write
- *  uses it, so it stays unique to that row. */
+/** `null` and `{}` are stored values distinct from an absent key. Each is used
+ *  by one row's write only, so it stays unique to that row. */
 const keyValue = (shape: KeySpec['shape'], row: RowName): unknown => {
   switch (shape) {
     case 'scalar': return `value ${row}`
     case 'object': return {row, nested: {row, constant: 1}}
     case 'list': return ['shared', row]
     case 'null': return row === 'current' ? null : `value ${row}`
+    case 'empty': return row === 'to' ? {} : `value ${row}`
   }
 }
 
