@@ -242,8 +242,8 @@ describe('FocusedRowLazyMount', () => {
     })
   })
 
-  // A backlink entry keys its placeholder `backlink:<scope>:<id>` so its sticky
-  // mounted-state and measured height stay per-entry. A caller holding only a
+  // A backlink entry keys its placeholder `backlink:<scope>:<id>` so what is
+  // remembered of it between visits stays per-entry. A caller holding only a
   // focused location can't reconstruct that key, so before the registry
   // registered under the canonical block key as well, a cursor restored onto a
   // deferred backlink row could not be materialized at all — keyboard nav dead

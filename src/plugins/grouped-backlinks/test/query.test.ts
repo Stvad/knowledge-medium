@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ChangeScope, type BlockReference } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { Repo } from '@/data/repo'
 import type { BlockCache } from '@/data/blockCache'
+import { parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { applySyncInvalidation } from '@/data/internals/syncObserver/invalidate'
 import { resolveFacetRuntimeSync, type AppExtension } from '@/facets/facet.js'
 import { kernelDataExtension } from '@/data/kernelDataExtension.js'
 import { typesProp } from '@/data/properties.js'
@@ -91,6 +93,22 @@ const create = async (args: {
 }
 
 const sorted = (ids: readonly string[]) => [...ids].sort()
+
+/** Opens the target's panel, and returns a check of its group labels, which
+ *  only its subscription keeps current. */
+const watchTarget = async () => {
+  const handle = env.repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'target'})
+  let labels: string[] = []
+  onTestFinished(handle.subscribe(value => { labels = value.groups.map(group => group.label) }))
+  await handle.load()
+  return async (expected: string[]) => {
+    await vi.waitFor(() => expect(labels).toEqual(expected))
+    // A load still in flight re-runs on ANY write, which would hide a
+    // missing dependency from the next step.
+    await handle.loadFresh()
+    expect(labels).toEqual(expected)
+  }
+}
 
 describe('groupedBacklinksDataExtension query', () => {
   it('contributes groupedBacklinks.forBlock through queriesFacet', () => {
@@ -703,6 +721,32 @@ describe('groupedBacklinksDataExtension query', () => {
     })
   })
 
+  it('shows a parent that arrives after the source, in whichever workspace', async () => {
+    await create({id: 'target', content: 'Target'})
+    for (const n of [1, 2]) {
+      await create({id: `parent-${n}`})
+      await create({id: `src-${n}`, parentId: `parent-${n}`, references: [{id: 'target', alias: 'T'}]})
+      await env.repo.tx(tx => tx.delete(`parent-${n}`), {scope: ChangeScope.BlockDefault})
+    }
+    const handle = env.repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: 'target'})
+    onTestFinished(handle.subscribe(() => {}))
+    const parents = async () => {
+      const {sourceParents} = await handle.loadFresh()
+      return Object.fromEntries(sourceParents.map(({sourceId, parentIds}) => [sourceId, parentIds]))
+    }
+    expect(await parents()).toEqual({'src-1': [], 'src-2': []})
+    const arrive = async (id: string, workspaceId: string) => {
+      await env.h.db.execute('UPDATE blocks SET deleted = 0, workspace_id = ? WHERE id = ?', [workspaceId, id])
+      const row = await env.h.db.get<BlockRow>('SELECT * FROM blocks WHERE id = ?', [id])
+      applySyncInvalidation(env.cache, env.repo.handleStore, new Map([[id, {before: null, after: parseBlockRow(row)}]]),
+        env.repo.facetRuntime!.read(invalidationRulesFacet))
+    }
+    await arrive('parent-1', WS)
+    expect(await parents()).toEqual({'src-1': ['parent-1'], 'src-2': []})
+    await arrive('parent-2', 'ws-2')
+    expect(await parents()).toEqual({'src-1': ['parent-1'], 'src-2': ['parent-2']})
+  })
+
   it('re-resolves when an intermediate (non-root, non-group) ancestor gains a reference', async () => {
     // Three-level chain: root → mid (intermediate) → src1/src2.
     // mid is neither the root (so not emitted as a 'root' group)
@@ -949,6 +993,69 @@ describe('groupedBacklinksDataExtension query', () => {
   // `isa` to typed-block membership: backlinks that share an "is-a"
   // semantic type — even when no single peer ref unifies them —
   // accumulate under that type name.
+  describe('a referenced block that is not there', () => {
+    // On pages of their own, so nothing but the shared reference groups them.
+    const linkFromPages = async (references: readonly BlockReference[]) => {
+      await create({id: 'target', content: 'Target'})
+      for (const n of [1, 2]) {
+        await create({id: `page-${n}`})
+        await create({id: `src-${n}`, parentId: `page-${n}`, references: [{id: 'target', alias: 'T'}, ...references]})
+      }
+    }
+    const kinds = [['typed', ['page']], ['untyped', []]] as const
+
+    it.each(kinds)('groups again once a deleted %s block is back by undo', async (_, types) => {
+      env.repo.setActiveWorkspaceId(WS)
+      await create({id: 'tag', types})
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const shows = await watchTarget()
+      await shows(['tag'])
+      await env.repo.mutate.delete({id: 'tag'})
+      await shows(['Other'])
+      await env.repo.undo()
+      await shows(['tag'])
+    })
+
+    it.each(kinds)('groups once an absent %s block arrives after the backlinks', async (_, types) => {
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const shows = await watchTarget()
+      await shows(['Other'])
+      await create({id: 'tag', types})
+      await shows(['tag'])
+    })
+
+    it.each(kinds)('groups once the %s block a tag is grouped with arrives', async (_, types) => {
+      await linkFromPages([])
+      for (const n of [1, 2]) {
+        await create({id: `tag-${n}`, references: [{id: 'umbrella', alias: 'U', sourceField: 'groupWith'}]})
+        await env.repo.tx(tx => tx.update(`src-${n}`, {
+          references: [{id: 'target', alias: 'T'}, {id: `tag-${n}`, alias: 'Tag'}],
+        }), {scope: ChangeScope.BlockDefault})
+      }
+      const shows = await watchTarget()
+      await shows(['Other'])
+      await create({id: 'umbrella', types})
+      await shows(['umbrella'])
+    })
+
+    it('groups once the block moves into the workspace', async () => {
+      await create({id: 'tag'})
+      await linkFromPages([{id: 'tag', alias: 'Tag'}])
+      const moveTag = async (workspaceId: string) => {
+        const before = await env.repo.load('tag')
+        await env.h.db.execute('UPDATE blocks SET workspace_id = ? WHERE id = ?', [workspaceId, 'tag'])
+        applySyncInvalidation(env.cache, env.repo.handleStore, new Map([
+          ['tag', {before, after: {...before!, workspaceId}}],
+        ]), env.repo.facetRuntime!.read(invalidationRulesFacet))
+      }
+      const shows = await watchTarget()
+      await moveTag('ws-2')
+      await shows(['Other'])
+      await moveTag(WS)
+      await shows(['tag'])
+    })
+  })
+
   describe('type enrichment', () => {
     it('surfaces a type group from the root context block\'s own types', async () => {
       // Two backlinks parented by a project-typed page. The page's content
@@ -1077,6 +1184,91 @@ describe('groupedBacklinksDataExtension query', () => {
       expect(personGroup!.groupId).toBe('type:person')
       expect(sorted(personGroup!.sourceIds))
         .toEqual(['src-alice', 'src-bob', 'src-carol'])
+    })
+
+    describe('as types change', () => {
+      const setTypes = (types: readonly string[], ...ids: string[]) => env.repo.tx(async tx => {
+        for (const id of ids) await tx.setProperty(id, typesProp, types)
+      }, {scope: ChangeScope.BlockDefault})
+
+      /** Two backlinks with nothing in common but the shape of their context:
+       *  each sits on a page of its own, which references a note, which
+       *  references a block. Types on one of those levels group them. */
+      const openPanel = async ({people = ['person-1', 'person-2']} = {}) => {
+        await create({id: 'target', content: 'Target'})
+        await create({id: 'plain'})
+        for (const id of people) await create({id})
+        for (const n of [1, 2]) {
+          await create({id: `note-${n}`, references: [{id: `person-${n}`, alias: `P${n}`}]})
+          await create({id: `page-${n}`, references: [{id: `note-${n}`, alias: `N${n}`}]})
+          await create({id: `src-${n}`, parentId: `page-${n}`, references: [{id: 'target', alias: 'T'}]})
+        }
+        return watchTarget()
+      }
+
+      it.each([
+        ['the pages the backlinks are on', ['page-1', 'page-2']],
+        ['blocks a context references', ['note-1', 'note-2']],
+        ['blocks one more reference out', ['person-1', 'person-2']],
+      ])('follows %s gaining a first type and losing it', async (_, ids) => {
+        const shows = await openPanel()
+        await shows(['Other'])
+        await setTypes(['kind'], ...ids)
+        await shows(['kind'])
+        await setTypes([], ids[0])
+        await shows(['Other'])
+      })
+
+      it('follows a typed block being deleted and coming back', async () => {
+        const shows = await openPanel()
+        await setTypes(['kind'], 'person-1', 'person-2')
+        await shows(['kind'])
+        await env.repo.tx(tx => tx.delete('person-1'), {scope: ChangeScope.BlockDefault})
+        await shows(['Other'])
+        await env.repo.tx(tx => tx.restore('person-1'), {scope: ChangeScope.BlockDefault})
+        await shows(['kind'])
+      })
+
+      it('follows a deleted page coming back above a backlink that stayed', async () => {
+        const shows = await openPanel()
+        await setTypes(['kind'], 'page-1', 'page-2')
+        await shows(['kind'])
+        // Deletes the one block: a tombstone over a live child, as sync can leave.
+        await env.repo.tx(tx => tx.delete('page-1'), {scope: ChangeScope.BlockDefault})
+        await shows(['Other'])
+        await env.repo.tx(tx => tx.restore('page-1'), {scope: ChangeScope.BlockDefault})
+        await shows(['kind'])
+      })
+
+      it('follows a typed block arriving for a reference that had none', async () => {
+        const shows = await openPanel({people: ['person-1']})
+        await setTypes(['kind'], 'person-1')
+        await shows(['Other'])
+        await create({id: 'person-2', types: ['kind']})
+        await shows(['kind'])
+      })
+
+      it('follows a referenced context block changing its own references', async () => {
+        const shows = await openPanel()
+        await setTypes(['kind'], 'person-1', 'plain')
+        await shows(['Other'])
+        await env.repo.tx(tx => tx.update('note-2', {references: [{id: 'plain', alias: 'Plain'}]}),
+          {scope: ChangeScope.BlockDefault})
+        await shows(['kind'])
+      })
+
+      it('is not woken by types elsewhere in the workspace', async () => {
+        const shows = await openPanel()
+        await shows(['Other'])
+        const before = env.repo.handleStore.metrics.loaderInvalidations
+        await setTypes(['kind'], 'plain')
+        await create({id: 'new-page', types: ['kind']})
+        await env.repo.tx(tx => tx.delete('new-page'), {scope: ChangeScope.BlockDefault})
+        expect(env.repo.handleStore.metrics.loaderInvalidations).toBe(before)
+
+        await setTypes(['kind'], 'person-1', 'person-2')
+        await shows(['kind'])
+      })
     })
 
     it('respects excludedTags on type labels', async () => {

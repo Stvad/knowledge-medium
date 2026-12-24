@@ -147,6 +147,11 @@ A follow-up audit (PR #308) grouped the other multi-tx composites:
   **`captureMedia`** (ASSETS-page bootstrap + asset mint) each wrap
   their composite in a caller-level group.
 
+- **`applyToAllBlocksInSelection`** (indent, outdent, move and collapse on
+  a selection) groups its per-block actions. Those write through
+  `block.repo`, so it builds each block on the facade (`new Block(grouped,
+  id)`, outside the identity map) and hands it to that one action.
+
 Audited and deliberately NOT grouped: the geo editor place-insert (the
 link text lands via the editor's own flush pipeline in the common path
 — cross-system, only the collision-toast fallback writes directly);

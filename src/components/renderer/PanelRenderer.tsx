@@ -25,6 +25,7 @@ import { useActionContext } from '@/shortcuts/useActionContext'
 import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { useHandle, usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
@@ -127,8 +128,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     selector: doc => (doc ? isPanelRowMaximized(doc) : false),
   })
   const blockContext = useBlockContext()
-  const canClosePanel = Boolean(blockContext.canClosePanel)
-  const canMaximizePanel = Boolean(blockContext.canMaximizePanel)
+  const {canClose, canMaximize} = useContext(PanelControlsContext)
   const stackedPanel = Boolean(blockContext.stackedPanel)
   const layoutSessionBlockId = typeof blockContext.layoutSessionBlockId === 'string'
     ? blockContext.layoutSessionBlockId
@@ -339,11 +339,11 @@ export function PanelRenderer({block}: BlockRendererProps) {
         <ChevronRight className="h-4 w-4" />
       </Button>
       {/* `|| panelMaximized`: a flag must never be unclearable from the pane
-          that carries it. `canMaximizePanel` goes false whenever maximizing
+          that carries it. `canMaximize` goes false whenever maximizing
           would be pointless — mobile, or the siblings closed down to one —
           and a pane that got flagged BEFORE that would otherwise keep its
           state with no way to drop it. */}
-      {(canMaximizePanel || panelMaximized) && (
+      {(canMaximize || panelMaximized) && (
         <Button
           variant="ghost"
           size="icon"
@@ -358,7 +358,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           {panelMaximized ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
         </Button>
       )}
-      {canClosePanel && (
+      {canClose && (
         <Button
           variant="ghost"
           size="icon"

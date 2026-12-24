@@ -195,6 +195,12 @@ one.
   value). `searchByContent` compares id-sets only: its
   `declareRowDeps:false` under-invalidation is a documented, tested
   tradeoff.
+- `src/plugins/backlinks/test/mountedContextViews.fuzz.test.ts` — the same
+  property for the two views that read the blocks around each backlink
+  (grouped backlinks and the comments pill), over rows applied as sync
+  applies them, which reaches missing parents, references to blocks not
+  there yet and cross-workspace edges. Its docblock lists the two changes
+  the grouped view accepts not following.
 - `src/shortcuts/test/defaultActions.fuzz.test.ts` — the interaction
   layer (jsdom): random default-action dispatches (normal-mode
   structural actions, edit-mode CM actions over a headless fake editor

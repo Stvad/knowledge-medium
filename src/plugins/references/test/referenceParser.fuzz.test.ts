@@ -358,7 +358,7 @@ describe('block-ref parsing and rewriting', () => {
     fc.assert(
       fc.property(docArb, inlineArb, ([fragments, target], inline) => {
         const content = fragments.map(renderFragment).join('')
-        const result = inlineBlockRefs(content, target, inline)
+        const result = inlineBlockRefs(content, id => id === target.toLowerCase() ? inline : undefined)
         const expected = fragments
           .map(f => {
             if (f.kind === 'plain' || f.id.toLowerCase() !== target.toLowerCase()) return renderFragment(f)
@@ -397,7 +397,7 @@ describe('block-ref parsing and rewriting', () => {
   it('inlineBlockRefs/rewriteBlockRefs never throw on arbitrary input', () => {
     fc.assert(
       fc.property(saladArb, uuidArb, saladArb, (content, id, text) => {
-        expect(typeof inlineBlockRefs(content, id, text)).toBe('string')
+        expect(typeof inlineBlockRefs(content, () => text)).toBe('string')
         expect(typeof rewriteBlockRefs(content, id, id)).toBe('string')
       }),
       fuzzParams(100),
