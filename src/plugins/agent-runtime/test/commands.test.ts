@@ -1,7 +1,7 @@
 import * as compiler from '@/extensions/transpileExtension.js'
 // @vitest-environment happy-dom
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EXTENSION_TYPE, PAGE_TYPE } from '@/data/blockTypes'
 import { ChangeScope } from '@/data/api'
 import { aliasesProp, extensionDescriptionProp, extensionNameProp, typesProp } from '@/data/properties'
@@ -355,7 +355,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install(`${commandId}-base`)
         await executeCommand({
-          commandId: `${commandId}-enable`, type: 'enable-extension', id: installed.id,
+          commandId: `${commandId}-enable`, type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -377,6 +377,7 @@ describe('agent runtime commands', () => {
           commandId: 'enable-approved',
           type: 'enable-extension',
           id: installed.id,
+          sourceHash: installed.sourceHash,
         }, env.context)
         return installed.id
       } finally {
@@ -505,7 +506,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install('install-shadow-base')
         await executeCommand({
-          commandId: 'enable-shadow', type: 'enable-extension', id: installed.id,
+          commandId: 'enable-shadow', type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -658,7 +659,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install('install-rival-base')
         await executeCommand({
-          commandId: 'enable-rival', type: 'enable-extension', id: installed.id,
+          commandId: 'enable-rival', type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -817,7 +818,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install('install-seedcfg-base')
         await executeCommand({
-          commandId: 'enable-seedcfg', type: 'enable-extension', id: installed.id,
+          commandId: 'enable-seedcfg', type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -1123,7 +1124,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install('install-nested-base')
         await executeCommand({
-          commandId: 'enable-nested', type: 'enable-extension', id: installed.id,
+          commandId: 'enable-nested', type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -1188,7 +1189,7 @@ describe('agent runtime commands', () => {
       try {
         const installed = await install('install-unanchored-base')
         await executeCommand({
-          commandId: 'enable-unanchored', type: 'enable-extension', id: installed.id,
+          commandId: 'enable-unanchored', type: 'enable-extension', id: installed.id, sourceHash: installed.sourceHash,
         }, env.context)
         id = installed.id
       } finally {
@@ -1385,6 +1386,7 @@ describe('agent runtime commands', () => {
         commandId: 'enable-1',
         type: 'enable-extension',
         id: installed.id,
+        sourceHash: installed.sourceHash,
       }, env.context) as {id: string, label: string | null, enabled: boolean, changed: boolean}
       expect(enableResult.id).toBe(installed.id)
       expect(enableResult.enabled).toBe(true)
@@ -1411,6 +1413,74 @@ describe('agent runtime commands', () => {
     } finally {
       restore()
     }
+  })
+
+  describe('enable-extension approves only the source the caller means', () => {
+    const REVIEWED = 'export default []'
+    const SWAPPED = 'export default ["swapped"]'
+    let restore: () => void
+    beforeEach(() => { restore = __setCompileImplForTest(async () => ({default: []})) })
+    afterEach(() => restore())
+
+    const installReviewed = () => executeCommand({
+      commandId: 'install-pin', type: 'install-extension',
+      source: REVIEWED, label: 'Pin target', reload: false,
+    }, env.context) as Promise<InstallExtensionResult>
+
+    const enable = (fields: Record<string, unknown>) => executeCommand({
+      commandId: 'enable-pin', type: 'enable-extension', ...fields,
+    }, env.context)
+
+    /** What another member's edit leaves behind once it syncs. */
+    const swapSource = (id: string) =>
+      env.h.db.execute('UPDATE blocks SET content = ? WHERE id = ?', [SWAPPED, id])
+
+    it('refuses when the stored source changed after the install', async () => {
+      const installed = await installReviewed()
+      await swapSource(installed.id)
+
+      await expect(enable({label: 'Pin target', sourceHash: installed.sourceHash}))
+        .rejects.toThrow(/not the source/)
+      expect(await readApproval(installed.id)).toBeUndefined()
+      const prefs = await getPluginPrefsBlock(env.repo, WS, env.repo.user, extensionsPrefsType)
+      expect(prefs.peekProperty(extensionsOverridesProp)?.has(installed.id)).not.toBe(true)
+    })
+
+    it('refuses source this device never approved when the caller names none', async () => {
+      const installed = await installReviewed()
+      await expect(enable({id: installed.id})).rejects.toThrow(/--hash/)
+      expect(await readApproval(installed.id)).toBeUndefined()
+    })
+
+    it('without a hash, keeps the approved source and never adopts a changed one', async () => {
+      const installed = await installReviewed()
+      await enable({id: installed.id, sourceHash: installed.sourceHash})
+      expect(await enable({id: installed.id})).toMatchObject({sourceHash: installed.sourceHash})
+
+      await swapSource(installed.id)
+      await expect(enable({id: installed.id})).rejects.toThrow(/--hash/)
+      expect(await readApproval(installed.id)).toMatchObject({approvedSource: REVIEWED})
+    })
+
+    it('hands the caller the hash in the install hint', async () => {
+      const installed = await installReviewed()
+      expect(installed.hint).toContain(`enable-extension "Pin target" --hash ${installed.sourceHash}`)
+    })
+
+    it('refuses a label two extensions share, and names both', async () => {
+      const first = await installReviewed()
+      const second = await executeCommand({
+        commandId: 'install-pin-2', type: 'install-extension',
+        source: SWAPPED, label: 'Other', reload: false,
+      }, env.context) as InstallExtensionResult
+      await env.h.db.execute(
+        `UPDATE blocks SET properties_json = json_set(properties_json, '$."extension:name"', 'Pin target')
+          WHERE id = ?`, [second.id])
+
+      const attempt = enable({label: 'Pin target', sourceHash: first.sourceHash})
+      await expect(attempt).rejects.toThrow(first.id)
+      await expect(attempt).rejects.toThrow(second.id)
+    })
   })
 
   it('enable-extension errors when no extension matches', async () => {
@@ -1477,6 +1547,7 @@ describe('agent runtime commands', () => {
         commandId: 'enable-trust',
         type: 'enable-extension',
         id: installed.id,
+        sourceHash: installed.sourceHash,
       }, env.context)
       // Enabling pinned the live source on this device — the REAL block
       // content, not '' (findExtensionBlock must carry `content`).

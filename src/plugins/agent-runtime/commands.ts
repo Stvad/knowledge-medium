@@ -70,7 +70,7 @@ import {
   readApproval,
   revokeExtensionApproval,
 } from '@/extensions/compileExtensionModule.js'
-import { findExtensionBlock } from '@/extensions/extensionLookup.js'
+import { findExtensionBlock, type ExtensionLookupResult } from '@/extensions/extensionLookup.js'
 import { normalizeExtensionSource } from '@/extensions/normalizeExtensionSource.js'
 import {
   definitionSeedsFacet,
@@ -591,10 +591,10 @@ const readExtensionOverrides = async (
  *  candidate was executed and its presets compared. Every `dormant` arm
  *  declines, which is what makes "nothing this install does takes effect
  *  here" true rather than a claim the re-pin quietly contradicts. It costs
- *  the update flow nothing: `enable-extension` re-approves unconditionally,
- *  so install-then-enable still ships an update, while the settings-UI enable
- *  — which keeps an existing pin — now reports `update-available` instead of
- *  silently adopting source nothing compared (narrowing #1046). */
+ *  the update flow nothing: `enable-extension` approves the source its caller
+ *  names, so install-then-enable still ships an update, while the settings-UI
+ *  enable — which keeps an existing pin — now reports `update-available`
+ *  instead of silently adopting source nothing compared (narrowing #1046). */
 type InstallLiveness =
   | {kind: 'live'; overrides: Overrides}
   | {kind: 'dormant'; overrides: Overrides}
@@ -688,11 +688,13 @@ const readRunState = async (
 const runStateHint = (
   state: {approved: boolean; enabled: boolean; running: boolean},
   handle: string,
+  sourceHash: string,
 ): string | undefined => {
   if (state.running) return undefined
+  const command = `pnpm agent enable-extension ${handle} --hash ${sourceHash}`
   return state.enabled && !state.approved
-    ? `Enabled, but this device hasn't approved the current source — it is NOT running here: pnpm agent enable-extension ${handle}`
-    : `Not running yet — enable it on this device: pnpm agent enable-extension ${handle}`
+    ? `Enabled, but this device hasn't approved the current source — it is NOT running here: ${command}`
+    : `Not running yet — enable it on this device: ${command}`
 }
 
 /** The type ids an installed extension has actually SEEDED, read from the
@@ -1296,6 +1298,7 @@ const installRuntimeExtension = async (
   }
 
   const label = input.label?.trim() || null
+  const sourceHash = await hashExtensionSource(source)
   const workspaceId = resolveWorkspaceId(repo)
   // Use the direct-SQL lookup rather than the cached
   // `repo.query.findExtensionBlocks`: a fresh install + immediate
@@ -1447,9 +1450,10 @@ const installRuntimeExtension = async (
     if (reloaded) refreshAppRuntime()
     const updated = await repo.load(existing.id)
     const runState = updated ? await readRunState(repo, workspaceId, updated) : undefined
-    const hint = runState ? runStateHint(runState, label ? `"${label}"` : existing.id) : undefined
+    const hint = runState ? runStateHint(runState, label ? `"${label}"` : existing.id, sourceHash) : undefined
     return {
       id: existing.id,
+      sourceHash,
       inserted: false,
       label,
       reloaded,
@@ -1541,18 +1545,39 @@ const installRuntimeExtension = async (
   // nothing it declared was ever registered.
   const installed = await repo.load(installedId)
   const runState = installed ? await readRunState(repo, workspaceId, installed) : undefined
+  const hint = runState ? runStateHint(runState, label ? `"${label}"` : installedId, sourceHash) : undefined
   return {
     id: installedId,
+    sourceHash,
     inserted: true,
     label,
     reloaded,
     ...(runState ?? {}),
-    ...(runState && runStateHint(runState, label ? `"${label}"` : installedId)
-      ? {hint: runStateHint(runState, label ? `"${label}"` : installedId)}
-      : {}),
+    ...(hint ? {hint} : {}),
     ...presetChanges,
     ...(verification ? {verification} : {}),
   }
+}
+
+/** Approve the stored source if it is the one the caller named, or, when they
+ *  named none, the one this device already approved. Returns its hash. */
+const approveNamedSource = async (
+  {block, label}: ExtensionLookupResult,
+  named: string | undefined,
+): Promise<string> => {
+  const stored = block.content ?? ''
+  const storedHash = await hashExtensionSource(stored)
+  const wanted = named ?? (await readApproval(block.id))?.sourceHash
+  if (storedHash !== wanted) {
+    const name = label ?? block.id
+    throw new Error(named
+      ? `Not enabling "${name}": the stored source (sha256 ${storedHash}) is not the source --hash names. `
+        + 'It changed after you read it. Read it again before enabling it.'
+      : `Not enabling "${name}": this device has not approved the stored source (sha256 ${storedHash}). `
+        + 'Read it, then pass --hash <sha256 of the source you read>. `install-extension` prints it as `sourceHash`.')
+  }
+  await approveExtension(block.id, stored)
+  return storedHash
 }
 
 const setExtensionEnabled = async (
@@ -1569,16 +1594,14 @@ const setExtensionEnabled = async (
     throw new Error(`No installed extension matches "${input.id ?? input.label}"`)
   }
 
-  // Enable grants device-local trust (issue #67): the bridge is an
-  // authorized local actor, so enabling (re-)approves the CURRENT source on
-  // this device, pinned to its hash. This is also how the agent ships an
-  // update — install the new source, then enable to re-pin — which is why
-  // it always re-approves rather than only-if-absent (unlike the cautious
-  // settings-UI checkbox). Disable leaves the trust grant intact and only
-  // flips intent, so it propagates across devices through the intent gate.
-  if (input.enabled) {
-    await approveExtension(found.block.id, found.block.content ?? '')
-  }
+  // Enable grants device-local trust (issue #67). The stored source is synced,
+  // so another member can change it between the caller's review and this call:
+  // the grant goes to the source the caller names, never to whatever is stored.
+  // Disable leaves the grant intact and only flips intent, so it propagates
+  // across devices through the intent gate.
+  const sourceHash = input.enabled
+    ? await approveNamedSource(found, input.sourceHash)
+    : undefined
 
   const prefsBlock = await getPluginPrefsBlock(repo, workspaceId, repo.user, extensionsPrefsType)
   const current = prefsBlock.peekProperty(extensionsOverridesProp) ?? new Map<string, boolean>()
@@ -1601,7 +1624,10 @@ const setExtensionEnabled = async (
     refreshAppRuntime()
   }
 
-  return {id: found.block.id, label: found.label, enabled: input.enabled, changed}
+  return {
+    id: found.block.id, label: found.label, enabled: input.enabled, changed,
+    ...(sourceHash ? {sourceHash} : {}),
+  }
 }
 
 const uninstallRuntimeExtension = async (
@@ -2593,6 +2619,9 @@ const executeAttributedCommand = async (
           : command.type === 'enable-extension'
             ? true
             : Boolean(command.enabled),
+        sourceHash: command.sourceHash === undefined
+          ? undefined
+          : requireString(command.sourceHash, 'sourceHash'),
       })
 
     case 'uninstall-extension':

@@ -1039,8 +1039,13 @@ cli
 
 cli
   .command('enable-extension <handle>', wireDescription('enable-extension'))
-  .action(async (handle: string) => {
-    await runAndPrint({type: 'enable-extension', ...extensionHandle(handle)})
+  .option('--hash <sha256>', 'SHA-256 of the source to approve; required for source this device has not approved')
+  .action(async (handle: string, options: {hash?: string}) => {
+    await runAndPrint({
+      type: 'enable-extension',
+      ...extensionHandle(handle),
+      ...(options.hash !== undefined ? {sourceHash: String(options.hash)} : {}),
+    })
   })
 
 cli
@@ -1083,7 +1088,7 @@ cli
       next: [
         `cd ${target} && npm install && npm run check`,
         `kmagent install-extension "dist/${title}.js"`,
-        `kmagent enable-extension "${title}"`,
+        `kmagent enable-extension "${title}" --hash <sourceHash from the install result>`,
       ],
     })}\n`)
   })

@@ -435,6 +435,7 @@ export const enableExtensionCommandSchema = z.looseObject({
   type: z.literal('enable-extension'),
   id: z.string().optional(),
   label: z.string().optional(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -456,6 +457,7 @@ export const setExtensionEnabledCommandSchema = z.looseObject({
   id: z.string().optional(),
   label: z.string().optional(),
   enabled: z.boolean(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -1335,8 +1337,8 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
     readOnly: false,
   },
   'enable-extension': {
-    usage: 'kmagent enable-extension <id|label>',
-    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the current source on this device (pins its hash) so it runs here. Re-run after editing the source to re-pin the new version.',
+    usage: 'kmagent enable-extension [--hash <sha256>] <id|label>',
+    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the source on this device (pins its hash) so it runs here. --hash names the source you mean, as `sourceHash` in the install result or `shasum -a 256 <file>`; it is required for source this device has not approved, and the command refuses when the stored source is a different one, since other members can edit the block. Re-run with the new hash after editing the source.',
     readOnly: false,
   },
   'disable-extension': {
