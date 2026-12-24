@@ -7,7 +7,7 @@ import { actionsFacet } from '@/extensions/core.js'
 import { resolveFacetRuntimeSync, type FacetRuntime } from '@/facets/facet.js'
 import { ActionContextTypes, type ActionConfig, type ActionTrigger } from '@/shortcuts/types.js'
 import { stillAllowed, type GroupedBacklinksGroupHeaderAction, type GroupHeaderActionScope } from '../facet.ts'
-import { GroupHeaderAction } from '../GroupHeaderActionButton.tsx'
+import { GroupHeaderAction } from '../GroupHeaderAction.tsx'
 
 const state = vi.hoisted(() => ({
   runtime: undefined as FacetRuntime | undefined,

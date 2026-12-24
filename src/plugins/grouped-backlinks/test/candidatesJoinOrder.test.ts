@@ -13,8 +13,8 @@
  * block in the workspace and builds an automatic index on the context rows
  * instead of looking up each context block by primary key.
  *
- * `SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL`: left free, SQLite drives
- * from the target's edges and rescans the source id list per edge.
+ * `SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL`: given the target list as an
+ * index term, SQLite seeks once per source and target.
  */
 import { afterAll, beforeAll, it } from 'vitest'
 import { createLargeGraphPlanner, type LargeGraphPlanner, type StatOverride } from '@/data/test/largeGraphPlanner'
@@ -22,6 +22,7 @@ import { SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, SELECT_GROUPED_BACKLINK_FIELD_C
 
 const WS = 'ws-1'
 const SOURCE_IDS = JSON.stringify(['s-1', 's-2', 's-3'])
+const TARGET_IDS = JSON.stringify(['t-0'])
 
 // `blocks` stats whose per-workspace live-row estimate is far below the
 // table's, as `PRAGMA optimize` leaves them after growth under ~10x. Under them
@@ -41,7 +42,7 @@ afterAll(async () => { await planner.cleanup(); await stalePlanner.cleanup() })
 it('drives the candidates walk from the chain, not from every workspace edge', async () => {
   await planner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0', WS],
+    params: [SOURCE_IDS, WS, TARGET_IDS, WS],
     pin: 'CROSS JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id',
     unpinned: 'JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id',
     check: plan => !plan.some(detail => /AUTOMATIC/.test(detail) && /ancestor_chain/.test(detail)),
@@ -51,19 +52,19 @@ it('drives the candidates walk from the chain, not from every workspace edge', a
 it('looks up each context block of the candidates by primary key', async () => {
   await stalePlanner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0', WS],
+    params: [SOURCE_IDS, WS, TARGET_IDS, WS],
     pin: 'CROSS JOIN blocks group_block ON group_block.id = cr.context_id',
     unpinned: 'JOIN blocks group_block ON group_block.id = cr.context_id',
     check: plan => plan.some(detail => /^SEARCH group_block USING INDEX sqlite_autoindex_blocks_1 \(id=\?\)$/.test(detail)),
   })
 })
 
-it('probes each source of the field candidates by the edge primary key', async () => {
+it('seeks the field candidates once per source, not once per source and target', async () => {
   await planner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0'],
-    pin: 'CROSS JOIN block_references refs ON refs.source_id = s.id',
-    unpinned: 'JOIN block_references refs ON refs.source_id = s.id',
-    check: plan => plan.some(detail => /SEARCH refs USING .*sqlite_autoindex_block_references_1 \(source_id=\?/.test(detail)),
+    params: [SOURCE_IDS, WS, TARGET_IDS],
+    pin: 'AND +refs.target_id IN',
+    unpinned: 'AND refs.target_id IN',
+    check: plan => plan.some(detail => /SEARCH refs USING .*sqlite_autoindex_block_references_1 \(source_id=\?\)/.test(detail)),
   })
 })

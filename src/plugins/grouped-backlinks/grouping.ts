@@ -134,25 +134,27 @@ const pickLargestGroup = (
 }
 
 export const buildGroupedBacklinks = ({
-  targetId,
+  targetIds,
   sourceOrder,
   candidates,
   groupingConfig = EMPTY_GROUPED_BACKLINKS_CONFIG,
   minGroupSize = 2,
 }: {
-  targetId: string
+  /** The blocks whose backlinks these are; none is a group of its own. */
+  targetIds: readonly string[]
   sourceOrder: readonly string[]
   candidates: readonly GroupedBacklinkCandidate[]
   groupingConfig?: GroupedBacklinksConfig
   minGroupSize?: number
 }): GroupedBacklinkGroup[] => {
+  const targets = new Set(targetIds)
   const sourceSet = new Set(sourceOrder)
   const matcher = buildMatcher(normalizeGroupedBacklinksConfig(groupingConfig))
   const groups = new Map<string, CandidateGroup>()
   const reserved = reservedGroupIds(candidates)
   for (const candidate of candidates) {
     if (
-      candidate.groupId === targetId ||
+      targets.has(candidate.groupId) ||
       !sourceSet.has(candidate.sourceId) ||
       (isBlockKind(candidate.kind) && reserved.has(candidate.groupId)) ||
       labelExcluded(candidate.groupLabel, matcher)

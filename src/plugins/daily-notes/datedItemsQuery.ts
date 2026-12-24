@@ -4,6 +4,8 @@ import type {} from '@/data/internals/kernelQueries'
 import type { BlockRow } from '@/data/blockSchema'
 import { hasBlockType } from '@/data/properties'
 import { pluginPrefsBlockUnder, preferencesRootId, readPluginPref } from '@/data/stateBlocks'
+import { safeDecodeRowProperty } from '@/data/rowProperty'
+import { attributionCreatorsProp, contributorKindForDisplay } from '@/plugins/contributors/schema.js'
 import type { FacetRuntime } from '@/facets/facet.js'
 import type { GroupHeaderActionScope } from '@/plugins/grouped-backlinks/facet.js'
 import { backlinkSourceIds } from '@/plugins/backlinks/sourceBatch.js'
@@ -74,8 +76,9 @@ export interface DatedItemsArgs {
   eventTypes: string[]
 }
 
-/** The kind of every backlink of `targetIds`. */
-const datedItemKinds = async (
+/** What each backlink of `targetIds` is, newest first. Runs inside a query, whose
+ *  handle takes the dependencies. */
+export const datedItemKinds = async (
   ctx: QueryCtx, {workspaceId, targetIds, eventTypes}: DatedItemsArgs,
 ): Promise<ReadonlyMap<string, DatedItemKind>> => {
   // Asked for in one tick, the per-target reads run as a single statement.
@@ -88,11 +91,20 @@ const datedItemKinds = async (
     readRows(ctx, sourceIds),
     readLinks(ctx, workspaceId, targetIds, sourceIds),
   ])
-  const parents = await readRows(ctx, [...new Set([...rows.values()].flatMap(row => row.parentId ?? []))])
+  const creatorsOf = (row: BlockData) => safeDecodeRowProperty(row, attributionCreatorsProp)
+  const [parents, creators] = await Promise.all([
+    readRows(ctx, [...new Set([...rows.values()].flatMap(row => row.parentId ?? []))]),
+    readRows(ctx, [...new Set([...rows.values()].flatMap(creatorsOf))]),
+  ])
+  const isAgent = (id: string) => {
+    const profile = creators.get(id)
+    return profile !== undefined && contributorKindForDisplay(profile) === 'agent'
+  }
   const runtime = ctx.repo.facetRuntime
 
   const kinds = new Map<string, DatedItemKind>()
-  for (const [id, row] of rows) {
+  const newestFirst = [...rows].sort(([a, x], [b, y]) => y.createdAt - x.createdAt || (a < b ? -1 : 1))
+  for (const [id, row] of newestFirst) {
     const parent = row.parentId ? parents.get(row.parentId) : undefined
     const linkedThrough = links.get(id) ?? []
     // The adapter a bulk gesture would write through, so a kind never promises
@@ -103,9 +115,11 @@ const datedItemKinds = async (
       ...text,
       isDue: dueProperty !== undefined && dueProperty !== null && linkedThrough.includes(dueProperty),
       isTextDate: !dueProperty && linkedThrough.includes(''),
+      isPropertyLinked: linkedThrough.some(field => field !== ''),
       isEvent: eventTypes.some(type => hasBlockType(row, type)),
       isPropertyValue: parent?.isFieldForm === true,
       createdDay: row.createdAt > 0 ? todayIso(new Date(row.createdAt)) : null,
+      byAgent: creatorsOf(row).some(isAgent),
       hasNotes: kindDependsOnNotes(text, tags) && await hasNotes(ctx, id),
     }, tags))
   }

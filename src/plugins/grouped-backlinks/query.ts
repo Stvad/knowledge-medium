@@ -80,7 +80,7 @@ const groupedBacklinksSchema: Schema<GroupedBacklinksResult> = {
   parse: (input) => input as GroupedBacklinksResult,
 }
 
-const groupedBacklinksConfigSchema = z.object({
+export const groupedBacklinksConfigSchema = z.object({
   highPriorityTags: z.array(z.string()).optional(),
   lowPriorityTags: z.array(z.string()).optional(),
   excludedTags: z.array(z.string()).optional(),
@@ -215,7 +215,7 @@ export const SELECT_GROUPED_BACKLINK_CANDIDATES_SQL = `
       -- CTE's size that is unknown.
       CROSS JOIN block_references refs ON refs.source_id = ancestor_chain.anc_id
       WHERE refs.workspace_id = ?
-        AND (refs.source_field = '' OR refs.target_id != ?)
+        AND (refs.source_field = '' OR refs.target_id NOT IN (SELECT value FROM json_each(?)))
       UNION
       SELECT
         ancestor_chain.source_id,
@@ -248,12 +248,12 @@ export const SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL = `
     refs.source_id AS source_id,
     refs.source_field AS source_field
   FROM source_ids s
-  -- CROSS JOIN keeps the id list outer, probing the (source_id, ...) primary
-  -- key per source. Left free, the planner drives from the target's edges and
-  -- rescans the whole list per edge: quadratic in a hub's backlink count.
+  -- One seek per source: CROSS JOIN keeps the id list outer (from the targets'
+  -- edges it would be quadratic in a hub's backlink count), and the unary plus
+  -- keeps the target list from multiplying the seeks.
   CROSS JOIN block_references refs ON refs.source_id = s.id
   WHERE refs.workspace_id = ?
-    AND refs.target_id = ?
+    AND +refs.target_id IN (SELECT value FROM json_each(?))
     AND refs.source_field != ''
   ORDER BY refs.source_id, refs.source_field
 `
@@ -276,7 +276,7 @@ export const SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL = `
   JOIN blocks group_block ON group_block.id = refs.target_id
   WHERE refs.workspace_id = ?
     AND refs.source_field = ?
-    AND refs.target_id != ?
+    AND refs.target_id NOT IN (SELECT value FROM json_each(?))
     AND group_block.deleted = 0
     -- The main statement's workspace rule, here as defence in depth: no
     -- test reaches a groupWith target that its source's direct context
@@ -314,6 +314,195 @@ export const SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL = `
   ORDER BY context_id, type_name
 `
 
+/** Groups backlink sources by the context each sits in, whichever of
+ *  `targetIds` they link, and declares what that grouping depends on. Which
+ *  blocks are sources, and in what order, is the caller's to decide. */
+export const groupBacklinkSources = async (
+  ctx: QueryCtx,
+  {workspaceId, targetIds, sourceIds, groupingConfig}: {
+    workspaceId: string
+    targetIds: readonly string[]
+    sourceIds: readonly string[]
+    groupingConfig?: Partial<GroupedBacklinksConfig>
+  },
+): Promise<Pick<GroupedBacklinksResult, 'groups' | 'sourceParents'>> => {
+  // Type-enrichment dep. `types` is a plain string-list property, not a
+  // refList, so it doesn't project into `block_references` — the
+  // refs-of channel on each context block (registered via
+  // `dependOnSourceContextNode` during ancestor resolution) won't see
+  // type changes. Subscribe at the property channel for the workspace
+  // so any `types` write wakes the handle. Coarser than the per-block
+  // refs-of channels but it's the granularity the kernel exposes for
+  // non-refList property changes.
+  ctx.depend({
+    kind: 'plugin',
+    channel: TYPED_BLOCKS_PROPERTY_CHANNEL,
+    key: typedBlocksPropertyKey(workspaceId, typesProp.name),
+  })
+
+  if (sourceIds.length === 0) return {groups: [], sourceParents: []}
+
+  const sourceParents = await resolveSourceParents(ctx, workspaceId, sourceIds)
+  // One JSON-array bind for the source-ids CTE (vs one per id).
+  // Avoids the SQLite parameter ceiling on heavily-linked targets.
+  const sourceIdsJson = JSON.stringify(sourceIds)
+  const targetIdsJson = JSON.stringify(targetIds)
+
+  // Prime member rows (see SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL).
+  // `declareRowDeps: false` keeps the ids-only projection's invalidation
+  // shape: a plain content edit to a member won't re-fire this collection
+  // handle (a date-ref add/remove still will — the sources already declare
+  // refs-of deps via `dependOnSourceContextNode`).
+  const memberRows = await ctx.db.getAll<BlockRow>(
+    SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL,
+    [sourceIdsJson],
+  )
+  ctx.hydrateBlocks(asBlockRows(memberRows), {declareRowDeps: false})
+
+  const candidateRows = await ctx.db.getAll<CandidateRow>(
+    SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
+    [sourceIdsJson, workspaceId, targetIdsJson, workspaceId],
+  )
+  const fieldCandidateRows = await ctx.db.getAll<FieldCandidateRow>(
+    SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
+    [sourceIdsJson, workspaceId, targetIdsJson],
+  )
+
+  // groupWith expansion (roam-date `addAttributeGroups` parallel). The
+  // distinct set of context blocks the main query found becomes the
+  // input set: for each, look up `block_references` rows with
+  // `source_field='groupWith'` and treat the targets as additional
+  // group candidates for every source whose context chain reached
+  // that context block. Refs invalidation on each context block is
+  // already registered below via `dependOnSourceContextNode`, so a
+  // groupWith property write re-fires the handle for free.
+  const sourcesByContextId = new Map<string, Set<string>>()
+  for (const row of candidateRows) {
+    let sources = sourcesByContextId.get(row.id)
+    if (!sources) {
+      sources = new Set()
+      sourcesByContextId.set(row.id, sources)
+    }
+    sources.add(row.source_id)
+  }
+  const contextIds = Array.from(sourcesByContextId.keys())
+  const contextIdsJson = contextIds.length === 0 ? '[]' : JSON.stringify(contextIds)
+  const attributeCandidateRows = contextIds.length === 0
+    ? []
+    : await ctx.db.getAll<AttributeCandidateRow>(
+      SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL,
+      [contextIdsJson, workspaceId, GROUP_WITH_PROP_NAME, targetIdsJson],
+    )
+
+  // Type enrichment runs against the same context_ids set: types of
+  // each context block (Path A) UNION types of blocks each context
+  // block references one hop out (Path B). Both paths feed 'type'-kind
+  // candidates that participate in the normal default-priority pool.
+  const typeCandidateRows = contextIds.length === 0
+    ? []
+    : await ctx.db.getAll<TypeCandidateRow>(
+      SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
+      [contextIdsJson, workspaceId, workspaceId, workspaceId],
+    )
+
+  // User-defined types store the block-type block's id in `types[]`
+  // (not its label string), so a raw `type_name` is a UUID we have
+  // to dereference for display. Use the in-memory merged `repo.types`
+  // registry — it carries both kernel/plugin code types and the
+  // block-built user types (materialized at runtime by `UserTypesService`
+  // through the type-definition registry). O(1) Map lookup, no DB roundtrip.
+  //
+  // A SQL-driven label lookup against `blocks` measured 4 seconds
+  // for 4 ids in practice on a real-world DB (the planner couldn't
+  // keep the join cheap regardless of whether json_each was on the
+  // left or the right). The in-memory path sidesteps that entirely.
+  //
+  // Eventual consistency: renaming a type block republishes the
+  // registry but does not invalidate this query handle, so the panel
+  // keeps the previous label until any other dep wakes the resolver.
+  // Accepted in exchange for the perf win.
+  const typesRegistry = ctx.repo.types
+  const typeLabelById = new Map<string, string>()
+  for (const contribution of typesRegistry.values()) {
+    typeLabelById.set(contribution.id, contribution.label ?? contribution.id)
+  }
+
+  const groupRowsById = new Map<string, BlockRow>()
+  for (const row of candidateRows) {
+    groupRowsById.set(row.id, row)
+  }
+  for (const row of attributeCandidateRows) {
+    if (!groupRowsById.has(row.id)) groupRowsById.set(row.id, row)
+  }
+  const groupData = ctx.hydrateBlocks(asBlockRows(Array.from(groupRowsById.values())), {declareRowDeps: false})
+  for (const group of groupData) dependOnGroupLabel(ctx, group.workspaceId, group.id)
+  const labelByGroupId = new Map(groupData.map(data => [data.id, labelForBlockData(data, data.id)]))
+
+  const candidates: GroupedBacklinkCandidate[] = candidateRows.map(row => ({
+    sourceId: row.source_id,
+    groupId: row.id,
+    groupLabel: labelByGroupId.get(row.id) ?? (row.content.trim() || row.id),
+    kind: row.context_kind === 'root' ? 'root' : 'ref',
+  }))
+  for (const row of fieldCandidateRows) {
+    candidates.push({
+      sourceId: row.source_id,
+      groupId: `field:${row.source_field}`,
+      groupLabel: row.source_field,
+      kind: 'field',
+    })
+  }
+  for (const row of attributeCandidateRows) {
+    const sources = sourcesByContextId.get(row.context_id)
+    if (!sources) continue
+    const groupLabel = labelByGroupId.get(row.id) ?? (row.content.trim() || row.id)
+    for (const sourceId of sources) {
+      candidates.push({
+        sourceId,
+        groupId: row.id,
+        groupLabel,
+        kind: 'attribute',
+      })
+    }
+  }
+
+  // Type candidates: groupId namespaces type names (`type:<name>`) so
+  // they never collide with block-id-based groups. Same source can be
+  // reached via Path A and Path B for the same type name — dedup per
+  // (sourceId, typeName) so we don't double-count members and skew
+  // pickLargestGroup. groupId equality alone isn't enough because
+  // CandidateGroup uses a Set on sourceIds, but a candidate already
+  // ingested would still re-trigger label/priority bookkeeping.
+  const emittedTypeCandidates = new Set<string>()
+  for (const row of typeCandidateRows) {
+    const sources = sourcesByContextId.get(row.context_id)
+    if (!sources) continue
+    const groupId = `type:${row.type_name}`
+    const groupLabel = typeLabelById.get(row.type_name) ?? row.type_name
+    for (const sourceId of sources) {
+      const key = `${sourceId}\x00${groupId}`
+      if (emittedTypeCandidates.has(key)) continue
+      emittedTypeCandidates.add(key)
+      candidates.push({
+        sourceId,
+        groupId,
+        groupLabel,
+        kind: 'type',
+      })
+    }
+  }
+
+  return {
+    groups: buildGroupedBacklinks({
+      targetIds,
+      sourceOrder: sourceIds,
+      candidates,
+      groupingConfig: normalizeGroupedBacklinksConfig(groupingConfig ?? EMPTY_GROUPED_BACKLINKS_CONFIG),
+    }),
+    sourceParents,
+  }
+}
+
 export const groupedBacklinksForBlockQuery = defineQuery<
   {
     workspaceId: string
@@ -337,9 +526,6 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     }
 
     const normalizedFilter = normalizeBacklinksFilter(filter)
-    const normalizedGroupingConfig = normalizeGroupedBacklinksConfig(
-      groupingConfig ?? EMPTY_GROUPED_BACKLINKS_CONFIG,
-    )
 
     // Target structural dep — mirrors the backlinks wrapper. Re-resolve
     // if the target is deleted/restored without making target content
@@ -348,20 +534,6 @@ export const groupedBacklinksForBlockQuery = defineQuery<
       kind: 'plugin',
       channel: TYPED_BLOCKS_STRUCTURE_CHANNEL,
       key: typedBlocksStructureKey(workspaceId, id),
-    })
-
-    // Type-enrichment dep. `types` is a plain string-list property, not a
-    // refList, so it doesn't project into `block_references` — the
-    // refs-of channel on each context block (registered via
-    // `dependOnSourceContextNode` during ancestor resolution) won't see
-    // type changes. Subscribe at the property channel for the workspace
-    // so any `types` write wakes the handle. Coarser than the per-block
-    // refs-of channels but it's the granularity the kernel exposes for
-    // non-refList property changes.
-    ctx.depend({
-      kind: 'plugin',
-      channel: TYPED_BLOCKS_PROPERTY_CHANNEL,
-      key: typedBlocksPropertyKey(workspaceId, typesProp.name),
     })
 
     // Inline-resolve the typed-block-id calls so their deps (typed-blocks
@@ -374,169 +546,10 @@ export const groupedBacklinksForBlockQuery = defineQuery<
     const sourceIds = hasBacklinksFilter(normalizedFilter)
       ? await filteredBacklinkSourceIds(ctx, workspaceId, id, normalizedFilter)
       : unfilteredSourceIds
-    if (sourceIds.length === 0) {
-      return {groups: [], total: 0, unfilteredSourceIds, sourceParents: []}
-    }
-
-    const sourceParents = await resolveSourceParents(ctx, workspaceId, sourceIds)
-    // One JSON-array bind for the source-ids CTE (vs one per id).
-    // Avoids the SQLite parameter ceiling on heavily-linked targets.
-    const sourceIdsJson = JSON.stringify(sourceIds)
-
-    // Prime member rows (see SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL).
-    // `declareRowDeps: false` keeps the ids-only projection's invalidation
-    // shape: a plain content edit to a member won't re-fire this collection
-    // handle (a date-ref add/remove still will — the sources already declare
-    // refs-of deps via `dependOnSourceContextNode`).
-    const memberRows = await ctx.db.getAll<BlockRow>(
-      SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL,
-      [sourceIdsJson],
-    )
-    ctx.hydrateBlocks(asBlockRows(memberRows), {declareRowDeps: false})
-
-    const candidateRows = await ctx.db.getAll<CandidateRow>(
-      SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-      [sourceIdsJson, workspaceId, id, workspaceId],
-    )
-    const fieldCandidateRows = await ctx.db.getAll<FieldCandidateRow>(
-      SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
-      [sourceIdsJson, workspaceId, id],
-    )
-
-    // groupWith expansion (roam-date `addAttributeGroups` parallel). The
-    // distinct set of context blocks the main query found becomes the
-    // input set: for each, look up `block_references` rows with
-    // `source_field='groupWith'` and treat the targets as additional
-    // group candidates for every source whose context chain reached
-    // that context block. Refs invalidation on each context block is
-    // already registered below via `dependOnSourceContextNode`, so a
-    // groupWith property write re-fires the handle for free.
-    const sourcesByContextId = new Map<string, Set<string>>()
-    for (const row of candidateRows) {
-      let sources = sourcesByContextId.get(row.id)
-      if (!sources) {
-        sources = new Set()
-        sourcesByContextId.set(row.id, sources)
-      }
-      sources.add(row.source_id)
-    }
-    const contextIds = Array.from(sourcesByContextId.keys())
-    const contextIdsJson = contextIds.length === 0 ? '[]' : JSON.stringify(contextIds)
-    const attributeCandidateRows = contextIds.length === 0
-      ? []
-      : await ctx.db.getAll<AttributeCandidateRow>(
-        SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL,
-        [contextIdsJson, workspaceId, GROUP_WITH_PROP_NAME, id],
-      )
-
-    // Type enrichment runs against the same context_ids set: types of
-    // each context block (Path A) UNION types of blocks each context
-    // block references one hop out (Path B). Both paths feed 'type'-kind
-    // candidates that participate in the normal default-priority pool.
-    const typeCandidateRows = contextIds.length === 0
-      ? []
-      : await ctx.db.getAll<TypeCandidateRow>(
-        SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
-        [contextIdsJson, workspaceId, workspaceId, workspaceId],
-      )
-
-    // User-defined types store the block-type block's id in `types[]`
-    // (not its label string), so a raw `type_name` is a UUID we have
-    // to dereference for display. Use the in-memory merged `repo.types`
-    // registry — it carries both kernel/plugin code types and the
-    // block-built user types (materialized at runtime by `UserTypesService`
-    // through the type-definition registry). O(1) Map lookup, no DB roundtrip.
-    //
-    // A SQL-driven label lookup against `blocks` measured 4 seconds
-    // for 4 ids in practice on a real-world DB (the planner couldn't
-    // keep the join cheap regardless of whether json_each was on the
-    // left or the right). The in-memory path sidesteps that entirely.
-    //
-    // Eventual consistency: renaming a type block republishes the
-    // registry but does not invalidate this query handle, so the panel
-    // keeps the previous label until any other dep wakes the resolver.
-    // Accepted in exchange for the perf win.
-    const typesRegistry = ctx.repo.types
-    const typeLabelById = new Map<string, string>()
-    for (const contribution of typesRegistry.values()) {
-      typeLabelById.set(contribution.id, contribution.label ?? contribution.id)
-    }
-
-    const groupRowsById = new Map<string, BlockRow>()
-    for (const row of candidateRows) {
-      groupRowsById.set(row.id, row)
-    }
-    for (const row of attributeCandidateRows) {
-      if (!groupRowsById.has(row.id)) groupRowsById.set(row.id, row)
-    }
-    const groupData = ctx.hydrateBlocks(asBlockRows(Array.from(groupRowsById.values())), {declareRowDeps: false})
-    for (const group of groupData) dependOnGroupLabel(ctx, group.workspaceId, group.id)
-    const labelByGroupId = new Map(groupData.map(data => [data.id, labelForBlockData(data, data.id)]))
-
-    const candidates: GroupedBacklinkCandidate[] = candidateRows.map(row => ({
-      sourceId: row.source_id,
-      groupId: row.id,
-      groupLabel: labelByGroupId.get(row.id) ?? (row.content.trim() || row.id),
-      kind: row.context_kind === 'root' ? 'root' : 'ref',
-    }))
-    for (const row of fieldCandidateRows) {
-      candidates.push({
-        sourceId: row.source_id,
-        groupId: `field:${row.source_field}`,
-        groupLabel: row.source_field,
-        kind: 'field',
-      })
-    }
-    for (const row of attributeCandidateRows) {
-      const sources = sourcesByContextId.get(row.context_id)
-      if (!sources) continue
-      const groupLabel = labelByGroupId.get(row.id) ?? (row.content.trim() || row.id)
-      for (const sourceId of sources) {
-        candidates.push({
-          sourceId,
-          groupId: row.id,
-          groupLabel,
-          kind: 'attribute',
-        })
-      }
-    }
-
-    // Type candidates: groupId namespaces type names (`type:<name>`) so
-    // they never collide with block-id-based groups. Same source can be
-    // reached via Path A and Path B for the same type name — dedup per
-    // (sourceId, typeName) so we don't double-count members and skew
-    // pickLargestGroup. groupId equality alone isn't enough because
-    // CandidateGroup uses a Set on sourceIds, but a candidate already
-    // ingested would still re-trigger label/priority bookkeeping.
-    const emittedTypeCandidates = new Set<string>()
-    for (const row of typeCandidateRows) {
-      const sources = sourcesByContextId.get(row.context_id)
-      if (!sources) continue
-      const groupId = `type:${row.type_name}`
-      const groupLabel = typeLabelById.get(row.type_name) ?? row.type_name
-      for (const sourceId of sources) {
-        const key = `${sourceId}\x00${groupId}`
-        if (emittedTypeCandidates.has(key)) continue
-        emittedTypeCandidates.add(key)
-        candidates.push({
-          sourceId,
-          groupId,
-          groupLabel,
-          kind: 'type',
-        })
-      }
-    }
-
     return {
-      groups: buildGroupedBacklinks({
-        targetId: id,
-        sourceOrder: sourceIds,
-        candidates,
-        groupingConfig: normalizedGroupingConfig,
-      }),
+      ...await groupBacklinkSources(ctx, {workspaceId, targetIds: [id], sourceIds, groupingConfig}),
       total: sourceIds.length,
       unfilteredSourceIds,
-      sourceParents,
     }
   },
 })
