@@ -10,7 +10,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
-import { getBlocksInRange, lastDrawnStep, nextDrawnStep, previousDrawnStep, selectionBoundaryOf } from '@/utils/selection'
+import { getBlocksInRange, lastDrawnStep, nextDrawnStep, previousDrawnStep, selectionBoundaryOf, validateSelectionHierarchy } from '@/utils/selection'
 
 const shape = fc.array(fc.record({
   parent: fc.nat(),
@@ -153,7 +153,8 @@ it('walks the exact rendered occurrences forward and backward through nested sur
         }
         return true
       })
-      expect(await getBlocksInRange(idOf(from.index), idOf(to.index), from.scope, repo, to.scope.renderScopeId))
+      const range = await getBlocksInRange(idOf(from.index), idOf(to.index), from.scope, repo, to.scope.renderScopeId)
+      expect(await validateSelectionHierarchy(range, repo))
         .toEqual(from.boundary === to.boundary ? topLevel : [])
     }
     await checkRange(1, expected.length - 1)

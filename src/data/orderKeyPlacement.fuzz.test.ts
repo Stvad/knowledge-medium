@@ -45,6 +45,7 @@ import type { BlockData, Tx } from '@/data/api'
 import { makeBlockData } from '@/data/test/factories'
 import { keysImmediatelyAfter, keysImmediatelyBefore } from './orderKeyPlacement'
 import { keyBetween } from './orderKey'
+import { moveBlocksInTx, type InsertPosition, type MoveTarget } from './mutators'
 
 // ──── fake tx harness ────
 
@@ -230,6 +231,63 @@ describe('orderKeyPlacement fuzz', () => {
           checkOracles('after', siblings, parentId, anchor, n, returned, moves)
         })),
       fuzzParams(150),
+    )
+  })
+})
+
+/** A `Tx` over rows held in memory: what a move reads and writes. */
+const makeRowTx = (rows: readonly BlockData[]) => {
+  const byId = new Map(rows.map(row => [row.id, row]))
+  const calls = {childrenOf: 0, move: 0}
+  const childrenOf = (parentId: string | null) =>
+    [...byId.values()].filter(row => row.parentId === parentId).sort(byKeyThenId)
+  const tx = {
+    get: async (id: string) => byId.get(id) ?? null,
+    childrenOf: async (parentId: string | null) => {
+      calls.childrenOf++
+      return childrenOf(parentId)
+    },
+    move: async (id: string, target: {parentId: string | null; orderKey: string}) => {
+      calls.move++
+      byId.set(id, {...byId.get(id)!, ...target})
+    },
+  }
+  return {tx: tx as unknown as Tx, calls, childIds: (parentId: string | null) => childrenOf(parentId).map(row => row.id)}
+}
+
+const moveCaseArb = caseArb.chain(base => fc.record({
+  base: fc.constant(base),
+  kind: fc.constantFrom<InsertPosition['kind'][]>('first', 'last', 'before', 'after'),
+  elsewhereSizes: fc.array(fc.integer({min: 1, max: 3}), {maxLength: 3}),
+  /** Which rows move, and in what order. */
+  picks: fc.uniqueArray(fc.nat({max: 40}), {minLength: 1, maxLength: 12}),
+}))
+
+describe('moveBlocksInTx fuzz', () => {
+  it('places the run where asked, in order, whatever of it is already there, from one sibling read', async () => {
+    await fc.assert(
+      fc.asyncProperty(moveCaseArb, ({base: {bucketSizes, anchorRaw, parentId, prngSeed}, kind, elsewhereSizes, picks}) =>
+        guard.run(prngSeed, async () => {
+          const here = buildSiblings(bucketSizes, parentId)
+          const elsewhere = buildSiblings(elsewhereSizes, 'elsewhere').map(row => ({...row, id: `e${row.id}`}))
+          const all = [...here, ...elsewhere]
+          const ids = [...new Set(picks.map(pick => all[pick % all.length].id))]
+          const anchorIx = anchorRaw % here.length
+          const position: InsertPosition = kind === 'first' || kind === 'last' ? {kind} : {kind, siblingId: here[anchorIx].id}
+
+          const rows = makeRowTx(all)
+          await moveBlocksInTx(rows.tx, ids, {parentId, position} satisfies MoveTarget)
+
+          const stays = (row: BlockData) => !ids.includes(row.id)
+          const before = {
+            first: [], last: here, before: here.slice(0, anchorIx), after: here.slice(0, anchorIx + 1),
+          }[kind].filter(stays).map(row => row.id)
+          const staying = here.filter(stays).map(row => row.id)
+          expect(rows.childIds(parentId)).toEqual([...before, ...ids, ...staying.slice(before.length)])
+          expect(rows.childIds('elsewhere')).toEqual(elsewhere.filter(stays).map(row => row.id))
+          expect(rows.calls.childrenOf).toBeLessThanOrEqual(1)
+        })),
+      fuzzParams(300),
     )
   })
 })

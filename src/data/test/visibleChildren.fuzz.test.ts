@@ -456,7 +456,7 @@ const compareViews = async (u: Universe): Promise<void> => {
   })
 
   for (const id of live) {
-    const sql = (await u.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [id, ...recognitionParams])).map(r => r.id)
+    const sql = (await u.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [JSON.stringify([id]), ...recognitionParams])).map(r => r.id)
     const js = jsChildren.get(id)!
     if (JSON.stringify(sql) !== JSON.stringify(js)) {
       throw new Error(
@@ -596,7 +596,7 @@ describe('visible-children view', () => {
       }
       const [fieldRow, valueRow, unknownRow] = u.nodes.slice(2)
       const [unparseableRow, lookAlike] = u.nodes.slice(-2)
-      const visible = (await u.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [ROOT, ...registryRecognitionParams(u.repo)]))
+      const visible = (await u.db.getAll<{id: string}>(VISIBLE_CHILDREN_SQL, [JSON.stringify([ROOT]), ...registryRecognitionParams(u.repo)]))
         .map(r => r.id)
       expect(visible, 'the look-alike and the unknown-field rows stay visible')
         .toEqual([lookAlike, unknownRow, unparseableRow])

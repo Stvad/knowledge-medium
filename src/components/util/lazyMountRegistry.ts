@@ -34,9 +34,9 @@
  *     the one the focused location names is among them.
  *
  *   - **A surface may key its rows however it likes and still be reachable
- *     by block id.** Backlink entries key `backlink:<scope>:<id>` so their
- *     sticky mounted-state and measured heights are per-entry rather than
- *     shared with the outline copy — both correct, and neither is something
+ *     by block id.** Backlink entries key `backlink:<scope>:<id>` so what
+ *     `LazyViewportMount` remembers of them (on screen when left, measured
+ *     height) is per-entry rather than shared with the outline copy — both correct, and neither is something
  *     a caller holding only a focused location can reconstruct. Registering
  *     under `lazyBlockCacheKey` as WELL as the surface's own key keeps the
  *     two independent: the surface owns its key, and "mount the row for this

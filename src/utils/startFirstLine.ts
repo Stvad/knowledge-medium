@@ -5,12 +5,8 @@ import { focusBlock } from '@/data/properties.js'
 import { resetBlockSelection } from '@/data/stateBlocks.js'
 
 /**
- * Put the cursor in a block that was just created empty.
- *
- * Not `enterEditModeForBlock`: its separate focus request re-applies the stored
- * caret, so when that write lands late (behind a busy write queue) it moves the
- * caret back to the start of what the user has typed meanwhile. A new line's
- * editor takes focus as it mounts.
+ * Put the cursor in a block that was just created empty. Its editor takes
+ * focus as it mounts, so this makes no focus request.
  */
 export const editNewLine = async (
   uiStateBlock: Block,

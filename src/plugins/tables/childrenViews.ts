@@ -156,10 +156,11 @@ export const tableChildrenQueries: AppExtension = [
 
 export const tableChildrenViews: AppExtension = [
   surfaceOwnerFacet.of(({repo, renderScopeId}) => {
+    const drawnBy = (grid: GridController) => grid.host.repo.instanceId === repo.instanceId
     const notes = notesInScope(renderScopeId)
-    if (notes?.grid.host.repo === repo) return {blockId: notes.rowId, surface: notes.grid.rowSurface(notes.rowId)}
+    if (notes && drawnBy(notes.grid)) return {blockId: notes.rowId, surface: notes.grid.rowSurface(notes.rowId)}
     const grid = gridInScope(renderScopeId)
-    if (grid?.host.repo !== repo || !grid.parentSurface) return null
+    if (!grid?.parentSurface || !drawnBy(grid)) return null
     return {blockId: grid.host.id, surface: grid.parentSurface}
   }, {source: 'tables'}),
   childrenViewFacet.of(({parent, data, surface}) => viewOf(parent, data, surface.renderScopeId), {source: 'tables'}),

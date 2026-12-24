@@ -275,6 +275,7 @@ export {
   hasAnyBlockDateAdapter,
   type BlockDateAdapter,
 } from './blockDateAdapter.ts'
+export { eventTypesFacet } from './datedItems.ts'
 export { referenceDateAdapter } from './referenceDateAdapter.ts'
 export {
   RESCHEDULE_BLOCK_DATE_ACTION_ID,

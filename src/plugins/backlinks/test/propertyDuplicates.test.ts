@@ -251,6 +251,29 @@ describe('property value backlinks', () => {
     }
   })
 
+  it.each([
+    {field: 'a day field', property: day, expected: 1},
+    {field: 'an excluded day field', property: watchedDay, expected: 0},
+  ])('keeps a mounted badge right when a value of $field is respelled as a wikilink', async ({property, expected}) => {
+    await repo.tx(async tx => {
+      await tx.setProperty(TARGET, aliasesProp, ['Sample target'])
+      await tx.setProperty(OWNER, property, TARGET)
+    }, scope)
+    await repo.awaitProcessors()
+    const [value] = await childIds(await fieldFor(property.seedKey))
+    const count = repo.query['backlinks.countForBlock'](args)
+    const unsubscribe = count.subscribe(() => {})
+    try {
+      await vi.waitFor(() => expect(count.peek()).toBe(expected))
+      await repo.tx(tx => tx.update(value!, {content: '[[Sample target]]'}), scope)
+      await repo.awaitProcessors()
+      expect((await repo.load(value!))?.references).toEqual([{id: TARGET, alias: 'Sample target'}])
+      await vi.waitFor(() => expect(count.peek()).toBe(expected))
+    } finally {
+      unsubscribe()
+    }
+  })
+
   it.each(['moves to the root', 'becomes an ordinary block', 'is deleted'] as const)(
     'shows the former value when its field %s', async edit => {
       await repo.tx(tx => tx.setProperty(OWNER, related, TARGET), scope)

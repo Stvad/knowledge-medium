@@ -38,7 +38,7 @@ export const LARGE_GRAPH_STATS: ReadonlyArray<readonly [string, string, string]>
 
 const STATS_TABLES = ['blocks', 'block_references', 'block_types'] as const
 
-export interface LargeGraphPlanner {
+export interface TestPlanner {
   /** `EXPLAIN QUERY PLAN` details, in plan order. */
   plan: (sql: string, params: readonly unknown[]) => Promise<string[]>
   /** Asserts `check` holds for `sql`'s plan, and fails for the plan of `sql`
@@ -54,6 +54,28 @@ export interface LargeGraphPlanner {
   cleanup: () => Promise<void>
 }
 
+const plannerOver = (h: TestDb, plan: TestPlanner['plan']): TestPlanner => {
+  const expectPinned: TestPlanner['expectPinned'] = async ({sql, params, pin, unpinned, check}) => {
+    const loose = sql.replace(pin, unpinned)
+    expect(loose, 'the pin text must occur in the statement').not.toBe(sql)
+    const pinnedPlan = await plan(sql, params)
+    expect(check(pinnedPlan), `pinned plan:\n${pinnedPlan.join('\n')}`).toBe(true)
+    const loosePlan = await plan(loose, params)
+    expect(check(loosePlan), `unpinned plan should fail the check:\n${loosePlan.join('\n')}`).toBe(false)
+  }
+
+  return {plan, expectPinned, cleanup: () => h.cleanup()}
+}
+
+/** A planner with no statistics at all: a device between its first sync and its
+ *  first ANALYZE. */
+export const createUnanalyzedPlanner = async (): Promise<TestPlanner> => {
+  const h: TestDb = await createTestDb()
+  expect(await h.db.getAll(`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`)).toEqual([])
+  return plannerOver(h, async (sql, params) =>
+    (await h.db.getAll<{detail: string}>(`EXPLAIN QUERY PLAN ${sql}`, [...params])).map(row => row.detail))
+}
+
 /** One `sqlite_stat1` row's replacement, keyed by its table and index. */
 export type StatOverride = readonly [tbl: string, idx: string, stat: string]
 
@@ -61,7 +83,7 @@ export type StatOverride = readonly [tbl: string, idx: string, stat: string]
  *  under stats that are stale against the graph's real size. */
 export const createLargeGraphPlanner = async (
   {overrides = []}: {overrides?: readonly StatOverride[]} = {},
-): Promise<LargeGraphPlanner> => {
+): Promise<TestPlanner> => {
   const h: TestDb = await createTestDb()
   // Creates the stats tables; their rows are then replaced.
   await h.db.execute('ANALYZE')
@@ -90,14 +112,5 @@ export const createLargeGraphPlanner = async (
       return (await tx.getAll<{detail: string}>(`EXPLAIN QUERY PLAN ${sql}`, [...params])).map(row => row.detail)
     })
 
-  const expectPinned: LargeGraphPlanner['expectPinned'] = async ({sql, params, pin, unpinned, check}) => {
-    const loose = sql.replace(pin, unpinned)
-    expect(loose, 'the pin text must occur in the statement').not.toBe(sql)
-    const pinnedPlan = await plan(sql, params)
-    expect(check(pinnedPlan), `pinned plan:\n${pinnedPlan.join('\n')}`).toBe(true)
-    const loosePlan = await plan(loose, params)
-    expect(check(loosePlan), `unpinned plan should fail the check:\n${loosePlan.join('\n')}`).toBe(false)
-  }
-
-  return {plan, expectPinned, cleanup: () => h.cleanup()}
+  return plannerOver(h, plan)
 }

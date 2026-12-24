@@ -18,6 +18,9 @@ class FocusedChildren {
   private ancestors: Handle<AncestorsResult> | undefined
   private children = new Map<string, BlockData>()
   private complete = false
+  /** Listings that contain the focus or did since a chain was last complete:
+   *  the only ones that can still retain a row for it. */
+  private held = new Set<string>()
   private unsubscribeFocus: (() => void) | undefined
   private followed: (() => void)[] = []
 
@@ -44,6 +47,9 @@ class FocusedChildren {
         if (row && row.parentId !== null) children.set(row.parentId, row)
       }
     }
+    if (complete) this.held.clear()
+    for (const id of children.keys()) this.held.add(id)
+    if (this.location) this.held.add(this.location.blockId)
     if (complete === this.complete && children.size === this.children.size &&
       [...children].every(([id, row]) => this.children.get(id) === row)) return
     this.children = children
@@ -112,7 +118,7 @@ class FocusedChildren {
   within(parentId: string, renderScopeId: unknown): boolean | undefined {
     if (!this.location || !this.inScope(renderScopeId)) return false
     if (this.location.blockId === parentId || this.children.has(parentId)) return true
-    return this.complete ? false : undefined
+    return this.held.has(parentId) ? undefined : false
   }
 }
 
@@ -168,8 +174,9 @@ export const withFocusedChild = (repo: Repo, childIds: string[], focused: BlockD
   return [...childIds.slice(0, at), focused.id, ...childIds.slice(at)]
 }
 
-/** `undefined` while the focused chain is incomplete: retaining a temporary
- * row must not mistake an ancestor still loading for focus leaving its owner. */
+/** `undefined` while the focused chain is incomplete, for a listing that held
+ * the focus before: retaining a temporary row must not mistake an ancestor still
+ * loading for focus leaving its owner. */
 export const useFocusWithin = (parent: Block, renderScopeId: unknown): boolean | undefined => {
   const store = focusedChildren(useUIStateBlock())
   const snapshot = useCallback(() => store.within(parent.id, renderScopeId), [store, parent.id, renderScopeId])

@@ -24,7 +24,8 @@ import { formatChord } from '@/shortcuts/formatChord.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
 import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
-import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import { useHandle, usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
@@ -46,9 +47,11 @@ import {
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope.js'
+import { prefersReducedMotion } from '@/utils/reducedMotion.js'
 import type { MouseEvent, PointerEvent } from 'react'
 
 const SCROLL_WRITE_DELAY_MS = 200
+const PAGE_FADE_MS = 150
 const PANEL_ACTION_BUTTON_CLASS =
   'pointer-events-auto h-6 w-6 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
 const PANEL_HISTORY_BUTTON_CLASS =
@@ -125,8 +128,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     selector: doc => (doc ? isPanelRowMaximized(doc) : false),
   })
   const blockContext = useBlockContext()
-  const canClosePanel = Boolean(blockContext.canClosePanel)
-  const canMaximizePanel = Boolean(blockContext.canMaximizePanel)
+  const {canClose, canMaximize} = useContext(PanelControlsContext)
   const stackedPanel = Boolean(blockContext.stackedPanel)
   const layoutSessionBlockId = typeof blockContext.layoutSessionBlockId === 'string'
     ? blockContext.layoutSessionBlockId
@@ -267,6 +269,15 @@ export function PanelRenderer({block}: BlockRendererProps) {
 
   useEffect(() => flushScrollTop, [flushScrollTop])
 
+  // Only a page that replaces another fades in, not the one a pane opens with.
+  const textFrameRef = useRef<HTMLDivElement | null>(null)
+  const shownBlockIdRef = useRef(topLevelBlockId)
+  useLayoutEffect(() => {
+    if (shownBlockIdRef.current === topLevelBlockId) return
+    shownBlockIdRef.current = topLevelBlockId
+    if (!prefersReducedMotion()) textFrameRef.current?.animate([{opacity: 0}, {opacity: 1}], {duration: PAGE_FADE_MS})
+  }, [topLevelBlockId])
+
   useEffect(() => {
     if (typeof document === 'undefined') return
     const handleVisibilityChange = () => {
@@ -328,11 +339,11 @@ export function PanelRenderer({block}: BlockRendererProps) {
         <ChevronRight className="h-4 w-4" />
       </Button>
       {/* `|| panelMaximized`: a flag must never be unclearable from the pane
-          that carries it. `canMaximizePanel` goes false whenever maximizing
+          that carries it. `canMaximize` goes false whenever maximizing
           would be pointless — mobile, or the siblings closed down to one —
           and a pane that got flagged BEFORE that would otherwise keep its
           state with no way to drop it. */}
-      {(canMaximizePanel || panelMaximized) && (
+      {(canMaximize || panelMaximized) && (
         <Button
           variant="ghost"
           size="icon"
@@ -347,7 +358,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           {panelMaximized ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
         </Button>
       )}
-      {canClosePanel && (
+      {canClose && (
         <Button
           variant="ghost"
           size="icon"
@@ -418,7 +429,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           {/* The clearance is this box's padding, not the scrollport's: the clip
               is at the padding edge, and side content is drawn in the clearance. */}
           <div className={`grid min-h-full ${PANE_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
-            <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
+            <div ref={textFrameRef} data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>
             {/* Side content shares the outline's scroll origin and contributes its height. */}

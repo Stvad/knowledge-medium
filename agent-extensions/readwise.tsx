@@ -43,6 +43,7 @@ import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
 } from '@/plugins/daily-notes/dailyNotes.js'
 import { leftSidebarSectionsFacet } from '@/plugins/left-sidebar/facet.js'
+import { ownBacklogTypesFacet } from '@/plugins/overdue-view/facet.js'
 import { CallbackSet } from '@/utils/callbackSet.js'
 import { DAILY_NOTE_TYPE } from '@/plugins/daily-notes/schema.js'
 import { SWIPE_RIGHT_BLOCK_ACTION_ID } from '@/plugins/swipe-quick-actions/actions.js'
@@ -3239,6 +3240,7 @@ export default [
   blockContentDecoratorsFacet.of(readwiseReviewedContentDecorator, { source }),
   blockContentDecoratorsFacet.of(readwiseDailyNoteBacklogDecorator, { source }),
   leftSidebarSectionsFacet.of(readwiseBacklogSidebarSection, { source }),
+  ownBacklogTypesFacet.of(READWISE_HIGHLIGHT_TYPE, { source }),
 
   blockRenderersFacet.of(
     { id: 'readwiseReviewBacklog', renderer: ReviewBacklogRenderer },

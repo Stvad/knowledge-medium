@@ -8,7 +8,6 @@
 import type { Repo } from '@/data/repo.js'
 import { ChangeScope } from '@/data/api'
 import { moveBlocksInTx, revealChildren, type MoveTarget } from '@/data/mutators.js'
-import { validateSelectionHierarchy } from '@/utils/selection.js'
 import { pluralize } from '@/utils/pluralize.js'
 
 export interface MoveBlocksResult {
@@ -18,14 +17,8 @@ export interface MoveBlocksResult {
 }
 
 /**
- * Prunes descendants out of `blockIds` (via `validateSelectionHierarchy`),
- * then moves what's left to `target`, preserving input order.
- *
- * Pruning here is DEFENCE IN DEPTH: every ui-state selection path
- * already runs `validateSelectionHierarchy` before a selection reaches
- * an action. This re-run covers dispatches with supplied deps that
- * bypass ui-state selection — the agent bridge, group-header buttons,
- * a drag payload.
+ * Moves `blockIds` to `target`, preserving input order. A block inside another
+ * of them goes along with it ({@link moveBlocksInTx}).
  *
  * Moving a block into itself or into its own descendant is refused —
  * not by a check here, but because `core.move` → `tx.move` throws
@@ -45,15 +38,14 @@ export const moveBlocksTo = async (
   blockIds: readonly string[],
   target: MoveTarget,
 ): Promise<MoveBlocksResult> => {
-  const prunedIds = await validateSelectionHierarchy([...blockIds], repo)
-  if (prunedIds.length === 0) return { movedIds: [] }
+  if (blockIds.length === 0) return { movedIds: [] }
 
-  await repo.tx(async tx => {
-    await moveBlocksInTx(tx, prunedIds, target)
+  return repo.tx(async tx => {
+    const movedIds = await moveBlocksInTx(tx, blockIds, target)
     if (target.parentId !== null) await revealChildren(tx, target.parentId)
+    return { movedIds }
   }, {
     scope: ChangeScope.BlockDefault,
-    description: `move ${pluralize(prunedIds.length, 'block')}`,
+    description: `move ${pluralize(blockIds.length, 'block')}`,
   })
-  return { movedIds: prunedIds }
 }
