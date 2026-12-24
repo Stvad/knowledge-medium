@@ -11,6 +11,7 @@ import { CycleError, ChangeScope } from '@/data/api'
 import { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { moveBlocksInTx } from '@/data/mutators'
 import { keyBetween } from '@/data/orderKey'
 import { isCollapsedProp } from '@/data/properties.js'
 import { moveBlocksTo } from './moveBlocks.ts'
@@ -135,6 +136,12 @@ describe('moveBlocksTo', () => {
     expect(await childIds('src')).toEqual(['c1', 'c2'])
   })
 
+  it('moves nothing for an empty run', async () => {
+    await seed('dest', null)
+    await repo.tx(tx => moveBlocksInTx(tx, [], INTO_DEST), {scope: ChangeScope.BlockDefault})
+    expect(await childIds('dest')).toEqual([])
+  })
+
   it('leaves the first block as it is when the run is dropped beside it', async () => {
     await seed('src', null)
     for (const id of ['c1', 'c2', 'c3']) await seed(id, 'src')
@@ -152,8 +159,8 @@ describe('moveBlocksTo', () => {
     await seed('c1', 'src')
     await seed('c2', 'src')
 
-    for (const siblingId of ['c1', 'c2']) {
-      await expect(moveBlocksTo(repo, ['c1', 'c2'], {parentId: 'dest', position: {kind: 'after', siblingId}}))
+    for (const [ids, siblingId] of [[['c1'], 'c1'], [['c1', 'c2'], 'c1'], [['c1', 'c2'], 'c2']] as const) {
+      await expect(moveBlocksTo(repo, ids, {parentId: 'dest', position: {kind: 'after', siblingId}}))
         .rejects.toThrow(`${siblingId} not found under dest`)
     }
     expect(await childIds('src')).toEqual(['c1', 'c2'])
