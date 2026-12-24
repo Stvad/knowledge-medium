@@ -1,1 +1,1 @@
-export{MM as DailyNotePicker}from"../../../chunks/app-CaYZ5G-K.js";
+export{NM as DailyNotePicker}from"../../../chunks/app-BnYgUTKb.js";

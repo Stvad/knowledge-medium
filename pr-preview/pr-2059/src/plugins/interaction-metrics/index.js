@@ -1,1 +1,1 @@
-export{sa as interactionMetricsPlugin}from"../../../chunks/app-CaYZ5G-K.js";
+export{sa as interactionMetricsPlugin}from"../../../chunks/app-BnYgUTKb.js";

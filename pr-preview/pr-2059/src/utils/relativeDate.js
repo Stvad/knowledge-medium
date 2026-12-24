@@ -1,1 +1,1 @@
-export{U1 as parseLiteralDailyPageTitle,W1 as parseRelativeDate,G1 as relativeDateCandidates}from"../../chunks/app-CaYZ5G-K.js";
+export{W1 as parseLiteralDailyPageTitle,G1 as parseRelativeDate,K1 as relativeDateCandidates}from"../../chunks/app-BnYgUTKb.js";

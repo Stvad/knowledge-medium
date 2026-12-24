@@ -1,1 +1,1 @@
-export{Zz as LazyBlockComponent}from"../../chunks/app-CaYZ5G-K.js";
+export{Qz as LazyBlockComponent}from"../../chunks/app-BnYgUTKb.js";

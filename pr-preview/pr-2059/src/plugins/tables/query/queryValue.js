@@ -1,1 +1,1 @@
-export{$s as openQueryValue}from"../../../../chunks/app-CaYZ5G-K.js";
+export{$s as openQueryValue}from"../../../../chunks/app-BnYgUTKb.js";

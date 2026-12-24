@@ -1,1 +1,1 @@
-export{wx as remarkBlockrefs}from"../../../../../chunks/app-CaYZ5G-K.js";
+export{wx as remarkBlockrefs}from"../../../../../chunks/app-BnYgUTKb.js";

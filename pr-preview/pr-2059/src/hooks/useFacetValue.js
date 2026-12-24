@@ -1,1 +1,1 @@
-export{Zb as useFacetValue}from"../../chunks/app-CaYZ5G-K.js";
+export{Zb as useFacetValue}from"../../chunks/app-BnYgUTKb.js";

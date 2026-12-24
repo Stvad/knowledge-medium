@@ -1,1 +1,1 @@
-export{UT as LinkHints}from"../../../chunks/app-CaYZ5G-K.js";
+export{UT as LinkHints}from"../../../chunks/app-BnYgUTKb.js";

@@ -1,1 +1,1 @@
-export{crt as Block,lrt as requireLoadedBlock}from"../../chunks/app-CaYZ5G-K.js";
+export{drt as Block,frt as requireLoadedBlock}from"../../chunks/app-BnYgUTKb.js";

@@ -1,1 +1,1 @@
-export{jT as onboardingLanding}from"../../../chunks/app-CaYZ5G-K.js";
+export{jT as onboardingLanding}from"../../../chunks/app-BnYgUTKb.js";

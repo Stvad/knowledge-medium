@@ -1,1 +1,1 @@
-export{eL as BlockEmbed}from"../../../chunks/app-CaYZ5G-K.js";
+export{tL as BlockEmbed}from"../../../chunks/app-BnYgUTKb.js";

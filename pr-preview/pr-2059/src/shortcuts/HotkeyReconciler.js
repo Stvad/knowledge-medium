@@ -1,1 +1,1 @@
-export{DR as HotkeyReconciler}from"../../chunks/app-CaYZ5G-K.js";
+export{OR as HotkeyReconciler}from"../../chunks/app-BnYgUTKb.js";

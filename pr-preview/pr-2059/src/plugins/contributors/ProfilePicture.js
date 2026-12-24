@@ -1,1 +1,1 @@
-export{Xh as ProfilePicture}from"../../../chunks/app-CaYZ5G-K.js";
+export{Xh as ProfilePicture}from"../../../chunks/app-BnYgUTKb.js";
