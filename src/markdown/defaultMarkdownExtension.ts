@@ -78,8 +78,8 @@ const MarkdownOrderedList: NonNullable<Components['ol']> = (
 }
 
 /** The table's scroller, and the mark its styling keys on — stamped here for
- *  the reason `MARKDOWN_LIST_CLASS` is. A block clips its overflow, so the
- *  columns past its edge are only reachable by scrolling this wrapper. */
+ *  the reason `MARKDOWN_LIST_CLASS` is. A row does not scroll sideways, so
+ *  the columns past its edge are only reachable by scrolling this wrapper. */
 const MarkdownTable: NonNullable<Components['table']> = (
   {node: _node, className, children, ...props},
 ) => {
