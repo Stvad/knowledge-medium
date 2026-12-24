@@ -147,3 +147,31 @@ describe('undo of a value whose page resolved later', {timeout: 20_000}, () => {
     expect(await cell('links')).toEqual([])
   })
 })
+
+it('undo moves a property off the empty page it removes, before its references are derived', async () => {
+  const note = uuid(3)
+  await repo.tx(async tx => {
+    await tx.setProperty(OWNER, assignee, BAR as never)
+    await tx.create({id: note, workspaceId: WS, parentId: null, orderKey: 'a2', content: 'see [[Bar]]'})
+  }, SCOPE)
+  await repo.awaitProcessors()
+  repo.undoManager.clear()
+  await repo.tx(tx => tx.delete(BAR), SCOPE)
+  await repo.tx(tx => tx.update(note, {content: 'see [[Bar]], edited'}), SCOPE)
+  await repo.awaitProcessors()
+  const {id: empty} = await h.db.get<{id: string}>(`SELECT id FROM blocks WHERE content = 'Bar' AND parent_id IS NULL AND deleted = 0`)
+  expect(empty).not.toBe(BAR)
+  // Raw: the value names the page, and only its owner's cell shows it so far.
+  const {id: value} = await valueRow()
+  await h.db.writeTransaction(async tx => {
+    await tx.execute(`UPDATE blocks SET content = '[[Bar]]', reference_target_id = ?, references_json = ? WHERE id = ?`,
+      [empty, JSON.stringify([{id: empty, alias: 'Bar'}]), value])
+    await tx.execute(`UPDATE blocks SET properties_json = json_set(properties_json, '$.assignee', ?), references_json = '[]'
+      WHERE id = ?`, [empty, OWNER])
+  })
+
+  expect(await repo.undo()).toBe(true)
+  expect(await repo.undo()).toBe(true)
+
+  expect(await cell('assignee')).toBe(BAR)
+}, 20_000)

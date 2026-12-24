@@ -162,6 +162,7 @@ import { KERNEL_PROPERTY_SEEDS } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
 import { releaseUntouchedAliasSeats } from './targets'
+import type { AliasCollisionOrigin } from './aliasClaim'
 import { propertiesPageBlockId } from './propertiesPage'
 import { typesPageBlockId } from './typesPage'
 import { ProjectorRuntime } from './projectorRuntime'
@@ -294,8 +295,8 @@ type TransactionRuntime = Pick<RunTxParams<unknown>,
 
 /** What `repo.tx` and `_replay` pass `runTx` beyond the public tx options. */
 interface RunAndDispatchInternals {
-  /** An undo/redo replay — see `RunTxParams.isReplay`. */
-  isReplay?: boolean
+  /** Which replay this is, if it is one — see `RunTxParams.isReplay`. */
+  replay?: 'undo' | 'redo'
   lockHooks?: TxLockHooks
   runtime?: TransactionRuntime
 }
@@ -2374,7 +2375,7 @@ export class Repo {
   private async _runAndDispatchInner<R>(
     fn: (tx: Tx) => Promise<R>,
     opts: RepoTxOptions,
-    {isReplay = false, lockHooks, runtime: capturedRuntime}: RunAndDispatchInternals,
+    {replay, lockHooks, runtime: capturedRuntime}: RunAndDispatchInternals,
   ) {
     const txT0 = performance.now()
     let result
@@ -2400,13 +2401,13 @@ export class Repo {
         // Undo/redo replays skip the same-tx processor pass so a
         // value-deriving processor can't override `applyRaw`'s exact
         // restore (#187). Post-commit processors still dispatch below.
-        isReplay,
+        isReplay: replay !== undefined,
         lockHooks,
       })
     } catch (err) {
       const collision = parseAliasCollisionError(err)
       if (collision !== null) {
-        const rejection = await this.buildAliasCollisionRejection(collision)
+        const rejection = await this.buildAliasCollisionRejection(collision, replay)
         this.userErrorListeners.notify(rejection)
         throw rejection
       }
@@ -2579,19 +2580,19 @@ export class Repo {
             lastError = err
           }
         }
-        // The replay restored its links first, so a page still linked here
-        // belongs to somebody. A redo's own re-parse mints a released one again.
-        if (deferred.length === pending.length
-          && !await releaseUntouchedAliasSeats(tx, this, collisions.map(({name}) => name))) {
+        // A redo's own re-parse mints a released page again.
+        if (deferred.length === pending.length) {
+          const moved = await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))
           // A blocked page takes its descendants with it, so the collision is
           // the cause to report whenever there is one.
-          throw collisions[0]?.err ?? lastError
+          if (moved === null) throw collisions[0]?.err ?? lastError
+          resolvedSince.push(...moved)
         }
         pending = deferred
       }
       await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()
-    }, {scope, description: action}, {isReplay: true, lockHooks: {
+    }, {scope, description: action}, {replay: action, lockHooks: {
       beforeCommit: () => {
         // The history was dropped while this replay held the lock — only a
         // LOCKLESS pass or a bare `clear()` can do that, since an in-lock pass
@@ -2884,6 +2885,7 @@ export class Repo {
    *  conflicting claimant is still indexed and one PK lookup away. */
   private async buildAliasCollisionRejection(
     collision: ParsedAliasCollision,
+    replay: 'undo' | 'redo' | undefined,
   ): Promise<ProcessorRejection> {
     const claimantRow = await this.db.getOptional<BlockRow>(
       SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL,
@@ -2902,6 +2904,8 @@ export class Repo {
     const attemptedRow = await this.db.getOptional<{id: string}>(
       'SELECT id FROM blocks WHERE id = ?', [collision.attemptedBlockId],
     )
+    const collisionOrigin: AliasCollisionOrigin | undefined =
+      replay ?? (attemptedRow === null ? 'create' : undefined)
     return new ProcessorRejection(
       `Alias "${collision.alias}" is already used by another block`,
       'alias.collision',
@@ -2913,7 +2917,7 @@ export class Repo {
         conflictingBlockTitle: claimant?.content.slice(0, 80) ?? '',
         workspaceId: collision.workspaceId,
         attemptedOn: collision.attemptedBlockId,
-        ...(attemptedRow === null ? {collisionOrigin: 'create'} : {}),
+        ...(collisionOrigin === undefined ? {} : {collisionOrigin}),
       },
     )
   }

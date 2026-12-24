@@ -572,6 +572,20 @@ export const readHasLiveReferrer = async (
     [workspaceId, targetId],
   )) !== null
 
+/** Every live row that points at one block: by an edge in `block_references`,
+ *  or because its whole content is a link to it, which is stamped before the
+ *  edge is derived. Binds `(workspaceId, targetId)` twice. */
+export const SELECT_LIVE_ROWS_LINKED_TO_SQL = `
+  SELECT ${buildQualifiedBlockColumnsSql('blocks')}
+  FROM blocks
+  WHERE blocks.deleted = 0
+    AND blocks.id IN (
+      SELECT source_id FROM block_references WHERE workspace_id = ? AND target_id = ?
+      UNION
+      SELECT id FROM blocks WHERE workspace_id = ? AND reference_target_id = ? AND deleted = 0
+    )
+`
+
 /** Variant of `SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_SQL` that ignores
  *  one specific block. Same plan as above with an extra `blocks.id !=
  *  ?` predicate. Used exclusively by the same-tx collision-detection

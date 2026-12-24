@@ -677,7 +677,7 @@ const liveReferenceTargetIds = (row: BlockData | null): ReadonlySet<string> =>
  *     Anything else would strand live under the tombstone, since the delete
  *     sweep takes only what that predicate matches.
  *     The un-flipped half is a deliberate data-loss guard, not dormancy —
- *     see `reapUntouchedAliasSeat`.
+ *     see `deleteSeatAsMinted`.
  *  A wrongly-skipped seat is the safe miss (it just keeps squatting
  *  until the alias is re-typed and re-dropped); a wrong DELETE of a
  *  user page is the failure this gate stack exists to make unreachable.
@@ -742,7 +742,7 @@ export const reapOrphanAliasSeatsProcessor = definePostCommitProcessor({
         // children in-tx and applies the same rule, so replacing this whole
         // branch with `true` fails nothing. It exists to keep an obviously-
         // blocked seat out of the write path — and it must agree with that
-        // rule, including its flip gate (see the long note there).
+        // rule, including its flip gate (see the note in `deleteSeatAsMinted`).
         if (!isChildBacked) continue
         // Raw-row twin of its generated-field-row test: `is_field_form` is 1 or
         // NULL here, never 0 (see BLOCK_LOCAL_COLUMNS).
