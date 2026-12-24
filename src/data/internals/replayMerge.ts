@@ -92,7 +92,9 @@ export const replayTarget = (current: BlockData, from: BlockData | null, to: Blo
   }
   if (changed.deleted) merged.deleted = to.deleted
   for (const key of changed.keys) {
-    if (Object.hasOwn(to.properties, key)) merged.properties[key] = to.properties[key]
+    // A computed key defines an own property; assigning one named `__proto__`
+    // would set the prototype and drop the value.
+    if (Object.hasOwn(to.properties, key)) merged.properties = {...merged.properties, [key]: to.properties[key]}
     else delete merged.properties[key]
   }
 

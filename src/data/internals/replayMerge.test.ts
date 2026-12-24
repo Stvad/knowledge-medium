@@ -160,6 +160,12 @@ describe('replayTarget', () => {
     const target = replayTarget(row({properties: {constructor: 'x', other: 1}}), after, before)
     expect(target.properties).toEqual({other: 1})
   })
+
+  it('puts back a removed property named __proto__', () => {
+    const before = row({properties: JSON.parse('{"__proto__": "x"}') as Record<string, unknown>})
+    const target = replayTarget(row({properties: {other: 1}}), row(), before)
+    expect(JSON.stringify(target.properties)).toBe('{"other":1,"__proto__":"x"}')
+  })
 })
 
 describe('replayConflicts', () => {
