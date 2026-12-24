@@ -2,27 +2,10 @@ import { Plugin } from 'unified'
 import { visit, SKIP } from 'unist-util-visit'
 import { Link, Literal, Parent, RootContent } from 'mdast'
 import {
-  MAX_ALIAS_LENGTH,
   isPageEmbed,
   linkFormWrapperAround,
   parseOutermostReferences,
 } from '../../referenceParser.ts'
-
-/** Passes 3 and 4 below inherit `MAX_ALIAS_LENGTH` by scanning through
- *  `parseOutermostReferences`. So does pass 2 now (its wrapper is found
- *  around a scanned span rather than by its own regex), but it re-checks
- *  anyway — see below. Pass 1 matches the `[display]([[alias]])` wrapper
- *  with its OWN regex, which does not bound the alias, so it has to
- *  re-check or the cap would hold for a bare `[[…]]` and quietly not for
- *  the wrapped form.
- *  That gap is the exact inconsistency the cap exists to prevent: the
- *  renderer would emit a live-looking link for a span the reference
- *  index treats as literal text, and until the source is re-parsed it
- *  could even resolve through a stale edge left over from before the
- *  cap. Both shapes are reachable — a bare CommonMark destination
- *  carries any bracket-free run, and the angle-bracket form
- *  (`[x](<[[…]]>)`) additionally allows spaces. */
-const withinAliasCap = (alias: string) => alias.length <= MAX_ALIAS_LENGTH
 
 /** Degrade a rejected `[display]([[alias]])` link to literal markup while
  *  keeping its display content intact.
@@ -61,8 +44,16 @@ export interface RemarkWikilinksOptions {
   resolveAlias: (alias: string) => string | undefined
 }
 
-const LINK_URL_RE = /^\[\[(.+)\]\]$/
+/** A link destination that opens and closes like a wikilink. Whether it IS one
+ *  is `wholeWikilinkAlias`'s call. */
+const LINK_URL_RE = /^\[\[.+\]\]$/
 
+/** The alias when `text` is exactly one `[[alias]]` span, else null:
+ *  `[[a]][[b]]` and `[[a]]]` also start and end with the delimiters. */
+const wholeWikilinkAlias = (text: string): string | null => {
+  const [ref] = parseOutermostReferences(text)
+  return ref?.startIndex === 0 && ref.endIndex === text.length ? ref.alias : null
+}
 
 const buildWikilinkNode = (
   alias: string,
@@ -93,6 +84,13 @@ const buildPageEmbedNode = (
     hProperties: {alias, blockId},
   },
 } as unknown as RootContent)
+
+/** Whether `node` is a reference an earlier pass built around its own span, so
+ *  that its text is the name it already stands for, not text to scan. */
+const showsItsOwnName = (node: Parent): boolean => {
+  const {type, data} = node as unknown as {type: string; data?: {hProperties?: {hasCustomDisplay?: boolean}}}
+  return type === 'pageembed' || (type === 'wikilink' && data?.hProperties?.hasCustomDisplay === false)
+}
 
 // GFM autolink-literal runs at the parser stage and converts emails / URLs
 // inside `[[…]]` into `link` siblings BEFORE any transformer sees the text.
@@ -149,20 +147,18 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
   // text is preserved as the rendered children of the wikilink.
   visit(tree, 'link', (node: Link, index, parent: Parent | undefined) => {
     if (index === undefined || !parent) return
-    const match = LINK_URL_RE.exec(node.url ?? '')
-    if (!match) return
-    const alias = match[1]
-    if (!alias) return
-    if (!withinAliasCap(alias)) {
+    const url = node.url ?? ''
+    if (!LINK_URL_RE.test(url)) return
+    const alias = wholeWikilinkAlias(url)
+    if (alias === null) {
       // NOT a bare `return`. By the time this visitor runs, remark has
       // already turned the wrapper into an ordinary `link` node, so
       // declining to claim it leaves a live `<a href="[[alias]]">` in the
       // DOM: the app's anchor component only special-cases EXTERNAL hrefs
       // and react-markdown's default urlTransform passes a colon-less
       // string straight through, so clicking it is a plain relative
-      // navigation AWAY from the page. Degrade to literal markup instead
-      // — the same thing the bare scan does with a rejected span, and the
-      // only outcome consistent with "this is not a link".
+      // navigation AWAY from the page. Degrade to literal markup instead:
+      // the later passes link whatever references its text does hold.
       const degraded = degradedLinkNodes(node)
       parent.children.splice(index, 1, ...degraded)
       return [SKIP, index + degraded.length]
@@ -198,9 +194,7 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
     for (const ref of parseOutermostReferences(src)) {
       // `continue` leaves `last` where it was, so a skipped span's text is
       // carried through verbatim by the next match's prefix slice (or the
-      // trailing slice) — it renders as the literal markup it is, and a
-      // non-wrapped span falls through to the bare scan in pass three.
-      if (!ref.alias || !withinAliasCap(ref.alias)) continue
+      // trailing slice), and falls through to the bare scan in pass four.
       const wrapper = linkFormWrapperAround(src, ref)
       if (wrapper === null) continue
       if (wrapper.start < last) continue
@@ -223,9 +217,29 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
     return [SKIP, index + out.length]
   })
 
-  // Third pass: split bare `[[alias]]` spans inside text nodes.
+  // Third pass: reassemble references that markdown split across sibling
+  // nodes: a `[[…]]` GFM autolink-literal broke up, or a `[display](…)` whose
+  // display is formatted. For `[[user@example.com]]` the
+  // parser emits `text("[[") + link(mailto:…) + text("]]")` before any
+  // transformer runs, so no single text node holds the span. Runs before the
+  // bare scan, which would chew the inner `[[alias]]` out of its wrapper.
+  // We join each parent's children into a source-equivalent string, find
+  // one cross-node `[[alias]]` span at a time, splice it back into a
+  // single wikilink (or pageembed for `![[…]]`), and re-scan. The
+  // re-scan keeps the index mappings consistent after each mutation.
+  visit(tree, (node) => {
+    const parent = node as Parent
+    if (!Array.isArray((parent as {children?: unknown}).children)) return
+
+    while (reassembleOneCrossNodeRef(parent, resolve, String(file))) {
+      // Loop until no more cross-node refs remain.
+    }
+  })
+
+  // Fourth pass: split bare `[[alias]]` spans inside text nodes.
   visit(tree, 'text', (node: Literal, index, parent: Parent | undefined) => {
     if (index === undefined || !parent) return
+    if (showsItsOwnName(parent)) return
 
     const src = node.value
     const refs = parseOutermostReferences(src)
@@ -263,23 +277,6 @@ export const remarkWikilinks: Plugin<[RemarkWikilinksOptions?]> = (options) => (
 
     parent.children.splice(index, 1, ...out)
     return [SKIP, index + out.length]
-  })
-
-  // Fourth pass: reassemble `[[…]]` spans that GFM autolink-literal split
-  // across sibling nodes during parsing. For `[[user@example.com]]` the
-  // parser emits `text("[[") + link(mailto:…) + text("]]")` before any
-  // transformer runs, so the bare-text pass above can't see the span.
-  // We join each parent's children into a source-equivalent string, find
-  // one cross-node `[[alias]]` span at a time, splice it back into a
-  // single wikilink (or pageembed for `![[…]]`), and re-scan. The
-  // re-scan keeps the index mappings consistent after each mutation.
-  visit(tree, (node) => {
-    const parent = node as Parent
-    if (!Array.isArray((parent as {children?: unknown}).children)) return
-
-    while (reassembleOneCrossNodeRef(parent, resolve, String(file))) {
-      // Loop until no more cross-node refs remain.
-    }
   })
 }
 
@@ -339,7 +336,9 @@ const reassembleOneCrossNodeRef = (
     const isEmbed = isPageEmbed(joined, ref)
     const spanStart = isEmbed ? ref.startIndex - 1 : ref.startIndex
     const aliasNodes = sliceChildren(kids, pieces, starts, spanStart, ref.endIndex)
-    if (aliasNodes === null || aliasNodes.length < 2) continue
+    if (aliasNodes === null) continue
+    // Whole within one text node, wrapper included: another pass's span.
+    if (aliasNodes.length < 2 && wrapper === null) continue
     if (aliasNodes.some(child => childSourceForReassembly(child).opaque)) continue
 
     const htmlIndex = kids.findIndex((child, i) => child.type === 'html' && starts[i] >= spanStart && starts[i] < ref.endIndex)

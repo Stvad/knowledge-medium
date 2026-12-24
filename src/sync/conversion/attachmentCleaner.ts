@@ -263,7 +263,8 @@ const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /** The hash a path's last segment names, were it a raw name: a candidate for
- *  the keyed copy of each raw object this pass converts. */
+ *  the keyed copy of each raw object this pass converts, or, from a path the
+ *  bundle archived, an earlier run converted. */
 const hashNamedBy = (path: ObjectPath): string => CONTENT_HASH_PREFIX + path.slice(path.lastIndexOf('/') + 1)
 
 export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<CleanerReport> => {
@@ -284,6 +285,9 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   const errors: CleanerError[] = []
   /** Paths whose current occupant this run proved a genuine keyed object. */
   const provenKeyed = new Set<ObjectPath>()
+  /** Every path a listing showed or this run placed, less those it deleted. One
+   *  missing from a later listing was taken away by something else. */
+  const seen = new Set<ObjectPath>()
   /** Every write and delete this run makes, so the proof can tell whether the
    *  folder changed after the listing it judged. */
   let changes = 0
@@ -297,9 +301,15 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
     changes++
     return io.writeObject(path, bytes)
   }
-  const removeStored = (path: ObjectPath) => {
+  const removeStored = async (path: ObjectPath) => {
     changes++
-    return io.deleteObject(path, signal)
+    await io.deleteObject(path, signal)
+    seen.delete(path)
+  }
+  const listStored = async (): Promise<readonly ObjectPath[]> => {
+    const listing = await io.listObjects(signal)
+    for (const path of listing) seen.add(path)
+    return listing
   }
 
   /** A listed object's bytes. A read that finds nothing at a path a listing just
@@ -341,6 +351,7 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
     }
     if (result.kind === 'verified') {
       settled.set(name, {kind: 'stays', placed: true})
+      seen.add(name)
       provenKeyed.add(name)
       return result
     }
@@ -414,10 +425,11 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   for (let pass = 1; pass <= MAX_PASSES; pass++) {
     signal?.throwIfAborted()
     onProgress?.({phase: 'listing', pass})
-    const listing = await io.listObjects(signal)
+    const listing = await listStored()
     media = input.media ?? (await io.mediaBlocks())
     const mediaHashes = new Set(media.map(m => m.contentHash))
-    const keyedNames = await indexKeyedNames(new Set([...mediaHashes, ...listing.map(hashNamedBy)]), keys)
+    const rawCandidates = [...listing, ...(bundle?.archivedPaths ?? [])].map(hashNamedBy)
+    const keyedNames = await indexKeyedNames(new Set([...mediaHashes, ...rawCandidates]), keys)
     mediaNameByHash = new Map(
       [...keyedNames.hashByName].filter(([, hash]) => mediaHashes.has(hash)).map(([name, hash]) => [hash, name]),
     )
@@ -456,11 +468,11 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
    *  that is gone without its delete, and what may be raw. */
   const assess = (listing: readonly ObjectPath[]) => {
     const listed = new Set(listing)
-    const vanished = [...settled].filter(([path, s]) => s.kind !== 'removed' && !listed.has(path)).map(([path]) => path)
+    const vanished = [...seen].filter(path => !listed.has(path))
     return {listing, listed, vanished, rawRemaining: listing.filter(maybeRaw)}
   }
   signal?.throwIfAborted()
-  let view = assess(await io.listObjects(signal))
+  let view = assess(await listStored())
   const vanishedBeforeProof = view.vanished
   const changesAtFinal = changes
   const listed = view.listed
@@ -583,14 +595,15 @@ export const cleanAttachments = async (input: CleanAttachmentsInput): Promise<Cl
   // folder as they left it.
   if (changes !== changesAtFinal) {
     signal?.throwIfAborted()
-    view = assess(await io.listObjects(signal))
+    view = assess(await listStored())
   }
   // Either listing counts: a rebuild can put back what something else removed.
   const vanished = new Set([...vanishedBeforeProof, ...view.vanished])
   for (const path of vanished) errors.push({path, message: 'seen earlier in this run, missing from the final listing'})
   if (vanished.size > 0) unsettled = true
   for (const path of [...converted, ...deleted]) {
-    if (view.listed.has(path)) errors.push({path, message: 'deleted, but still listed'})
+    // A deleted object's name may since have taken the sealed copy that belongs there.
+    if (view.listed.has(path) && !provenKeyed.has(path)) errors.push({path, message: 'deleted, but still listed'})
   }
   const {rawRemaining} = view
   // Archived means the archived BYTES: a path whose occupant this run proved a

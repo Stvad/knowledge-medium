@@ -217,6 +217,17 @@ describe('remarkWikilinks', () => {
       expect(collectText(tree)).not.toContain('[short](')
     })
 
+    it.each([
+      ['two links', '[x]([[p]][[q]])', ['p', 'q']],
+      ['a stray closer', '[x]([[p]]])', ['p']],
+    ])('links what the index names when the destination holds %s', (_case, content, aliases) => {
+      expect(parseReferences(content).map(ref => ref.alias)).toEqual(aliases)
+      const tree = transform(content, {p: 'block-p', q: 'block-q'})
+      expect(collectWikilinks(tree).map(n => n.data.hProperties.alias)).toEqual(aliases)
+      expect(collectLinkUrls(tree)).toEqual([])
+      expect(inlineValue(tree)).toBe(content)
+    })
+
     it('does not mangle adjacent bare links sharing a paragraph with a spaced one', () => {
       const tree = transform(
         '[a]([[X]]) then [b]([[Long Y]]) then [[Z]] end',
