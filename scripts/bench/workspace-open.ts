@@ -30,10 +30,8 @@ import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
 import { openWorkspaceData } from '@/bootstrap/openWorkspaceData.js'
 import { ChangeScope } from '@/data/api'
 import { dailyNoteBlockId } from '@/plugins/daily-notes/dailyNotes.js'
-import { noteColdFirstSync } from '@/data/workspaceFirstSync.js'
-import { ensureLocalPersonalWorkspace } from '@/data/workspaces.js'
-import { cloneRows, readRows, stageRows, type StoredRow } from './fixture/cloneRows.js'
-import { openRepo, releaseRepo, settleRepo } from './fixture/graph.js'
+import { cloneRows, readRows, type StoredRow } from './fixture/cloneRows.js'
+import { openFreshWorkspace, openRepo, receiveFirstSync, releaseRepo } from './fixture/graph.js'
 
 const TEMPLATE_UNITS = 40
 
@@ -44,8 +42,8 @@ const arg = (flag: string, fallback: number) => {
 const targetRows = arg('--rows', 100_000)
 const ghostRate = arg('--ghost-rate', 0.2)
 const staleRate = arg('--stale-rate', 0)
-/** Skip `noteColdFirstSync`: the reconcile rescan then runs at scope 'all', as
- *  it did on a host before #1831. */
+/** Leave the first sync unrecorded: the reconcile rescan then runs at scope
+ *  'all', as it did on a host before #1831. */
 const fullRescan = process.argv.includes('--full-rescan')
 const only = (() => {
   const i = process.argv.indexOf('--passes')
@@ -67,11 +65,7 @@ const fired = () => new Promise(resolve => setTimeout(resolve, 5))
 /** Device A: seeds + a production-written template. Returns every row and the
  *  ids of the rows that make up one clonable unit set. */
 const buildTemplate = async (db: TestDb['db']) => {
-  const repo = openRepo(db, null)
-  const {workspace: {id: workspaceId}} = await ensureLocalPersonalWorkspace(repo)
-  repo.setActiveWorkspaceId(workspaceId)
-  await Promise.all(await openWorkspaceData(repo, workspaceId))
-  await settleRepo(repo)
+  const {repo, workspaceId} = await openFreshWorkspace(db)
   const before = new Set((await db.getAll<{id: string}>('SELECT id FROM blocks')).map(r => r.id))
   const nextReview = repo.snapshotTypeRegistries().propertySchemas.get('next-review-date')!
   const firstChild: string[] = []
@@ -188,20 +182,8 @@ const main = async () => {
     const {rows: clones, ghostsDropped, staled} = cloneUnits(unit, copies)
     console.log(JSON.stringify({template: {unitRows: unit.length, sharedRows: shared.length, copies, rows: shared.length + clones.length, ghostsDropped, staled, ms: Math.round(performance.now() - t0)}}))
 
-    const seedRepo = openRepo(b.db, null)
-    await ensureLocalPersonalWorkspace(seedRepo)
-    await releaseRepo(seedRepo)
     const t1 = performance.now()
-    await stageRows(b.db, [...shared, ...clones])
-    // As the host's cold first sync does (`scripts/headless/host.ts`): note it
-    // before the Repo, drain through the observer under the bulk hold, and
-    // record no rescan marker, so the open's rescan picks its own scope.
-    if (!fullRescan) await noteColdFirstSync(b.db, workspaceId)
-    const repo = openRepo(b.db, workspaceId, {observer: true})
-    const releaseBulk = repo.holdBulkSyncLoad(workspaceId)
-    await repo.flushSyncObserver()
-    releaseBulk()
-    await repo.flushSyncObserver()
+    const repo = await receiveFirstSync(b.db, workspaceId, [...shared, ...clones], {noted: !fullRescan})
     const blocks = (await b.db.get<{n: number}>('SELECT count(*) n FROM blocks')).n
     const unresolved = (await b.db.get<{n: number}>(
       "SELECT count(*) n FROM blocks WHERE reference_target_id IS NULL AND (content LIKE '[[%]]' OR content LIKE '((%))')")).n

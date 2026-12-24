@@ -9,36 +9,14 @@
  * keeps its own log under SQLite), loads `cachestat.c` into both, and reads the
  * counters around every call.
  */
-import {execFileSync} from 'node:child_process'
-import {createRequire} from 'node:module'
-import {existsSync, mkdirSync, renameSync, statSync} from 'node:fs'
-import {dirname, join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {join} from 'node:path'
 import {DatabaseSync, type SQLInputValue, type StatementSync} from 'node:sqlite'
 import type {PowerSyncDb} from '@/data/internals/commitPipeline'
 import type {TxDb} from '@/data/internals/txEngine'
+import {normalizeSql} from '../core/sqlProbe.js'
+import {sqliteExtension} from '../core/sqliteExtension.js'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const EXTENSION_SOURCE = join(here, 'cachestat.c')
-const EXTENSION_BUILD = join(here, '../../../tmp/page-reads/cachestat.dylib')
-
-/** Compile the counter extension when its build is missing or older than its
- *  source, to a temporary name first so two probes never load a half-written
- *  file. Uses the stock `sqlite3ext.h` better-sqlite3 vendors: Apple's SDK
- *  copy omits the extension API. */
-const ensureExtension = (): string => {
-  if (existsSync(EXTENSION_BUILD) && statSync(EXTENSION_BUILD).mtimeMs >= statSync(EXTENSION_SOURCE).mtimeMs) {
-    return EXTENSION_BUILD
-  }
-  const require = createRequire(import.meta.url)
-  const header = join(dirname(require.resolve('better-sqlite3/package.json')), 'deps/sqlite3')
-  mkdirSync(dirname(EXTENSION_BUILD), {recursive: true})
-  const flags = process.platform === 'darwin' ? ['-dynamiclib', '-undefined', 'dynamic_lookup'] : ['-shared']
-  const partial = `${EXTENSION_BUILD}.${process.pid}`
-  execFileSync('cc', ['-O2', '-fPIC', ...flags, `-I${header}`, EXTENSION_SOURCE, '-o', partial])
-  renameSync(partial, EXTENSION_BUILD)
-  return EXTENSION_BUILD
-}
+const EXTENSION_SOURCE = join(import.meta.dirname, 'cachestat.c')
 
 type ConnectionName = 'writer' | 'reader'
 
@@ -62,9 +40,7 @@ const WRITE = 2
 /** Collapses statements that differ only in their bind count, and keeps the
  *  head and the FROM/WHERE tail apart from a long column list. */
 const statementKey = (sql: string): string => {
-  const flat = sql.replace(/\s+/g, ' ').trim()
-    .replace(/\((\s*\?\s*,?)+\)/g, '(?…)')
-    .replace(/(\(\?…\)\s*,\s*)+\(\?…\)/g, '(?…)…')
+  const flat = normalizeSql(sql)
   if (flat.length <= 170) return flat
   const from = flat.search(/ (FROM|WHERE|ON CONFLICT|SET) /)
   return from > 60 ? `${flat.slice(0, 60)} …${flat.slice(from, from + 110)}` : flat.slice(0, 170)
@@ -83,7 +59,7 @@ class Connection {
 
   constructor(path: string, readonly name: ConnectionName, readonly ledger: PageLedger, cacheKb: number) {
     this.db = new DatabaseSync(path, {allowExtension: true})
-    this.db.loadExtension(ensureExtension())
+    this.db.loadExtension(sqliteExtension(EXTENSION_SOURCE))
     this.db.exec(`PRAGMA journal_mode = DELETE; PRAGMA cache_size = -${cacheKb}`)
     this.stat = this.db.prepare('SELECT km_cache_stat(?) AS n')
   }
