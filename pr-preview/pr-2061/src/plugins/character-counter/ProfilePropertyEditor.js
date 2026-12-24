@@ -1,1 +1,1 @@
-export{Kn as ProfilePropertyEditor,qn as charProfileEditorOverride}from"../../../chunks/app-ouGtRIwV.js";
+export{Kn as ProfilePropertyEditor,qn as charProfileEditorOverride}from"../../../chunks/app-BNjFqvgy.js";

@@ -1,1 +1,1 @@
-export{Wc as MigrationGateDialog}from"../../../chunks/app-ouGtRIwV.js";
+export{Wc as MigrationGateDialog}from"../../../chunks/app-BNjFqvgy.js";

@@ -1,1 +1,1 @@
-export{LJ as useTypes}from"../../chunks/app-ouGtRIwV.js";
+export{RJ as useTypes}from"../../chunks/app-BNjFqvgy.js";

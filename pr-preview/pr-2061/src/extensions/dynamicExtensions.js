@@ -1,1 +1,1 @@
-export{JR as dynamicExtensionsExtension,YR as isExtensionContribution}from"../../chunks/app-ouGtRIwV.js";
+export{YR as dynamicExtensionsExtension,XR as isExtensionContribution}from"../../chunks/app-BNjFqvgy.js";

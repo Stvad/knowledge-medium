@@ -1,1 +1,1 @@
-export{Het as applySyncInvalidation}from"../../../../chunks/app-ouGtRIwV.js";
+export{Get as applySyncInvalidation}from"../../../../chunks/app-BNjFqvgy.js";

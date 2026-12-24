@@ -1,1 +1,1 @@
-export{Uit as NAMES_IN_A_SENTENCE,Wit as describeNames,Git as firstFew}from"../../chunks/app-ouGtRIwV.js";
+export{Kit as NAMES_IN_A_SENTENCE,qit as describeNames,Jit as firstFew}from"../../chunks/app-BNjFqvgy.js";

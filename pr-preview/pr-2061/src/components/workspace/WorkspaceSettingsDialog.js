@@ -1,1 +1,1 @@
-export{dO as WorkspaceSettingsDialog}from"../../../chunks/app-ouGtRIwV.js";
+export{dO as WorkspaceSettingsDialog}from"../../../chunks/app-BNjFqvgy.js";
