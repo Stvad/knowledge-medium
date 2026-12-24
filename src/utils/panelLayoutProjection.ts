@@ -752,7 +752,7 @@ const layoutSessionRowOf = async (
 /**
  * Whether maximizing would actually hide anything — the ONE statement of the
  * rule, shared by both writers of the flag and mirrored by the renderer's
- * `canMaximizePanel`.
+ * `PanelControls.canMaximize`.
  *
  * Two independent reasons it might not, and they now carry different weight:
  *

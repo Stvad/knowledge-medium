@@ -67,6 +67,6 @@ DELETE FROM row_events
 2. **`rowEventsTail.test.ts` — drain over new shape.** Existing sync-write tests pass after switching the snapshot source from `after_json` to a `blocks` lookup. Add: rule receives populated `changedColumns`; rule that watches an unchanged field does NOT fire.
 3. **`pruneRowEvents.test.ts` — new file.** Seed mixed rows (recent, old, local-ephemeral, with/without v4 marker); call `pruneRowEventsIfDue`; assert grace-window survival, marker gating, `keep_recent` floor, marker bookkeeping.
 4. **Migration coexistence test.** Pre-insert one row in old shape (full `before_json`/`after_json`, `changed_columns IS NULL`); confirm tail still produces correct invalidation by treating `changed_columns IS NULL` as "full snapshot, all-fields-changed".
-5. **Bench delta — manual.** Run `scripts/bench/bench-tail.ts` before/after on a seeded workspace; record write-tx tail latency + row_events bytes/event.
+5. **Bench delta — manual.** Run `pnpm bench writes` before/after and compare; record each gesture's time and `rowEvents`, and measure row_events bytes/event on the database by hand.
 
 Verification gate: `pnpm run check` per [AGENTS.md](AGENTS.md).

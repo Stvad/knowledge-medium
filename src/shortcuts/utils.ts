@@ -1,4 +1,4 @@
-import type { Block } from '@/data/block'
+import { Block } from '@/data/block'
 import { listingSurfaceOf } from '@/data/childrenView'
 import { outlineSurfaceOf, type SurfaceCarrier } from '@/data/outlineSurface'
 import { peekFocusedBlockLocation } from '@/data/properties'
@@ -173,22 +173,23 @@ export const applyToAllBlocksInSelection = <T extends ActionContextType>(
     const blocks = applyInReverseOrder ? selectedBlocks.toReversed() : selectedBlocks
     console.log(`[makeMultiSelect] Running action for ${blocks.length} blocks`)
 
-    // todo Wrap all per-block actions into a single repo.tx so undo
-    // collapses the bulk action into one entry; today each per-block
-    // action commits its own tx and is its own undo step.
-
     // Route each per-block sub-invocation through the dispatch choke so the
     // action-dispatch middleware (telemetry, guards, redirects) covers the
     // multi-select fan-out the same as a single dispatch. `repo.facetRuntime`
     // is the live runtime; the early-boot / minimal-harness path with no
     // runtime falls back to calling the handler directly.
     const runtime = uiStateBlock.repo.facetRuntime
-    await withMoveTransition(async () => {
+    // Each action commits its own transaction, and the group makes them one
+    // undo step. Actions write through `block.repo`, and `grouped.block` hands
+    // out blocks of the real repo, so each block is bound to the group here.
+    // `uiStateBlock` is not: its writes never reach the undo history, and
+    // per-repo focus state is keyed by its repo.
+    await withMoveTransition(() => uiStateBlock.repo.undoGroup(async grouped => {
       // Process blocks sequentially, awaiting each one before proceeding
-      for (const block of blocks) {
+      for (const {id} of blocks) {
         // Convert dependencies to match the original action's context
         const originalDeps = {
-          block,
+          block: new Block(grouped, id),
           uiStateBlock,
           ...surface,
         } as ShortcutDependenciesMap[T]
@@ -197,7 +198,7 @@ export const applyToAllBlocksInSelection = <T extends ActionContextType>(
           ? invokeAction(runtime, {action: actionConfig as ActionConfig, deps: originalDeps, trigger})
           : actionConfig.handler(originalDeps, trigger))
       }
-    })
+    }))
   }
 
   return makeMultiSelect({

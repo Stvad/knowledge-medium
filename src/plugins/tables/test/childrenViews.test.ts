@@ -19,7 +19,7 @@ import { insertDrawnBlock } from '@/data/structuralInsert'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { drawnChildrenOf } from '@/data/visibleChildren'
-import { getBlocksInRange, locationAfterSubtreeRemoval, nextDrawnStep, previousDrawnStep } from '@/utils/selection'
+import { getBlocksInRange, locationAfterSubtreeRemoval, nextDrawnStep, previousDrawnStep, surfaceOwnerOf } from '@/utils/selection'
 import { tableChildrenViews } from '../childrenViews'
 import { GridController } from '../controller'
 import { turnIntoTable } from '../convert'
@@ -363,6 +363,29 @@ it('selection paste refuses a stale grid result in the focused occurrence', asyn
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it('is no surface owner for another repo, whose surfaces can share its scope ids', async () => {
+  await withQuery()
+  const other = createTestRepo({db: db.db, extensions: [tablesDataExtension, tableChildrenViews]}).repo
+  for (const [scope, owner] of [[TABLE, 'host'], [tableNotesScopeId(TABLE, 'row-0'), 'row-0']] as const) {
+    expect(surfaceOwnerOf(repo, scope)?.blockId).toBe(owner)
+    expect(surfaceOwnerOf(other, scope)).toBeUndefined()
+  }
+})
+
+it('a bulk indent of a query’s result does not reparent the block it draws', async () => {
+  await withProjectedDescendant()
+  controller.setRows(['row-0', 'outside-0'], 2)
+  const uiStateBlock = repo.block('ui')
+  const row = repo.block('outside-0')
+  await focusBlock(uiStateBlock, row.id, {renderScopeId: TABLE})
+  const indent = getDefaultActions({repo}).find(action => action.id === 'multi_select.indent_block')!
+
+  await indent.handler({uiStateBlock, selectedBlocks: [row], anchorBlock: row, ...surface()},
+    {preventDefault: vi.fn()} as unknown as ActionTrigger)
+
+  expect((await repo.load(row.id))?.parentId).toBe('outside-1')
 })
 
 type GridMode = 'plain' | 'sorted' | 'query'

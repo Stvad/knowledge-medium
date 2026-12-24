@@ -621,6 +621,15 @@ describe('reconcile-markdown-subtree command', () => {
     expect(children.find(r => r.content === 'user note')!.id).toBe(userBlock!.id)
   })
 
+  it('puts a reply node that moves up a level back in its place in the text', async () => {
+    await create({id: TOPIC_A, content: 'mention'})
+    const draft = await reconcile('- A\n  - B\n- C', {commandId: 'rms-n1'})
+    const final = await reconcile('- A\n- B\n- C', {commandId: 'rms-n2', final: true})
+
+    expect(final.ids).toEqual(draft.ids)
+    expect((await replyRoots()).map(r => r.content)).toEqual(['A', 'B', 'C'])
+  })
+
   it('salvages a user block nested under a pruned reply node instead of orphaning it', async () => {
     await create({id: TOPIC_A, content: 'mention'})
     // Stream an outline: Root A, Root B.

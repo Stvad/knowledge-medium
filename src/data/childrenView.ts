@@ -61,7 +61,9 @@ export interface SurfaceOwner {
 type OwnerContribution = (ctx: OwnerContext) => OptionalContributionResult<SurfaceOwner>
 
 /** Reverse of a children's view declaration, used when a gesture starts in
- *  the nested scope. The owner supplies its own enclosing display and root. */
+ *  the nested scope. The owner supplies its own enclosing display and root.
+ *  `repo` can be a facade of the one the surface is drawn with (a gesture in an
+ *  undo group), so an owner that checks it compares `instanceId`. */
 export const surfaceOwnerFacet = defineFacet<
   OwnerContribution,
   (ctx: OwnerContext) => SurfaceOwner | undefined

@@ -14,6 +14,7 @@ import {
   type PropertySeedDeclaration,
 } from './propertySeeds'
 import { flushPendingEditorContent } from './pendingEditorContent'
+import { dropLiveEditorCaret } from './openEditorState'
 import { decodeRowProperty, safeDecodeRowProperty } from './rowProperty'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 import { propertyDisplayDefaultProp, propertyDisplayProp } from './propertyDisplayMode'
@@ -194,6 +195,9 @@ export const editorSelection = seedProperty<EditorSelectionState | undefined>({
   hidden: true,
 })
 
+/** Neither read nor written: `requestEditorFocus` is an in-memory signal.
+ *  Declared because panel rows hold values under this name, and a seed's
+ *  identity is frozen. */
 export const editorFocusRequestProp = seedProperty({
   seedKey: 'system:kernel-data/property/editor-focus-request',
   revision: 1,
@@ -794,6 +798,7 @@ export const focusBlock = async (
     targetEdit,
     selection,
   }
+  if (selection) dropLiveEditorCaret(uiStateBlock)
   flushPendingEditorContent()
 
   let queued = queuedFocusWrites.get(repo)
@@ -887,10 +892,7 @@ export const exitEditModeForBlock = async (
   }, {scope: ChangeScope.UiEphemeral, description: 'exit edit mode'})
 }
 
-export const requestEditorFocus = (uiStateBlock: Block): void => {
-  const current = uiStateBlock.peekProperty(editorFocusRequestProp) ?? 0
-  void uiStateBlock.set(editorFocusRequestProp, current + 1)
-}
+export { requestEditorFocus } from './openEditorState'
 
 // Re-export PropertySchema for callers who want to type-narrow.
 export type { PropertySchema }

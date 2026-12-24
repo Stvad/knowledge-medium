@@ -138,3 +138,52 @@ describe('a BlockDefault property write', () => {
     expect(await indexed([value])).toEqual([value])
   })
 })
+
+describe('a row whose text turns it into a UI-state field row, or back', () => {
+  const fieldText = async (name: string): Promise<string> =>
+    `::((${(await h.db.get<{id: string}>('SELECT id FROM blocks WHERE content = ?', [name])).id}))`
+  const write = async (content: string): Promise<string[]> => {
+    await repo.tx(tx => tx.update('typed', {content}), {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+    return indexed(['typed'])
+  }
+  beforeEach(() => repo.tx(
+    tx => tx.create({id: 'typed', workspaceId: WS, parentId: 'owner', orderKey: 'z0', content: 'plain words'}),
+    {scope: ChangeScope.BlockDefault}))
+
+  const becomeUiStateFieldRow = async (): Promise<string[]> => {
+    const entries = await write(await fieldText(topLevelBlockIdProp.name))
+    expect(await h.db.get(`SELECT is_field_form AS marked FROM blocks WHERE id = 'typed'`)).toEqual({marked: 1})
+    return entries
+  }
+
+  it('leaves the index when it becomes one', async () => {
+    expect(await indexed(['typed'])).toEqual(['typed'])
+    expect(await becomeUiStateFieldRow()).toEqual([])
+  })
+
+  it('leaves the index when a plain reference to the same definition becomes one', async () => {
+    const marked = await fieldText(topLevelBlockIdProp.name)
+    expect(await write(marked.replace('::', ''))).toEqual(['typed'])
+    expect(await write(marked)).toEqual([])
+  })
+
+  it.each([
+    ['text', () => 'plain words again'],
+    ['the field row of a document property', () => fieldText(statusProp.name)],
+  ])('is indexed again when it becomes %s', async (_, content) => {
+    await becomeUiStateFieldRow()
+    expect(await write(await content())).toEqual(['typed'])
+  })
+
+  it.each(['alone', 'with its text'])('leaves the index when one update writes its derived columns %s', async how => {
+    const withText = how === 'with its text'
+    const content = await fieldText(topLevelBlockIdProp.name)
+    const [, referenceTargetId] = /\(\((.+)\)\)/.exec(content)!
+    const columns = {referenceTargetId, isFieldForm: true}
+    await repo.tx(tx => tx.update('typed', withText ? {content, ...columns} : columns), {scope: ChangeScope.BlockDefault})
+    expect(await indexed(['typed'])).toEqual([])
+    expect(repo.block('typed').peek()?.content).toBe(withText ? content : 'plain words')
+    expect(await h.db.get(`SELECT content FROM blocks WHERE id = 'typed'`)).toEqual({content: withText ? content : 'plain words'})
+  })
+})

@@ -137,6 +137,15 @@ describe('blockContextMenuItemsFacet', () => {
     await screen.findByText('Copy ID')
   }
 
+  it('costs nothing per key press until it is used', async () => {
+    await setup([])
+    renderBlock()
+    const listen = vi.spyOn(document, 'addEventListener')
+    fireEvent.keyDown(document.body, {key: 'a'})
+    expect(listen).not.toHaveBeenCalled()
+    listen.mockRestore()
+  })
+
   it('renders a contributed item and fires its onSelect', async () => {
     const onSelect = vi.fn()
     await setup([

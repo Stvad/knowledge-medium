@@ -1193,11 +1193,32 @@ describe('splitBySurvivingSpan — surviving spans keep their edge out of the sw
     expect(splitBySurvivingSpan([rw('A', false)], 'see [[A-new]] and ![[A-new]]'))
       .toEqual({swapped: [rw('A', false)], stranded: []})
   })
+
+  it('strands an alias whose every span was pinned because the new name would misread', () => {
+    const {swapped, stranded} = splitBySurvivingSpan([rw('A', false)], `[see [A](((${PIN_TARGET})))]`)
+    expect(swapped).toEqual([])
+    expect(stranded.map(r => r.alias)).toEqual(['A'])
+  })
 })
 
 describe('rename — surviving spans converge after the re-parse (#444 round 7)', () => {
   const refsOf = async (id: string) =>
     JSON.parse((await env.read(id))!.references_json) as Array<{id: string; alias: string}>
+
+  it('pins a link where the new name would read as another page, and renames the rest', async () => {
+    await seedTarget(PIN_TARGET, 'Old', ['Old'])
+    await seedSource('s', '[see [[Old]]] and [[Old]]')
+
+    await env.repo.tx(
+      tx => tx.update(PIN_TARGET, {content: 'half [0, 1)', properties: {[aliasesProp.name]: ['half [0, 1)']}}),
+      {scope: ChangeScope.BlockDefault},
+    )
+    await flush()
+
+    expect((await env.read('s'))!.content)
+      .toBe(`[see [Old](((${PIN_TARGET})))] and [[half [0, 1)]]`)
+    expect(new Set((await refsOf('s')).map(ref => ref.id))).toEqual(new Set([PIN_TARGET]))
+  })
 
   it('invalidates the edge of an embed-only source instead of announcing a phantom backlink', async () => {
     // The pinned form deliberately steps over `![[A]]` — spliced under a

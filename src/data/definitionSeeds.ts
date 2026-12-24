@@ -42,11 +42,22 @@ import type {ParkHandle} from '@/data/internals/idleMarkerJobs'
  * for the UUID workspace ids this codebase mints.) */
 export const DEFINITION_SEED_NS = '737c2e9d-f3e9-4c99-94ef-e1cbec920e30'
 
+/** Entries never expire: the id of a (workspace, seed key) pair is frozen, and
+ *  there is one per seed per workspace. */
+const definitionBlockIds = new Map<string, string>()
+
 /** The raw deterministic formula, shared by both kinds. Private and unguarded:
  * the grammar checks live in the two public entry points so there is exactly one
  * hash expression to keep in sync. */
-const definitionBlockId = (workspaceId: string, seedKey: string): string =>
-  derivedBlockId({namespace: DEFINITION_SEED_NS, key: `${workspaceId}:${seedKey}`})
+const definitionBlockId = (workspaceId: string, seedKey: string): string => {
+  const key = `${workspaceId}:${seedKey}`
+  let id = definitionBlockIds.get(key)
+  if (id === undefined) {
+    id = derivedBlockId({namespace: DEFINITION_SEED_NS, key})
+    definitionBlockIds.set(key, id)
+  }
+  return id
+}
 
 export const propertyDefinitionBlockId = (workspaceId: string, seedKey: string): string => {
   if (!isPropertySeedKey(seedKey)) {

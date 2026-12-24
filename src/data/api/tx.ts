@@ -95,9 +95,9 @@ export interface Tx {
   /** Read extension-owned data under this write lock. Use the Tx primitives for writes. */
   readonly readDb: SameTxReadDb
 
-  /** Read with read-your-own-writes. Runs inside `db.writeTransaction`,
-   *  so SQL natively sees writes already issued by this tx. Returns null
-   *  for missing rows. */
+  /** Read with read-your-own-writes; null for a missing row. A row this tx has
+   *  already read or written is answered without a query. The object is the
+   *  caller's own: changing it changes no later read. */
   get(id: string): Promise<BlockData | null>
 
   /** Sync read: tx-private snapshots map first (own writes in this tx),
@@ -353,6 +353,14 @@ export interface Tx {
    *  answering about its own uncommitted rows. Ask before the first write. */
   stagedSyncViewGap(): Promise<string | null>
   workspaceUnappliedCount(workspaceId: string): Promise<number>
+
+  /** Has a synced version of this block that this device has never held been
+   *  downloaded and not yet applied? Bookkeeping must not write such a block: an
+   *  upload carries a whole column, so a value computed from the superseded row
+   *  would replace the newer one on every device. May be asked after this
+   *  transaction has written, unlike the two above: its own writes only move on
+   *  from versions already held. */
+  awaitsSyncedVersion(id: string): Promise<boolean>
 
   /** The fieldIds `parentId` holds a TOMBSTONED field row for.
    *
