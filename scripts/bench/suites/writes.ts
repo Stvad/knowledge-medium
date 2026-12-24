@@ -327,7 +327,7 @@ const writes: Suite = ({blocks, run: measured}) => withRepo({blocks}, async ({db
       id: `indent-selection-of-${n}`,
       what: `Tab on ${n} selected blocks among 100 siblings`,
       reps: 2,
-      undo: n,
+      undo: 1,
       run: () => actOnAll(actions.indentBlock, selected),
       landed: () => isUnder(selected, ids[0]),
     })
@@ -339,7 +339,7 @@ const writes: Suite = ({blocks, run: measured}) => withRepo({blocks}, async ({db
       id: `delete-selection-of-${n}`,
       what: `Delete ${n} selected childless blocks`,
       reps: 3,
-      undo: n,
+      undo: 1,
       run: () => deleteBlocksThroughUi(selected.map(id => repo.block(id))),
       landed: () => isDeleted(selected),
     })
