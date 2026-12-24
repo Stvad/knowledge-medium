@@ -78,6 +78,14 @@ export const fuzzParams = <T>(smokeRuns: number): fc.Parameters<T> => {
 }
 
 /**
+ * Whether a property runs its full fixed smoke sample. A check that the sample
+ * reached some shape ("non-vacuity") holds only there: a replay runs one case,
+ * and a short random run can miss a shape by chance.
+ */
+export const isSmokeTier = (): boolean =>
+  !process.env.FUZZ_RUNS && !process.env.FUZZ_TIME_MS && !process.env.FUZZ_SEED && !process.env.FUZZ_PATH
+
+/**
  * Fixed-seed, fixed-count parameters for a property QUARANTINED from the deep
  * tier. Unlike `fuzzParams`, this ignores the deep-tier env
  * (`FUZZ_RUNS`/`FUZZ_TIME_MS`/`FUZZ_SEED`) so the property runs the SAME

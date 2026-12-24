@@ -477,6 +477,21 @@ export const reprojectOwnersForRowStates = async (
   }
 }
 
+/** Replay restores a row but runs no processor, so a cell that a value row's
+ *  late resolution wrote after the undo entry would keep the replayed-away
+ *  value. `resolved` are those rows, as they were before the replay. Only their
+ *  owners: any other cell the entry does not restore was not its doing, and may
+ *  disagree with its rows for a reason of its own. */
+export const reprojectOwnersAfterReplay = async (tx: Tx, resolved: readonly BlockData[]): Promise<void> => {
+  const workspaceId = resolved[0]?.workspaceId
+  if (workspaceId === undefined || !(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
+  await reprojectOwnersForRowStates(
+    tx, resolved,
+    {resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined},
+    'full', {departed: resolved},
+  )
+}
+
 // ─── cell → children (materialize) ───────────────────────────────────────
 
 export const changedPropertyNames = (

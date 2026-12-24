@@ -306,6 +306,37 @@ describe('cleanAttachments: neither objects', () => {
     expect(report.left).toEqual([])
   })
 
+  it("a rerun still knows a sealed copy by its raw object's archived path, whatever the bundle archived at its keyed name", async () => {
+    const orphan = utf8('an orphan')
+    const junk = utf8('junk at the keyed name')
+    const store = createFakeAttachmentStorage()
+    await putRaw(store, orphan)
+    store.objects.set(await keyedName(orphan), junk)
+    const bundle = createFakeBundle(new Map([[await rawName(orphan), orphan], [await keyedName(orphan), junk]]))
+    expect((await clean(store, bundle)).proof).toEqual({kind: 'passed', unrecoverable: []})
+
+    const again = await clean(store, bundle)
+    expect(again.left).toEqual([])
+    expect(again.bundleFault).toBeNull()
+    expect(again.proof).toEqual({kind: 'passed', unrecoverable: []})
+    expect(await holdsKeyed(store, orphan)).toBe(true)
+  })
+
+  it('an archived object whose name then takes a sealed copy is no failed delete', async () => {
+    // Its keyed name listed before its raw one, so the occupant goes first.
+    let orphan = utf8('orphan 0')
+    for (let i = 1; (await keyedName(orphan)) > (await rawName(orphan)); i++) orphan = utf8(`orphan ${i}`)
+    const store = createFakeAttachmentStorage()
+    const junk = utf8('junk at the keyed name')
+    await putRaw(store, orphan)
+    store.objects.set(await keyedName(orphan), junk)
+    const report = await clean(store, createFakeBundle(new Map([[await keyedName(orphan), junk]])))
+    expect(store.deletes).toEqual([await keyedName(orphan), await rawName(orphan)])
+    expect(await holdsKeyed(store, orphan)).toBe(true)
+    expect(report.errors).toEqual([])
+    expect(report.proof).toEqual({kind: 'passed', unrecoverable: []})
+  })
+
   it('keeps the genuine keyed copy listed beside a raw orphan', async () => {
     const store = createFakeAttachmentStorage()
     const orphan = utf8('an orphan with its copy already up')
@@ -594,6 +625,19 @@ describe('cleanAttachments: runs', () => {
     vi.spyOn(store.io, 'listObjects').mockImplementation(async signal => (calls++ === 0 ? list(signal) : []))
     const report = await clean(store)
     expect(store.objects.has(await rawName(tooBig))).toBe(true)
+    expect(report.proof).toMatchObject({kind: 'not-passed', unsettled: true})
+  })
+
+  it("a listing that loses a media block's sealed copy never passes with the block unrecoverable", async () => {
+    const store = createFakeAttachmentStorage()
+    const photo = utf8('a photo')
+    store.media.push({blockId: 'block-1', contentHash: await hashOf(photo)})
+    store.objects.set(await keyedName(photo), await seal(photo))
+    const list = store.io.listObjects
+    let calls = 0
+    vi.spyOn(store.io, 'listObjects').mockImplementation(async signal => (calls++ === 0 ? list(signal) : []))
+    const report = await clean(store)
+    expect(await holdsKeyed(store, photo)).toBe(true)
     expect(report.proof).toMatchObject({kind: 'not-passed', unsettled: true})
   })
 

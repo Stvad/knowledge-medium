@@ -98,7 +98,7 @@ import { parsePropertyDefinitionMetadata } from '@/data/propertyDefinitionMetada
 import { isResolvableFieldDefinition } from './propertySchemaResolution'
 import { presetConfigProp, presetIdProp, propertyDefaultProp } from '@/data/properties'
 import { peekRowProperty, storedPropertyValue } from '@/data/rowProperty'
-import { materializePropertyChildrenForExistingRow, projectFieldValue } from './propertyChildrenProcessor'
+import { materializePropertyChildrenForExistingRow, projectFieldRowValues, projectFieldValue } from './propertyChildrenProcessor'
 import { projectedRefsForField } from './refProjection'
 import { inlineJsonPath, jsonPathForProperty } from './typedBlockQuery'
 import { jsonValuesEqual } from './jsonCanonical'
@@ -121,13 +121,14 @@ import {
 } from './graphBackfillClaim'
 import { PROPERTY_CELL_BACKFILL_ID } from './propertyCellBackfill'
 import {
-  childContentsToEncodedPropertyValue,
   convertValueChildContent,
   valueChildContentToEncoded,
   fieldRowValues,
+  memberKeysFor,
   propertyCellValueRejection,
   projectedValueCount,
   propertiesEqual,
+  scalarValueRow,
   unionValuesAcrossFieldRows,
   type IsPropertyFieldDefinition,
 } from '@/data/propertyChildren'
@@ -768,6 +769,24 @@ export const countConsumingParents = async (
   return row?.count ?? 0
 }
 
+/** A value row carrying the text the edit rewrites it to. */
+type CanonicalValueRow = Pick<BlockData, 'id' | 'content' | 'referenceTargetId'>
+
+/** The rows a cell's value can be carried from: the one row a scalar shows, or
+ *  every readable member of a list. A list member awaiting its reference target
+ *  is not one, so a re-type over it is refused until it resolves. */
+const rowsHeldByCell = (
+  schema: AnyPropertySchema, perFieldRow: readonly (readonly BlockData[])[],
+): BlockData[] => {
+  const rows = unionValuesAcrossFieldRows(schema, perFieldRow)
+  if (memberCodecOf(schema.codec) === undefined) {
+    const shown = scalarValueRow(schema, rows)
+    return shown === undefined ? [] : [shown]
+  }
+  const keys = memberKeysFor(schema)
+  return rows.filter(row => keys.row(row).denotesValue)
+}
+
 /** How many values this change takes away from ONE parent, comparing what the
  *  definition WAS publishing against what it will publish now.
  *
@@ -782,10 +801,15 @@ export const countConsumingParents = async (
  *  and one that disagrees with its children is stale by definition — the next
  *  projection drops the difference whether or not this edit happens. The one
  *  exception is the projection's own: a member the rows cannot resolve yet is
- *  held where the stored cell holds it ({@link projectFieldValue}). */
+ *  held where the stored cell holds it ({@link projectFieldValue}).
+ *
+ *  THE AFTER SIDE COUNTS ONLY THE ROWS THE CELL HELD. A row the old type did not
+ *  show (a conflicting peer, a blank, unreadable text) can be the one the new
+ *  type reads, and it must not make up for a value this edit takes away. */
 const valuesLostBy = (
   change: DefinitionChange,
   perFieldRow: readonly (readonly BlockData[])[],
+  canonicalized: readonly (readonly CanonicalValueRow[])[],
   projected: unknown,
   stored: unknown,
 ): number => {
@@ -797,7 +821,14 @@ const valuesLostBy = (
   // At cell grain, through the writers' own read, so a member the rows cannot
   // resolve yet counts as held only where the stored cell holds it.
   const held = projectedValueCount(change.beforeSchema, projectFieldValue(change.beforeSchema, perFieldRow, stored))
-  return Math.max(0, held - projectedValueCount(change.schema, projected))
+  if (held === 0) return 0
+  const heldIds = new Set(rowsHeldByCell(change.beforeSchema, perFieldRow).map(row => row.id))
+  const carried = projectFieldRowValues(
+    change.schema, canonicalized.map(rows => rows.filter(row => heldIds.has(row.id))), undefined)
+  const lost = Math.max(0, held - projectedValueCount(change.schema, carried))
+  if (lost > 0 || memberCodecOf(change.schema.codec) !== undefined) return lost
+  // A scalar has room for one row, so another row's value there hides this one.
+  return jsonValuesEqual(carried, projected) ? 0 : 1
 }
 
 interface ConversionRefusal {reasons: Map<string, number>; count: number; blockIds: Set<string>}
@@ -879,16 +910,15 @@ const applyToParent = async (
       continue
     }
     if (change.conversion && !childBacked) {
-      const projected = childContentsToEncodedPropertyValue(change.beforeSchema,
-        unionValuesAcrossFieldRows(change.beforeSchema, perFieldRow), undefined)
+      const projected = projectFieldRowValues(change.beforeSchema, perFieldRow, undefined)
       if (!jsonValuesEqual(storedPropertyValue(parent.properties, change.oldName), projected)) {
         recordRefusal(refusals, change.fieldId, parentId, 'stored cell and field rows disagree')
         continue
       }
     }
-    const canonicalized: Array<Array<Pick<BlockData, 'id' | 'content' | 'referenceTargetId'>>> = []
+    const canonicalized: CanonicalValueRow[][] = []
     for (const values of perFieldRow) {
-      const group: Array<Pick<BlockData, 'id' | 'content' | 'referenceTargetId'>> = []
+      const group: CanonicalValueRow[] = []
       for (const value of values) {
         // A RENAME touches no encoding, so there is nothing to convert: the
         // stored text is already what this codec writes, and re-spelling it
@@ -974,9 +1004,9 @@ const applyToParent = async (
     // `valuesLostBy` counts them and the edit refuses instead.
     const stored = storedPropertyValue(parent.properties, change.oldName)
     const projected = change.encodingChanged
-      ? childContentsToEncodedPropertyValue(change.schema, unionValuesAcrossFieldRows(change.schema, canonicalized), undefined)
+      ? projectFieldRowValues(change.schema, canonicalized, undefined)
       : projectFieldValue(change.schema, canonicalized, stored)
-    const lost = valuesLostBy(change, perFieldRow, projected, stored)
+    const lost = valuesLostBy(change, perFieldRow, canonicalized, projected, stored)
     if (lost > 0) {
       lostByField.set(change.fieldId, (lostByField.get(change.fieldId) ?? 0) + lost)
       lostParents.add(parentId)
