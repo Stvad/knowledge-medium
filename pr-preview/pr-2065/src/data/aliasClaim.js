@@ -1,1 +1,0 @@
-export{_at as assertAliasClaimable,vat as claimedAliases}from"../../chunks/app-ClfWG4tn.js";

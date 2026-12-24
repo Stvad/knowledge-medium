@@ -1,1 +1,0 @@
-export{P2 as matchCharTrigger}from"../../chunks/app-ClfWG4tn.js";

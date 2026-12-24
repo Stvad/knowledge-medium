@@ -1,1 +1,0 @@
-export{oO as usePromotableBreadcrumb}from"../../../chunks/app-ClfWG4tn.js";

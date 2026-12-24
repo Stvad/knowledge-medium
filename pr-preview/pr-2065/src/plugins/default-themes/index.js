@@ -1,1 +1,0 @@
-export{wA as DEFAULT_THEME_ID_DARK,TA as DEFAULT_THEME_ID_LIGHT,lA as defaultThemeContributions,cA as defaultThemesPlugin}from"../../../chunks/app-ClfWG4tn.js";

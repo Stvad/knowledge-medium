@@ -1,1 +1,0 @@
-export{w0 as htmlDocumentTypeSeed}from"../../../chunks/app-ClfWG4tn.js";

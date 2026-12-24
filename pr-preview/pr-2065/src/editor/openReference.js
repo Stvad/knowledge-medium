@@ -1,1 +1,0 @@
-export{F2 as openReferenceAt}from"../../chunks/app-ClfWG4tn.js";

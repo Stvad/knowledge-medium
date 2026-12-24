@@ -1,1 +1,0 @@
-export{Vj as Label}from"../../../chunks/app-ClfWG4tn.js";

@@ -1,1 +1,0 @@
-export{Ngt as deriveWorkspaceIdNamespace}from"../../../chunks/app-ClfWG4tn.js";

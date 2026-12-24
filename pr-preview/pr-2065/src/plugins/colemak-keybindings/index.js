@@ -1,1 +1,0 @@
-export{xE as COLEMAK_KEYBINDINGS_PLUGIN_ID,SE as colemakKeybindingsPlugin,CE as colemakMovementKeybindingOverrides}from"../../../chunks/app-ClfWG4tn.js";

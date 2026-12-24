@@ -1,1 +1,0 @@
-export{I$ as tablesDataExtension}from"../../../chunks/app-ClfWG4tn.js";

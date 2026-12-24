@@ -1,1 +1,0 @@
-export{Hc as propertiesMigrationPlugin}from"../../../chunks/app-ClfWG4tn.js";

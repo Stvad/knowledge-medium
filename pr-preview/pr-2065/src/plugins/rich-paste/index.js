@@ -1,1 +1,0 @@
-export{iC as richPastePlugin}from"../../../chunks/app-ClfWG4tn.js";

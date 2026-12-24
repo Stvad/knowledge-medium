@@ -1,1 +1,0 @@
-export{CQ as SuspenseFallback}from"../../../chunks/app-ClfWG4tn.js";

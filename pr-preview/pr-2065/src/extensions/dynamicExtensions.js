@@ -1,1 +1,0 @@
-export{hz as dynamicExtensionsExtension,gz as isExtensionContribution}from"../../chunks/app-ClfWG4tn.js";

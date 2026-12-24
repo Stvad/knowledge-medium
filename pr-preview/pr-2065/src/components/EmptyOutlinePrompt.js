@@ -1,1 +1,0 @@
-export{BK as EmptyOutlinePrompt}from"../../chunks/app-ClfWG4tn.js";

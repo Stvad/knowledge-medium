@@ -1,1 +1,0 @@
-export{qat as agree,Jat as pluralize}from"../../chunks/app-ClfWG4tn.js";

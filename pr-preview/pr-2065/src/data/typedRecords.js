@@ -1,1 +1,0 @@
-export{C6 as adoptTypedBlock,w6 as createTypedChild,l_t as derivedBlockId,T6 as getOrCreateTypedChild}from"../../chunks/app-ClfWG4tn.js";

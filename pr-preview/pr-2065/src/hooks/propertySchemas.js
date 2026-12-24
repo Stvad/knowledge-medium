@@ -1,1 +1,0 @@
-export{DZ as usePropertySchemas}from"../../chunks/app-ClfWG4tn.js";
