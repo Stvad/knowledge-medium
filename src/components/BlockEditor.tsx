@@ -32,6 +32,8 @@ import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
+import { dropJournaledEditorText, writeJournaled } from '@/data/pendingEditorJournal.js'
+import { showUnsavedEditorText } from '@/components/unsavedEditorText.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
   block: Block
@@ -73,6 +75,9 @@ export const BlockEditor = ({
     useCallback(() => editorFocusRequests(uiStateBlock), [uiStateBlock]),
   )
 
+  // The last text the debounce below handed to a write.
+  const lastHandedContent = useRef<string | null>(null)
+
   /** Show the stored content if someone else changed it, unless the view holds
    *  text the store lacks: that text's own write is still to come and wins.
    *  Which of two versions is newer is the cache's call (`applyIfNewer`): it
@@ -105,6 +110,7 @@ export const BlockEditor = ({
       annotations: ExternalChange.of(true),
     })
     lastCommittedContent.current = stored.content
+    lastHandedContent.current = null
   }, [block])
 
   // A write from elsewhere may have been skipped while this view's edit was in
@@ -112,7 +118,12 @@ export const BlockEditor = ({
   useLayoutEffect(() => subscribeEditStored(adoptStoredContent), [adoptStoredContent])
 
   const pushChange = useRef(
-    debounce((edit: TypedEdit) => { void storeTypedEdit(block, edit) }, 300),
+    // eslint-disable-next-line react-hooks/refs -- the body runs when the debounce fires, never during render
+    debounce((edit: TypedEdit) => {
+      const bases = [lastCommittedContent.current, lastHandedContent.current]
+      lastHandedContent.current = edit.text
+      void storeTypedEdit(block, edit, () => saveEditorText(block, edit.text, bases))
+    }, 300),
   ).current
 
   // A cross-block navigation writes its target's selection with the focus
@@ -308,3 +319,32 @@ export const BlockEditor = ({
 }
 
 BlockEditor.displayName = 'BlockEditor'
+
+/** Store `content` in `block`, journaled until it is (`writeJournaled`).
+ *  `bases` are the stored contents it was typed over. Text a deleted block
+ *  refuses stays journaled while the user reads it in a toast, until they copy
+ *  it or close the toast. Starts the write synchronously. */
+const saveEditorText = async (
+  block: Block,
+  content: string,
+  bases: ReadonlyArray<string | null>,
+): Promise<boolean> => {
+  const workspaceId = block.peek()?.workspaceId ?? block.repo.activeWorkspaceId
+  if (workspaceId === null) {
+    await block.setContent(content)
+    return true
+  }
+  const entry = {
+    blockId: block.id,
+    workspaceId,
+    userId: block.repo.user.id,
+    content,
+    bases: [...new Set(bases.filter((base): base is string => base !== null))],
+  }
+  const refused = await writeJournaled(entry, () => block.setContent(content))
+  if (refused) {
+    showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () =>
+      dropJournaledEditorText(refused))
+  }
+  return refused === null
+}

@@ -52,6 +52,8 @@ export interface ToastOptions {
    *  (replaces existing content with the new message). Used by
    *  `showProgress` for in-place updates. */
   id?: string | number
+  /** Runs when the toast closes: its close button, a swipe, or a dismiss. */
+  onDismiss?: () => void
 }
 
 // Pass `action` straight through (label + the handler, which receives the
@@ -66,6 +68,7 @@ export const showError = (message: string, opts: ToastOptions = {}): string | nu
     action: buildAction(opts.action),
     cancel: buildAction(opts.cancel),
     id: opts.id,
+    onDismiss: opts.onDismiss,
   })
 
 export const showInfo = (message: string, opts: ToastOptions = {}): string | number =>

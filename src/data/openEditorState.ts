@@ -28,10 +28,20 @@ export const typeEdit = (block: Block, text: string): TypedEdit => {
   return edit
 }
 
-export const storeTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
-  try {
+/** `write` stores `edit.text` and resolves whether it did; it starts
+ *  synchronously, so the write reaches the write lock in call order.
+ *  Defence in depth: a refused write leaves `edit.stored` false. Today the only
+ *  refusal is a deleted block, which no editor adopts from anyway. */
+export const storeTypedEdit = async (
+  block: Block,
+  edit: TypedEdit,
+  write = async (): Promise<boolean> => {
     await block.setContent(edit.text)
-    edit.stored = true
+    return true
+  },
+): Promise<void> => {
+  try {
+    edit.stored = await write()
   } finally {
     // Every editor of the block shares the entry: a newer edit in it, whoever
     // typed it, waits for a write of its own.
