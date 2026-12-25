@@ -28,6 +28,7 @@ import {
 } from '@/utils/routing'
 import { isBlockConfirmedDeleted, panelHistory, writePanelContent } from '@/utils/panelHistory'
 import { CallbackSet } from '@/utils/callbackSet'
+import { readAheadInPanel } from '@/utils/panelReadAhead'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import { deleteSubtreeInTx as deleteLayoutRowSubtreeInTx } from '@/data/subtreeDelete'
 import { layoutSessionBlockIdForKey, layoutSessionsContainerBlockId } from '@/data/stateBlocks'
@@ -1237,6 +1238,7 @@ export const reconcilePanelRows = async (
             : null
           stagedHistoryEffects.push(() =>
             panelHistory.commitUrlNavigation(slot.row.id, currentEntry, blockId, stagedAt))
+          readAheadInPanel(slot.row.id, blockId)
           // The URL's slot context is authoritative for the mode here — the
           // restored VisitState's remembered viewMode is deliberately NOT
           // applied (that happens only on chevron back/forward).

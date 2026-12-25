@@ -1,5 +1,6 @@
 import type {Block} from '@/data/block'
 import type {BlockData} from '@/data/api'
+import {renderedChildIds} from '@/data/visibleChildren'
 import {useChildIdsForMode, useHandle, usePropertyDisplayMode} from '@/hooks/block.js'
 import {useFocusPlacedChildIds, useFocusWithin, withFocusedChild} from './focusedChild'
 import {useState} from 'react'
@@ -15,7 +16,7 @@ export const useRetainedFieldRows = (block: Block, renderScopeId: unknown) => {
   // A row placed outside the listing sits by every sibling's order, which a
   // move can change without changing the listing: watch the full child list
   // while there is one (otherwise this is the listing's own handle again).
-  const allChildIds = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: observesAllChildren ? 'all' : mode}),
+  const allChildIds = useHandle(renderedChildIds(block, observesAllChildren ? 'all' : mode),
     {selector: ids => ids})
   const retainedRows = retainedFieldIds.map(id => block.repo.block(id).peek()).filter((row): row is BlockData =>
     row?.parentId === block.id && row.isFieldForm === true && !row.deleted &&

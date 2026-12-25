@@ -33,6 +33,7 @@ import {
   scrollTopProp,
   topLevelBlockIdProp,
 } from '@/data/properties'
+import { readAheadInPanel } from '@/utils/panelReadAhead'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import { CallbackSet } from '@/utils/callbackSet'
 import { isBlockTombstoned } from '@/data/blockLiveness'
@@ -496,6 +497,7 @@ const transactPanelContent = async (
   options?: WritePanelContentOptions,
 ): Promise<void> => {
   flushPendingEditorContent()
+  readAheadInPanel(panelBlock.id, blockId)
   await panelBlock.repo.tx(async tx => {
     await writePanelContent(tx, panelBlock.id, blockId, state, options)
   }, {scope: ChangeScope.UiState, description})

@@ -30,6 +30,7 @@ import {isCollapsedProp, topLevelBlockIdProp} from '@/data/properties.js'
 import {NestedBlockContextProvider, useBlockContext} from '@/context/block.js'
 import {PropertyDisplayScopeContext} from '@/context/propertyDisplay.js'
 import {NO_PROPERTY_DISPLAY_SCOPE} from '@/data/propertyDisplayMode.js'
+import {renderedChildIds} from '@/data/visibleChildren.js'
 import {isInteractiveContentEvent, scopeRowBlockId, scopeRowSelector} from '@/extensions/blockInteraction.js'
 import {useRepo} from '@/context/repo.js'
 import {useHandle, usePropertyValue, useStableJson, useWorkspaceId} from '@/hooks/block.js'
@@ -468,7 +469,7 @@ const prepareDiscussion = async (root: Block): Promise<void> => {
   for (const row of rows) {
     if (row.depth > 0 && row.parentId) parents.add(row.parentId)
   }
-  await Promise.all([...parents].map(id => root.repo.query.childIds({id, hydrate: true, propertyChildren: 'none'}).load()))
+  await Promise.all([...parents].map(id => renderedChildIds(root.repo.block(id), 'none').load()))
 }
 
 const MarginRow = ({blockId, prepared}: {blockId: string; prepared: ReadonlySet<string>}) => {

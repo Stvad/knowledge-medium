@@ -8,6 +8,9 @@ import type { Block } from '@/data/block'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
+import * as outlinePrefetch from '@/data/outlinePrefetch'
+import type { PropertyDisplayMode } from '@/data/propertyDisplayMode'
+import { renderedChildIds } from '@/data/visibleChildren'
 import {
   activePanelIdProp,
   panelMaximizedProp,
@@ -117,6 +120,16 @@ vi.mock('@/components/BlockComponent.tsx', async () => {
   }
 })
 
+/** Whether the active workspace reads its properties from child blocks. */
+const childBacked = vi.hoisted(() => ({current: false}))
+vi.mock('@/hooks/useWorkspaces', () => ({
+  useActiveWorkspaceId: () => WS,
+  useWorkspaces: () => ({
+    workspaces: [{id: WS, propertiesMigration: childBacked.current ? 'children' : null}],
+    isLoading: false,
+  }),
+}))
+
 const WS = 'ws-1'
 const USER: User = {id: 'user-1', name: 'Alice'}
 
@@ -184,6 +197,7 @@ describe('PanelRenderer', () => {
     vi.mocked(BlockComponent).mockClear()
     vi.mocked(useActionContext).mockClear()
     alignScrollportToRow.mockClear()
+    childBacked.current = false
     env = await setup()
   })
 
@@ -232,6 +246,45 @@ describe('PanelRenderer', () => {
       </AppRuntimeContextProvider>,
     )
   }
+
+  /** A page `id` with one row, `<id>-row`, neither ever read. */
+  const createPageWithRow = (id: string) => env.repo.tx(async tx => {
+    await tx.create({id, workspaceId: WS, parentId: null, orderKey: id, content: id})
+    await tx.create({id: `${id}-row`, workspaceId: WS, parentId: id, orderKey: 'a0', content: 'row'})
+  }, {scope: ChangeScope.BlockDefault, description: 'page with a row'})
+  const listStatus = (id: string, view: PropertyDisplayMode) => renderedChildIds(env.repo.block(id), view).status()
+
+  // `BlockComponent` is mocked here, so no row reads a list for itself.
+  it('reads the page it is sent to ahead of its rows, under its own property display', async () => {
+    await createPageWithRow('page-b')
+    const {rerender} = renderPanel()
+    // The workspace's row can arrive after the panel has mounted.
+    childBacked.current = true
+    rerender(panelTree())
+    await act(() => navigateInPanel(env.panel, 'page-b'))
+    await vi.waitFor(() => { expect(listStatus('page-b-row', 'non-hidden')).toBe('ready') })
+    expect(listStatus('page-b-row', 'none')).toBe('idle')
+  })
+
+  it('stops reading ahead for a page once sent to another, and once closed', async () => {
+    const reads: {id: string; signal: AbortSignal}[] = []
+    const prefetch = vi.spyOn(outlinePrefetch, 'prefetchOutline')
+      .mockImplementation(async (root, _scope, signal) => { reads.push({id: root.id, signal}) })
+    const running = () => reads.filter(({signal}) => !signal.aborted).map(({id}) => id)
+    try {
+      const {unmount} = renderPanel()
+      await act(() => navigateInPanel(env.panel, 'page-b'))
+      expect(running()).toEqual(['page-b'])
+      await act(() => navigateInPanel(env.panel, 'page-c'))
+      expect(running()).toEqual(['page-c'])
+      unmount()
+      expect(running()).toEqual([])
+      await navigateInPanel(env.panel, 'page-d')
+      expect(reads.map(({id}) => id)).toEqual(['page-b', 'page-c'])
+    } finally {
+      prefetch.mockRestore()
+    }
+  })
 
   it('centers panel content inside a max-width frame', async () => {
     renderPanel()
