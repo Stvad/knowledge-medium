@@ -1,11 +1,13 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/button'
-import { useSignOut } from '@/components/Login.js'
+import { useSignOut, useUser } from '@/components/Login.js'
 import type { FallbackProps } from 'react-error-boundary'
 import { corruptErrorUserId } from '@/utils/localDbCorruption.js'
 import { handoffErrorUserId, isLocalDbVfsHandoffError } from '@/data/localDbVfs.js'
 import { LocalDbCorruptionFallback } from '@/components/util/LocalDbCorruptionFallback.js'
-import { downloadLocalDbBackup } from '@/utils/localDbRecovery.js'
+import { downloadLocalDbBackup, listWorkspacesOnDevice } from '@/utils/localDbRecovery.js'
+import { recallRememberedWorkspace } from '@/utils/lastWorkspace.js'
+import { buildAppHash, parseAppHash } from '@/utils/routing.js'
 import {
   getLocalDbCorruptionSnapshot,
   subscribeLocalDbCorruption,
@@ -37,12 +39,11 @@ export function FallbackComponent({error}: FallbackProps) {
 // with recovery actions instead of a blank screen or a raw stack trace.
 //
 // Reload is the cheap retry: if blocks for a recently-joined workspace
-// finally arrived, the next bootstrap succeeds. Sign-out is the escape
-// hatch when state is genuinely poisoned (auth, per-user db corruption).
-// We don't clear localStorage here — `recallRememberedWorkspace` already
-// falls through cleanly when the remembered id no longer resolves locally,
-// and PowerSync removes rows the user lost access to, so localStorage is
-// almost always self-healing.
+// finally arrived, the next bootstrap succeeds. Sign-out helps only with the
+// session itself: the local database and the remembered workspace survive it,
+// so a workspace that can't open fails again after signing back in. The way
+// out of that is another workspace, chosen from the local list: forgetting the
+// remembered one would open the default, which can be the broken one.
 export function BootstrapErrorFallback({error}: FallbackProps) {
   // A corrupt local SQLite DB gets its own recovery UI (Export + Reset) — the
   // generic Reload/Sign out below can't fix a malformed file. See
@@ -62,13 +63,11 @@ export function BootstrapErrorFallback({error}: FallbackProps) {
   return <GenericBootstrapErrorFallback error={error} />
 }
 
-function LocalDbHandoffFallback({detail, userId}: {detail: string; userId: string | null}) {
+/** The database backup, which works without an open connection. */
+const useBackupExport = (userId: string | null) => {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
 
-  // Every one of these refusals leaves the user unable to open their database,
-  // and some of them tell the user to take a backup — so offer the one action
-  // that works without an open connection, rather than only Reload.
   const handleExport = async () => {
     if (!userId) return
     setBusy(true)
@@ -82,6 +81,14 @@ function LocalDbHandoffFallback({detail, userId}: {detail: string; userId: strin
       setBusy(false)
     }
   }
+  return {busy, status, handleExport}
+}
+
+function LocalDbHandoffFallback({detail, userId}: {detail: string; userId: string | null}) {
+  // Every one of these refusals leaves the user unable to open their database,
+  // and some of them tell the user to take a backup — so offer the one action
+  // that still works, rather than only Reload.
+  const {busy, status, handleExport} = useBackupExport(userId)
 
   return (
     <div className="flex min-h-screen items-center justify-center px-6">
@@ -116,8 +123,31 @@ function LocalDbHandoffFallback({detail, userId}: {detail: string; userId: strin
   )
 }
 
+/** The other workspaces on this device, empty until they load or when the
+ *  database can't be read. */
+const useOtherWorkspaces = (userId: string): readonly {id: string; name: string}[] => {
+  const [others, setOthers] = useState<readonly {id: string; name: string}[]>([])
+  useEffect(() => {
+    let cancelled = false
+    const failed = parseAppHash(window.location.hash).workspaceId ?? recallRememberedWorkspace()
+    listWorkspacesOnDevice(userId)
+      .then(all => { if (!cancelled) setOthers(all.filter(workspace => workspace.id !== failed)) })
+      .catch(err => { console.warn('Could not list the workspaces on this device', err) })
+    return () => { cancelled = true }
+  }, [userId])
+  return others
+}
+
+const openWorkspace = (workspaceId: string): void => {
+  window.location.hash = buildAppHash(workspaceId)
+  window.location.reload()
+}
+
 function GenericBootstrapErrorFallback({error}: {error: unknown}) {
   const signOut = useSignOut()
+  const {id: userId} = useUser()
+  const others = useOtherWorkspaces(userId)
+  const {busy, status, handleExport} = useBackupExport(userId)
 
   const handleSignOut = async () => {
     try {
@@ -134,16 +164,36 @@ function GenericBootstrapErrorFallback({error}: {error: unknown}) {
         <div className="space-y-1">
           <h1 className="text-lg font-semibold">Something went wrong</h1>
           <p className="text-sm text-muted-foreground">
-            We couldn&apos;t open your workspace. Try reloading — if that
-            doesn&apos;t help, sign out to fully reset.
+            We couldn&apos;t open your workspace. Try reloading. Signing out keeps this
+            device&apos;s data, so it won&apos;t fix a problem with the workspace itself.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Don&apos;t clear this site&apos;s data in your browser: edits that aren&apos;t uploaded
+            yet would be lost.
           </p>
         </div>
         <pre className="max-h-32 overflow-auto rounded bg-muted p-2 text-xs text-muted-foreground">
           {errorMessage(error)}
         </pre>
+        {others.length > 0 && (
+          <div className="space-y-2">
+            <h2 className="text-sm font-medium">Open another workspace</h2>
+            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+              {others.map(workspace => (
+                <Button key={workspace.id} variant="outline" onClick={() => openWorkspace(workspace.id)}>
+                  <span className="truncate">{workspace.name}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+        {status && <p className="text-sm text-muted-foreground">{status}</p>}
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button onClick={() => window.location.reload()} className="flex-1">
             Reload
+          </Button>
+          <Button variant="outline" onClick={() => void handleExport()} disabled={busy} className="flex-1">
+            {busy ? 'Exporting…' : 'Export a backup'}
           </Button>
           <Button variant="outline" onClick={() => void handleSignOut()} className="flex-1">
             Sign out

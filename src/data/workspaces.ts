@@ -477,7 +477,7 @@ const SELECT_LOCAL_MEMBERSHIPS_FOR_USER_SQL = `
   WHERE user_id = ?
 `
 
-export const listLocalWorkspaces = async (repo: Repo): Promise<Workspace[]> => {
+export const listLocalWorkspaces = async (repo: Pick<Repo, 'db'>): Promise<Workspace[]> => {
   const rows = await repo.db.getAll<WorkspaceRow>(SELECT_LOCAL_WORKSPACES_SQL)
   return rows.map(parseWorkspaceRow)
 }
