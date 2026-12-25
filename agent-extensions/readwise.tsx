@@ -2077,7 +2077,7 @@ export const syncBookToBlocks = async (
       const keepsTitle = existing !== null && !existing.deleted && await keepsLocalText(tx, existing, title)
       if (keepsTitle) localTitle = existing.content
       // Restoring a deleted document under a new title is a rename too.
-      const releaseNames = existing !== null && !keepsTitle && await renameNeedsNameReleased(tx, existing, title, workspaceId)
+      const releaseNames = existing !== null && await renameNeedsNameReleased(tx, existing, title, workspaceId)
       if (!existing || existing.deleted) {
         const siblings = await tx.childrenOf(rootId)
         const firstKey = siblings.length ? siblings[0].orderKey : null
