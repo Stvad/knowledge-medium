@@ -1,1 +1,1 @@
-export{CE as COLEMAK_KEYBINDINGS_PLUGIN_ID,wE as colemakKeybindingsPlugin,TE as colemakMovementKeybindingOverrides}from"../../../chunks/app-sFaHDFUk.js";
+export{CE as COLEMAK_KEYBINDINGS_PLUGIN_ID,wE as colemakKeybindingsPlugin,TE as colemakMovementKeybindingOverrides}from"../../../chunks/app-B-rOZiau.js";

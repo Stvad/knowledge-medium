@@ -1,1 +1,1 @@
-export{FI as useCommandPaletteActions}from"../../../chunks/app-sFaHDFUk.js";
+export{FI as useCommandPaletteActions}from"../../../chunks/app-B-rOZiau.js";

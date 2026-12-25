@@ -1,1 +1,1 @@
-export{o1 as tablesDataExtension}from"../../../chunks/app-sFaHDFUk.js";
+export{o1 as tablesDataExtension}from"../../../chunks/app-B-rOZiau.js";

@@ -1,1 +1,1 @@
-export{NG as ExtensionRenderBoundary}from"../../chunks/app-sFaHDFUk.js";
+export{NG as ExtensionRenderBoundary}from"../../chunks/app-B-rOZiau.js";

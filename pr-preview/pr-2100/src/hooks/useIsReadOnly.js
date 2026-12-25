@@ -1,1 +1,1 @@
-export{QT as useIsReadOnly}from"../../chunks/app-sFaHDFUk.js";
+export{QT as useIsReadOnly}from"../../chunks/app-B-rOZiau.js";

@@ -1,1 +1,1 @@
-export{BB as BlockChildren,VB as BlockComponent}from"../../chunks/app-sFaHDFUk.js";
+export{BB as BlockChildren,VB as BlockComponent}from"../../chunks/app-B-rOZiau.js";

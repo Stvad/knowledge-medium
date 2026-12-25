@@ -1,1 +1,1 @@
-export{wG as BlockReadText}from"../../../chunks/app-sFaHDFUk.js";
+export{wG as BlockReadText}from"../../../chunks/app-B-rOZiau.js";

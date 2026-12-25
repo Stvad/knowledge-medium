@@ -1,1 +1,1 @@
-export{qQ as SuspenseFallback}from"../../../chunks/app-sFaHDFUk.js";
+export{qQ as SuspenseFallback}from"../../../chunks/app-B-rOZiau.js";
