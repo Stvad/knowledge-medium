@@ -65,15 +65,28 @@ export type { GetMaterializability, Materializability } from '@/sync/transform.j
 
 const COLUMN_NAMES = BLOCK_STORAGE_COLUMNS.map(column => column.name)
 const PLACEHOLDERS = COLUMN_NAMES.map(() => '?').join(', ')
-/** Columns whose text SQLite reads as JSON, in triggers on this row and on others. */
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'references_json'])
+/** What each JSON column must hold: the shape every reader assumes. Triggers on
+ *  this row and on others read the text, and same-tx processors read the parsed
+ *  value of rows they did not write, so one unusable row refuses the edits of
+ *  others. `json_valid` first: `json_type` also accepts JSON5. */
+const JSON_SHAPES: ReadonlyMap<string, string> = new Map([
+  ['properties_json', `json_valid(properties_json) AND json_type(properties_json) = 'object'`],
+  ['references_json', `json_valid(references_json) AND json_type(references_json) = 'array'
+    AND NOT EXISTS (
+      SELECT 1 FROM json_each(references_json)
+       WHERE type <> 'object'
+          OR json_type(value, '$.id') IS NOT 'text'
+          OR json_type(value, '$.alias') IS NOT 'text')`],
+])
 /** `json('')` raises 'malformed JSON'; `json(<the text>)` would instead rewrite
  *  JSON5 and store it. Without this check only some triggers raise, and none do
- *  for a tombstone in a bulk window; once stored, such a row fails the write of
- *  every row whose trigger reads it. Accepted: a tombstone an earlier build
+ *  for a tombstone in a bulk window. Accepted: a tombstone an earlier build
  *  stored that way still fails its own delete. */
 const CHECKED_VALUES = COLUMN_NAMES
-  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(''))` : name)
+  .map(name => {
+    const shape = JSON_SHAPES.get(name)
+    return shape ? `iif(${shape}, ${name}, json(''))` : name
+  })
   .join(', ')
 const UPDATE_ASSIGNMENTS = COLUMN_NAMES
   .filter(name => name !== 'id')
@@ -96,18 +109,19 @@ const upsertBlocksSql = (count: number): string => `
   ON CONFLICT(id) DO UPDATE SET ${UPDATE_ASSIGNMENTS}
 `
 
-/** Upsert `rows`, returning the ids of those whose JSON SQLite cannot read.
+/** Upsert `rows`, returning the ids of those whose JSON is unusable: SQLite
+ *  cannot read it, or it is not of its column's shape ({@link JSON_SHAPES}).
  *
  *  The server stores the JSON columns as opaque text, so any writer of a shared
- *  workspace can sync JSON that SQLite raises on. One such row must not fail the
- *  window: the drain queue is shared by every workspace.
+ *  workspace can sync either. One such row must not fail the window: the drain
+ *  queue is shared by every workspace.
  *
  *  SQLite is the judge, in {@link CHECKED_VALUES} and in the index triggers, since
  *  it refuses JSON that `JSON.parse` accepts (deep nesting, a non-JSON string
  *  where a reference object belongs). Every other error propagates, so a full
  *  disk or a closed connection retries the window rather than setting rows aside.
  *  A failed statement undoes itself and leaves the transaction open. */
-const upsertReadableRows = async (
+const upsertUsableRows = async (
   tx: Pick<TxDb, 'execute'>, rows: readonly BlockRow[],
 ): Promise<string[]> => {
   try {
@@ -116,12 +130,12 @@ const upsertReadableRows = async (
   } catch (error) {
     if (!/malformed JSON/i.test(String(error))) throw error
     if (rows.length === 1) {
-      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unreadable:`, error)
+      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unusable:`, error)
       return [rows[0]!.id]
     }
-    const unreadable: string[] = []
-    for (const row of rows) unreadable.push(...await upsertReadableRows(tx, [row]))
-    return unreadable
+    const unusable: string[] = []
+    for (const row of rows) unusable.push(...await upsertUsableRows(tx, [row]))
+    return unusable
   }
 }
 
@@ -231,8 +245,8 @@ export interface MaterializeOutcome {
    *  exactly the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
-   *  well-formed-but-invalid), or whose JSON SQLite cannot read
-   *  ({@link upsertReadableRows}). Left staged; deliberately do NOT wedge the
+   *  well-formed-but-invalid), or whose JSON is unusable
+   *  ({@link upsertUsableRows}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
   /** Ids hard-deleted from `blocks`. */
@@ -597,28 +611,6 @@ export const materializeStagingRows = async (
       })
       if (action.kind === 'apply' && !localHoldsStagedRow(beforeRow, plaintext)) {
         rowsToWrite.push(plaintext)
-        const after = parseBlockRow(plaintext)
-        if (devAssertionsEnabled()) {
-          // Arrived `references_json` is trusted canonical: every writer
-          // runs `core.normalizeReferences` before upload, and sync-applied
-          // rows bypass `repo.tx`, so nothing re-checks it here. Deliberately
-          // NOT fixed by normalizing every arrival — a JSON round-trip per
-          // synced row to guard a risk that has never occurred. Dev-only, so
-          // a writer that stops normalizing fails in CI before it breaks the
-          // set-equality consumers (`json_each` backlinks index, Map-keyed
-          // invalidation). #404 item 2.
-          const canonical = normalizeReferences(after.references)
-          if (JSON.stringify(canonical) !== JSON.stringify(after.references)) {
-            throw new Error(
-              `[materialize] arrived references_json is not canonical for block ${plaintext.id} — ` +
-              'every writer is expected to normalize before upload (core.normalizeReferences)',
-            )
-          }
-        }
-        snapshots.set(plaintext.id, {
-          before: beforeRow ? parseBlockRow(beforeRow) : null,
-          after,
-        })
       } else {
         // The row changed between Phase 1 and the lock: a local edit landed,
         // and wins, or the row became the staged one.
@@ -661,22 +653,44 @@ export const materializeStagingRows = async (
 
     // Keep per-row triggers, ordering, and the authoritative in-tx gates, but
     // send several rows per SQLite worker round trip under the bind ceiling.
-    const unreadable: string[] = []
+    const unusable: string[] = []
     for (let i = 0; i < rowsToWrite.length; i += ROWS_PER_UPSERT) {
-      unreadable.push(...await upsertReadableRows(tx, rowsToWrite.slice(i, i + ROWS_PER_UPSERT)))
+      unusable.push(...await upsertUsableRows(tx, rowsToWrite.slice(i, i + ROWS_PER_UPSERT)))
     }
-    for (const id of unreadable) {
-      // Undo what the passes above recorded for a row that was then not written.
+    for (const id of unusable) {
+      // Undo the flag decision above for a row that was then not written.
       quarantined.push(id)
-      snapshots.delete(id)
       const cleared = resolved.indexOf(id)
       if (cleared >= 0) resolved.splice(cleared, 1)
       else reflagged.push(id)
       await tx.execute(setNeedsApplySql(1, 1), [stagedNow.get(id)!.rowid])
     }
 
-    // Every snapshot so far is a row this window wrote; the removals below add theirs.
-    applied.push(...snapshots.keys())
+    const notWritten = new Set(unusable)
+    for (const row of rowsToWrite) {
+      if (notWritten.has(row.id)) continue
+      const after = parseBlockRow(row)
+      if (devAssertionsEnabled()) {
+        // Arrived `references_json` is trusted canonical: every writer
+        // runs `core.normalizeReferences` before upload, and sync-applied
+        // rows bypass `repo.tx`, so nothing re-checks it here. Deliberately
+        // NOT fixed by normalizing every arrival — a JSON round-trip per
+        // synced row to guard a risk that has never occurred. Dev-only, so
+        // a writer that stops normalizing fails in CI before it breaks the
+        // set-equality consumers (`json_each` backlinks index, Map-keyed
+        // invalidation). #404 item 2.
+        const canonical = normalizeReferences(after.references)
+        if (JSON.stringify(canonical) !== JSON.stringify(after.references)) {
+          throw new Error(
+            `[materialize] arrived references_json is not canonical for block ${row.id} — ` +
+            'every writer is expected to normalize before upload (core.normalizeReferences)',
+          )
+        }
+      }
+      const before = beforeRowById.get(row.id)
+      snapshots.set(row.id, { before: before ? parseBlockRow(before) : null, after })
+      applied.push(row.id)
+    }
 
     // Resolve against this window's complete alias index before invalidation.
     await deriveReferenceTargetsAtArrival(tx, snapshots, deps)

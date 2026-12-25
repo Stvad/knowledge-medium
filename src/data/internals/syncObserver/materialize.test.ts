@@ -528,7 +528,7 @@ describe('materializeStagingRows — quarantine (undecryptable)', () => {
   })
 })
 
-describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () => {
+describe('materializeStagingRows — quarantine (unusable JSON)', () => {
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => { vi.restoreAllMocks() })
 
@@ -567,6 +567,7 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
     ['references', '{}', '['],
     // `json()` accepts JSON5 and would rewrite it.
     ['JSON5 properties', '{a:1}', '[]'],
+    ['JSON5 references', '{}', '[{id:"t",alias:"T"}]'],
   ])('refuses a tombstone with unreadable %s in a bulk window, where no trigger reads it', async (_, properties, references) => {
     const tombstone = blockData({ id: 'bad', deleted: true })
     await stageRow(tombstone, stagingCiphertextParams(tombstone, {
@@ -578,6 +579,35 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
 
     expect(out.quarantined).toEqual(['bad'])
     expect(await allBlocks()).toEqual([])
+  })
+
+  // Valid JSON that no reader of these columns can use: a same-tx processor
+  // that meets it throws, which refuses edits to OTHER blocks.
+  it.each([
+    ['null properties', 'null', '[]'],
+    ['array properties', '[]', '[]'],
+    ['object references', '{}', '{"a":{"id":"t","alias":"T"}}'],
+    ['a null reference', '{}', '[null]'],
+    ['a string reference', '{}', JSON.stringify(['{"id":"t","alias":"T"}'])],
+    ['an array reference', '{}', '[["t"]]'],
+    ['a reference with no id', '{}', '[{"alias":"T"}]'],
+    ['a reference with a numeric id', '{}', '[{"id":1,"alias":"T"}]'],
+    ['a reference with no alias', '{}', '[{"id":"t"}]'],
+    ['one bad reference among good ones', '{}', '[{"id":"t","alias":"T"},{"id":"u"}]'],
+  ])('sets aside a row with %s, applying the rest of the window', async (_, properties, references) => {
+    const bad = blockData({ id: 'bad' })
+    await stageRow(bad, stagingCiphertextParams(bad, {
+      content: 'x', properties_json: properties, references_json: references,
+    }))
+    const good = blockData({ id: 'good', properties: { k: null }, references: [{ id: 't', alias: 'T', sourceField: 'f' }] })
+    await stageRow(good)
+
+    const out = await materializeStagingRows(env.db, { upserted: ['bad', 'good'], removed: [] }, copyDeps)
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(out.applied).toEqual(['good'])
+    expect((await allBlocks()).map(row => row.id)).toEqual(['good'])
+    expect(await needsApply('bad')).toBe(1)
   })
 
   it('keeps the local version, and reports the flag it raises on an already-settled row', async () => {
