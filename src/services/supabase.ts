@@ -70,12 +70,9 @@ export const readPersistedSession = (): Session | null => {
   }
 }
 
+// Never `user_metadata`: whoever requested the sign-up wrote it, and that need
+// not be the person who confirmed the address.
 const getUserName = (user: SupabaseAuthUser) => {
-  const metadataName = typeof user.user_metadata?.name === 'string'
-    ? user.user_metadata.name.trim()
-    : ''
-
-  if (metadataName) return metadataName
   if (user.email) return user.email
   if ('is_anonymous' in user && user.is_anonymous === true) return 'Anonymous'
   return `User ${user.id.slice(0, 8)}`

@@ -691,6 +691,7 @@ export const insertSidebarStackedPanel = async (
     return panelId
   }, {scope: ChangeScope.UiState, description: 'insert sidebar stack panel'})
 
+
 export const activatePanelRowInTx = async (
   tx: Tx,
   layoutSessionBlockId: string,
@@ -718,11 +719,28 @@ export const activatePanelRowInTx = async (
   return false
 }
 
+/** Whether the loaded rows show `panelId` live in the layout session and active
+ *  there. Synchronous, so that no write is requested between this and the
+ *  caller's `hasWriteInFlight`. */
+const isLoadedAsActive = (repo: Repo, layoutSessionBlockId: string, panelId: string): boolean => {
+  if (repo.block(layoutSessionBlockId).peek()?.properties[activePanelIdProp.name] !== panelId) return false
+  let parentId = repo.block(panelId).peek()?.parentId
+  while (parentId && parentId !== layoutSessionBlockId) {
+    const parent = repo.block(parentId).peek()
+    if (!parent || !isPanelStackRow(parent)) return false
+    parentId = parent.parentId
+  }
+  return parentId === layoutSessionBlockId
+}
+
 export const activatePanelRow = async (
   repo: Repo,
   layoutSessionBlockId: string,
   panelId: string,
 ): Promise<boolean> => {
+  // Every press inside a panel asks, and most find it active. The cache answers
+  // only while no write is in flight: one may be activating another panel.
+  if (!repo.hasWriteInFlight && isLoadedAsActive(repo, layoutSessionBlockId, panelId)) return true
   let activated = false
   await repo.tx(async tx => {
     activated = await activatePanelRowInTx(tx, layoutSessionBlockId, panelId)
@@ -1134,8 +1152,29 @@ export const reconcilePanelRows = async (
     let targetLeafIndex = 0
     // Inbound `;active`: the first leaf carrying the flag wins (URL order).
     let urlActiveRowId: string | undefined
+    /** The keys this level's rows already have, where every slot reuses a row
+     *  and they are in order: minted keys differ every time, and would move and
+     *  upload rows whose place did not change. */
+    const orderKeysForSlots = (slots: readonly LayoutSlot[]): readonly string[] => {
+      let leafIndex = targetLeafIndex
+      const kept: string[] = []
+      for (const slot of slots) {
+        const leafCount = slot.kind === 'stack' ? collectLeafSlots(slot.children).length : 1
+        const row = slot.kind === 'stack'
+          ? reusableStackRow(leafIndex, leafCount)
+          : rowsByTargetIndex.get(leafIndex)?.row
+        leafIndex += leafCount
+        const previous = kept.at(-1)
+        if (!row || (previous !== undefined && row.orderKey <= previous)) {
+          return keysBetween(null, null, slots.length)
+        }
+        kept.push(row.orderKey)
+      }
+      return kept
+    }
+
     const materializeSlots = async (slots: readonly LayoutSlot[], parentId: string): Promise<void> => {
-      const orderKeys = keysBetween(null, null, slots.length)
+      const orderKeys = orderKeysForSlots(slots)
       for (let index = 0; index < slots.length; index++) {
         const target = slots[index]
         const orderKey = orderKeys[index]

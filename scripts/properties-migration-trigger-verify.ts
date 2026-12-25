@@ -41,6 +41,7 @@
  * refusal rather than assumed.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { signInAsNewUser } from './verify-user'
 
 const url = process.env.SUPABASE_URL
 const anon = process.env.ANON_KEY
@@ -73,14 +74,8 @@ const createdUsers: User[] = []
 const createdWorkspaces: string[] = []
 
 async function newUser(tag: string): Promise<User> {
-  const email = `pmv-${rid}-${tag}@example.com`
-  const password = 'Password123!'
-  const {data, error} = await admin.auth.admin.createUser({email, password, email_confirm: true})
-  if (error || !data.user) throw new Error(`createUser ${tag}: ${error?.message}`)
   const client = createClient(url!, anon!, noPersist)
-  const {error: signinErr} = await client.auth.signInWithPassword({email, password})
-  if (signinErr) throw new Error(`signin ${tag}: ${signinErr.message}`)
-  const user = {id: data.user.id, client}
+  const user = {id: await signInAsNewUser(admin, client, `pmv-${rid}-${tag}@example.com`), client}
   createdUsers.push(user)
   return user
 }

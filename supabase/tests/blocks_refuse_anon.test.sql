@@ -15,6 +15,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
 SELECT plan(9);
 
@@ -46,31 +47,6 @@ SELECT block_a_id, workspace_id, NULL, 'a0', 'A',
        '{}', '[]', then_ms, then_ms, then_ms, user_id, user_id, false
 FROM blocks_refuse_anon_test_ctx;
 
--- Runs `p_sql` as `p_role` with a JWT whose `sub` is `p_sub`, and returns
--- 'ok' or the SQLSTATE it raised. A raise rolls back the block's
--- subtransaction, which also reverts the role and claims it set. Both claim
--- settings are set because `auth.uid()` reads the legacy per-claim one in the
--- test image and the JSON one on the hosted project.
-CREATE FUNCTION pg_temp.outcome_as(p_role text, p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
-  PERFORM set_config(
-    'request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', p_role)::text,
-    true
-  );
-  EXECUTE format('SET LOCAL ROLE %I', p_role);
-  EXECUTE p_sql;
-  RESET ROLE;
-  RETURN 'ok';
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE;
-END;
-$$;
-
 CREATE TEMP TABLE blocks_refuse_anon_sql AS
 SELECT
   format('SELECT public.apply_block_patches(%L::jsonb)', jsonb_build_array(jsonb_build_object(
@@ -91,21 +67,21 @@ FROM blocks_refuse_anon_test_ctx;
 -------------------------------------------------------------------------
 -- anon: refused on every write path, with a code the client retries.
 -------------------------------------------------------------------------
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('anon', NULL, (SELECT patch FROM blocks_refuse_anon_sql)),
-  'PT401',
+  '^PT401',
   'anon apply_block_patches is refused with PT401'
 );
 
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('anon', NULL, (SELECT creates FROM blocks_refuse_anon_sql)),
-  'PT401',
+  '^PT401',
   'anon apply_block_creates is refused with PT401'
 );
 
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('anon', NULL, (SELECT delete_a FROM blocks_refuse_anon_sql)),
-  'PT401',
+  '^PT401',
   'anon direct DELETE is refused with PT401'
 );
 
@@ -113,19 +89,19 @@ SELECT is(
 -- An authenticated non-writer still gets the permanent rejection: losing
 -- access to a workspace must quarantine, not retry forever.
 -------------------------------------------------------------------------
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('authenticated',
     (SELECT stranger_id FROM blocks_refuse_anon_test_ctx),
     (SELECT patch FROM blocks_refuse_anon_sql)),
-  'P0002',
+  '^P0002',
   'authenticated non-writer apply_block_patches still raises P0002'
 );
 
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('authenticated',
     (SELECT stranger_id FROM blocks_refuse_anon_test_ctx),
     (SELECT creates FROM blocks_refuse_anon_sql)),
-  '42501',
+  '^42501',
   'authenticated non-writer apply_block_creates still raises 42501'
 );
 

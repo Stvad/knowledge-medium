@@ -2,19 +2,8 @@ import { BLOCK_SHELL_ATTRIBUTE } from '@/extensions/blockInteraction.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { nearestScrollableAncestor } from '@/utils/dom.js'
+import { measuredHeights, onScreenWhenLeft } from './lazyMountMemory.js'
 import { registerPendingLazyMount } from './lazyMountRegistry.js'
-
-/** Session-scoped cache of measured lazy-rendered heights, keyed by the
- *  caller's stable cache key. It lets remounted placeholders reserve the
- *  last known size for the same item, reducing layout shuffle. */
-const measuredHeights = new Map<string, number>()
-
-/** The items whose content was on screen when it last unmounted. Those start
- *  mounted, so coming back to a page shows the same view in its first frame and
- *  the scroll restore finds its anchor row there. Only those: an item that
- *  merely mounted at some point goes through the observer again, or a page read
- *  to its end would mount whole on every later visit. */
-const onScreenWhenLeft = new Set<string>()
 
 const isOnScreen = (el: HTMLElement): boolean => {
   const {top, bottom} = el.getBoundingClientRect()

@@ -11,6 +11,7 @@ import {HandleStore, LoaderHandle} from '@/data/internals/handleStore.js'
 import type {PropertySchemaResolver} from '@/data/internals/propertySchemaResolution.js'
 import {keyBetween, keysBetween} from '@/data/orderKey.js'
 import type {Repo} from '@/data/repo.js'
+import {buildGroupedBacklinks, type GroupedBacklinkCandidate} from '@/plugins/grouped-backlinks/grouping.js'
 import {parseBlockRefs, parseReferences} from '@/plugins/references/referenceParser.js'
 import {searchLinkTargetIdCandidates} from '@/utils/linkTargetAutocomplete.js'
 import {dropUnheldHandles, holdHandles} from '../core/handles.js'
@@ -81,6 +82,26 @@ const typedKeys = (): MeasureOptions<void> => {
       }
     },
     per: 'keys',
+  }
+}
+
+/** Sources of a page with many backlinks, each in three of as many groups as
+ *  there are sources. Fixed, so no graph is needed. */
+const grouping = (): MeasureOptions<void> => {
+  const size = 1000
+  const sources = Array.from({length: size}, (_, n) => `source-${n}`)
+  const candidates = sources.flatMap((sourceId, n) => [0, 1, 2].map((step): GroupedBacklinkCandidate => {
+    const group = (n + step) % size
+    return {sourceId, groupId: `group-${group}`, groupLabel: `Group ${group}`, kind: 'ref'}
+  }))
+  return {
+    ...counted('group-backlinks', `Group ${size} backlinks into ${size} overlapping groups`, 'sources', () => {
+      const groups = buildGroupedBacklinks({targetIds: ['target'], sourceOrder: sources, candidates})
+      const filed = groups.reduce((n, group) => n + (group.fallback ? 0 : group.sourceIds.length), 0)
+      if (filed === 0) throw new Error('Nothing was grouped')
+      return {sources: size, groups: groups.length, filed}
+    }),
+    reps: 3, warmup: 0,
   }
 }
 
@@ -194,6 +215,7 @@ const leftPages = async ({run}: Bench, {db, repo}: OpenRepo): Promise<void> => {
 
 const cpu: Suite = async bench => {
   await bench.run(typedKeys())
+  await bench.run(grouping())
   for (const walk of WALKS) await matchUnrelated(bench, walk)
   await withRepo({blocks: bench.blocks}, async open => {
     // First: the later cases cache rows of its pages.
