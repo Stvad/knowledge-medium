@@ -220,3 +220,23 @@ it.each([
   expect(outline.editor()).toMatchObject({id: 'a'})
   expect(outline.editor()!.view.state.selection.main.head).toBe(caret)
 })
+
+it.each([
+  ['mid-text', 1],
+  ['at the end', 2],
+] as const)('Enter %s and then Backspace, however soon, leave the text and the caret as they were', async (_, caret) => {
+  for (let turns = 0; turns <= 16; turns++) {
+    await resetTestDb(db.db)
+    outline = await openOutline(db.db, ['rs', 'tu'], 'a')
+    outline.caret(caret)
+    outline.press('enter')
+    await outline.turns(turns)
+    outline.press('backspace', {orDelete: true})
+    await outline.settle()
+
+    const {view} = outline.editor()!
+    expect({turns, rows: await contents(), text: view.state.doc.toString(), caret: view.state.selection.main.head})
+      .toEqual({turns, rows: ['rs', 'tu'], text: 'rs', caret})
+    await outline.close()
+  }
+}, 30_000)

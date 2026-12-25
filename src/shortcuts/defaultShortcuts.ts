@@ -766,13 +766,26 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // this window-level shortcut. So this shortcut stays completion-unaware and just splits.
         await withCaretMarked(editorView, async mark => {
           const {gesture, selection} = insertAtCursor(editorView, mark)
+          const start = editorView.state.selection.main.head
           const target = await insertDrawnBlock(block, deps, gesture)
           if (!target) return
-          await focusBlock(uiStateBlock, target.id, {
+          const enterTarget = () => focusBlock(uiStateBlock, target.id, {
             edit: target.edit ?? true,
             renderScopeId: target.renderScopeId,
             selection: selection(),
           })
+          if (!mark.isTakenBack()) await enterTarget()
+          if (!mark.isTakenBack()) return
+          // Backspace came with the insertion written and the caret not moved yet.
+          // Only while it is the last thing done: undo takes back whatever is.
+          const {repo} = block
+          const isLast = repo.undoManager.peekUndo(ChangeScope.BlockDefault)?.snapshots.has(target.id)
+          if (!isLast || !await repo.undo(ChangeScope.BlockDefault)) return enterTarget()
+          await focusBlock(uiStateBlock, block.id, {edit: true, renderScopeId: deps.renderScopeId, selection: {start}})
+          // A split leaves this editor open, and an open one keeps its own caret.
+          if (editorView.dom.isConnected) {
+            editorView.dispatch({selection: EditorSelection.cursor(Math.min(start, editorView.state.doc.length))})
+          }
         })
       },
       defaultBinding: {

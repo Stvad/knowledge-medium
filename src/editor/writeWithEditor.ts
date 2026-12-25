@@ -29,7 +29,7 @@ interface CaretMark {
   typedTo: number
   /** Whether any other text has been edited since. */
   editedAround: boolean
-  /** Whether Backspace has undone the key while it waited. */
+  /** Whether Backspace was pressed to undo the key before the key was done. */
   takenBack: boolean
 }
 
@@ -111,9 +111,10 @@ export const withCaretMarked = async <T>(
   }
 }
 
-/** Backspace pressed right after an Enter that is still waiting: take that Enter
- *  back. Left to the editor, it would delete the character before the caret,
- *  which it would not have had the Enter landed. False when there is none. */
+/** Backspace pressed before an Enter has moved the caret: take that Enter back.
+ *  Left to the editor, it would delete the character before the caret, which it
+ *  would not have had the Enter been done. False when there is none. The gesture
+ *  acts on it: it writes nothing, or undoes what it has written. */
 export const takeBackLastGesture = (editorView: EditorView): boolean => {
   const {empty, head} = editorView.state.selection.main
   const mark = [...editorView.plugin(pendingRewrites)?.marks ?? []].at(-1)
