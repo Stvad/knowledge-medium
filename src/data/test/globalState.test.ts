@@ -175,6 +175,26 @@ describe('getUserBlock', () => {
       await fresh.h.cleanup()
     }
   })
+
+  it('brings the user page and its prefs back after the block they were moved under is deleted', async () => {
+    const page = await getUserBlock(env.repo, WS, USER)
+    const prefs = await getUserPrefsBlock(env.repo, WS, USER)
+    await env.repo.tx(tx => tx.create({id: 'folder', workspaceId: WS, parentId: null, orderKey: 'z0', content: 'Folder'}),
+      {scope: ChangeScope.BlockDefault})
+    for (const id of [page.id, prefs.id]) {
+      await env.repo.mutate.move({id, parentId: 'folder', position: {kind: 'last'}})
+    }
+    await env.repo.mutate.delete({id: 'folder'})
+
+    const fresh = await setup()
+    try {
+      expect((await getUserBlock(fresh.repo, WS, USER)).peek()).toMatchObject({deleted: false, parentId: null})
+      const restored = await getUserPrefsBlock(fresh.repo, WS, USER)
+      expect(restored.peek()).toMatchObject({id: prefs.id, deleted: false, parentId: page.id})
+    } finally {
+      await fresh.h.cleanup()
+    }
+  })
 })
 
 describe('getUserPrefsBlock', () => {

@@ -156,11 +156,24 @@ one.
 - `src/plugins/references/test/referencesRecompute.fuzz.test.ts` — the
   references pipeline, stateful: content edits with
   `[[alias]]`/`((uuid))` marks, ref-typed property writes, alias
-  renames, deletes/restores, and merges against a repo with the REAL
+  renames, moves, deletes/restores, and merges against a repo with the REAL
   references + daily-notes extensions; oracle = the FULL consistency
   audit (`content_link_recompute`, `property_ref_projection`, index
   mirror) reports zero anomalies after each drained op. Orphan-alias
-  cleanup driven deterministically via fake timers.
+  cleanup driven deterministically via fake timers. A second property over
+  few rows and two names reaches links to a page deleted with the block it
+  was moved under.
+- `src/plugins/daily-notes/test/journalPlacement.fuzz.test.ts` — blocks placed
+  first, last, above, below or outdented beside daily notes, whose order keys
+  are written from their dates, with days added in between. Oracle = the list
+  of ids the gestures imply against the order SQL returns, days newest first by
+  ISO date, and every note's stored key unchanged. `src/data/orderKey.fuzz.test.ts`
+  holds the key-level twin.
+- `src/plugins/references/test/remintedPage.fuzz.test.ts` — undo and redo
+  walks over pages that links create and removals take away, in a workspace
+  that stores properties as blocks. Oracle = the text and names each line and
+  page showed when the gestures reached that depth, plus each page's names
+  cell against its live name rows.
 - `src/data/test/splitMerge.fuzz.test.ts` — split/merge content
   conservation: split-then-merge identity, whole-tree pre-order text
   conservation, sibling placement + child adoption, exact-snapshot
