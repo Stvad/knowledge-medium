@@ -95,6 +95,21 @@ const setPref = async (prop: typeof recordTagsProp, value: string[]) => {
 }
 
 describe('schedulableBacklinks', () => {
+  it('asks again when the target stops or starts being a daily note', async () => {
+    const other = (await getOrCreateDailyNote(repo, WS, '2026-12-20')).id
+    // Seen from a day the card is only mentioned there; from any other page it is due.
+    await card('due-later', `met on [[${DAY}]], he agreed`, other)
+    const handle = schedulableBacklinks({repo, workspaceId: WS, targetIds: [day]}, repo.facetRuntime!)
+    const off = handle.subscribe(() => {})
+    expect(await handle.load()).toEqual([])
+
+    await repo.removeType(day, DAILY_NOTE_TYPE)
+    await vi.waitFor(() => expect(handle.peek()).toEqual(['due-later']))
+    await repo.addType(day, DAILY_NOTE_TYPE)
+    await vi.waitFor(() => expect(handle.peek()).toEqual([]))
+    off()
+  })
+
   it('takes cards due that day and date lines, and leaves records and events', async () => {
     await line('task', 'a task')
     await line('date', `[[${DAY}]]`, {parentId: 'task'})
