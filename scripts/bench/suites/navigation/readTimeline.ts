@@ -9,7 +9,7 @@ import {normalizeSql} from '../../core/sqlProbe.js'
 import {chainTo, totalWait, waitOf, type ReadTurn, type Resolve} from './readTurns.js'
 
 /** What every visible row asks for beside its children. */
-const BADGE_QUERIES = ['backlinks.countForBlock', 'annotations.threadsForBlock', 'annotations.commentLinksForBlock']
+const BADGE_QUERIES = ['backlinks.countForBlock', 'annotations.threadsForBlock', 'annotations.commentLinks']
 const CHILDREN_QUERY = 'core.childIds'
 
 type Statement = PageWork['locks'][number]['statements'][number]

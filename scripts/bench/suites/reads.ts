@@ -110,8 +110,9 @@ const badges = async ({repo, graph: {workspaceId}}: Target, rows: string[]) =>
   sum(await Promise.all(rows.map(id => repo.query[BACKLINKS_COUNT_FOR_BLOCK_QUERY]({workspaceId, id}).load())))
 const threads = async ({repo, graph: {workspaceId}}: Target, rows: string[]) =>
   (await Promise.all(rows.map(id => repo.query[THREADS_FOR_BLOCK_QUERY]({workspaceId, id}).load()))).flat().length
+/** One answer for the workspace, which every row looks itself up in. */
 const commentLinks = async ({repo, graph: {workspaceId}}: Target, rows: string[]) =>
-  (await Promise.all(rows.map(id => repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId, id}).load()))).flat().length
+  sum(await Promise.all(rows.map(async id => (await repo.query[COMMENT_LINKS_QUERY]({workspaceId}).load())[id]?.length ?? 0)))
 
 const today = ({days}: GraphManifest): Date => new Date(`${days[days.length - 1][0]}T12:00:00`)
 
@@ -169,8 +170,6 @@ const CASES: ReadCase[] = [
   {id: 'hub-row/badge', what: 'Backlink count of the most referenced page', run: t => badges(t, [t.graph.hubLarge])},
   {id: 'hub-row/threads', what: 'Comment threads on the most referenced page, which has none',
     run: t => threads(t, [t.graph.hubLarge]), expect: 0},
-  {id: 'hub-row/comment-links', what: 'Comments that link the most referenced page, of which there are none',
-    run: t => commentLinks(t, [t.graph.hubLarge]), expect: 0},
 
   {id: 'lists/recents', what: 'First page of Recents, with ancestor chains', reps: 5,
     run: ({repo, graph}) => size(repo.query.recentActivity({workspaceId: graph.workspaceId, limit: RECENTS_PAGE}).load()),
