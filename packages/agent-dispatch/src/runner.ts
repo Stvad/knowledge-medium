@@ -13,6 +13,7 @@
  */
 import { runJsonlProcess, type SpawnImpl } from './execProcess.js'
 import type { ClaudeEffort, CodexApprovalPolicy, CodexApprovalsReviewer, CodexSandbox } from './config.js'
+import { claudeToolName } from './config.js'
 
 export const THINKING_ACTIVITY = 'Thinking'
 
@@ -175,7 +176,7 @@ const reportedToolNames = new Map([['Agent', 'Task'], ['KillShell', 'TaskStop']]
 
 /** Init and tool-use events can use different names for the same requested tool. */
 const claudeToolSet = (options: AgentRunOptions) => {
-  const requested = [...new Set(options.allowedTools.map(rule => rule.trim().split('(', 1)[0])
+  const requested = [...new Set(options.allowedTools.map(claudeToolName)
     .filter(name => !name.startsWith('mcp__')))]
   const reported = requested.map(name => reportedToolNames.get(name) ?? name)
   return {
@@ -185,6 +186,8 @@ const claudeToolSet = (options: AgentRunOptions) => {
     allowedPlugins: new Set(options.allowedPlugins),
   }
 }
+
+const DENY_READ_SETTINGS = JSON.stringify({permissions: {deny: ['Read']}})
 
 /** The prompt is deliberately NOT an argv element — it goes via stdin
  *  (claude -p reads stdin when no prompt argument is given). Argv is
@@ -207,6 +210,10 @@ export const buildClaudeArgs = (options: AgentRunOptions, tools = claudeToolSet(
   // Skill also needs slash commands enabled.
   if (!tools.requested.includes('Skill')) args.push('--disable-slash-commands')
   args.push('--tools', tools.requested.join(','))
+  // The CLI itself attaches the file behind an `@path` in the prompt, and the
+  // prompt carries note text. Only a permission rule stops that; leaving Read
+  // out of --tools, or naming it in --disallowedTools, does not.
+  if (!tools.requested.includes('Read')) args.push('--settings', DENY_READ_SETTINGS)
   if (options.allowedTools.length > 0) {
     args.push('--allowedTools', options.allowedTools.join(','))
   }

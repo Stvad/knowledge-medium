@@ -21,11 +21,17 @@ Read this before editing `scripts/bd-*.mjs` or the publish hooks, touching the D
 
 ### Pull by identifier
 
-The pull runs BY IDENTIFIER (`planPullSet`). It is handed the issues with no bead, plus the beads it would carry faithfully; a bead it would damage is simply never named. That takes `doPull`'s other branch: fetch each issue by number with no `last_sync` window, and never hydrate. So neither of a bulk pull's routes to a bead can reach it — the incremental window, or `fetchPrelinkedIssues` bypassing the skip-locally-modified guard for a row edited since the stamp.
+The pull runs BY IDENTIFIER (`planPullSet`). It is handed the issues with no bead, plus the beads it would carry faithfully, both only from trusted authors (below); a bead it would damage is simply never named. That takes `doPull`'s other branch: fetch each issue by number with no `last_sync` window, and never hydrate. So neither of a bulk pull's routes to a bead can reach it — the incremental window, or `fetchPrelinkedIssues` bypassing the skip-locally-modified guard for a row edited since the stamp.
 
 This is also what keeps the mirror BIDIRECTIONAL. bd stamps `last_sync` a second into the future at the end of every non-dry-run sync, `--push-only` included. Any pre-pull push therefore leaves a BULK pull an empty window: it would import nothing at all, new GitHub-filed issues included. Protecting a bead and importing an edit are the same window, and only a pull by identifier has neither problem.
 
 A withheld bead is reported, along with any fields that also differ on GitHub. The bead's next push sends the local values over them, and nothing here can say which side was edited last.
+
+### Issues from outside contributors
+
+The repo is public and a bead shows no author, so an agent reads every bead as work the maintainers filed. The pull therefore takes an issue, or a later edit to a linked one, only when its author is the owner, a member, a collaborator, or has a commit on master, which someone reviewed and merged. That last group includes the repository's Actions bot, which files the nightly fuzz issues. The run lists the numbers of the others, without their titles, since the report reaches agents too.
+
+To let one in, read it and add the `beads:adopt` label, which takes triage rights (`pnpm bd:labels` creates it). Its author can still edit it afterwards, and those edits are imported while the label is on; without the label, carry them over by hand. (To withdraw it, remove it from the bead as well, or the bead's next push puts it back.) Never put the label in an issue template: a template applies its labels for anyone.
 
 ### Version gate, reopen, comments
 

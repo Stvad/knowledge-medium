@@ -1,6 +1,7 @@
 export type PlatformId = 'twitter' | 'bluesky' | 'lesswrong'
 export type TargetPlatform = PlatformId | 'all'
 
+/** A post of the draft, its block references already replaced. */
 export interface PostBlock {
   id: string
   content: string
@@ -8,9 +9,16 @@ export interface PostBlock {
 
 export interface ProcessedBlock {
   id: string
-  raw: string
   text: string
   mediaUrls: string[]
+}
+
+export interface Draft {
+  posts: ProcessedBlock[]
+  /** The whole LessWrong post, as sent. */
+  lessWrongHtml: string
+  /** Why the draft cannot be published as written. */
+  errors: string[]
 }
 
 export interface PlatformConfig {

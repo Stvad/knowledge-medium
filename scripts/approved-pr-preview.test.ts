@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { approvePreview, parsePrNumber, validatePreviewArtifact } from './approved-pr-preview.ts'
+import { approvePreview, parsePrNumber, validateSiteArtifact } from './approved-pr-preview.ts'
 import { resolveAppVersion } from './app-version.ts'
 
 const repository = 'owner/project'
@@ -99,12 +99,12 @@ describe('static preview artifact boundary', () => {
     mkdirSync(join(dir, 'assets'))
     writeFileSync(join(dir, 'assets', 'app.js'), 'console.log("preview")')
     writeFileSync(join(dir, '.nojekyll'), '')
-    expect(() => validatePreviewArtifact(dir, sha)).not.toThrow()
+    expect(() => validateSiteArtifact(dir, sha)).not.toThrow()
   })
 
   it('rejects a stale or spoofed version SHA', () => {
     const dir = artifact({ sha: 'b'.repeat(8) })
-    expect(() => validatePreviewArtifact(dir, sha)).toThrow()
+    expect(() => validateSiteArtifact(dir, sha)).toThrow()
   })
 
   it.each([
@@ -112,18 +112,18 @@ describe('static preview artifact boundary', () => {
     ['non-string', { sha: 42 }],
     ['null', { sha: null }],
   ])('rejects %s version SHA metadata', (_description, version) => {
-    expect(() => validatePreviewArtifact(artifact(version), sha)).toThrow()
+    expect(() => validateSiteArtifact(artifact(version), sha)).toThrow()
   })
 
   it('rejects malformed version metadata', () => {
     const dir = artifact()
     writeFileSync(join(dir, 'version.json'), '{')
-    expect(() => validatePreviewArtifact(dir, sha)).toThrow()
+    expect(() => validateSiteArtifact(dir, sha)).toThrow()
   })
 
   it('accepts the version shape emitted by resolveAppVersion for the approved SHA', () => {
     vi.stubEnv('GITHUB_SHA', sha)
-    expect(() => validatePreviewArtifact(artifact(resolveAppVersion()), sha)).not.toThrow()
+    expect(() => validateSiteArtifact(artifact(resolveAppVersion()), sha)).not.toThrow()
   })
 
   it.each(['.git', '.git/config', 'assets/.gitattributes', '.github/workflows/publish.yml'])('rejects Git control files %s', name => {
@@ -131,18 +131,18 @@ describe('static preview artifact boundary', () => {
     const parts = name.split('/')
     mkdirSync(join(dir, ...parts.slice(0, -1)), { recursive: true })
     writeFileSync(join(dir, name), 'malicious')
-    expect(() => validatePreviewArtifact(dir, sha)).toThrow('Git control')
+    expect(() => validateSiteArtifact(dir, sha)).toThrow('Git control')
   })
 
   it('rejects symlinks even when they point to regular files', () => {
     const dir = artifact()
     symlinkSync(join(dir, 'index.html'), join(dir, 'link.html'))
-    expect(() => validatePreviewArtifact(dir, sha)).toThrow('regular files')
+    expect(() => validateSiteArtifact(dir, sha)).toThrow('regular files')
   })
 
   it.each(['index.html', 'version.json'])('rejects incomplete builds missing %s', file => {
     const dir = artifact()
     rmSync(join(dir, file))
-    expect(() => validatePreviewArtifact(dir, sha)).toThrow()
+    expect(() => validateSiteArtifact(dir, sha)).toThrow()
   })
 })

@@ -1318,3 +1318,55 @@ describe('recent-changes net changes, append-markdown child reads, and create re
     expect((await liveChildren(NOTE))).toHaveLength(22)
   })
 })
+
+describe('a write that names a workspace the tab does not have open', () => {
+  const refusal = /ws-other is not the one open in the app tab/
+  const rowCount = async () => (await sharedDb.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')).n
+
+  it.each([
+    ['append-markdown to a date', {type: 'append-markdown', target: 'today', markdown: '- x'}],
+    ['append-markdown to a page', {type: 'append-markdown', target: '[[Notes]]', markdown: '- x'}],
+    ['create-page', {type: 'create-page', name: 'Notes'}],
+    ['create-block under a date', {type: 'create-block', parentId: 'today', content: 'x'}],
+    ['create-block at the root', {type: 'create-block', content: 'x'}],
+    ['uninstall-extension by name', {type: 'uninstall-extension', label: 'Tool'}],
+    ['set-extension-enabled by name', {type: 'set-extension-enabled', label: 'Tool', enabled: true}],
+    ['run-action', {type: 'run-action', actionId: 'any'}],
+    ['its alias', {type: 'action', actionId: 'any'}],
+  ])('refuses %s and writes nothing', async (_label, command) => {
+    const before = await rowCount()
+    await expect(run({...command, workspaceId: OTHER_WS})).rejects.toThrow(refusal)
+    expect(await rowCount()).toBe(before)
+  })
+
+  it('refuses without the Contributors plugin too', async () => {
+    context = createTestAgentContext(repo, WS, [])
+    await expect(run({type: 'create-block', content: 'x', workspaceId: OTHER_WS, contributorId: NOTE}))
+      .rejects.toThrow(refusal)
+  })
+
+  it('refuses a parented create-block that names it in data', async () => {
+    await expect(run({type: 'create-block', parentId: 'today', content: 'x', data: {workspaceId: OTHER_WS}}))
+      .rejects.toThrow(refusal)
+  })
+
+  it('refuses a blank name instead of writing to the open workspace', async () => {
+    await expect(run({type: 'create-page', name: 'Notes', workspaceId: '  '})).rejects.toThrow(/empty value/)
+  })
+
+  it('accepts the open workspace, padded or not', async () => {
+    await expect(run({type: 'create-page', name: 'Notes', workspaceId: WS})).resolves.toMatchObject({created: true})
+    await expect(run({type: 'create-page', name: 'More', workspaceId: ` ${WS} `})).resolves.toMatchObject({created: true})
+  })
+
+  // A pin stamps its workspace on every call, `navigate` and `reload` included,
+  // which are evals: refusing those would refuse the way to open it.
+  it.each([
+    ['watch-events', {type: 'watch-events', consumer: 'test', watchers: []}],
+    ['eval', {type: 'eval', code: 'return 1'}],
+  ])('leaves %s alone, which places nothing by name', async (_verb, command) => {
+    // The eval then fails for want of a `window` here, past the check.
+    const error = await run({...command, workspaceId: OTHER_WS}).then(() => null, (reason: unknown) => reason)
+    expect(String(error)).not.toMatch(refusal)
+  })
+})
