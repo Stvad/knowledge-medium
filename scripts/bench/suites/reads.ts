@@ -12,7 +12,7 @@ import type {TestDb} from '@/data/test/createTestDb.js'
 import {propertyDefinitionBlockId} from '@/data/definitionSeeds.js'
 import {DEFAULT_PROPERTY_DISPLAY_MODE} from '@/data/propertyDisplayMode.js'
 import {searchAliasLabels, searchBlocksAcrossSources, searchLinkTargets} from '@/utils/linkTargetAutocomplete.js'
-import {COMMENT_LINKS_FOR_BLOCK_QUERY} from '@/plugins/annotations/queries.js'
+import {COMMENT_LINKS_QUERY} from '@/plugins/annotations/queries.js'
 import {THREADS_FOR_BLOCK_QUERY} from '@/plugins/annotations/summaries.js'
 import {BACKLINKS_COUNT_FOR_BLOCK_QUERY} from '@/plugins/backlinks/inline-counts/countQuery.js'
 import {BACKLINKS_FOR_BLOCK_QUERY} from '@/plugins/backlinks/query.js'
@@ -82,7 +82,7 @@ const mountTree = async ({repo, graph: {workspaceId}}: Target, root: string): Pr
         repo.query.childIds({id, hydrate: true, propertyChildren: DEFAULT_PROPERTY_DISPLAY_MODE}).load(),
         repo.query[BACKLINKS_COUNT_FOR_BLOCK_QUERY]({workspaceId, id}).load(),
         repo.query[THREADS_FOR_BLOCK_QUERY]({workspaceId, id}).load(),
-        repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId, id}).load(),
+        repo.query[COMMENT_LINKS_QUERY]({workspaceId}).load(),
       ])
       return ids
     }))
