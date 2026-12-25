@@ -1,1 +1,1 @@
-export{HZ as adoptOrCreatePropertySchema}from"../../chunks/app-BO2kKgyl.js";
+export{HZ as adoptOrCreatePropertySchema}from"../../chunks/app-CUYIO-BV.js";

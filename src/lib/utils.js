@@ -1,1 +1,1 @@
-export{att as cn}from"../../chunks/app-BO2kKgyl.js";
+export{att as cn}from"../../chunks/app-CUYIO-BV.js";

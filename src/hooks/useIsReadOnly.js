@@ -1,1 +1,1 @@
-export{ZT as useIsReadOnly}from"../../chunks/app-BO2kKgyl.js";
+export{ZT as useIsReadOnly}from"../../chunks/app-CUYIO-BV.js";

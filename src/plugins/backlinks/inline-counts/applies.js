@@ -1,1 +1,1 @@
-export{Jb as inlineBacklinksApplies}from"../../../../chunks/app-BO2kKgyl.js";
+export{Jb as inlineBacklinksApplies}from"../../../../chunks/app-CUYIO-BV.js";

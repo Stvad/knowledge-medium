@@ -1,1 +1,1 @@
-export{xf as recurringEventsDataExtension}from"../../../chunks/app-BO2kKgyl.js";
+export{xf as recurringEventsDataExtension}from"../../../chunks/app-CUYIO-BV.js";

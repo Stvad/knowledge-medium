@@ -1,1 +1,1 @@
-export{w$ as TODO_TYPE,T$ as statusProp,E$ as todoType}from"../../../chunks/app-BO2kKgyl.js";
+export{w$ as TODO_TYPE,T$ as statusProp,E$ as todoType}from"../../../chunks/app-CUYIO-BV.js";

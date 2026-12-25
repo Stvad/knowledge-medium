@@ -1,1 +1,1 @@
-export{_tt as TypeTagger,vtt as applyTypeTagInTx,ytt as prepareTypeTags}from"../../chunks/app-BO2kKgyl.js";
+export{_tt as TypeTagger,vtt as applyTypeTagInTx,ytt as prepareTypeTags}from"../../chunks/app-CUYIO-BV.js";

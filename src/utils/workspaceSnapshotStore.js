@@ -1,1 +1,1 @@
-export{Du as createWorkspaceSnapshotStore}from"../../chunks/app-BO2kKgyl.js";
+export{Du as createWorkspaceSnapshotStore}from"../../chunks/app-CUYIO-BV.js";

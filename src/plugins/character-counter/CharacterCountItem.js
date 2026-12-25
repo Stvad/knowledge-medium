@@ -1,1 +1,1 @@
-export{Jn as characterCountItemContribution}from"../../../chunks/app-BO2kKgyl.js";
+export{Jn as characterCountItemContribution}from"../../../chunks/app-CUYIO-BV.js";

@@ -1,1 +1,1 @@
-export{pR as extensionsUnderReview}from"../../chunks/app-BO2kKgyl.js";
+export{pR as extensionsUnderReview}from"../../chunks/app-CUYIO-BV.js";

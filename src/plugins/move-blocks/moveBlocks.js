@@ -1,1 +1,1 @@
-export{BS as moveBlocksTo}from"../../../chunks/app-BO2kKgyl.js";
+export{BS as moveBlocksTo}from"../../../chunks/app-CUYIO-BV.js";

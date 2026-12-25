@@ -1,1 +1,1 @@
-export{pj as BlockCrumbs}from"../../chunks/app-BO2kKgyl.js";
+export{pj as BlockCrumbs}from"../../chunks/app-CUYIO-BV.js";

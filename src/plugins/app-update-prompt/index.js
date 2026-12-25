@@ -1,1 +1,1 @@
-export{AR as appUpdatePromptExtension}from"../../../chunks/app-BO2kKgyl.js";
+export{AR as appUpdatePromptExtension}from"../../../chunks/app-CUYIO-BV.js";
