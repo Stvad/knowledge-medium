@@ -283,6 +283,16 @@ describe('parseQuery errors', () => {
     expect(result.query).toEqual({match: [{where: {rating: {gt: 1}}}]})
   })
 
+  // Rescanning from every quote, each measures over 5s at this length; without, at most 200ms.
+  it.each([
+    ['inside one term', '"\\'],
+    ['across terms', '\\" '],
+  ])('reads many unclosed quotes %s in linear time', (_where, unit) => {
+    const started = performance.now()
+    expect(parse(unit.repeat(50_000)).query).toEqual({})
+    expect(performance.now() - started).toBeLessThan(2000)
+  }, 60_000)
+
   it.each(['due=2026-13-01T00:00:00.000Z', 'created>2026-02-30T00:00:00.000Z'])('refuses an instant that names no moment: %s', text => {
     const result = parse(`${text} rating>1`)
     expect(result.errors).toHaveLength(1)
