@@ -13,7 +13,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
 import { focusBlock } from '@/data/properties'
 import { outlineRenderScopeId } from '@/utils/renderScope'
-import { resolveFacetRuntimeSync } from '@/facets/facet'
+import { resolveFacetRuntimeSync, type AppExtension } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
 import { ActiveContextsProvider } from '@/shortcuts/ActiveContexts'
 import { BlockContextProvider } from '@/context/block'
@@ -109,15 +109,20 @@ export const openOutline = async (
   db: TestDb['db'],
   contents: readonly string[],
   editing: string,
+  {extensions, idOf = ix => String.fromCharCode(97 + ix)}: {
+    extensions?: AppExtension[]
+    /** The id of each row, for a test that needs ids a reference can hold. */
+    idOf?: (ix: number) => string
+  } = {},
 ): Promise<OpenOutline> => {
   window.addEventListener('selectionchange', swallowSelectionChange, true)
-  const {repo} = createTestRepo({db, user: USER})
+  const {repo} = createTestRepo({db, user: USER, extensions})
   repo.setActiveWorkspaceId(WS)
   await repo.tx(async tx => {
     await tx.create({id: PANEL, workspaceId: WS, parentId: null, orderKey: 'a0', content: ''})
     await tx.create({id: ROOT, workspaceId: WS, parentId: null, orderKey: 'b0', content: 'Root'})
     for (const [ix, content] of contents.entries()) {
-      await tx.create({id: String.fromCharCode(97 + ix), workspaceId: WS, parentId: ROOT, orderKey: `a${ix}`, content})
+      await tx.create({id: idOf(ix), workspaceId: WS, parentId: ROOT, orderKey: `a${ix}`, content})
     }
   }, {scope: ChangeScope.BlockDefault, description: 'outline fixture'})
   repo.undoManager.clear()

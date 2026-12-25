@@ -9,7 +9,7 @@
  *  row can move, which hands the half-finished text to another editor to save. */
 
 import { ExternalChange } from '@uiw/react-codemirror'
-import { EditorSelection, type ChangeSet, type ChangeSpec, type Extension } from '@codemirror/state'
+import { Annotation, EditorSelection, Facet, type ChangeSet, type ChangeSpec, type Extension } from '@codemirror/state'
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view'
 import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 import { flushEditorContent } from './contentFlush'
@@ -22,10 +22,36 @@ interface PendingRewrite {
   beforeCaret: boolean
 }
 
+/** Where the caret was when a key was pressed, and what has been typed there
+ *  since: the text from `pos` to `typedTo`. */
+interface CaretMark {
+  pos: number
+  typedTo: number
+  /** Whether any other text has been edited since. */
+  editedAround: boolean
+}
+
+/** On the transaction a rewrite is dispatched in. */
+const rewriteTransaction = Annotation.define<true>()
+
 const pendingRewrites = ViewPlugin.fromClass(class {
   readonly pending = new Set<PendingRewrite>()
+  readonly marks = new Set<CaretMark>()
   mounted = true
   update(update: ViewUpdate) {
+    for (const transaction of update.transactions) {
+      const rewrite = transaction.annotation(rewriteTransaction) === true
+      for (const mark of this.marks) {
+        transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+          // Another key's split cuts away text on one side, and leaves the text
+          // on the other as it was.
+          const cut = rewrite && inserted.length === 0 && (to <= mark.pos || from >= mark.typedTo)
+          if (!cut && (from < mark.pos || to > mark.typedTo)) mark.editedAround = true
+        })
+        mark.pos = transaction.changes.mapPos(mark.pos, -1)
+        mark.typedTo = transaction.changes.mapPos(mark.typedTo, 1)
+      }
+    }
     for (const rewrite of this.pending) {
       rewrite.inverse = rewrite.inverse.map(update.changes, rewrite.beforeCaret)
     }
@@ -37,6 +63,41 @@ const pendingRewrites = ViewPlugin.fromClass(class {
 
 /** Every view passed to {@link writeWithEditor} needs it; `BlockEditor` has it. */
 export const editorRewrites: Extension = pendingRewrites
+
+/** What the owner of a view does for the rewrites of its text. A view without one
+ *  (a bare test editor) stores nothing. */
+export interface EditorRewriteHost {
+  /** The store now holds `text`, put in this view by a rewrite. */
+  stored(text: string): void
+  /** Save `text`: the view closed before it could be put back there. */
+  save(text: string): void
+}
+
+export const editorRewriteHost = Facet.define<EditorRewriteHost, EditorRewriteHost | undefined>({
+  combine: hosts => hosts[0],
+})
+
+/** Run `gesture` with the place of the caret now, kept in step with the text
+ *  while it runs. Reading the mark gives null once the caret has left it, or once
+ *  text other than what was typed there has been edited: that is newer than the
+ *  gesture, and not the gesture's to cut up. */
+export const withCaretMarked = async <T>(
+  editorView: EditorView,
+  gesture: (mark: () => {pos: number; caret: number} | null) => Promise<T>,
+): Promise<T> => {
+  const {head} = editorView.state.selection.main
+  const mark: CaretMark = {pos: head, typedTo: head, editedAround: false}
+  const marks = editorView.plugin(pendingRewrites)?.marks
+  marks?.add(mark)
+  try {
+    return await gesture(() => {
+      const caret = editorView.state.selection.main.head
+      return mark.editedAround || caret < mark.pos || caret > mark.typedTo ? null : {pos: mark.pos, caret}
+    })
+  } finally {
+    marks?.delete(mark)
+  }
+}
 
 /** Apply `changes`, leaving the caret at `caret`. False, and the caller must
  *  write nothing, if the editor is gone: the block may be open in another one by
@@ -50,6 +111,10 @@ export type RewriteEditor = (changes: ChangeSpec, caret: number) => boolean
  *
  * When `write` rewrote the editor and then failed (it threw, or resolved to
  * null), the rewrite alone is undone, keeping what was typed meanwhile.
+ *
+ * ACCEPTED: a debounced save that fires while `write` waits for the write lock
+ * holds the text from before the rewrite and lands after it. The next save
+ * corrects the row; an undo step in between shows the earlier text.
  */
 export const writeWithEditor = async <T>(
   editorView: EditorView,
@@ -60,6 +125,8 @@ export const writeWithEditor = async <T>(
   if (!editor) return null
   flushPendingEditorContent()
   const saved = editorView.state.doc
+  const host = editorView.state.facet(editorRewriteHost)
+  let rewritten: string | undefined
   let undo: PendingRewrite | undefined
   const rewrite: RewriteEditor = (spec, caret) => {
     if (!editor.mounted) return false
@@ -74,9 +141,10 @@ export const writeWithEditor = async <T>(
       // The transaction stores this text, so there is nothing to save. Text typed
       // since the flush above is waiting for a save of its own, though, and that
       // save has to be of the rewritten text.
-      annotations: ExternalChange.of(state.doc === saved),
+      annotations: [ExternalChange.of(state.doc === saved), rewriteTransaction.of(true)],
     })
     editor.pending.add(undo)
+    rewritten = editorView.state.doc.toString()
     return true
   }
   let written = false
@@ -87,13 +155,19 @@ export const writeWithEditor = async <T>(
   } finally {
     if (undo) {
       editor.pending.delete(undo)
-      if (!written) {
-        const {inverse, beforeCaret} = undo
+      const {inverse, beforeCaret} = undo
+      if (written) {
+        host?.stored(rewritten!)
+      } else if (editor.mounted) {
         editorView.dispatch({
           changes: inverse,
           selection: EditorSelection.cursor(inverse.mapPos(editorView.state.selection.main.head, beforeCaret ? 1 : -1)),
         })
         flushEditorContent(editorView)
+      } else {
+        // Closing saved the cut text, if anything had been typed into it.
+        const restored = inverse.apply(editorView.state.doc)
+        if (!restored.eq(saved)) host?.save(restored.toString())
       }
     }
   }

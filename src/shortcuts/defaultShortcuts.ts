@@ -34,7 +34,7 @@ import {
 } from '@/data/properties.js'
 import { memberMergePlacement } from '@/data/structuralEditPolicy.js'
 import { insertDrawnBlock, type InsertGesture } from '@/data/structuralInsert'
-import { writeWithEditor } from '@/editor/writeWithEditor.js'
+import { withCaretMarked, writeWithEditor } from '@/editor/writeWithEditor.js'
 import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { insertExampleExtensionsUnder } from '@/extensions/exampleExtensions.js'
 import { selectionStateProp } from '@/data/properties'
@@ -113,38 +113,28 @@ interface CursorInsert {
   selection: () => {start: number} | undefined
 }
 
-const insertAtCursor = (editorView: EditorView): CursorInsert => {
+/** What Enter does at `mark`, the caret's place when it was pressed. Text typed
+ *  there since goes after the split. */
+const insertAtCursor = (editorView: EditorView, mark: () => {pos: number; caret: number} | null): CursorInsert => {
   const {doc, selection: {main: {head}}} = editorView.state
   if (head === doc.length) return {gesture: {kind: doc.length === 0 ? 'empty-enter' : 'enter'}, selection: () => undefined}
 
-  const before = doc.sliceString(0, head)
-  const after = doc.sliceString(head)
-  /** Text typed at the caret since the key was pressed belongs after the split.
-   *  Null once the caret or any other text has changed: a view can take its time
-   *  to answer, and a newer edit is not this gesture's to cut up. */
-  const typedSince = (): string | null => {
-    const text = editorView.state.doc.toString()
-    const caret = editorView.state.selection.main.head
-    return caret >= head && text.slice(0, head) === before && text.slice(caret) === after
-      ? text.slice(head, caret)
-      : null
-  }
   let start = 0
-
   return {
     selection: () => ({start}),
     gesture: {
       kind: 'split',
-      isCurrent: () => typedSince() !== null,
+      isCurrent: () => mark() !== null,
       write: (placement, commit) => writeWithEditor(editorView, rewrite => commit(() => {
-        const typed = typedSince()
-        if (typed === null) return null
+        const at = mark()
+        if (!at) return null
+        const {doc} = editorView.state
         const kept = placement === 'firstChild'
-          ? rewrite({from: head, to: editorView.state.doc.length}, head)
-          : rewrite({from: 0, to: head}, typed.length)
+          ? rewrite({from: at.pos, to: doc.length}, at.pos)
+          : rewrite({from: 0, to: at.pos}, at.caret - at.pos)
         if (!kept) return null
-        start = typed.length
-        return {before, after: typed + after}
+        start = at.caret - at.pos
+        return {before: doc.sliceString(0, at.pos), after: doc.sliceString(at.pos)}
       })),
     },
   }
@@ -769,13 +759,15 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // (acceptCompletionBeforeIOSDefer capture handler, CM's completion
         // keymap, heldCompletionEnter), which swallow the key before it reaches
         // this window-level shortcut. So this shortcut stays completion-unaware and just splits.
-        const {gesture, selection} = insertAtCursor(editorView)
-        const target = await insertDrawnBlock(block, deps, gesture)
-        if (!target) return
-        await focusBlock(uiStateBlock, target.id, {
-          edit: target.edit ?? true,
-          renderScopeId: target.renderScopeId,
-          selection: selection(),
+        await withCaretMarked(editorView, async mark => {
+          const {gesture, selection} = insertAtCursor(editorView, mark)
+          const target = await insertDrawnBlock(block, deps, gesture)
+          if (!target) return
+          await focusBlock(uiStateBlock, target.id, {
+            edit: target.edit ?? true,
+            renderScopeId: target.renderScopeId,
+            selection: selection(),
+          })
         })
       },
       defaultBinding: {

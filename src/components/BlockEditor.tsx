@@ -31,7 +31,7 @@ import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
-import { editorRewrites } from '@/editor/writeWithEditor.js'
+import { editorRewriteHost, editorRewrites, type EditorRewriteHost } from '@/editor/writeWithEditor.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
@@ -106,6 +106,18 @@ export const BlockEditor = ({
     })
     lastCommittedContent.current = stored
   }, [block])
+
+  const rewriteHost = useMemo<EditorRewriteHost>(() => ({
+    stored: text => {
+      if (unsavedEdit.current && !unsavedEdit.current.stored) return
+      unsavedEdit.current = null
+      lastCommittedContent.current = text
+      // The transaction may have stored something else in the end: a processor
+      // points a reference to the merged block at the one that took it in.
+      adoptStoredContent()
+    },
+    save: text => { void storeTypedEdit(block, typeEdit(block, text)) },
+  }), [block, adoptStoredContent])
 
   // A write from elsewhere may have been skipped while this view's edit was in
   // flight, saved by this editor or by the one it was inherited from.
@@ -227,10 +239,12 @@ export const BlockEditor = ({
       // eslint-disable-next-line react-hooks/refs -- facet stores, never calls during render
       editorContentFlushFacet.of(flushDebouncers),
       editorRewrites,
+      // eslint-disable-next-line react-hooks/refs -- as above
+      editorRewriteHost.of(rewriteHost),
       ...(providedExtensions ?? []),
       editorTooltipParent ? tooltips({parent: editorTooltipParent}) : [],
     ],
-    [providedExtensions, flushDebouncers, editorTooltipParent],
+    [providedExtensions, flushDebouncers, rewriteHost, editorTooltipParent],
   )
 
   if (!blockEditData) return null
