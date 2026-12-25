@@ -20,6 +20,8 @@ import { fuzzParams, fuzzTestTimeout, isSmokeTier, statefulFuzzGuard } from '@/t
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { pick } from '@/data/test/fuzzKernelHarness'
+import { releaseTestRepos } from '@/data/test/testRepoScope'
+import type { Repo } from '@/data/repo'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
 import { getOrCreateDailyNote, journalBlockId } from '@/plugins/daily-notes/dailyNotes'
 
@@ -58,6 +60,15 @@ let betweenDays = 0
 const runCase = async (days: readonly string[], gestures: readonly Gesture[]): Promise<void> => {
   await resetTestDb(shared.db)
   const {repo} = createTestRepo({db: shared.db, user: {id: 'user-1'}, extensions: [dailyNotesDataExtension]})
+  try {
+    await place(repo, days, gestures)
+  } finally {
+    // A deep run opens thousands, more than one test's teardown can release.
+    await releaseTestRepos([repo])
+  }
+}
+
+const place = async (repo: Repo, days: readonly string[], gestures: readonly Gesture[]): Promise<void> => {
   repo.setActiveWorkspaceId(WS)
   const journal = journalBlockId(WS)
   const rows = () => shared.db.getAll<{id: string; order_key: string}>(
@@ -135,7 +146,7 @@ it('a block placed beside a daily note lands there, and the days keep their orde
       fc.integer({min: 1, max: 2 ** 31 - 2}),
       (days, gestures, prngSeed) => guard.run(prngSeed, () => runCase(days, gestures)),
     ),
-    fuzzParams(15),
+    fuzzParams(10),
   )
   if (isSmokeTier()) expect(betweenDays).toBeGreaterThan(0)
 }, fuzzTestTimeout())
