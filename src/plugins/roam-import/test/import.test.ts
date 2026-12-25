@@ -1255,6 +1255,43 @@ describe('importRoam', {timeout: 30_000}, () => {
     expect(restored?.content).toBe('')
   })
 
+  it('re-imports rows deleted with the block they had been moved under', async () => {
+    const roamExport: RoamExport = [
+      {
+        title: 'page-with-ref',
+        uid: 'pageRef',
+        children: [
+          {
+            string: '((leafA)) and [[unowned page]]',
+            uid: 'parentRef',
+            ':block/refs': [{':block/uid': 'leafA'}],
+          },
+        ],
+      },
+    ]
+    const runImport = () => importRoam(roamExport, env.repo, {workspaceId: WORKSPACE, currentUserId: USER_ID})
+    await runImport()
+    const seat = await env.h.db.get<{id: string}>(
+      "SELECT id FROM blocks WHERE workspace_id = ? AND content = 'unowned page'", [WORKSPACE])
+    const placeholder = roamBlockId(WORKSPACE, 'leafA')
+    const imported = roamBlockId(WORKSPACE, 'parentRef')
+    const importedParent = (await readBlock(imported))?.parent_id
+
+    await env.repo.tx(tx => tx.create({
+      id: 'folder', workspaceId: WORKSPACE, parentId: null, orderKey: 'z0', content: 'Folder',
+    }), {scope: ChangeScope.BlockDefault})
+    const rows = [placeholder, seat.id, imported]
+    for (const id of rows) await env.repo.mutate.move({id, parentId: 'folder', position: {kind: 'last'}})
+    await env.repo.mutate.delete({id: 'folder'})
+    for (const id of rows) expect((await readBlock(id))?.deleted).toBe(1)
+
+    await runImport()
+
+    expect(await readBlock(placeholder)).toMatchObject({deleted: 0, parent_id: null})
+    expect(await readBlock(seat.id)).toMatchObject({deleted: 0, parent_id: null, content: 'unowned page'})
+    expect(await readBlock(imported)).toMatchObject({deleted: 0, parent_id: importedParent})
+  })
+
   it('does not blank-restore a tombstoned data-bearing block to an empty stub (#195)', async () => {
     // 1. Import a real block under uid U, holding real content.
     const realExport: RoamExport = [

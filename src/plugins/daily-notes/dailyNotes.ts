@@ -178,12 +178,13 @@ export const getOrCreateDailyNoteInTx = async (
     }
   }
   if (existing) {
+    // Filed first: its stored parent may be a tombstone, which refuses a live child.
+    if (existing.parentId !== parentId || existing.orderKey !== orderKey) {
+      await tx.move(id, {parentId, orderKey}, {skipMetadata: true})
+    }
     if (existing.deleted) {
       const properties = await restorePropertiesStrippingAliases(tx, id)
       await tx.restore(id, {properties})
-    }
-    if (existing.parentId !== parentId || existing.orderKey !== orderKey) {
-      await tx.move(id, {parentId, orderKey}, {skipMetadata: true})
     }
   } else {
     await tx.create({id, workspaceId, parentId, orderKey, content: title}, {systemMint: true})

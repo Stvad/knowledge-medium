@@ -14,7 +14,7 @@ import {
 import { getOrCreateMigrationsPage, migrationsPageBlockId } from '@/data/migrationsPage'
 import { getOrCreateRecentsPage, recentsPageBlockId } from '@/data/recentsPage'
 import { Repo } from '@/data/repo'
-import { createTestRepo } from '@/data/test/createTestRepo'
+import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 
 const WS = 'ws-kernel-page'
@@ -94,6 +94,19 @@ describe('getOrCreateKernelPage', () => {
     expect(restored.peek()?.deleted).toBe(false)
     expect(restored.peekProperty(typesProp)).toEqual([PAGE_TYPE, FOO_PAGE_TYPE])
     expect(restored.peekProperty(aliasesProp)).toEqual(['Foo'])
+  })
+
+  it('brings back a page deleted with the block it had been moved under', async () => {
+    const spec = {namespace: FOO_PAGE_NS, alias: 'Foo', markerType: FOO_PAGE_TYPE, orderKey: 'a7'}
+    const page = await getOrCreateKernelPage(env.repo, WS, spec)
+    await env.repo.tx(tx => tx.create({id: 'folder', workspaceId: WS, parentId: null, orderKey: 'a1', content: 'Folder'}),
+      {scope: ChangeScope.BlockDefault})
+    await env.repo.mutate.move({id: page.id, parentId: 'folder', position: {kind: 'last'}})
+    await env.repo.mutate.delete({id: 'folder'})
+    expect(await isBlockDeleted(env.repo, page.id)).toBe(true)
+
+    const restored = await getOrCreateKernelPage(env.repo, WS, spec)
+    expect(restored.peek()).toMatchObject({deleted: false, parentId: null, orderKey: 'a7'})
   })
 
   it('tags PAGE_TYPE alone when the page has no marker (the Journal shape)', async () => {
