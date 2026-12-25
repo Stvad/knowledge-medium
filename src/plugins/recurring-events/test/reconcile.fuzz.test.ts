@@ -5,7 +5,8 @@
  * bookkeeping, and the day a rule names comes from `ruleOracle.ts`.
  * See `src/test/fuzz.ts` for tiers and `docs/fuzzing.md` for conventions.
  *
- * Lines are dragged to another page, never under one another.
+ * The generated cases drag lines to another page. Dragging one under another is
+ * the last test's.
  */
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -57,6 +58,7 @@ const linkedDay = (content: string): string | undefined =>
 const writtenDay = (row: BlockData): string | undefined =>
   safeDecodeRowProperty(row, writtenDayProp)?.toISOString().slice(0, 10)
 const isOccurrence = (row: BlockData) => hasBlockType(row, OCCURRENCE_TYPE)
+const isReminder = (row: BlockData) => writtenDay(row) !== undefined && !isOccurrence(row)
 
 const pick = fc.nat(11)
 const otherRule = fc.integer({min: 1, max: RULES.length - 1})
@@ -90,11 +92,13 @@ const caseArb = fc.record({
   ops: fc.array(opArb, {minLength: 2, maxLength: 12, size: 'max'}),
   seed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
-type Case = typeof caseArb extends fc.Arbitrary<infer T> ? T : never
+type Op = Generated['ops'][number] | {op: 'nest'}
+type Generated = typeof caseArb extends fc.Arbitrary<infer T> ? T : never
+type Case = Omit<Generated, 'ops'> & {ops: Op[]}
 
 /** Cases random runs seldom build, each with a reminder, run ahead of the
  *  generated ones. `rule` indexes `RULES`. */
-const EXAMPLES: [Case][] = ([
+const EXAMPLES: [Generated][] = ([
   {rule: 0, ops: [{op: 'rule', shift: 1, first: 'its day comes'}]},
   {rule: 0, ops: [{op: 'rule', shift: 1, first: 'it is checked off'}]},
   {rule: 0, ops: [{op: 'skip', shift: 1}]},
@@ -103,7 +107,7 @@ const EXAMPLES: [Case][] = ([
   // Yearly on Mar 12 to weekly on Friday: Mar 12th 2027 is a Friday.
   {rule: 4, ops: [{op: 'rule', shift: 4, first: 'nothing'}]},
   {workspace: 'encrypted', rule: 0, ops: [{op: 'drag', pick: 0}]},
-] satisfies (Pick<Case, 'rule' | 'ops'> & Partial<Case>)[])
+] satisfies (Pick<Generated, 'rule' | 'ops'> & Partial<Generated>)[])
   .map(c => [{workspace: 'cells', notice: 3, seed: 1, ...c}])
 
 describe('fuzz: recurring events pass', () => {
@@ -253,8 +257,8 @@ describe('fuzz: recurring events pass', () => {
           }
         } else {
           if (!before.has(line.id)) reached.wroteOccurrence++
-          const old = liveChildren(before, line.id).find(row => writtenDay(row) !== undefined)
-          const now = liveChildren(after, line.id).find(row => writtenDay(row) !== undefined)
+          const old = liveChildren(before, line.id).find(isReminder)
+          const now = liveChildren(after, line.id).find(isReminder)
           const planned = notice ? plusDays(day!, -notice) : undefined
           let expected = old && writtenDay(old)
           if (planned !== undefined) {
@@ -315,6 +319,17 @@ describe('fuzz: recurring events pass', () => {
         }
         const shifted = (by: number) => RULES[(RULES.indexOf(rule) + by) % RULES.length]!
         switch (step.op) {
+          // The next occurrence's reminder is deleted, and the earliest line
+          // dragged under it.
+          case 'nest': {
+            const occurrences = liveChildren(rows, event).filter(isOccurrence)
+              .sort((a, b) => writtenDay(a)!.localeCompare(writtenDay(b)!))
+            const [earliest, latest] = [occurrences[0]!, occurrences.at(-1)!]
+            expect(occurrences.length).toBeGreaterThan(1)
+            for (const row of liveChildren(rows, latest.id)) await write(tx => tx.run(deleteBlock, {id: row.id}))
+            await write(tx => tx.move(earliest.id, {parentId: latest.id, orderKey: 'a9'}))
+            break
+          }
           case 'rule':
             if (step.first === 'its day comes' && next) today = next
             if (step.first === 'it is checked off' && nextLine) await checkOff(nextLine.id)
@@ -375,4 +390,13 @@ describe('fuzz: recurring events pass', () => {
     )
     if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
+
+  // Open: the pass takes any child with a written day for the reminder.
+  it.each(['cells', 'children'] as const)(
+    'leaves the day of an earlier line dragged under the next one (%s)',
+    workspace => guard.run(1, () => runCase({
+      workspace, rule: 4, notice: 14, seed: 1,
+      // The next year's line has lost its reminder when last year's is put under it.
+      ops: [{op: 'days', by: 31}, {op: 'days', by: 31}, {op: 'nest'}],
+    })), fuzzTestTimeout())
 })
