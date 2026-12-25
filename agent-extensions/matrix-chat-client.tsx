@@ -778,7 +778,7 @@ const bagHoldsBullet = (bag: Record<string, unknown>, bullet: string): boolean =
   const [key, ...rest] = bullet.split('::')
   const words = wordsOf(rest.join('::'))
   const stored = bag[`${MATRIX_PROPERTY_PREFIX}:${promotedMatrixKey(key.trim())}`]
-  const held = new Set(propertyValues(stored ?? []).flatMap(value => wordsOf(String(value))))
+  const held = new Set(wordsOf(String(stored ?? '')))
   return words.length > 0 && words.every(word => held.has(word))
 }
 
