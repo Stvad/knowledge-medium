@@ -1,1 +1,1 @@
-export{fh as ReadSelectionMenu,ph as nestedReadSelectionMenuContribution,mh as readSelectionShortcutsMount}from"../../../chunks/app-BzV17Xty.js";
+export{mh as ReadSelectionMenu,hh as nestedReadSelectionMenuContribution,gh as readSelectionShortcutsMount}from"../../../chunks/app-B0hssQj2.js";

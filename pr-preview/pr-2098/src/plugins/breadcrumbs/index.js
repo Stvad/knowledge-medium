@@ -1,1 +1,1 @@
-export{fO as BreadcrumbList,lO as BreadcrumbRenderer,dO as Breadcrumbs,cO as PromotableBreadcrumbList,aO as breadcrumbRendererContribution,oO as breadcrumbsPlugin,uO as getBreadcrumbContentPreview,sO as usePromotableBreadcrumb}from"../../../chunks/app-BzV17Xty.js";
+export{vO as BreadcrumbList,hO as BreadcrumbRenderer,_O as Breadcrumbs,mO as PromotableBreadcrumbList,dO as breadcrumbRendererContribution,fO as breadcrumbsPlugin,gO as getBreadcrumbContentPreview,pO as usePromotableBreadcrumb}from"../../../chunks/app-B0hssQj2.js";

@@ -1,1 +1,1 @@
-export{Xat as NAMES_IN_A_SENTENCE,Zat as describeNames,Qat as firstFew}from"../../chunks/app-BzV17Xty.js";
+export{Tot as NAMES_IN_A_SENTENCE,Eot as describeNames,Dot as firstFew}from"../../chunks/app-B0hssQj2.js";

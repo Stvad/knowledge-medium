@@ -1,1 +1,1 @@
-export{Ym as quotedInFooterContribution}from"../../../chunks/app-BzV17Xty.js";
+export{Zm as quotedInFooterContribution}from"../../../chunks/app-B0hssQj2.js";

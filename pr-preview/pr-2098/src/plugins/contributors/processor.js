@@ -1,1 +1,1 @@
-export{C8 as CHOOSE_CONTRIBUTOR_MESSAGE,w8 as contributorAttributionProcessor}from"../../../chunks/app-BzV17Xty.js";
+export{W8 as CHOOSE_CONTRIBUTOR_MESSAGE,G8 as contributorAttributionProcessor}from"../../../chunks/app-B0hssQj2.js";

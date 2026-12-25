@@ -1,1 +1,1 @@
-export{nS as backlinkCompletionSource,rS as createBacklinkAutocomplete}from"../../chunks/app-BzV17Xty.js";
+export{cS as backlinkCompletionSource,lS as createBacklinkAutocomplete}from"../../chunks/app-B0hssQj2.js";

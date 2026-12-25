@@ -1,1 +1,1 @@
-export{Xbt as defineQuery}from"../../../chunks/app-BzV17Xty.js";
+export{kxt as defineQuery}from"../../../chunks/app-B0hssQj2.js";

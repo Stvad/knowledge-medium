@@ -1,2 +1,2 @@
-import{i as e}from"../../chunks/rolldown-runtime-CGguqr29.js";import{rSt as t}from"../../chunks/app-BzV17Xty.js";var n=e(t(),1),r=n.createRoot,i=n.default,a=n.hydrateRoot,o=n.version;export{r as createRoot,i as default,a as hydrateRoot,o as version};
+import{i as e}from"../../chunks/rolldown-runtime-CGguqr29.js";import{ISt as t}from"../../chunks/app-B0hssQj2.js";var n=e(t(),1),r=n.createRoot,i=n.default,a=n.hydrateRoot,o=n.version;export{r as createRoot,i as default,a as hydrateRoot,o as version};
 //# sourceMappingURL=react-dom-client.js.map

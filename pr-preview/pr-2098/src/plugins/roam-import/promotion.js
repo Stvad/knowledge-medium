@@ -1,1 +1,1 @@
-export{Xp as computePromotedFromChildren,Zp as detectInlineAttribute}from"../../../chunks/app-BzV17Xty.js";
+export{Xp as computePromotedFromChildren,Zp as detectInlineAttribute}from"../../../chunks/app-B0hssQj2.js";
