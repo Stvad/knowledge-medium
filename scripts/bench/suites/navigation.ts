@@ -10,6 +10,7 @@ import {showsPage, withSession, type BenchSession} from '../browser/session.js'
 import {dropUnheldHandles} from '../core/handles.js'
 import type {MeasureOptions, Probe} from '../core/measure.js'
 import type {Suite} from '../core/suite.js'
+import {ReadTimeline} from './navigation/readTimeline.js'
 
 /** Rows of a unit page, its title included. */
 const PAGE_ROWS = 25
@@ -18,6 +19,9 @@ const SCREEN_ROWS = 25
 /** A title and the first backlink: all some days of the smallest graph have. */
 const BACKLINK_ROWS = 2
 const TOUR_PAGES = 30
+const TOUR_DAYS = 4
+/** About a mid-range phone, against a desktop. */
+const SLOW_CPU = 4
 
 /** What opening a page asks for repeats; which of those reads share a statement,
  *  or find a row another one just cached, does not. */
@@ -87,8 +91,9 @@ const leftBehind = (session: BenchSession): Probe => {
 }
 
 const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(blocks, async session => {
-  const {page, manifest} = session
+  const {page, cdp, manifest} = session
   const probe = new BrowserProbe(session)
+  const opening = [probe, new ReadTimeline(session)]
   const units = await unitPages(session)
   let opened = 0
   /** A unit page the session has not opened. */
@@ -116,7 +121,11 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
   // the frames in which a page of rows as yet unmeasured fills the screen.
   const filling = {...cold, steady: () => false}
   await run({
-    ...filling, id: 'open-hub', what: 'Open the page with the most backlinks for the first time',
+    ...filling, probes: opening, id: 'open-typical', what: 'Open a page of 100 notes, with links, todos and comments, for the first time',
+    run: () => session.navigate(manifest.typicalPage, {rows: SCREEN_ROWS}),
+  })
+  await run({
+    ...filling, probes: opening, id: 'open-hub', what: 'Open the page with the most backlinks for the first time',
     run: () => session.navigate(manifest.hubLarge, {rows: BACKLINK_ROWS}),
   })
   await run({
@@ -139,14 +148,51 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
     })
   }
 
+  /** On the ordinary page, long enough after the typical one was left that the
+   *  app has let go of what it held for it. */
+  const typicalForgotten = async (): Promise<void> => {
+    await session.navigate(manifest.page, {rows: PAGE_ROWS})
+    await session.quiet()
+    await session.onHandles(dropUnheldHandles)
+  }
+  const openTypical = (): Promise<number> => session.navigate(manifest.typicalPage, {rows: SCREEN_ROWS})
   await run({
-    steady: asked, id: 'open-page', what: 'Open an ordinary page for the first time',
+    ...filling, warmup: 1, reps: 3, probes: opening, id: 'open-typical-again', what: 'Open the page of 100 notes a while after it was left',
+    prepare: typicalForgotten, run: openTypical,
+  })
+  await run({
+    ...filling, reps: 2, probes: opening, id: 'open-typical-slow-cpu', what: `Open it with the main thread slowed ${SLOW_CPU} times`,
+    prepare: async () => {
+      await typicalForgotten()
+      await cdp.send('Emulation.setCPUThrottlingRate', {rate: SLOW_CPU})
+    },
+    run: openTypical,
+    landed: async () => {
+      await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1})
+      return session.shows(manifest.typicalPage, SCREEN_ROWS)
+    },
+  })
+  await run({
+    steady: asked, probes: opening, id: 'back-typical', what: 'Press Back to the page of 100 notes, left a moment ago',
+    prepare: async () => {
+      await openTypical()
+      await session.quiet()
+      await session.navigate(manifest.hubSmall)
+    },
+    run: () => session.gesture(
+      () => page.locator('[data-panel-active="true"]').getByRole('button', {name: 'Back', exact: true}).click(),
+      showsPage(manifest.typicalPage, SCREEN_ROWS)),
+  })
+
+  await run({
+    steady: asked, probes: opening, id: 'open-page', what: 'Open an ordinary page for the first time',
     prepare: () => fresh().id,
     run: id => session.navigate(id, {rows: PAGE_ROWS}),
   })
   await run({
-    steady: asked, id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped',
-    prepare: rep => manifest.days[rep][1],
+    steady: asked, probes: opening, id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped',
+    // Days with notes of their own. The last ones are for the tour.
+    prepare: rep => manifest.days.at(-1 - TOUR_DAYS - rep)![1],
     run: id => session.navigate(id, {rows: BACKLINK_ROWS}),
   })
   await run({
@@ -229,7 +275,7 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
   })
 
   const tour = [
-    ...manifest.days.slice(-4).map(([, id]) => ({id, rows: BACKLINK_ROWS})),
+    ...manifest.days.slice(-TOUR_DAYS).map(([, id]) => ({id, rows: BACKLINK_ROWS})),
     {id: manifest.hubLarge, rows: BACKLINK_ROWS},
     ...units.slice(5 - TOUR_PAGES).map(({id}) => ({id, rows: PAGE_ROWS})),
   ]
