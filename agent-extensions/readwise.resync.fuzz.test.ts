@@ -120,26 +120,6 @@ const isDocument = (id: string): boolean => [...HIGHLIGHTS_OF.keys()].some(book 
  *  user's and will not give up for a contested title (`renameNeedsNameReleased`). */
 const RENAMED = 'Renamed here'
 
-/** NOT COVERED: restoring a synced block whose stored parent is deleted. The
- *  restore keeps the stored parent and is refused, for every caller of
- *  `createOrRestoreTargetBlock`, which owns that rule. */
-const restoresUnderDeletedParent = async (library: Library, book: ExportedBook): Promise<boolean> => {
-  const rows = await library.rows()
-  const isDeleted = new Map(rows.map(row => [row.id, row.deleted === 1]))
-  const parentOf = new Map(rows.map(row => [row.id, row.parent_id]))
-  // In the order the sync writes, so a parent it has restored by then is live
-  // and a note it has cleared by then is not.
-  const writes: Array<[id: string, present: boolean]> = [[documentId(book.user_book_id), true]]
-  if (book.highlights.length) writes.push([sectionId(book.user_book_id), true])
-  for (const h of book.highlights) writes.push([highlightId(h.id), true], [noteId(h.id), Boolean(h.note)])
-  return writes.some(([id, present]) => {
-    const parent = parentOf.get(id)
-    const refused = present && isDeleted.get(id) === true && parent != null && isDeleted.get(parent) === true
-    if (isDeleted.has(id)) isDeleted.set(id, !present)
-    return refused
-  })
-}
-
 it('keeps what the user wrote around imported blocks, and repeated syncs settle', async () => {
   const reached = {clearedOverMine: 0, clearedLinked: 0, resyncAfterMove: 0}
   await fc.assert(fc.asyncProperty(surroundings, c => withLibrary(c, async library => {
@@ -158,7 +138,6 @@ it('keeps what the user wrote around imported blocks, and repeated syncs settle'
       }
 
       if (op.op === 'sync') {
-        if (await restoresUnderDeletedParent(library, op.book)) continue
         for (const h of op.book.highlights.filter(h => !h.note && live.includes(noteId(h.id)))) {
           if ([...mine.keys()].some(id => live.includes(id) && ancestors(id).includes(noteId(h.id)))) reached.clearedOverMine++
           else if (live.some(id => rows.get(id)!.content.includes(noteId(h.id)))) reached.clearedLinked++
@@ -206,7 +185,7 @@ it('keeps what the user wrote around imported blocks, and repeated syncs settle'
       expect(await library.liveBelowDeleted(), JSON.stringify(op)).toEqual([])
     }
 
-    if (lastExport && !await restoresUnderDeletedParent(library, lastExport)) {
+    if (lastExport) {
       // Twice before comparing: a sync can free a page name (an author page no
       // document points at any more), and the next one takes it back.
       await library.sync(lastExport)

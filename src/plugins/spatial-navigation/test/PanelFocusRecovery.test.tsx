@@ -8,7 +8,9 @@ import { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import {
+  focusBlock,
   focusedBlockLocationProp,
+  isEditingBlock,
   peekFocusedBlockLocation,
 } from '@/data/properties'
 import { PanelFocusRecovery } from '../PanelFocusRecovery.tsx'
@@ -21,9 +23,9 @@ const PANEL_ID = 'panel'
 
 // Comfortably past the component's RECOVERY_DEBOUNCE_MS (250) so a pending
 // recovery would have fired if one were armed. The no-fire tests below pair
-// it with a `repo.tx` spy — `focusBlock` is the only thing on this path that
+// it with a `repo.tx` spy — `moveFocusFrom` is the only thing on this path that
 // opens one, and it is never restored because `beforeEach` mints a fresh Repo.
-// A recovery is `void focusBlock(...)`, an unawaited tx, so the focus VALUE
+// A recovery is `void moveFocusFrom(...)`, an unawaited tx, so the focus VALUE
 // still reads pre-recovery whatever the component did: asserting on it would
 // pass with the watchdog deleted.
 const DEBOUNCE_SETTLE_MS = 350
@@ -335,6 +337,27 @@ describe('PanelFocusRecovery', {timeout: TEST_TIMEOUT_MS}, () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_SETTLE_MS) })
     expect(txSpy).not.toHaveBeenCalled()
+  })
+
+  it('leaves focus where the gesture that removed the row was already moving it', async () => {
+    // A Backspace merge removes the row, then asks for focus on the row above;
+    // a sync batch holding the write lock keeps that move waiting past the debounce.
+    const panel = buildPanelDom(['first', 'middle', 'last'])
+    render(<PanelFocusRecovery block={panelBlock}/>)
+
+    const lock = Promise.withResolvers<void>()
+    const held = env.repo.tx(async () => { await lock.promise }, {scope: ChangeScope.UiState})
+    const moved = focusBlock(panelBlock, 'first', {edit: true, renderScopeId: renderScopeFor('first')})
+
+    const txSpy = vi.spyOn(env.repo, 'tx')
+    vi.useFakeTimers()
+    panel.querySelector('[data-block-id="middle"]')!.remove()
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_SETTLE_MS) })
+    vi.useRealTimers()
+
+    lock.resolve()
+    await Promise.all([held, moved, ...txSpy.mock.results.map(call => call.value as Promise<unknown>)])
+    expect(isEditingBlock(panelBlock, 'first', renderScopeFor('first'))).toBe(true)
   })
 
   it('keeps extending the debounce while the panel churns, then writes once it settles', async () => {
