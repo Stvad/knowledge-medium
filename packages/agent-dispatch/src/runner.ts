@@ -186,6 +186,8 @@ const claudeToolSet = (options: AgentRunOptions) => {
   }
 }
 
+const DENY_READ_SETTINGS = JSON.stringify({permissions: {deny: ['Read']}})
+
 /** The prompt is deliberately NOT an argv element — it goes via stdin
  *  (claude -p reads stdin when no prompt argument is given). Argv is
  *  visible to every local process in `ps` and capped by ARG_MAX; note
@@ -207,6 +209,10 @@ export const buildClaudeArgs = (options: AgentRunOptions, tools = claudeToolSet(
   // Skill also needs slash commands enabled.
   if (!tools.requested.includes('Skill')) args.push('--disable-slash-commands')
   args.push('--tools', tools.requested.join(','))
+  // The CLI itself attaches the file behind an `@path` in the prompt, and the
+  // prompt carries note text. Only a permission rule stops that; leaving Read
+  // out of --tools, or naming it in --disallowedTools, does not.
+  if (!tools.requested.includes('Read')) args.push('--settings', DENY_READ_SETTINGS)
   if (options.allowedTools.length > 0) {
     args.push('--allowedTools', options.allowedTools.join(','))
   }

@@ -25,6 +25,7 @@ describe('buildClaudeArgs', () => {
     expect(buildClaudeArgs(baseOptions)).toEqual([
       '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--setting-sources', 'project,local', '--strict-mcp-config',
       '--disable-slash-commands', '--tools', '',
+      '--settings', '{"permissions":{"deny":["Read"]}}',
     ])
   })
 
@@ -47,6 +48,7 @@ describe('buildClaudeArgs', () => {
       '--effort', 'high',
       '--mcp-config', 'dispatch.json',
       '--disable-slash-commands', '--tools', '',
+      '--settings', '{"permissions":{"deny":["Read"]}}',
       '--allowedTools', 'mcp__km__get_block,mcp__km__search',
     ])
   })
@@ -58,6 +60,19 @@ describe('buildClaudeArgs', () => {
     })
     expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2))
       .toEqual(['--tools', 'WebSearch,Bash,Read,Agent,KillShell'])
+  })
+
+  it.each([
+    ['a default run', {allowedTools: ['mcp__km__search', 'WebSearch', 'WebFetch', 'Agent']}],
+    ['a resumed run', {allowedTools: ['WebSearch'], resumeSessionId: 'sess-1'}],
+    ['a run with other file tools', {allowedTools: ['Bash', 'Grep', 'Glob', 'Write']}],
+  ])('denies Read, so an @path in a note is not attached, for %s', (_, options) => {
+    const args = buildClaudeArgs({...baseOptions, ...options})
+    expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({permissions: {deny: ['Read']}})
+  })
+
+  it.each(['Read', 'Read(./docs/**)'])('leaves Read alone when the allow list names it as %s', rule => {
+    expect(buildClaudeArgs({...baseOptions, allowedTools: ['Agent', rule]})).not.toContain('--settings')
   })
 
   it('keeps skills and slash commands off while the allow list leaves Skill out', () => {

@@ -106,7 +106,10 @@ const claudeRunnerSchema = z.strictObject({
   effort: claudeEffortSchema.optional(),
   /** EXTRA --allowedTools entries beyond the km MCP graph tools and
    *  defaultAllowedTools. Empty by default, so mention tasks add no Bash
-   *  and are graph-only when defaultAllowedTools is empty. */
+   *  and are graph-only when defaultAllowedTools is empty. `Write` and
+   *  `Edit` need `Read` beside them: without it the run denies Read, which
+   *  Claude applies to them too. `Read` also lets note text attach local
+   *  files (README, "Security posture"). */
   allowedTools: claudeToolRulesSchema.default([]),
   /** Non-builtin plugins this watcher's runs may load, as the
    *  `name@marketplace` source Claude reports (the `enabledPlugins` key in
