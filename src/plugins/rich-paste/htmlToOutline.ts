@@ -214,7 +214,10 @@ const fitRows = (node: Nodes, row?: 'heading' | 'table'): Nodes => {
  *  apart what is around it. */
 const boundary = (): Paragraph => ({type: 'paragraph', children: []})
 
-const isBoundary = (node: Nodes): boolean => node.type === 'paragraph' && node.children.length === 0
+/** Whether `node` is a block with nothing in it, only keeping apart what is
+ *  around it. An empty list item counts in its list's numbers, and a rule shows. */
+const isBoundary = (node: Nodes): boolean =>
+  ['blockquote', 'code', 'heading', 'list', 'paragraph', 'table'].includes(node.type) && !hasContent(node)
 
 /** Conversion of the {@link FLOW_ELEMENTS}. The converter drops an empty one,
  *  which would join the texts on either side; here it leaves a boundary. */

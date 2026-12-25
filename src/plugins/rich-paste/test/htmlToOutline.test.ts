@@ -300,7 +300,7 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<h1>T</h1><a href="https://e.com/">See<ul><li>x</li></ul></a>'))
       .toEqual(['# T', '  [See](https://e.com/)', '    x'])
     // An empty block left inside would take the escape off the text before it.
-    expect(convert('<summary>-<ul></ul></summary>')).toEqual({kind: 'inline', markdown: '\\-'})
+    expect(convert('<summary>-<ul></ul></summary>', '')).toEqual({kind: 'inline', markdown: '\\-'})
   })
 
   it('keeps text a list holds outside its items', () => {
@@ -322,6 +322,13 @@ describe('convertClipboardHtml: content', () => {
     expect(outline(`<blockquote><ul><li><b><ul><li>a</li></ul>${table}</b></li></ul></blockquote>`))
       .toEqual(['> - - a\n>\n>   | b |\n>   | - |\n>   | c |'])
     expect(outline('<blockquote><ul><li>a<ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>   - b'])
+  })
+
+  it('leaves an empty block out of a quote', () => {
+    expect(outline('<blockquote><ol><li><ul></ul>a</li><li>b</li></ol></blockquote>')).toEqual(['> 1. a\n> 2. b'])
+    // An empty item still counts, and a rule shows.
+    expect(outline('<ol><li></li><li>b</li></ol>')).toEqual(['2. b'])
+    expect(outline('<blockquote>a<hr>b</blockquote>')).toEqual(['> a\n>\n> ***\n>\n> b'])
   })
 
   it('makes no block of markup with no text in it', () => {
@@ -363,6 +370,7 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<ol><li><div></div>a</li></ol>')).toEqual(['1. a'])
     // Beside a block it separates nothing.
     expect(convert('<p>a</p><div></div><p>b</p>')).toEqual(plain)
+    expect(convert('<p>a</p><ul></ul><p>b</p>')).toEqual(plain)
   })
 
   it('reads a <details> as a block', () => {
