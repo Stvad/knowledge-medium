@@ -14,6 +14,7 @@
  * committed value INSIDE the serialized write-tx so two concurrent
  * single-action edits compose instead of clobbering each other.
  */
+import {parseKeybinding} from 'tinykeys'
 import type {Repo} from '@/data/repo.js'
 import {getPluginPrefsBlock} from '@/data/stateBlocks.js'
 import {applyKeybindingOverrides} from '@/shortcuts/applyKeybindingOverrides.js'
@@ -25,7 +26,8 @@ import {
   KEYBINDING_OVERRIDE_USER_SOURCE,
   type KeybindingOverride,
 } from '@/shortcuts/keybindingOverrides.js'
-import type {ActionConfig, ActionContextType} from '@/shortcuts/types.js'
+import {toChordArray} from '@/shortcuts/canonicalizeChord.js'
+import type {ActionConfig, ActionContextType, KeyCombination} from '@/shortcuts/types.js'
 import {
   keybindingOverridesProp,
   keybindingsPrefsType,
@@ -45,9 +47,31 @@ export const toFacetOverride = (entry: StoredKeybindingOverride): KeybindingOver
   source: KEYBINDING_OVERRIDE_USER_SOURCE,
 })
 
+/** Whether a stored chord may become a binding: it names its keys. A `(regex)`
+ *  key may not: one that doesn't compile takes the app down when its matcher is
+ *  built, and one that matches every key takes over the keyboard. The settings
+ *  UI never records that form, and any member of the workspace can write this
+ *  list. Bindings declared in code may use it. */
+const namesItsKeys = (chord: KeyCombination): boolean => {
+  try {
+    return parseKeybinding(chord).every(([, , key]) => typeof key === 'string')
+  } catch {
+    return false
+  }
+}
+
+/** The stored entries as facet contributions. An entry with an unusable chord is
+ *  left out here rather than refused by the codec, which would lose the user's
+ *  other overrides with it. */
 export const toFacetOverrides = (
   stored: StoredKeybindingOverrides,
-): readonly KeybindingOverride[] => stored.map(toFacetOverride)
+): readonly KeybindingOverride[] => stored.flatMap(entry => {
+  if ('keys' in entry.binding && !toChordArray(entry.binding.keys).every(namesItsKeys)) {
+    console.error(`Keybindings: ignoring the stored override for ${entry.actionId}: unusable keys`, entry.binding.keys)
+    return []
+  }
+  return [toFacetOverride(entry)]
+})
 
 // ──── pure transforms over the stored array ────
 

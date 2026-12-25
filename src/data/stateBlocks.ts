@@ -15,6 +15,7 @@ import {memoize, memoizeAsync} from '@/utils/memoize'
 import {resolvedThenable} from '@/utils/resolvedThenable'
 import {
   ChangeScope,
+  type BlockData,
   type PropertySchema,
   type Tx,
   type TxWriteOpts,
@@ -28,6 +29,7 @@ import type { Repo } from './repo'
 import type { BlockContextType } from '@/types'
 import {
   aliasesProp,
+  getBlockTypes,
   hasBlockType,
   selectionStateProp,
   showPropertiesProp,
@@ -96,6 +98,19 @@ export const requireSchemaScope = <T>(
   return schema
 }
 
+/** Whether the row still has to be given its type. A row whose `types` list is
+ *  malformed is left untagged: the tag write would refuse it, and a state row
+ *  must resolve whatever it holds. */
+const needsType = (row: BlockData, type: TypeContribution | undefined): type is TypeContribution => {
+  if (!type) return false
+  try {
+    return !getBlockTypes(row).includes(type.id)
+  } catch (err) {
+    console.warn(`[stateBlocks] state row ${row.id} has a malformed types list; leaving it untagged:`, err)
+    return false
+  }
+}
+
 /** Idempotent state child creation. Returns the Block facade for
  *  the child whose content equals `content` under `parent`. The id
  *  comes from `stateChildBlockId(parentId, content)` so repeat calls hit
@@ -129,11 +144,11 @@ const ensureStateChild = async (
 
   const live = await repo.load(childId)
   if (live) {
-    if (type && !hasBlockType(live, type.id)) {
+    if (needsType(live, type)) {
       const typeSnapshot = snapshotIncludingType(repo, type)
       await repo.tx(async tx => {
         const current = await tx.get(childId)
-        if (!current || current.deleted || hasBlockType(current, type.id)) return
+        if (!current || current.deleted || !needsType(current, type)) return
         await repo.addTypeInTx(tx, childId, type.id, {}, typeSnapshot)
       }, {scope, description: `ensureStateChild ${namespace}`})
     }
@@ -144,14 +159,14 @@ const ensureStateChild = async (
   await repo.tx(async tx => {
     const existing = await tx.get(childId)
     if (existing && !existing.deleted) {
-      if (type && !hasBlockType(existing, type.id)) {
+      if (needsType(existing, type)) {
         await repo.addTypeInTx(tx, childId, type.id, {}, typeSnapshot)
       }
       return
     }
     if (existing && existing.deleted) {
       await tx.restore(childId, {content: displayContent})
-      if (type) {
+      if (needsType(existing, type)) {
         await repo.addTypeInTx(tx, childId, type.id, {}, typeSnapshot)
       }
       return
@@ -204,20 +219,21 @@ const dedupe = (values: readonly string[]): string[] => [...new Set(values)]
 
 /** Repair legacy identity metadata without rewriting content or claiming
  * aliases owned elsewhere. The preflight avoids a transaction for healthy
- * pages; failed repair must not prevent user-page resolution. */
+ * pages. Nothing the row holds may prevent user-page resolution, so the
+ * preflight's strict reads sit inside the `try` with the repair. */
 const reconcileUserPage = async (repo: Repo, id: string, userId: string): Promise<void> => {
   const block = repo.block(id)
   const data = block.peek()
   if (!data) return
-  const aliases = block.peekProperty(aliasesProp) ?? []
-  const upToDate =
-    aliases.includes(userId) &&
-    hasBlockType(data, USER_TYPE) &&
-    (block.peekProperty(userIdProp) ?? '') === userId
-  if (upToDate) return
-
-  const typeSnapshot = repo.snapshotTypeRegistries()
   try {
+    const aliases = block.peekProperty(aliasesProp) ?? []
+    const upToDate =
+      aliases.includes(userId) &&
+      hasBlockType(data, USER_TYPE) &&
+      (block.peekProperty(userIdProp) ?? '') === userId
+    if (upToDate) return
+
+    const typeSnapshot = repo.snapshotTypeRegistries()
     await repo.tx(async tx => {
       const row = await tx.get(id)
       if (!row || row.deleted) return
@@ -263,6 +279,21 @@ export const ensureUserPageInTx = async (
   return id
 }
 
+/** Restore a deleted user page whose stored values the repair refused, keeping
+ *  them as they are. Its aliases go only when they can't come back: another
+ *  live page took one, and restoring that claim aborts the transaction.
+ *  Any other refusal stands. */
+const restoreUserPageAsStored = async (
+  repo: Repo, id: string, workspaceId: string, refusal: unknown,
+): Promise<void> => {
+  const restore = (keepAliases: boolean) => repo.tx(async tx => {
+    const row = await tx.get(id)
+    if (row?.workspaceId !== workspaceId) throw refusal
+    await tx.restore(id, keepAliases ? {} : {properties: await restorePropertiesStrippingAliases(tx, id)})
+  }, {scope: ChangeScope.UserPrefs, description: 'restore user page'})
+  await restore(true).catch(() => restore(false))
+}
+
 /** Per-user "user page" block — created (or restored) on first access.
  *  The aliases match the user's display name *and* opaque id so
  *  alias-based lookup surfaces can target it either way. Memoized per
@@ -283,9 +314,14 @@ export const getUserBlock = memoizeAsync(
     }
 
     const typeSnapshot = repo.snapshotTypeRegistries()
-    await repo.tx(async tx => {
-      await ensureUserPageInTx(tx, workspaceId, user, typeSnapshot)
-    }, {scope: ChangeScope.UserPrefs})
+    try {
+      await repo.tx(async tx => {
+        await ensureUserPageInTx(tx, workspaceId, user, typeSnapshot)
+      }, {scope: ChangeScope.UserPrefs})
+    } catch (err) {
+      console.warn(`[stateBlocks] could not repair user page ${id}:`, err)
+      await restoreUserPageAsStored(repo, id, workspaceId, err)
+    }
 
     return repo.block(id)
   },

@@ -171,6 +171,11 @@ export const layoutColumnWeight = (row: Pick<BlockData, 'properties'>): number |
 export const normalizeViewMode = (value: string | undefined): string | undefined =>
   value || undefined
 
+/** The view mode stored on a panel row. Lenient, like `isPanelRowMaximized`:
+ *  a malformed one costs the pane its mode, not its render or its navigation. */
+export const panelRowViewMode = (row: Pick<BlockData, 'properties'>): string | undefined =>
+  normalizeViewMode(safeDecodeRowProperty(row, panelViewModeProp))
+
 /** Editor-selection state for the active block. Object-typed; the
  *  `unsafeIdentity` codec is appropriate because the shape is engine-
  *  controlled and not exposed for plugin extension. The optional
@@ -221,6 +226,14 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   changeScope: ChangeScope.UiEphemeral,
   hidden: true,
 })
+
+/** The selection stored on a UI-state row, or none when it has the wrong shape:
+ *  the property's codec passes any JSON, and every block drawn on the surface
+ *  reads this. */
+export const selectionStateOf = (row: Pick<BlockData, 'properties'> | null | undefined): BlockSelectionState => {
+  const stored = row && safeDecodeRowProperty(row, selectionStateProp)
+  return stored && Array.isArray(stored.selectedBlockIds) ? stored : selectionStateProp.defaultValue
+}
 
 // ──── Block-content schemas (changeScope: BlockDefault) ────
 
@@ -567,13 +580,19 @@ export const aliasesProp = seedProperty({
 
 // ──── Helpers ────
 
+/** The block's `types` list; a malformed one THROWS. For code that rewrites the
+ *  list, or whose write depends on it, where reading a malformed list as empty
+ *  would replace it. */
 export const getBlockTypes = (data: Pick<BlockData, 'properties'>): readonly string[] =>
   decodeRowProperty(data, typesProp)
 
+/** Whether the block carries the type. A malformed `types` list carries none:
+ *  this runs for every row that is booted from or rendered, where a throw takes
+ *  down whatever holds the row. */
 export const hasBlockType = (
   data: Pick<BlockData, 'properties'>,
   typeId: string,
-): boolean => getBlockTypes(data).includes(typeId)
+): boolean => safeDecodeRowProperty(data, typesProp).includes(typeId)
 
 /** The block's `alias` list, tolerant of an absent / malformed value
  *  (treated as none). Shared by every reader that only needs "which
@@ -693,7 +712,7 @@ export const sameFocusedBlockLocation = (
 
 const isEditingFromProperties = (
   properties: Record<string, unknown> | undefined,
-): boolean => decodeRowProperty({properties: properties ?? {}}, isEditingProp)
+): boolean => safeDecodeRowProperty({properties: properties ?? {}}, isEditingProp)
 
 /** Default render scope for a location on `uiStateBlock`'s surface when the
  *  caller didn't thread the rendered scope through. Panel rows are the only

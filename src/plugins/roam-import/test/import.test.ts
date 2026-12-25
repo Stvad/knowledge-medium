@@ -940,6 +940,23 @@ describe('importRoam', {timeout: 30_000}, () => {
     expect(refs.some(r => r.id === contentTargetId)).toBe(false)
   })
 
+  it('refuses to import over a page whose types list is malformed', async () => {
+    const pageId = 'malformed-types-page'
+    await env.repo.tx(tx => tx.create({
+      id: pageId, workspaceId: WORKSPACE, parentId: null, orderKey: 'a1', content: 'Broken Page',
+      properties: {[aliasesProp.name]: ['Broken Page']},
+    }), {scope: ChangeScope.BlockDefault})
+    await env.h.db.writeTransaction(tx => tx.execute(
+      'UPDATE blocks SET properties_json = ? WHERE id = ?',
+      [JSON.stringify({[aliasesProp.name]: ['Broken Page'], [typesProp.name]: PAGE_TYPE}), pageId]))
+    env.repo.cache.deleteSnapshot(pageId)
+
+    await expect(importRoam(
+      [{title: 'Broken Page', uid: 'brokenReimport', children: []}],
+      env.repo, {workspaceId: WORKSPACE, currentUserId: USER_ID},
+    )).rejects.toThrow('expected array')
+  })
+
   it('creates permanent alias blocks for unmatched [[alias]] references', async () => {
     const summary = await importRoam(minimalExport, env.repo, {
       workspaceId: WORKSPACE,

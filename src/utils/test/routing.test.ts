@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import {
   buildAppHash,
   buildAppHashInContext,
@@ -555,5 +555,23 @@ describe('hashOpeningWorkspace', () => {
   it('names the workspace when the hash is empty or names another', () => {
     expect(hashOpeningWorkspace('', 'ws-1')).toBe(buildAppHash('ws-1'))
     expect(hashOpeningWorkspace(buildLayout('ws-2', ['page-a']), 'ws-1')).toBe(buildAppHash('ws-1'))
+  })
+})
+
+describe('parseLayout pane limit', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('keeps a layout of 100 panes', () => {
+    expect(parseLayout(`#ws-1${'/a'.repeat(100)}`).blockIds).toHaveLength(100)
+  })
+
+  it.each([
+    ['columns', '/a'.repeat(101)],
+    ['stacked panes', `/${Array(101).fill('a').join(',')}`],
+    ['panes of a nested layout', `/(${Array(101).fill('a').join('/')})`],
+  ])('takes no layout from a hash with 101 %s, but still its workspace', (_, layout) => {
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(parseLayout(`#ws-1;persp=x${layout}`)).toEqual({workspaceId: 'ws-1', wsContext: ['persp=x'], slots: [], blockIds: []})
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('101'))
   })
 })

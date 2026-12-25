@@ -16,7 +16,7 @@ import {
   stageDateScrubDraft,
   type DateScrubDraft,
 } from '@/plugins/daily-notes'
-import { getBlockTypes } from '@/data/properties.js'
+import { getBlockTypes, hasBlockType } from '@/data/properties.js'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { formatIsoDate } from '@/utils/dailyPage'
 import { createElement } from 'react'
@@ -458,7 +458,7 @@ const createScrubRescheduleAction = (
     isVisible: (deps: BaseShortcutDependencies) => {
       const block = blockFromDependencies(deps)
       const data = block?.peek()
-      return !!data && getBlockTypes(data).includes(SRS_SM25_TYPE)
+      return !!data && hasBlockType(data, SRS_SM25_TYPE)
     },
     handler: async (deps: BaseShortcutDependencies) => {
       const block = blockFromDependencies(deps)
@@ -484,7 +484,7 @@ const createScrubRescheduleAction = (
 
 const isSrsBlockTarget = ({block}: BlockShortcutDependencies): boolean => {
   const data = block.peek()
-  return !!data && getBlockTypes(data).includes(SRS_SM25_TYPE)
+  return !!data && hasBlockType(data, SRS_SM25_TYPE)
 }
 
 const canPasteSrsState = ({block}: BlockShortcutDependencies): boolean => {
@@ -580,7 +580,7 @@ const srsPasteQuickAction = {
 
 const srsContentSurfaceDecoration: BlockContentSurfaceContribution = ({block}) => {
   const data = block.peek()
-  if (!data || !getBlockTypes(data).includes(SRS_SM25_TYPE)) return null
+  if (!data || !hasBlockType(data, SRS_SM25_TYPE)) return null
   const indicatorState = {
     interval: safeDecodeRowProperty(data, srsIntervalProp),
     factor: safeDecodeRowProperty(data, srsFactorProp),

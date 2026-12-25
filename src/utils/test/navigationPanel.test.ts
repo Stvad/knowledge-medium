@@ -42,14 +42,14 @@ describe('navigate explicit panel', () => {
       exists: vi.fn(async () => true),
       tx: vi.fn(async (
         fn: (tx: {
-          getProperty: (blockId: string, schema: {name: string}) => Promise<undefined>
+          get: (blockId: string) => Promise<undefined>
           setProperty: (blockId: string, schema: {name: string}, value: unknown) => Promise<void>
         }) => Promise<void>,
       ) => {
         await fn({
           // writePanelContent reads the current mode to skip a matching
           // write; undefined → no mode write lands in `writes` below.
-          getProperty: async () => undefined,
+          get: async () => undefined,
           setProperty: async (blockId, schema, value) => {
             writes.push({blockId, property: schema.name, value})
           },
