@@ -117,25 +117,27 @@ const isDocument = (id: string): boolean => [...HIGHLIGHTS_OF.keys()].some(book 
 
 /** A plain name on purpose. A page whose own title holds a link can come to
  *  hold an alias that is no longer its content, which the sync takes for the
- *  user's and will not give up for a contested title (`releaseSyncOwnedAlias`). */
+ *  user's and will not give up for a contested title (`renameNeedsNameReleased`). */
 const RENAMED = 'Renamed here'
 
 /** NOT COVERED: restoring a synced block whose stored parent is deleted. The
  *  restore keeps the stored parent and is refused, for every caller of
  *  `createOrRestoreTargetBlock`, which owns that rule. */
 const restoresUnderDeletedParent = async (library: Library, book: ExportedBook): Promise<boolean> => {
-  const rows = new Map((await library.rows()).map(row => [row.id, row]))
-  const restored = new Set<string>()
-  const order = [documentId(book.user_book_id)]
-  if (book.highlights.length) order.push(sectionId(book.user_book_id))
-  for (const h of book.highlights) order.push(highlightId(h.id), ...(h.note ? [noteId(h.id)] : []))
-  for (const id of order) {
-    const row = rows.get(id)
-    if (!row?.deleted) continue
-    if (row.parent_id !== null && rows.get(row.parent_id)?.deleted && !restored.has(row.parent_id)) return true
-    restored.add(id)
-  }
-  return false
+  const rows = await library.rows()
+  const isDeleted = new Map(rows.map(row => [row.id, row.deleted === 1]))
+  const parentOf = new Map(rows.map(row => [row.id, row.parent_id]))
+  // In the order the sync writes, so a parent it has restored by then is live
+  // and a note it has cleared by then is not.
+  const writes: Array<[id: string, present: boolean]> = [[documentId(book.user_book_id), true]]
+  if (book.highlights.length) writes.push([sectionId(book.user_book_id), true])
+  for (const h of book.highlights) writes.push([highlightId(h.id), true], [noteId(h.id), Boolean(h.note)])
+  return writes.some(([id, present]) => {
+    const parent = parentOf.get(id)
+    const refused = present && isDeleted.get(id) === true && parent != null && isDeleted.get(parent) === true
+    if (isDeleted.has(id)) isDeleted.set(id, !present)
+    return refused
+  })
 }
 
 it('keeps what the user wrote around imported blocks, and repeated syncs settle', async () => {
