@@ -1,1 +1,1 @@
-export{Zb as BacklinksViewSection,Qb as backlinksViewFooterContribution}from"../../../chunks/app-BUU-uMCj.js";
+export{Zb as BacklinksViewSection,Qb as backlinksViewFooterContribution}from"../../../chunks/app-fyeVH3jV.js";
