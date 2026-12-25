@@ -1,1 +1,1 @@
-export{VR as extensionsUnderReview}from"../../chunks/app-DX_71LgV.js";
+export{VR as extensionsUnderReview}from"../../chunks/app-CH3jEI9l.js";
