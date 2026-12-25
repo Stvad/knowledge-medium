@@ -1,1 +1,0 @@
-export{Iq as MetadataRow,Lq as PropertySectionLabel}from"../../../chunks/app-Dhaxy55y.js";

@@ -1,1 +1,0 @@
-export{jR as ExtensionPromptSurface,MR as extensionPromptsExtension}from"../../../chunks/app-Dhaxy55y.js";

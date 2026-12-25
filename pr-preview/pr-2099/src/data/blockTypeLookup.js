@@ -1,1 +1,0 @@
-export{vat as loadTypeIdsByBlock}from"../../chunks/app-Dhaxy55y.js";

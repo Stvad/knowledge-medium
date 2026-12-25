@@ -1,1 +1,0 @@
-export{p2 as htmlDocumentTypeSeed}from"../../../chunks/app-CbBboXOd.js";

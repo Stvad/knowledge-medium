@@ -1,1 +1,0 @@
-export{$M as CompactReferenceLink}from"../../../chunks/app-CbBboXOd.js";

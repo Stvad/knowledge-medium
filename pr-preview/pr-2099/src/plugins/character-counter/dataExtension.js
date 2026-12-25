@@ -1,1 +1,0 @@
-export{l5 as characterCounterDataExtension}from"../../../chunks/app-Dhaxy55y.js";

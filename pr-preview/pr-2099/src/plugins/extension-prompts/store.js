@@ -1,1 +1,0 @@
-export{FR as extensionPromptStore,IR as pendingExtensionPrompts}from"../../../chunks/app-Dhaxy55y.js";

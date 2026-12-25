@@ -1,1 +1,0 @@
-export{Ur as extensionsDataExtension}from"../../../chunks/app-Dhaxy55y.js";

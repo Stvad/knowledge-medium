@@ -1,1 +1,0 @@
-export{gp as blockTagsConfigUi}from"../../../chunks/app-Dhaxy55y.js";

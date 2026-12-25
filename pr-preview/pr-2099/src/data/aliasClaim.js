@@ -1,1 +1,0 @@
-export{qat as assertAliasClaimable,Jat as claimedAliases}from"../../chunks/app-Dhaxy55y.js";

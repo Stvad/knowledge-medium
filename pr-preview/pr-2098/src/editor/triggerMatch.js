@@ -1,1 +1,0 @@
-export{T4 as matchCharTrigger}from"../../chunks/app-CbBboXOd.js";

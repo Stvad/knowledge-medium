@@ -1,1 +1,0 @@
-export{vI as openKeybindingsSettingsAction}from"../../../chunks/app-Dhaxy55y.js";

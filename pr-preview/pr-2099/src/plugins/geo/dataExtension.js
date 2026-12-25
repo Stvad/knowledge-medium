@@ -1,1 +1,0 @@
-export{G2 as geoDataExtension}from"../../../chunks/app-Dhaxy55y.js";

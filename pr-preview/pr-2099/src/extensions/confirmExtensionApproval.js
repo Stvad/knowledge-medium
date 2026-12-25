@@ -1,1 +1,0 @@
-export{WR as confirmExtensionApproval}from"../../chunks/app-Dhaxy55y.js";

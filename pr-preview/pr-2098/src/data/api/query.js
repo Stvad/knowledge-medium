@@ -1,1 +1,0 @@
-export{Axt as defineQuery}from"../../../chunks/app-CbBboXOd.js";

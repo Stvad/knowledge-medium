@@ -1,1 +1,0 @@
-export{kq as EmptyOutlinePrompt}from"../../chunks/app-Dhaxy55y.js";

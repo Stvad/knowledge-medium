@@ -1,1 +1,0 @@
-export{mQ as floatingAnchorFromRect,hQ as useAnchoredFloating}from"../../../chunks/app-Dhaxy55y.js";

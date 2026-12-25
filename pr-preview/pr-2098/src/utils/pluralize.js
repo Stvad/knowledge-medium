@@ -1,1 +1,0 @@
-export{Cot as agree,wot as pluralize}from"../../chunks/app-CbBboXOd.js";

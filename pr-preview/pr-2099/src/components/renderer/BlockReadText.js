@@ -1,1 +1,0 @@
-export{LG as BlockReadText}from"../../../chunks/app-Dhaxy55y.js";

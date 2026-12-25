@@ -1,1 +1,0 @@
-export{Aq as useIsMobile,jq as usePointerCoarse}from"../../chunks/app-CbBboXOd.js";

@@ -1,1 +1,0 @@
-export{rE as useIsReadOnly}from"../../chunks/app-Dhaxy55y.js";

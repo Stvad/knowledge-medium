@@ -1,1 +1,0 @@
-export{qR as ConsentDialog,JR as textReview}from"../../chunks/app-Dhaxy55y.js";

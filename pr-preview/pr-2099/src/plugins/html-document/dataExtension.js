@@ -1,1 +1,0 @@
-export{f2 as htmlDocumentDataExtension}from"../../../chunks/app-Dhaxy55y.js";

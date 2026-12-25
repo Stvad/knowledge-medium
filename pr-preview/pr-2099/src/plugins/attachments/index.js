@@ -1,1 +1,0 @@
-export{mC as attachmentsPlugin}from"../../../chunks/app-Dhaxy55y.js";

@@ -1,1 +1,0 @@
-export{Fq as BlockProperties}from"../../chunks/app-CbBboXOd.js";

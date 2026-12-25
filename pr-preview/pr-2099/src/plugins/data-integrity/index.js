@@ -1,1 +1,0 @@
-export{ql as dataIntegrityPlugin}from"../../../chunks/app-Dhaxy55y.js";

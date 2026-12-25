@@ -1,1 +1,0 @@
-export{Pm as resolveDailyPage}from"../../../chunks/app-Dhaxy55y.js";

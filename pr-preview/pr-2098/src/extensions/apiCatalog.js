@@ -1,1 +1,0 @@
-export{l_ as extensionApiCatalog,u_ as extensionApiRuntimeExports}from"../../chunks/app-CbBboXOd.js";

@@ -1,1 +1,0 @@
-export{B_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-CbBboXOd.js";

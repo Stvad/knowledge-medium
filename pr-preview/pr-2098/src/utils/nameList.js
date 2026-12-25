@@ -1,1 +1,0 @@
-export{Tot as NAMES_IN_A_SENTENCE,Eot as describeNames,Dot as firstFew}from"../../chunks/app-CbBboXOd.js";

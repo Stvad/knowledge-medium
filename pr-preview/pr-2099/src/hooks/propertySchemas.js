@@ -1,1 +1,0 @@
-export{gQ as usePropertySchemas}from"../../chunks/app-Dhaxy55y.js";
