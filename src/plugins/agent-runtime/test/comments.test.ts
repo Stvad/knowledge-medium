@@ -9,7 +9,7 @@ import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo} from '@/data/test/createTestRepo'
 import {staticDataExtensions} from '@/extensions/staticDataExtensions'
 import {annotationsDataExtension} from '@/plugins/annotations/dataExtension'
-import {THREAD_TYPE} from '@/plugins/annotations/schema'
+import {annotationTargetProp, THREAD_TYPE} from '@/plugins/annotations/schema'
 import {setThreadStatus} from '@/plugins/annotations/threads'
 import {attributionCreatorsProp} from '@/plugins/contributors/schema'
 import {executeCommand} from '../commands'
@@ -179,6 +179,18 @@ describe('comments', () => {
     expect((await comments({thread: threadId})).threads[0].anchor).toBe('moved')
     await context.repo.tx(tx => tx.update(BLOCK, {content: 'The launch is off.'}), opts)
     expect((await comments({thread: threadId})).threads[0].anchor).toBe('stale')
+  })
+
+  it('shows no text of a target in another workspace', async () => {
+    const {threadId} = await asAgent({type: 'add-comment', target: BLOCK, quote: 'Thursday', content: 'x'}) as {threadId: string}
+    const foreign = 'f0e1d2c3-0000-4000-8000-0000000000c1'
+    await context.repo.tx(tx => tx.create({
+      id: foreign, workspaceId: 'ws-private', parentId: null, orderKey: 'a0', content: 'Tell nobody the offer expires.',
+    }), {...opts, allowUnloadedWorkspace: true})
+    await context.repo.tx(tx => tx.setProperty(threadId, annotationTargetProp, foreign), opts)
+    expect((await comments({thread: threadId})).threads[0]).toMatchObject({
+      anchor: 'stale', target: {id: foreign, path: [], excerpt: ''},
+    })
   })
 
   it('lists open threads unless closed ones are asked for, and pages them', async () => {
