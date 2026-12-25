@@ -810,12 +810,14 @@ const handleRequest = async (
     return
   }
 
-  // Only path and query are read, so the base is fixed: the Host header is
-  // attacker-chosen and an unparseable one must not throw.
-  const requestUrl = new URL(request.url ?? '/', 'http://bridge.invalid')
   cleanup()
 
   try {
+    // Only path and query are read, so the base is fixed: the Host header is
+    // attacker-chosen and an unparseable one must not throw.
+    const requestUrl = URL.parse(request.url ?? '/', 'http://bridge.invalid')
+    if (!requestUrl) throw new HttpError(400, 'Invalid request path')
+
     if (testResetEnabled && request.method === 'POST' && requestUrl.pathname === '/runtime/test/reset') {
       if (!requireBridgeSecret(request, response)) return
       resetState()
@@ -991,9 +993,12 @@ if (process.argv.includes('--exit-on-stdin-close')) {
 
 // Defence in depth: no request may take the process down. Covers what the handler's
 // own catch cannot, such as its sendJson throwing once headers were already sent.
+// Any web page can send requests and nothing rotates the log, so only the error's
+// name and code are written: an error object can quote the request.
 const server = http.createServer((request, response) => {
   handleRequest(request, response).catch((error: unknown) => {
-    console.error('Unhandled bridge request error', error)
+    const {name, code} = error instanceof Error ? error as NodeJS.ErrnoException : {name: typeof error, code: undefined}
+    console.error('Unhandled bridge request error', name, code ?? '')
     if (!response.headersSent) sendJson(response, 500, {error: 'Internal error'})
     else response.destroy()
   })
