@@ -355,6 +355,9 @@ one.
   lost under injected storage faults, and bundle parts survive any chunking.
 - `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
   against its stored row: typing, saves in flight, undo and writes from elsewhere.
+- `src/shortcuts/test/structuralTyping.fuzz.test.tsx` — typing, Enter, merges,
+  Tab, moves and pastes pressed while earlier ones are still writing, through real
+  editors: every letter ends up in the outline exactly once.
 
 ## Found so far
 

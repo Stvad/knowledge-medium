@@ -78,8 +78,9 @@ export interface OpenOutline {
   type: (text: string) => void
   paste: (text: string) => void
   caret: (offset: number) => void
-  /** Queue a write of a row that no editor here made. */
-  writeElsewhere: (id: string, next: (content: string) => string | null) => void
+  /** Queue a write no editor here made. Nothing happens if the row is gone by
+   *  the time it runs. */
+  writeElsewhere: (id: string, next: (content: string) => string) => void
   /** Take the write lock, so that every later write queues until `release`. */
   hold: () => void
   release: () => void
@@ -194,8 +195,7 @@ export const openOutline = async (
     writeElsewhere: (id, next) => {
       run(repo.tx(async tx => {
         const row = await tx.get(id)
-        const content = next(row && !row.deleted ? row.content : '')
-        if (row && !row.deleted && content !== null) await tx.update(id, {content})
+        if (row && !row.deleted) await tx.update(id, {content: next(row.content)})
       }, {scope: ChangeScope.BlockDefault, description: 'write from elsewhere'}))
     },
     hold: () => {
