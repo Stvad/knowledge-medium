@@ -24,7 +24,7 @@ const viewportOf = (perPanel: number) => {
 
 /** The app's lazy jobs, telemetry and checks among them, wait this long or longer
  *  after it mounts, and would then run in whichever case is open. */
-const NEVER_MS = 10_000
+const NEVER_MS = 3000
 
 /** Installs a happy-dom window on the global, signed in locally as the bench
  *  user and offline, on which a timer of {@link NEVER_MS} or more never fires.
