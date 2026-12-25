@@ -169,7 +169,7 @@ The phase only moves forward, so a resume never falls back.
   - **It's a consistent snapshot** only if the workspace's history count is the same before and after the paging, since every write to `blocks` adds a history row. Otherwise it's re-read. Right after the flip nothing else writes, so the first read passes.
   - **Its row count is recorded.** The workspace's block count is read inside that same window and goes in the manifest. Key-loss recovery tombstones every row the file lacks, so a truncated file must never verify.
 - **`local.db`.** The raw SQLite export, for the device-local history (`row_events`, `command_events`). It isn't a restore source.
-- **`server-history.jsonl`.** The workspace's `blocks_history`, which members can read under RLS (`blocks_history_read`).
+- **`server-history.jsonl`.** The workspace's `blocks_history`, which only the owner can read under RLS (`blocks_history_read`).
   1. Read `through` = `coalesce(max(event_id), 0)`.
   2. Page by `event_id` (`> cursor`, `≤ through`, ordered), never by offset.
   3. Stream one row per line, with every column verbatim, `workspace_id` included.

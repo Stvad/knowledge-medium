@@ -21,7 +21,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 
-SELECT plan(10);
+SELECT plan(11);
 
 CREATE TEMP TABLE attribution_test_ctx AS
 SELECT
@@ -205,10 +205,20 @@ SELECT is(
 ) FROM attribution_test_ctx;
 
 -------------------------------------------------------------------------
--- Hard delete.
+-- Hard delete. Members have no DELETE; history still names the caller of one
+-- made by a function that runs as the owner.
 -------------------------------------------------------------------------
-SELECT is(
+CREATE FUNCTION pg_temp.definer_delete() RETURNS void LANGUAGE sql SECURITY DEFINER
+AS 'DELETE FROM public.blocks WHERE id = ''attr-delete''';
+
+SELECT matches(
   pg_temp.write_as(editor_id, 'attr-delete', 'DELETE FROM public.blocks WHERE id = ''attr-delete'''),
+  '^42501',
+  'a member cannot hard-delete a block'
+) FROM attribution_test_ctx;
+
+SELECT is(
+  pg_temp.write_as(editor_id, 'attr-delete', 'SELECT pg_temp.definer_delete()'),
   'ok | (no row) | ' || editor_id,
   'a hard delete records the caller in history'
 ) FROM attribution_test_ctx;

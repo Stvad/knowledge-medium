@@ -78,7 +78,7 @@ const parseRpcWorkspaceMember = (row: RpcWorkspaceMemberRow): WorkspaceMembershi
   createTime: toNumber(row.create_time),
 })
 
-// @projects: workspace_invitations + workspace_name?
+// @projects: workspace_invitations + workspace_name?, invited_by_email?
 type RpcWorkspaceInvitationRow = {
   id: string
   workspace_id: string
@@ -87,6 +87,7 @@ type RpcWorkspaceInvitationRow = {
   role: string
   invited_by_user_id: string
   create_time: number | string
+  invited_by_email?: string | null
 }
 
 const parseRpcWorkspaceInvitation = (row: RpcWorkspaceInvitationRow): WorkspaceInvitation => ({
@@ -96,6 +97,7 @@ const parseRpcWorkspaceInvitation = (row: RpcWorkspaceInvitationRow): WorkspaceI
   email: row.email,
   role: row.role as Exclude<WorkspaceRole, 'owner'>,
   invitedByUserId: row.invited_by_user_id,
+  invitedByEmail: row.invited_by_email,
   createTime: toNumber(row.create_time),
 })
 
