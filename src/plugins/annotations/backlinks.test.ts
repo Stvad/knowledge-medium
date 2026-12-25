@@ -18,7 +18,7 @@ import {contentCopyTypes} from '@/plugins/backlinks/edgeExclusions.js'
 import {buildTaggedCandidatesQuery, selectNewCards} from '@/plugins/srs-review/dueQuery.js'
 import {captureAnchor} from './anchor'
 import {annotationsDataExtension} from './dataExtension'
-import {THREAD_IDS_FOR_BLOCK_QUERY} from './queries'
+import {COMMENT_LINKS_QUERY, THREAD_IDS_FOR_BLOCK_QUERY} from './queries'
 import {annotationPropertySeeds} from './schema'
 import {createThread} from './threads'
 
@@ -117,6 +117,13 @@ describe.each<PropertyStorage>(['cell', 'children'])('properties stored in %s', 
       const raw = await repo.query[BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id: CLAUDE, rawSources: true}).load()
       expect(raw).toContain(graph.highlight)
     })
+  })
+
+  it('annotations.commentLinks has what a comment links, and nothing a property does', async () => {
+    const links = await repo.query[COMMENT_LINKS_QUERY]({workspaceId: WS}).load()
+    // Not B, the threads' target, whose value row links it in its text.
+    expect(Object.keys(links)).toEqual([CLAUDE])
+    expect(links[CLAUDE].map(link => link.commentId)).toEqual([graph.comment])
   })
 
   describe('annotations.threadIdsForBlock', () => {
