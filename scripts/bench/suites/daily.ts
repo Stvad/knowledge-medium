@@ -22,7 +22,7 @@ import {panelRenderScopeId} from '@/utils/renderScope.js'
 import type {MeasureOptions, Probe} from '../core/measure.js'
 import type {SqlProbe} from '../core/sqlProbe.js'
 import type {Bench, Suite} from '../core/suite.js'
-import {withRepo, type OpenRepo} from '../fixture/graph.js'
+import {withRepo} from '../fixture/graph.js'
 import {installDom} from './fanout/dom.js'
 import {appProbe, countRenderWork, ensureDrawn} from './fanout/openPages.js'
 import {RerunProbe} from './fanout/rerunProbe.js'
@@ -73,7 +73,7 @@ const repeatedReadsProbe = (sql: SqlProbe): Probe => {
   }
 }
 
-type Gesture<T> = Pick<MeasureOptions<T>, 'id' | 'what' | 'prepare' | 'run'> & {
+type Gesture<T> = Pick<MeasureOptions<T>, 'id' | 'what' | 'prepare' | 'run' | 'steady'> & {
   /** Whether the repetition takes an undo to put back. */
   undo?: boolean
   landed: (prepared: T) => Promise<boolean>
@@ -381,6 +381,9 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     id: 'agent-comment',
     what: 'add-comment on a passage of a row on screen',
     undo: true,
+    // The references of the new blocks, written after them, land while the
+    // comment pills reload or just after.
+    steady: count => !/^(cache\.|handles\.|changed\[|unchanged\[)/.test(count),
     run: () => command({type: 'add-comment', target: note.id, quote: note.peek()!.content.slice(0, 7), content: 'Is this right?'}),
     landed: async () => (await db.get<{n: number}>(`SELECT count(*) AS n FROM blocks WHERE content = 'Is this right?' AND deleted = 0`)).n === 1,
   })

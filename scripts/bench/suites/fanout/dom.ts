@@ -22,21 +22,27 @@ const viewportOf = (perPanel: number) => {
   }
 }
 
+/** The app's idle jobs, telemetry and checks among them, first run a minute
+ *  after it mounts: in whichever case is open by then. */
+const NEVER_MS = 10_000
+
 /** Installs a happy-dom window on the global, signed in locally as the bench
- *  user and offline. Returns its removal. */
+ *  user and offline, on which a timer of {@link NEVER_MS} or more never fires.
+ *  Returns its removal. */
 export const installDom = async ({rowsPerPanel}: {rowsPerPanel: number}): Promise<() => Promise<void>> => {
-  const {fetch} = globalThis
+  const {fetch, setTimeout} = globalThis
   const environment = await builtinEnvironments['happy-dom'].setup(globalThis, {
     happyDOM: {url: 'http://localhost/', width: 1600, height: 1200},
   })
   Object.assign(globalThis, {
     IntersectionObserver: viewportOf(rowsPerPanel),
     fetch: () => Promise.reject(new Error('The bench app is offline')),
+    setTimeout: (run: () => void, ms = 0, ...args: []) => setTimeout(ms < NEVER_MS ? run : () => {}, ms, ...args),
   })
   localStorage.setItem('ftm.localOnly', 'true')
   localStorage.setItem('ftm.user', JSON.stringify(BENCH_USER))
   return async () => {
     await environment.teardown(globalThis)
-    globalThis.fetch = fetch
+    Object.assign(globalThis, {fetch, setTimeout})
   }
 }
