@@ -102,21 +102,23 @@ const putOp = (opId: number, block: BlockData) => {
 
 /** The server's side of one bucket: each checkpoint covers every op so far and
  *  carries only the ones this client has not downloaded. Resolves to the core's
- *  answer to the checkpoint's completion. */
+ *  answer to the checkpoint's completion, or to its announcement when
+ *  `complete: false` stops there. */
 const serverBucket = () => {
   const ops: Op[] = []
   const line = (value: unknown) => storage().control('line_text', JSON.stringify(value))
-  return async (newOps: Op[], writeCheckpoint: string | null) => {
+  return async (newOps: Op[], writeCheckpoint: string | null, {complete = true}: {complete?: boolean} = {}) => {
     const after = ops.at(-1)?.op_id ?? null
     ops.push(...newOps)
     const lastOpId = ops.at(-1)!.op_id
-    await line({
+    const announced = await line({
       checkpoint: {
         last_op_id: lastOpId,
         write_checkpoint: writeCheckpoint,
         buckets: [{bucket: BUCKET, checksum: ops.reduce((sum, op) => sum + op.checksum, 0), priority: 3, count: ops.length}],
       },
     })
+    if (!complete) return announced
     await line({data: {bucket: BUCKET, has_more: false, after, next_after: lastOpId, data: newOps}})
     return line({checkpoint_complete: {last_op_id: lastOpId}})
   }
@@ -213,6 +215,20 @@ describe('download gating on this device\'s own uploads', () => {
 
     await serverCheckpoint([putOp(3, edited)], '3')
     expect(await stagedContent()).toBe(edited.content)
+  })
+
+  it('does not publish a held checkpoint because a newer one covering the edit was announced', async () => {
+    const serverCheckpoint = serverBucket()
+    await createLocally()
+    await acknowledgeUploads('1')
+    await editLocally()
+    await completeUploads()
+
+    await expectHeldByHold(await serverCheckpoint([putOp(1, created)], '1'))
+    await serverCheckpoint([putOp(2, edited)], '2', {complete: false})
+    await takeWriteCheckpoint('2')
+
+    expect(await stagedContent()).toBeUndefined()
   })
 
   it('publishes a checkpoint that arrived while the write checkpoint was in flight, once it is taken', async () => {

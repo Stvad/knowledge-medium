@@ -268,9 +268,10 @@ export interface StagingChange {
 export interface SyncSnapshot {
   readonly before: BlockData | null
   readonly after: BlockData | null
-  /** The server sent `after` knowing every write this device has made to the
-   *  block, so it replaces `before` even at an older stamp. False or absent when
-   *  that is not known. */
+  /** The server sent `after` having ruled on every write this device has made
+   *  to the block, so it replaces `before` even at an older stamp. It accepted
+   *  each or refused it, and a refused one is kept in `ps_crud_rejected`. False
+   *  or absent when that is not known. */
   readonly answersLocalWrites?: boolean
 }
 
@@ -700,6 +701,9 @@ export const materializeStagingRows = async (
       } else {
         // A local edit the row predates wins, pending or since acknowledged,
         // or the row became the staged one between Phase 1 and the lock.
+        // Accepted: a peer's edit in a skipped row stays unseen until the local
+        // edit's own delivery, so an edit made to the same column before then
+        // wins over it.
         skippedStale.push(plaintext.id)
       }
       // Decided either way — written, or ruled against by the gate.
