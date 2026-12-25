@@ -5,7 +5,7 @@
  * `docs/fuzzing.md` for conventions.
  *
  * The consumer is `LazyViewportMount` (LazyViewportMount.tsx, the
- * `registerPendingLazyMount(cacheKey, () => setMounted(true), blockIds)`
+ * `registerPendingLazyMount(cacheKey, () => setMounted(true), blockId)`
  * effect): a placeholder row registers under its surface key and, when it
  * knows its block, under `lazyBlockCacheKey(blockId)` too; keyboard
  * navigation (`FocusedRowLazyMount`, and thread navigation's landing rows)
@@ -176,7 +176,7 @@ const runScenario = (commands: readonly Command[]): void => {
             coverage.cleanupInsideCallback++
             runCleanup(reg)
           }
-        }, command.blockId === undefined ? [] : [command.blockId])
+        }, command.blockId)
         break
       }
       case 'cleanup': {
