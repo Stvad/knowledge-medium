@@ -183,7 +183,8 @@ const assertOpfsAvailable = (): Promise<void> => {
 // read no longer queues behind an in-flight write on PowerSync's single
 // connection. Only OPFSWriteAheadVFS supports it; PowerSync ignores it for the
 // others. The database export needs at least one (`withStillDbFile`): it holds
-// the writer while it waits for a read to start.
+// the writer while it waits for a read to start. With exactly one, a tab's other
+// reads share the writer for as long as its copy runs.
 const ADDITIONAL_READERS = 1
 
 // SQLite's default 2000 pages (~8 MB) leaves every cold page a synchronous OPFS

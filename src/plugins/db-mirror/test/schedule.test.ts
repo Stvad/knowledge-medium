@@ -292,7 +292,7 @@ describe('the mirror schedule', () => {
   })
 
   it('holds the device off briefly after a run that threw, but not after one that merely refused', async () => {
-    // A failed export can have held PowerSync's write lock for its full
+    // A failed export can have copied for its full
     // deadline, and the effect restarts on every workspace change — so without
     // a floor a restart repeats it at once, and N tabs each do. The cheap
     // verdicts have nothing to protect against repeating.
@@ -1007,8 +1007,8 @@ describe('the mirror schedule', () => {
   it('keeps widening the retry across the effect restarts a workspace change causes', async () => {
     // The reconciler restarts every effect on a workspace change. A per-effect
     // counter made every attempt a first attempt, so a destination that always
-    // reaches the export's deadline held the write lock for most of each cycle
-    // forever instead of backing off.
+    // reaches the export's deadline kept a copy running for most of each cycle,
+    // forever, instead of backing off.
     await enable()
     outcomes = [new Error('the drive is full')]
     const {schedule, job, stop} = build()

@@ -325,9 +325,8 @@ export const createDbMirrorSchedule = ({
     // A run that THREW holds the device off too, but only for the first retry
     // step rather than the whole interval — long enough that an effect restart
     // (every workspace change) or a second tab does not immediately repeat an
-    // attempt that copies for its full deadline, and
-    // short enough that it never defers the retry the failing tab itself asked
-    // for, which is what stamping `lastCheckedAt` here used to do.
+    // attempt that copies for its full deadline, and short enough that it
+    // never defers the retry the failing tab itself asked for, which is what stamping `lastCheckedAt` here used to do.
     //
     // Only a throw. The other verdicts that produce no copy are cheap — a
     // permission check that never prompts, one indexed row lookup — so there is

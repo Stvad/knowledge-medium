@@ -40,33 +40,50 @@ const openSecondTab = async (page: Page): Promise<Page> => {
   return second
 }
 
-it('takes writes from every tab while the database is being copied, and copies it as it was when the copy began', async () => {
-  const page = await open()
-  await fixtureCall(page, 'startStalledExport', 2_000)
-  const fileAtStart = await fixtureCall(page, 'mainFileDigest')
-  expect(await fixtureCall(page, 'writeDuringCopy', ROWS_PER_TAB)).toBe(ROWS_PER_TAB)
-  const second = await openSecondTab(page)
-  expect(await fixtureCall(second, 'writeDuringCopy', ROWS_PER_TAB)).toBe(2 * ROWS_PER_TAB)
-  // The copy alone would not show a file that changed under it: the browser
-  // reads ahead of what the destination has taken.
-  expect(await fixtureCall(page, 'mainFileDigest')).toBe(fileAtStart)
-  const copy = await fixtureCall(page, 'finishStalledExport')
-  // The same writes do reach the file once no copy holds them off.
-  await fixtureCall(page, 'writeDuringCopy', ROWS_PER_TAB)
-  await expect.poll(() => fixtureCall(page, 'mainFileDigest'), {timeout: 10_000}).not.toBe(fileAtStart)
-
+/** What a copy holds: its probe rows by phase, and SQLite's own check. */
+const inspectCopy = (copy: string) => {
   const dir = mkdtempSync(join(tmpdir(), 'km-export-'))
   try {
     writeFileSync(join(dir, 'copy.db'), Buffer.from(copy, 'base64'))
     const db = new DatabaseSync(join(dir, 'copy.db'), {readOnly: true})
     try {
-      expect(db.prepare('SELECT phase, count(*) AS n FROM export_probe GROUP BY phase').all().map(row => ({...row})))
-        .toEqual([{phase: 'before', n: 2_000}])
-      expect(db.prepare('PRAGMA integrity_check').all().map(row => ({...row}))).toEqual([{integrity_check: 'ok'}])
+      const phases = db.prepare('SELECT phase, count(*) AS n FROM export_probe GROUP BY phase').all()
+      return {
+        rows: Object.fromEntries(phases.map(({phase, n}) => [phase, n])),
+        integrity: db.prepare('PRAGMA integrity_check').get()?.integrity_check,
+      }
     } finally {
       db.close()
     }
   } finally {
     rmSync(dir, {recursive: true, force: true})
   }
-}, 2 * APP_BOOT_WAIT_MS + 60_000)
+}
+
+it('takes writes from every tab while the database is being copied, and copies it as it was when the copy began', async () => {
+  const page = await open()
+  const second = await openSecondTab(page)
+  await fixtureCall(page, 'startStalledExport', 2_000)
+  const fileAtStart = await fixtureCall(page, 'mainFileDigest')
+  // It must wait without the writer, or no write below would finish.
+  await fixtureCall(page, 'startSecondExport')
+  expect(await fixtureCall(page, 'writeDuringCopy', ROWS_PER_TAB)).toBe(ROWS_PER_TAB)
+  expect(await fixtureCall(second, 'writeDuringCopy', ROWS_PER_TAB)).toBe(2 * ROWS_PER_TAB)
+
+  // The copy alone would not show a file that changed under it: the browser
+  // reads ahead of what the destination has taken.
+  expect(await fixtureCall(page, 'mainFileDigest')).toBe(fileAtStart)
+  expect(inspectCopy(await fixtureCall(page, 'finishStalledExport'))).toEqual({rows: {before: 2_000}, integrity: 'ok'})
+  // The same writes do reach the file once no copy holds them off.
+  expect(inspectCopy(await fixtureCall(page, 'finishSecondExport')))
+    .toEqual({rows: {before: 2_000, during: 2 * ROWS_PER_TAB}, integrity: 'ok'})
+  expect(await fixtureCall(page, 'mainFileDigest')).not.toBe(fileAtStart)
+}, 2 * APP_BOOT_WAIT_MS + 120_000)
+
+it('lets go of the database when stopped, though the destination never answers', async () => {
+  const page = await open()
+  expect(await fixtureCall(page, 'stopExportIntoDeadDestination')).toBe('stopped')
+  // Its checkpoint waits out every open read, so one left behind would hold it.
+  await fixtureCall(page, 'startStalledExport', 100)
+  expect(inspectCopy(await fixtureCall(page, 'finishStalledExport'))).toEqual({rows: {before: 100}, integrity: 'ok'})
+}, APP_BOOT_WAIT_MS + 60_000)

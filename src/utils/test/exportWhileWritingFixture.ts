@@ -85,6 +85,37 @@ export async function finishStalledExport(): Promise<string> {
   return finish()
 }
 
+let second: Promise<Blob> | undefined
+
+/** Starts another export in this tab, which has to wait for the stalled one. */
+export async function startSecondExport(): Promise<void> {
+  const root = await navigator.storage.getDirectory()
+  const handle = await root.getFileHandle(`second-${COPY_NAME}`, {create: true})
+  second = exportRawSqliteDbToFile(activeRepo(), handle).then(() => handle.getFile())
+  second.catch(() => {})
+}
+
+export async function finishSecondExport(): Promise<string> {
+  if (!second) throw new Error('No second export was started in this tab')
+  return toBase64(await second)
+}
+
+/** Stops an export whose destination never answers, and resolves to what it
+ *  rejected with. */
+export async function stopExportIntoDeadDestination(): Promise<string> {
+  const stop = new AbortController()
+  let onWrite = () => {}
+  const writing = new Promise<void>(resolve => { onWrite = resolve })
+  const dead = {
+    name: 'dead.db',
+    createWritable: async () => new WritableStream({write: () => { onWrite(); return new Promise<void>(() => {}) }}),
+  } as unknown as FileSystemFileHandle
+  const exporting = exportRawSqliteDbToFile(activeRepo(), dead, {signal: stop.signal})
+  await Promise.race([writing, exporting])
+  stop.abort(new Error('stopped'))
+  return exporting.then(() => 'exported', (error: Error) => error.message)
+}
+
 /** A digest of the main database file, without its write-ahead sidecars. */
 export async function mainFileDigest(): Promise<string> {
   const root = await navigator.storage.getDirectory()

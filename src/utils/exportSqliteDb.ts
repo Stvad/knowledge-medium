@@ -18,11 +18,10 @@
  */
 
 import { v4 as uuidv4 } from 'uuid'
-import type { TxDb } from '@/data/internals/txEngine'
 import type { Repo } from '../data/repo'
 import { dbFilenameForUser } from '@/data/localDbStorage'
 import { supportsWriteAheadVfs } from '@/data/localDbVfs.js'
-import { checkpointResultPages } from '@/data/writeAheadLog.js'
+import { checkpointResultPages, hasWriteAheadLog, withMainFileTurn } from '@/data/writeAheadLog.js'
 import { untilStopped } from '@/utils/untilStopped.js'
 import { crc32 } from '@/utils/crc32.js'
 import {
@@ -778,8 +777,8 @@ export async function importRawSqliteDb(
 const EXPORT_LOCK_TIMEOUT_MS = 180_000
 
 const DEFAULT_LOCK_TIMEOUT_MESSAGE =
-  'Timed out preparing this device\'s database for backup. Another tab of the app is probably ' +
-  'holding it — close the other tabs, reload, and try again.'
+  'Timed out preparing this device\'s database for backup. Another backup or another tab of the app ' +
+  'is probably holding it — close the other tabs, reload, and try again.'
 
 /**
  * On expiry: abort, WAIT for the abort to settle, then reject.
@@ -862,10 +861,6 @@ const withDeadline = async <T,>(
  */
 const checkpointDrained = (result: unknown): boolean => checkpointResultPages(result) === 0
 
-/** Whether `tx`'s connection runs on `OPFSWriteAheadVFS`: only it answers this. */
-const hasWriteAheadLog = async (tx: TxDb): Promise<boolean> =>
-  (await tx.getOptional('PRAGMA wal_read_latest')) !== null
-
 /**
  * Run `callback` while the main `.db` file holds every committed write and does
  * not change, for a caller that copies its raw bytes.
@@ -874,16 +869,14 @@ const hasWriteAheadLog = async (tx: TxDb): Promise<boolean> =>
  * copy opens cleanly and is missing the most recent writes. What keeps the file
  * still afterwards depends on the VFS:
  *
- * - `OPFSWriteAheadVFS` writes the file only in a checkpoint, and no checkpoint
- *   passes a read transaction in flight. So one stays open around `callback`,
- *   and writers go on, into the log. It opens before the write lock is let go: a
- *   write admitted between the two could be checkpointed into half a copy. The
- *   write lock also sends that read to the reader connection, since the pool
- *   gives a read whichever connection is free; on the writer it would block the
- *   writes it is here to let through. Until `callback` ends, this tab's other
- *   reads share the writer, and a truncate checkpoint anywhere waits.
- * - `OPFSCoopSyncVFS` writes the file in every commit and has one connection, so
- *   the write lock is held throughout.
+ * - `OPFSWriteAheadVFS` writes the file only in a checkpoint, which stops at the
+ *   oldest snapshot being read. So a read of the drained log stays open around
+ *   `callback` while writers go on, into the log. It must open before the write
+ *   lock is let go: once a write is in, its snapshot is no longer the one the
+ *   file holds. That also keeps the read off the writer connection, where it
+ *   would block writes.
+ * - `OPFSCoopSyncVFS` writes the file in every commit, so the write lock is held
+ *   throughout.
  */
 const withStillDbFile = async <T,>(
   repo: Repo,
@@ -910,32 +903,44 @@ const withStillDbFile = async <T,>(
   // break a hang, not to bound a legitimate export. A very large database on
   // slow storage could in principle trip it.
   return withDeadline(async signal => {
-    // Neither a lock REQUEST nor a checkpoint is abortable, so each can bring
-    // this here long after the deadline gave up.
-    const runCallback = () => {
+    let running: Promise<T> | undefined
+    // Raced against the stop: a destination that never answers never settles
+    // the callback, and must not keep the database with it.
+    const runCallback = async (): Promise<T> => {
+      // Neither a lock REQUEST nor a checkpoint is abortable, so each can bring
+      // this here long after the deadline gave up.
       if (signal.aborted) throw new Error('Export abandoned before the copy began.')
-      return callback(signal)
+      running = callback(signal)
+      return untilStopped(running, signal)
     }
-    const {result} = await db.writeLock(async tx => {
-      // Bail before the checkpoint, which is the expensive half and holds the
-      // writer for everyone else.
-      if (signal.aborted) throw new Error('Export abandoned before the database lock was granted.')
-      // Through `tx`, not `repo.db.execute` — the latter would queue for the
-      // write lock this callback is already holding.
-      await tx.execute('PRAGMA wal_checkpoint=truncate')
-      // A partial checkpoint does not fail the statement. Same confirmation the
-      // VFS handoff makes before it discards a log.
-      if (!checkpointDrained(await tx.execute('PRAGMA wal_checkpoint=noop'))) {
-        throw new Error(
-          'Could not flush this device\'s pending changes into the database file, so a backup taken now ' +
-          'would be missing them. Another tab of the app is probably still holding the database — close ' +
-          'the other tabs and try again.',
-        )
-      }
-      if (!await hasWriteAheadLog(tx)) return {result: await runCallback()}
-      return startUnderOpenRead(db, runCallback, signal)
-    })
-    return result
+    try {
+      return await withMainFileTurn(async () => {
+        const {result} = await db.writeLock(async tx => {
+          // Bail before the checkpoint, which is the expensive half and holds
+          // the writer for everyone else.
+          if (signal.aborted) throw new Error('Export abandoned before the database lock was granted.')
+          // Through `tx`, not `repo.db.execute` — the latter would queue for the
+          // write lock this callback is already holding.
+          await tx.execute('PRAGMA wal_checkpoint=truncate')
+          // A partial checkpoint does not fail the statement. Same confirmation
+          // the VFS handoff makes before it discards a log.
+          if (!checkpointDrained(await tx.execute('PRAGMA wal_checkpoint=noop'))) {
+            throw new Error(
+              'Could not flush this device\'s pending changes into the database file, so a backup taken now ' +
+              'would be missing them. Another tab of the app is probably still holding the database — close ' +
+              'the other tabs and try again.',
+            )
+          }
+          if (!await hasWriteAheadLog(tx)) return {result: await runCallback()}
+          return startUnderOpenRead(db, runCallback, signal)
+        })
+        return result
+      }, signal)
+    } finally {
+      // With the database already let go: the caller's cleanup must not meet a
+      // writable that is still closing. The deadline bounds this wait.
+      await running?.catch(() => {})
+    }
   }, deadlineMs, timeoutMessage, stop)
 }
 
