@@ -1,1 +1,1 @@
-export{kxt as CORE_BLOCK_DELETED_EVENT,Axt as CORE_BLOCK_MERGED_EVENT,jxt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-B2tw1Psb.js";
+export{Axt as CORE_BLOCK_DELETED_EVENT,jxt as CORE_BLOCK_MERGED_EVENT,Mxt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-ByiZ9d7U.js";

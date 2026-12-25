@@ -1,1 +1,1 @@
-export{UX as withMoveTransition}from"../../chunks/app-B2tw1Psb.js";
+export{WX as withMoveTransition}from"../../chunks/app-ByiZ9d7U.js";

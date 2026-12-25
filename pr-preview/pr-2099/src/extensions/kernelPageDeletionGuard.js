@@ -1,1 +1,1 @@
-export{UR as kernelPageDeletionGuard}from"../../chunks/app-B2tw1Psb.js";
+export{WR as kernelPageDeletionGuard}from"../../chunks/app-ByiZ9d7U.js";

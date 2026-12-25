@@ -1,1 +1,1 @@
-export{vW as useShortcutSurfaceActivations}from"../../chunks/app-B2tw1Psb.js";
+export{yW as useShortcutSurfaceActivations}from"../../chunks/app-ByiZ9d7U.js";

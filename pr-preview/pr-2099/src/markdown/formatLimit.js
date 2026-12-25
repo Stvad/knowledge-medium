@@ -1,1 +1,1 @@
-export{UK as MAX_FORMATTED_LENGTH,WK as isTooLongToFormat}from"../../chunks/app-B2tw1Psb.js";
+export{WK as MAX_FORMATTED_LENGTH,GK as isTooLongToFormat}from"../../chunks/app-ByiZ9d7U.js";

@@ -1,1 +1,1 @@
-export{YL as EXTEND_BLOCK_SELECTION_ACTION_ID,XL as TOGGLE_BLOCK_SELECTION_ACTION_ID,ZL as extendBlockSelectionAction,QL as toggleBlockInSelection,$L as toggleBlockSelectionAction}from"../../chunks/app-B2tw1Psb.js";
+export{XL as EXTEND_BLOCK_SELECTION_ACTION_ID,ZL as TOGGLE_BLOCK_SELECTION_ACTION_ID,QL as extendBlockSelectionAction,$L as toggleBlockInSelection,eR as toggleBlockSelectionAction}from"../../chunks/app-ByiZ9d7U.js";

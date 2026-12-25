@@ -1,1 +1,1 @@
-export{GF as openKeybindingsSettingsAction}from"../../../chunks/app-B2tw1Psb.js";
+export{GF as openKeybindingsSettingsAction}from"../../../chunks/app-ByiZ9d7U.js";

@@ -1,1 +1,1 @@
-export{Egt as createSyncResolver,Dgt as uploadModeFor}from"../../../chunks/app-B2tw1Psb.js";
+export{Dgt as createSyncResolver,Ogt as uploadModeFor}from"../../../chunks/app-ByiZ9d7U.js";

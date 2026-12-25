@@ -1,1 +1,1 @@
-export{Bat as ALIAS_CLAIM_REDERIVE_PROCESSOR,Vat as ALIAS_CLAIM_REDERIVE_PROCESSOR_NAME}from"../../../chunks/app-B2tw1Psb.js";
+export{Vat as ALIAS_CLAIM_REDERIVE_PROCESSOR,Hat as ALIAS_CLAIM_REDERIVE_PROCESSOR_NAME}from"../../../chunks/app-ByiZ9d7U.js";
