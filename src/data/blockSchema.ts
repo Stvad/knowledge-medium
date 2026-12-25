@@ -479,6 +479,10 @@ const safeJsonParse = <T>(value: string | null | undefined, fallback: T): T => {
   }
 }
 
+/** The stamps go through `Number`: the server bounds them only from above, and
+ *  the browser's SQLite driver returns an integer outside the safe range as a
+ *  BigInt, which throws in the arithmetic every reader does on them. SQL that
+ *  selects a stamp without this parser has to convert it too. */
 export const parseBlockRow = (row: BlockRow): BlockData => ({
   id: row.id,
   workspaceId: row.workspace_id,
@@ -489,9 +493,9 @@ export const parseBlockRow = (row: BlockRow): BlockData => ({
   content: row.content,
   properties: safeJsonParse<Record<string, unknown>>(row.properties_json, {}),
   references: safeJsonParse<BlockReference[]>(row.references_json, []),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  userUpdatedAt: row.user_updated_at ?? row.updated_at,
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+  userUpdatedAt: Number(row.user_updated_at ?? row.updated_at),
   createdBy: row.created_by,
   updatedBy: row.updated_by,
   deleted: Boolean(row.deleted),
