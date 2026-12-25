@@ -55,7 +55,7 @@ The CLI exposes both *local* commands (pairing, profile management) and *bridge*
 
 | Command | Purpose |
 | --- | --- |
-| `kmagent connect [token]` | Pair the CLI with the app (or save a token directly). |
+| `kmagent connect [token]` | Pair the CLI with the app; asks for the token. Passing it as an argument saves it directly, but shows it in `ps` to every account on the machine and leaves it in the shell history. |
 | `kmagent disconnect` | Remove the current profile's token. |
 | `kmagent profiles` | List saved CLI token profiles. |
 | `kmagent ping` | Ping the bridge + runtime; print a status summary. |
@@ -197,7 +197,7 @@ A token acts as the user who minted it, in any of their workspaces, not only the
 
 - **Reads take the workspace per call:** `--workspace <id>` on `get-block`, `subtree`, `backlinks`, `grouped-backlinks`, `search`, `page`, `daily-note` and `read-media`, and `workspaceId` on the same `km-mcp` tools. Without it they use the workspace open in the app tab. The views (`get-block`, `subtree`, `backlinks`, `grouped-backlinks`, `search`) decode values through the open workspace's registries, so they read only the workspace open in the tab serving the call: naming another one sends the call to a tab that has it open, and is refused when none does. `page`, `daily-note` and the `--raw` forms read any workspace, and `sql` sees every workspace in the tab's local database.
 - **A workspace the device cannot read is refused**, not answered with empty results: one this device has no row for, or one that is end-to-end encrypted without its key entered here, or that was never opened here.
-- **Writes go to the workspace open in the app tab only.** They resolve properties and aliases through that workspace's registries, so a write to a block in another workspace is refused; switch the tab to it and re-run. This is a correctness limit, not a permission boundary.
+- **Writes go to the workspace open in the app tab only.** They resolve properties and aliases through that workspace's registries, so a write to a block in another workspace, or one placed by page name, date or root in a call that names another workspace, is refused; switch the tab to it and re-run. This is a correctness limit, not a permission boundary.
 - **Several tabs of the same user:** a call that names a workspace (its `workspaceId`, or a root `create-block`'s `data.workspaceId`) goes to a tab that has it open; otherwise it goes to the tab focused most recently.
 - **Pinning a workspace:** with `AGENT_RUNTIME_WORKSPACE=<id>` set, every call that names no workspace names that one, instead of acting on whichever workspace you last looked at. The `agent-dispatch` daemon pins this way from its required `workspaceId` config field.
 
@@ -293,6 +293,14 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 ```
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
+
+### Upgrade to 0.17.1
+
+Restart the bridge (above) and any MCP client.
+
+- **Read-only SQL judges an `EXPLAIN` by the statement after it.** `EXPLAIN SELECT` still works. `EXPLAIN` of a write or of a `PRAGMA` other than `table_info` is refused, because SQLite applies many pragmas while preparing them. `pragma_optimize` is refused too. This covers read-only tokens, `sql_query`, and watcher SQL.
+- **The bridge answers an unparseable request path with 400** and writes nothing of the request to its log.
+- **A write that names a workspace the app tab does not have open is refused** by an app at this version, with or without a contributor. Before this, with contributor `none`, an append to a page or date, a new page or a root block went to whatever workspace the tab showed.
 
 ### Upgrade to 0.17.0
 

@@ -10,6 +10,7 @@ import { showError } from '@/utils/toast.js'
 import { BlockEditor } from '@/components/BlockEditor.js'
 import { useUIStateBlock } from '@/data/globalState.js'
 import { focusBlock } from '@/data/properties.js'
+import { workspaceOfBlock } from '@/data/workspaceBinding.js'
 import {
   pasteArmedCut,
   pasteChordIntent,
@@ -136,7 +137,7 @@ export function CodeMirrorContentRenderer({block}: BlockRendererProps) {
     // per the text policy (NOT a forced child block). The capture verb is the
     // attachments plugin's effect; this renderer never imports it. `null` ⇒ nothing to
     // paste (no embeds + no text, or a plugin returned media without files).
-    const workspaceId = block.peek()?.workspaceId ?? repo.activeWorkspaceId ?? ''
+    const workspaceId = workspaceOfBlock(block)
     const resolved = await resolvePasteWithMediaCapture(runtime, request, {repo, workspaceId})
     if (!resolved) return
     // The capture may have awaited; the editor view can have unmounted in that window.

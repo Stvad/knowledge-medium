@@ -20,8 +20,10 @@ const DRAINED = {rows: {_array: [{busy: 0, log: -1, checkpointed: -1}]}}
 
 const fakeWriteLock = (checkpointResult: unknown = DRAINED) => {
   const execute = vi.fn(async () => checkpointResult)
+  const coopSyncTx = {execute, getOptional: async () => null}
   const writeLock = vi.fn(
-    async <T,>(fn: (tx: {execute: (sql: string) => Promise<unknown>}) => Promise<T>) => fn({execute}),
+    // No answer to the write-ahead VFS's own pragma: these are CoopSync's locks.
+    async <T,>(fn: (tx: typeof coopSyncTx) => Promise<T>) => fn(coopSyncTx),
   )
   return {execute, writeLock}
 }
@@ -143,11 +145,11 @@ describe('exportRawSqliteDbToFile', () => {
       configurable: true,
       value: {getDirectory: async () => ({getFileHandle: async () => ({getFile: async () => fakeFile(new Uint8Array(4))})})},
     })
-    const {execute} = fakeWriteLock()
+    const {writeLock: lock} = fakeWriteLock()
     let lockReleased = false
-    const writeLock = vi.fn(async <T,>(fn: (tx: {execute: typeof execute}) => Promise<T>) => {
+    const writeLock: typeof lock = vi.fn(async fn => {
       try {
-        return await fn({execute})
+        return await lock(fn)
       } finally {
         lockReleased = true
       }

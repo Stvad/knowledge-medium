@@ -15,6 +15,7 @@ import { Repo } from '@/data/repo'
 import { captureOccurrenceEdge, merge as mergeMutator } from '@/data/mutators'
 import { ChangeScope } from '@/data/api'
 import { holdsSource } from '@/data/blockTypes'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { bothShowIndependentChildren, mergeCheck, mergeUp } from './blockMergeGesture'
 import {
   nextDrawnStep,
@@ -71,6 +72,7 @@ import { AppExtension } from '@/facets/facet.js'
 import { refreshAppRuntime } from '@/facets/runtimeEvents.js'
 import { systemToggle } from '@/facets/togglable.js'
 import { getLayoutSessionBlock, getUserPrefsBlock } from '@/data/stateBlocks.js'
+import { pickImportFile } from '@/utils/importFile.js'
 import { isMobileViewport } from '@/utils/viewport.js'
 import {
   navigate,
@@ -480,38 +482,16 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Import document',
       context: ActionContextTypes.GLOBAL,
       handler: () => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = '.json'
-
-        input.onchange = async (e) => {
-          const file = (e.target as HTMLInputElement).files?.[0]
-          if (!file) return
-
-          const reader = new FileReader()
-          reader.onload = async (e) => {
-            const content = e.target?.result
-            if (typeof content !== 'string') return
-
-            try {
-              const data = JSON.parse(content)
-              const blockMap = await importState(data, repo)
-              const block = blockMap.values().next().value
-              if (block) {
-                // Imported blocks default to repo.activeWorkspaceId in
-                // repo.create, so the freshly-imported root lives in the
-                // current workspace. Import is gated by an open workspace,
-                // so activeWorkspaceId is set here.
-                navigateFromGlobalCommand(repo, {blockId: block.id})
-              }
-            } catch (err) {
-              console.error('Failed to import document:', err)
-            }
+        pickImportFile(repo, {accept: '.json', noWorkspace: 'Open a workspace to import a document into.'}, async (content, workspaceId) => {
+          try {
+            const blockMap = await importState(JSON.parse(content), repo, workspaceId)
+            const block = blockMap.values().next().value
+            if (block) navigateFromGlobalCommand(repo, {blockId: block.id, workspaceId})
+          } catch (err) {
+            console.error('Failed to import document:', err)
+            showError(`Couldn't import the document: ${gestureFailureMessage(err)}`)
           }
-          reader.readAsText(file)
-        }
-
-        input.click()
+        })
       },
     },
     {
@@ -570,6 +550,8 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           const ok = window.confirm(
             `Replace this device's database with ${files.map(f => `"${f.name}"`).join(', ')} ` +
             `(${sizeMiB} MiB)?\n\n` +
+            `Only use a backup you made yourself. Changes waiting to upload in the file ` +
+            `are sent as yours, to every workspace you can edit.\n\n` +
             `Any local data not already synced to the server will be lost. ` +
             `The page will reload after the import.`,
           )

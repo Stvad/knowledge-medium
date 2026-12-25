@@ -70,6 +70,10 @@ export interface LocalSchemaAnalyzeTable {
 
 export interface LocalSchemaContribution {
   id: string
+  /** Every trigger the contribution needs is created here: boot installs these
+   *  by their text and drops any trigger it finds in no contribution. An older
+   *  build that boots therefore drops a newer one's trigger, so an index a new
+   *  trigger feeds needs a new backfill marker key after a rollback. */
   statements?: readonly string[]
   triggerNames?: readonly string[]
   backfills?: readonly LocalSchemaBackfill[]

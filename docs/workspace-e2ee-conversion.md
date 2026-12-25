@@ -159,7 +159,7 @@ The phase only moves forward, so a resume never falls back.
 **2. Flip.** `convert_workspace_to_e2ee(ws, canary)`. No row changes, and every earlier write has committed. A lock-not-available refusal is retried with backoff, while the flow shows that it's waiting for the database. This device keeps its plaintext pin, so #1293's gate closes the workspace here too: it shows the flow, and holds any write made for the workspace until the purge is done.
 
 **3. Recovery bundle.** One **folder**, taken right after the flip. The flip changes no row, so the bundle still holds the pre-conversion content. And since every earlier write committed before the flip, nothing but the re-seal can add history after its snapshot ([§6.1](#61-server)).
-- **Writing it** goes through the directory picker (`showDirectoryPicker`), one file per part, with the database copied under its lock. It isn't a zip:
+- **Writing it** goes through the directory picker (`showDirectoryPicker`), one file per part, with the database copied while its file holds still. It isn't a zip:
   - the repository's only zip writer, `fflate`, writes no ZIP64, so it can't address an archive past 4 GiB;
   - the existing verifier refuses one past 4 GiB (`src/utils/exportSqliteDb.ts`);
   - a large workspace's database plus its attachments can exceed that.
@@ -169,7 +169,7 @@ The phase only moves forward, so a resume never falls back.
   - **It's a consistent snapshot** only if the workspace's history count is the same before and after the paging, since every write to `blocks` adds a history row. Otherwise it's re-read. Right after the flip nothing else writes, so the first read passes.
   - **Its row count is recorded.** The workspace's block count is read inside that same window and goes in the manifest. Key-loss recovery tombstones every row the file lacks, so a truncated file must never verify.
 - **`local.db`.** The raw SQLite export, for the device-local history (`row_events`, `command_events`). It isn't a restore source.
-- **`server-history.jsonl`.** The workspace's `blocks_history`, which members can read under RLS (`blocks_history_read`).
+- **`server-history.jsonl`.** The workspace's `blocks_history`, which only the owner can read under RLS (`blocks_history_read`).
   1. Read `through` = `coalesce(max(event_id), 0)`.
   2. Page by `event_id` (`> cursor`, `≤ through`, ordered), never by offset.
   3. Stream one row per line, with every column verbatim, `workspace_id` included.
@@ -200,7 +200,7 @@ Resuming just runs this again. It can take hours for a large workspace, so the f
    - The record is cleared, and the next run re-takes the bundle. History is still on the server, and `blocks.jsonl` takes rows already sealed from their re-seal records, so the new bundle is as complete as the first.
 2. **Then purge:** `purge_workspace_history(ws, through, count)`, from the bundle record. The server re-checks all four conditions ([§6.1](#61-server)).
    - **`KMC01`, a row isn't sealed.** The record stays: the next run re-seals what's left, verifies and tries again.
-   - **`KMC02`, the bundle is stale.** Something outside the re-seal wrote history, such as a hard delete by an operator or another client. The flow says so, clears the record, re-takes the bundle so that history is archived too, and tries again.
+   - **`KMC02`, the bundle is stale.** Something outside the re-seal wrote history, such as a hard delete by an operator. The flow says so, clears the record, re-takes the bundle so that history is archived too, and tries again.
    - Nothing is lost either way. A refusal that keeps coming back is for investigation.
    - **A transport error** retries.
 

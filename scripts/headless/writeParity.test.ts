@@ -37,16 +37,16 @@ import {serveDatabase} from './host'
 
 type WireRow = Record<string, unknown> & {id: string}
 type Rpc = (method: string, args: {creates?: WireRow[]; patches?: WireRow[]}) =>
-  {abortSignal: () => Promise<{error: null; status: number}>}
+  {setHeader(): unknown; abortSignal: () => Promise<{error: null; status: number}>}
 const {rpc} = vi.hoisted(() => {
   vi.stubEnv('VITE_POWERSYNC_URL', 'https://sync.invalid')
-  return {rpc: vi.fn<Rpc>(() => ({abortSignal: async () => ({error: null, status: 200})}))}
+  return {rpc: vi.fn<Rpc>(() => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})}))}
 })
 vi.mock('@/services/supabase', () => ({
   hasSupabaseAuthConfig: true,
   readPersistedSession: () => null,
   supabase: {
-    auth: {getSession: async () => ({data: {session: {access_token: 'fixture-token'}}})},
+    auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})},
     rpc,
   },
 }))
@@ -181,7 +181,7 @@ it('writes the same rows as the tab and seals every uploaded content column', as
   const {id: creator} = await tabCommand({type: 'create-contributor', name: 'Writer', kind: 'agent'}) as {id: string}
   const {id: editor} = await tabCommand({type: 'create-contributor', name: 'Editor', kind: 'agent'}) as {id: string}
   await repo.awaitDeferredWork()
-  const tabConnector = createWorkspaceConnector('tab.db', resolver)
+  const tabConnector = createWorkspaceConnector(user.id, 'tab.db', resolver)
   await tabConnector.uploadData(tab.db)
   expect(await queue(tab.db)).toEqual([])
   const serverRows = serverAfterTabOpen(initial)

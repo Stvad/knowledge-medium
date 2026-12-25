@@ -41,6 +41,8 @@ const PALETTE = {
   'status::in_progress': ['3B5BDB', 'beads mirror: status in progress — claimed by someone'],
   'status::blocked': ['7D1128', 'beads mirror: status blocked — waiting on a dependency'],
 
+  'beads:adopt': ['006B75', "Lets bd:sync import this outside contributor's issue (read it first)"],
+
   codex: ['1F2328', 'Filed from a Codex agent session'],
   design: ['F2C1E0', 'Design exploration or proposal record'],
   git: ['A8CBD1', 'Git plumbing — worktrees, refs, stash, history'],

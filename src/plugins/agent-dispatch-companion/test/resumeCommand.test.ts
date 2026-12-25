@@ -44,11 +44,11 @@ const createBlock = async (id: string, properties: Record<string, unknown> = {})
 }
 
 describe('agentResumeCommandForProperties', () => {
-  it('builds the interactive CLI command for Claude and Codex sessions', () => {
+  it('builds a command that continues a fork of the Claude or Codex session', () => {
     expect(agentResumeCommandForProperties({[AGENT_PROPS.session]: SESSION}))
-      .toBe(`claude --resume ${SESSION}`)
+      .toBe(`claude --resume ${SESSION} --fork-session`)
     expect(agentResumeCommandForProperties({[AGENT_PROPS.session]: `codex:${SESSION}`}))
-      .toBe(`codex resume --include-non-interactive \\\n  ${SESSION}`)
+      .toBe(`codex fork \\\n  ${SESSION}`)
   })
 
   it('adds persisted non-authority Codex runner context when available', () => {
@@ -61,7 +61,7 @@ describe('agentResumeCommandForProperties', () => {
         model: 'gpt-5-codex',
       },
     })).toBe([
-      'codex resume --include-non-interactive',
+      'codex fork',
       '  -m gpt-5-codex',
       `  ${SESSION}`,
     ].join(' \\\n'))
@@ -83,7 +83,7 @@ describe('agentResumeCommandForProperties', () => {
         },
       },
     })).toBe([
-      'codex resume --include-non-interactive',
+      'codex fork',
       `  ${SESSION}`,
     ].join(' \\\n'))
   })
@@ -108,14 +108,14 @@ describe('agentResumeCommandForProperties', () => {
     expect(agentResumeCommandForProperties({
       [AGENT_PROPS.session]: SESSION,
       [AGENT_PROPS.resumeOptions]: {version: 1, executor: 'claude', model},
-    })).toBe(`claude --resume ${SESSION}`)
+    })).toBe(`claude --resume ${SESSION} --fork-session`)
   })
 
   it('keeps a model alias with a context suffix', () => {
     expect(agentResumeCommandForProperties({
       [AGENT_PROPS.session]: SESSION,
       [AGENT_PROPS.resumeOptions]: {version: 1, executor: 'claude', model: 'opus[1m]'},
-    })).toBe(`claude --resume ${SESSION} --model 'opus[1m]'`)
+    })).toBe(`claude --resume ${SESSION} --fork-session --model 'opus[1m]'`)
   })
 })
 
@@ -127,7 +127,7 @@ describe('copyAgentResumeCommand', () => {
 
     await copyAgentResumeCommand(block)
 
-    expect(writeText).toHaveBeenCalledWith(`codex resume --include-non-interactive \\\n  ${SESSION}`)
+    expect(writeText).toHaveBeenCalledWith(`codex fork \\\n  ${SESSION}`)
     expect(toast.showSuccess).toHaveBeenCalledWith('Agent resume command copied.')
     expect(toast.showError).not.toHaveBeenCalled()
   })

@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import {unified} from 'unified'
 
-import type {PostBlock, ProcessedBlock} from './types'
+import type {ProcessedBlock} from './types'
 
 export const BLOCK_REF_REGEX = /\(\(([\w\d-]{6,64})\)\)/g
 export const PAGE_REF_REGEX = /\[\[([^\]]+)\]\]/g
@@ -12,7 +12,7 @@ export const HASHTAG_PAGE_REF_REGEX = /#\[\[([^\]]+)\]\]/g
 export const BUTTON_REGEX = /\{\{[^}]*\}\}/g
 const HIGHLIGHT_REGEX = /\^\^(.+?)\^\^/g
 
-export const replaceAsync = async (
+const replaceAsync = async (
   input: string,
   regex: RegExp,
   replacer: (...args: any[]) => Promise<string>,
@@ -31,14 +31,8 @@ export const replaceAsync = async (
   return result
 }
 
-export const resolveBlockReference = async (repo: any, id: string): Promise<string> => {
-  try {
-    const data = await repo.block(id).load()
-    return data?.content ?? ''
-  } catch {
-    return ''
-  }
-}
+/** The stored text of a block a draft may quote, or null for one it may not. */
+export type QuoteReader = (id: string) => Promise<string | null>
 
 /** The parser a block is rendered with, so that a post reads as the block does. */
 const markdown = unified()
@@ -99,7 +93,7 @@ const MAX_EXPANSIONS = 500
 
 /** What a post's references share, however deep they nest. */
 interface Expansion {
-  repo: any
+  quote: QuoteReader
   left: number
 }
 
@@ -119,8 +113,9 @@ const renderRegion = async (
     if (ancestors.has(id)) return ''
     if (expansion.left <= 0) return keep(`((${id}))`)
     expansion.left--
-    const target = await processContent(
-      await resolveBlockReference(expansion.repo, id), expansion, new Set([...ancestors, id]))
+    const quoted = await expansion.quote(id)
+    if (quoted === null) return keep(`((${id}))`)
+    const target = await processContent(quoted, expansion, new Set([...ancestors, id]))
     mediaUrls.push(...target.mediaUrls)
     return keep(target.text)
   }
@@ -201,7 +196,7 @@ const processContent = async (
   raw: string,
   expansion: Expansion,
   ancestors: ReadonlySet<string>,
-): Promise<Omit<ProcessedBlock, 'id' | 'raw'>> => {
+): Promise<Omit<ProcessedBlock, 'id'>> => {
   // The parser's offsets do not count a byte-order mark.
   const source = raw.replace(/^\uFEFF/, '')
   const tree = markdown.parse(source)
@@ -221,28 +216,10 @@ const processContent = async (
   return {text: text.trim(), mediaUrls}
 }
 
+/** The text and images a stored block contributes to a post. A reference
+ *  `quote` refuses posts as written. */
 export const processBlockText = (
   raw: string,
-  repo: any,
-): Promise<Omit<ProcessedBlock, 'id' | 'raw'>> =>
-  processContent(raw, {repo, left: MAX_EXPANSIONS}, new Set())
-
-export const processBlocks = async (
-  blocks: PostBlock[],
-  repo: any,
-): Promise<ProcessedBlock[]> =>
-  Promise.all(blocks.map(async block => ({
-    id: block.id,
-    raw: block.content,
-    ...(await processBlockText(block.content, repo)),
-  })))
-
-export const readChildBlocks = async (repo: any, blockId: string): Promise<PostBlock[]> => {
-  const block = repo.block(blockId)
-  await block.load()
-  const children = await repo.query.children({id: blockId, propertyChildren: 'none'}).load()
-  return children.map((child: {id: string; content: string}) => ({
-    id: child.id,
-    content: child.content ?? '',
-  }))
-}
+  quote: QuoteReader,
+): Promise<Omit<ProcessedBlock, 'id'>> =>
+  processContent(raw, {quote, left: MAX_EXPANSIONS}, new Set())

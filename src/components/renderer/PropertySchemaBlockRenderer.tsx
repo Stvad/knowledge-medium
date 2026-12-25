@@ -9,7 +9,7 @@ import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import {readValuePresetRegistry, readValuePresets} from '@/data/valuePresetRegistry'
 import { buildSchemaOrNull, definitionSchema, type UnbuildableCause } from '@/data/userSchemasService'
 import { openExtensionsSettings } from '@/extensions/openExtensionsSettings.js'
-import { isValidSeededDefinition } from '@/data/definitionSeeds.js'
+import { seedKeyOfRow } from '@/data/definitionSeeds.js'
 import { isGrammarShapedLabel, isRoundTrippableReferenceLabel } from '@/data/referenceBlock'
 import { selectablePresets } from '@/components/propertyEditors/selectablePresets.js'
 import {
@@ -263,7 +263,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
 
   // Seed-backed schema identity, type, config, and lifecycle are code-owned;
   // the outline preference is user-owned. A read-only repository locks both.
-  const isSeedBacked = data ? isValidSeededDefinition(data) : false
+  const isSeedBacked = data ? seedKeyOfRow(data, block.repo) !== undefined : false
   const readOnly = block.repo.isReadOnly || isSeedBacked
   // `hideInOutline` can default from a code seed without being stored on the
   // row. Subscribe through the existing schema registry event so the control

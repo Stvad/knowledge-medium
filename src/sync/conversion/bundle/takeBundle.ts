@@ -49,7 +49,7 @@ export interface TakeBundleOptions {
   readonly workspaceId: string
   /** An empty folder for this bundle alone. */
   readonly folder: BundleFolder
-  /** Write this device's database, copied under its lock, into `folder` as
+  /** Write this device's database, copied while it holds still, into `folder` as
    *  {@link BUNDLE_PARTS.localDb}, and return its digest. */
   readonly writeLocalDb: (folder: BundleFolder, signal?: AbortSignal) => Promise<PartDigest>
   readonly attachments: {

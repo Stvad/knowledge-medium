@@ -1961,7 +1961,7 @@ export const aliasMatchesFuzzyQuery = defineQuery<
     // declared explicitly to catch content edits on a currently-shown
     // alias block.
     for (const row of rows) ctx.depend({kind: 'row', id: row.blockId})
-    return rows
+    return rows.map(row => ({...row, updatedAt: Number(row.updatedAt)}))
   },
 })
 

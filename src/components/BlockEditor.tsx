@@ -10,7 +10,6 @@ import {
   editorFocusRequests,
   liveEditorCaret,
   recordLiveEditorCaret,
-  storeTypedEdit,
   subscribeEditStored,
   subscribeEditorFocusRequests,
   typeEdit,
@@ -29,6 +28,7 @@ import { keyboardAwareScroll } from '@/utils/keyboardAwareScroll.js'
 import { useShortcutSurfaceActivations } from '@/extensions/useShortcutSurfaceActivations.js'
 import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
+import { saveTypedEdit } from '@/components/saveTypedEdit.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { editorRewriteHost, editorRewrites, type EditorRewriteHost } from '@/editor/writeWithEditor.js'
@@ -116,7 +116,7 @@ export const BlockEditor = ({
       // points a reference to the merged block at the one that took it in.
       adoptStoredContent()
     },
-    save: text => { void storeTypedEdit(block, typeEdit(block, text)) },
+    save: text => { void saveTypedEdit(block, typeEdit(block, text)) },
   }), [block, adoptStoredContent])
 
   // A write from elsewhere may have been skipped while this view's edit was in
@@ -124,7 +124,7 @@ export const BlockEditor = ({
   useLayoutEffect(() => subscribeEditStored(adoptStoredContent), [adoptStoredContent])
 
   const pushChange = useRef(
-    debounce((edit: TypedEdit) => { void storeTypedEdit(block, edit) }, 300),
+    debounce((edit: TypedEdit) => { void saveTypedEdit(block, edit) }, 300),
   ).current
 
   // A cross-block navigation writes its target's selection with the focus
@@ -279,7 +279,7 @@ export const BlockEditor = ({
       // changes (see the useEffect above).
       value={initialContent}
       onChange={(text) => {
-        unsavedEdit.current = typeEdit(block, text)
+        unsavedEdit.current = typeEdit(block, text, unsavedEdit.current)
         pushChange(unsavedEdit.current)
       }}
       onUpdate={(viewUpdate) => {

@@ -17,10 +17,9 @@
  *  - materialization idempotence: a successful pass immediately re-run over
  *    the same declarations reports zero work (definitionSeeds.ts:231-243
  *    treats live rows as done and never repairs payloads);
- *  - batch atomicity under poisoning: one deterministic id occupied by a
- *    row without valid seed provenance aborts the WHOLE pass with no rows
- *    written (definitionSeeds.ts:193-229 — "one poisoned id intentionally
- *    aborts the whole batch");
+ *  - isolation under poisoning: a row at a deterministic id that does not
+ *    carry its seed's marker is left as found, and every other seed in the
+ *    pass still materializes;
  *  - user-scope writes violating the seed invariant throw
  *    SeededDefinitionWriteError and leave the row byte-identical. The
  *    invariant is ONE commit-time check over the tx snapshots map
@@ -159,8 +158,8 @@ const caseArb = fc.record({
   prngSeed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
 
-/** Per-seed model. `bag` is the exact expected properties bag; it is only
- * tracked for provenance-valid rows (poisoned occupants are untracked). */
+/** Per-seed model. `bag` is the exact expected properties bag; it is
+ * `null` only while the row is absent. */
 interface SeedModel {
   status: 'absent' | 'live' | 'tombstone' | 'poisoned'
   bag: Record<string, unknown> | null
@@ -231,15 +230,6 @@ const runCase = async (ops: readonly OpSpec[]): Promise<void> => {
     switch (op.op) {
       case 'materialize': {
         const chosen = op.mask.map(idx => POOL[idx]!)
-        const poisonedChosen = op.mask.some(idx => model[idx]!.status === 'poisoned')
-        if (poisonedChosen) {
-          // One invalid deterministic-id occupant aborts the whole batch
-          // before any write (definitionSeeds.ts:222-229, 249-262).
-          const before = await snapshotRows(sharedDb.db)
-          await expect(materializePropertySeeds(repo, WS, chosen)).rejects.toThrow()
-          expect(await snapshotRows(sharedDb.db), 'aborted pass wrote nothing').toBe(before)
-          break
-        }
         const expected = {
           created: op.mask.filter(idx => model[idx]!.status === 'absent').length,
           restored: op.mask.filter(idx => model[idx]!.status === 'tombstone').length,
@@ -248,6 +238,7 @@ const runCase = async (ops: readonly OpSpec[]): Promise<void> => {
         expect(await materializePropertySeeds(repo, WS, chosen)).toEqual(expected)
         for (const idx of op.mask) {
           const entry = model[idx]!
+          if (entry.status === 'poisoned') continue
           if (entry.status === 'absent') entry.bag = canonicalPropertySeedProperties(POOL[idx]!)
           // A restore preserves whatever bag the tombstone carried
           // (definitionSeeds.ts:267-270) — `bag` already tracks it.
@@ -376,7 +367,8 @@ const runCase = async (ops: readonly OpSpec[]): Promise<void> => {
         const entry = model[op.idx]!
         if (entry.status !== 'absent') break
         // An ordinary user block that happens to occupy the deterministic id
-        // (no provenance bag — creating it is legal, it is just a block).
+        // (no provenance bag). Legal here because this repo declares none of
+        // POOL: a declared seed's id belongs to that seed.
         await repo.tx(async tx => {
           await tx.create({
             id: IDS[op.idx]!,
@@ -388,6 +380,7 @@ const runCase = async (ops: readonly OpSpec[]): Promise<void> => {
           })
         }, {scope: ChangeScope.BlockDefault})
         entry.status = 'poisoned'
+        entry.bag = {}
         break
       }
       case 'forgeCreate': {
@@ -549,11 +542,11 @@ describe('seed materialization + write-guard interleavings', () => {
 
   // Non-vacuity canary: a crafted sequence must actually traverse the
   // states the random sweep claims to cover — created, tampered-and-
-  // rejected, tombstoned, restored, poisoned-and-aborted, and (the
+  // rejected, tombstoned, restored, poisoned-and-skipped, and (the
   // structural-mutator extension) at least one structural rejection AND
   // one legal structural op for both `repo.mutate.delete` (subtree) and
   // `repo.mutate.merge` (both merge directions).
-  it('op set reaches create, reject, tombstone, restore, poison-abort, and structural reject/accept', async () => {
+  it('op set reaches create, reject, tombstone, restore, poison-skip, and structural reject/accept', async () => {
     await runCase([
       {op: 'forgeCreate', idx: 0},
       {op: 'materialize', mask: [0, 1]},

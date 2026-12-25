@@ -174,9 +174,7 @@ const doc = line(inlinePart).chain(deepest => {
     })
 })
 
-const repoOf = (targets: Record<string, string>) => ({
-  block: (id: string) => ({load: async () => ({content: targets[id]})}),
-})
+const quoting = (targets: Record<string, string>) => async (id: string) => targets[id] ?? null
 
 describe('social post text', () => {
   it('is the text each part of the block shows', async () => {
@@ -184,7 +182,7 @@ describe('social post text', () => {
     await fc.assert(
       fc.asyncProperty(doc, async ({md, shows, media, kinds, targets}) => {
         kinds.forEach(kind => reached.add(kind))
-        expect(await processBlockText(md, repoOf(targets))).toEqual({text: shows, mediaUrls: media})
+        expect(await processBlockText(md, quoting(targets))).toEqual({text: shows, mediaUrls: media})
       }),
       fuzzParams(150),
     )

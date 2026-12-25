@@ -109,7 +109,7 @@ import {
   pingRuntime,
 } from './describeRuntime.ts'
 import type {KnownAgentCommand} from '@knowledge-medium/agent-cli/protocol'
-import {isReadOnlyAgentCommand} from '@knowledge-medium/agent-cli/protocol'
+import {isReadOnlyAgentCommand, namedWorkspaceId} from '@knowledge-medium/agent-cli/protocol'
 import {assertContributor, createContributor, listContributors} from '@/plugins/contributors/profiles'
 import {contributorAttributionProcessor} from '@/plugins/contributors/processor'
 import {viewWorkspace} from './agentViews/shared'
@@ -2313,12 +2313,35 @@ export const createAgentRuntimeContext = ({
   return context
 }
 
+/** The commands placed by a name, a date or the root, which this tab looks up in
+ *  the workspace it has open, and the actions, which act there. A write to a
+ *  block id is refused by the transaction when the block is elsewhere. An eval
+ *  is not listed: `navigate` is one, and opens the workspace a call names. */
+const PLACED_IN_OPEN_WORKSPACE: ReadonlySet<string> = new Set<string>([
+  'append-markdown', 'create-page', 'create-block', 'run-action', 'action', 'set-extension-enabled',
+  'install-extension', 'enable-extension', 'disable-extension', 'uninstall-extension',
+])
+
+/** The bridge falls back to the most recently focused tab when none has the
+ *  named workspace open, so the tab itself must refuse to place a write there. */
+const assertNamedWorkspaceOpen = (repo: Repo, command: KnownAgentCommand): void => {
+  if (!PLACED_IN_OPEN_WORKSPACE.has(command.type)) return
+  const named = assertedWorkspaceOverride(command.workspaceId) ?? namedWorkspaceId(command)
+  if (named !== undefined && named !== null && named !== repo.activeWorkspaceId) {
+    throw new Error(
+      `Workspace ${named} is not the one open in the app tab (${repo.activeWorkspaceId ?? 'none'}), `
+      + 'and this write goes to the open one. Open that workspace in the app and retry.',
+    )
+  }
+}
+
 export const executeCommand = async (
   command: KnownAgentCommand,
   context: AgentRuntimeContext,
 ) => {
   const enabled = contributorsEnabled(context)
   const readOnly = isReadOnlyAgentCommand(command)
+  assertNamedWorkspaceOpen(context.repo, command)
   if (enabled && !readOnly && command.type !== 'create-contributor') {
     if (command.contributorId !== undefined && command.contributorId !== null) {
       const id = requireString(command.contributorId, 'contributorId')

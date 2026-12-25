@@ -28,6 +28,7 @@ import { createGraph, createReplyWriter } from './graph.js'
 import { createStateStore } from './state.js'
 import { acquirePidfile, releasePidfile } from './pidfile.js'
 import { createEngine } from './engine.js'
+import { formatLogLine } from './logLine.js'
 import { clearPushRegistration, startPushLoop } from './push.js'
 import { runClaude } from './runner.js'
 import { runCodex } from './codexRunner.js'
@@ -37,7 +38,7 @@ import { loadOrCreateChannelSecret } from './channelSecret.js'
 import { postToChannel } from './channelPost.js'
 
 const log = (message: string) =>
-  process.stdout.write(`${new Date().toISOString()} ${message}\n`)
+  process.stdout.write(formatLogLine(new Date(), message))
 
 const parseArgs = (argv: string[]) => {
   const args: {config?: string, once: boolean} = {once: false}

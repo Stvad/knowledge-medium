@@ -11,7 +11,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams } from '@/test/fuzz'
+import { UUID_RE_SOURCE, aliasedBlockRefSpanSource, blockRefSpanSource } from '@/data/referenceBlock'
+import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
 import {
   parseReferences,
   parseOutermostReferences,
@@ -22,6 +23,7 @@ import {
   rewriteWikilinks,
   inlineBlockRefs,
   rewriteBlockRefs,
+  type ParsedBlockRef,
 } from '../referenceParser'
 import { mustPartFromDisplay } from './spliceOracle'
 
@@ -335,6 +337,51 @@ describe('block-ref parsing and rewriting', () => {
       fuzzParams(150),
     )
   })
+
+  /** The same marks read the obvious way: one regex per form, aliased refs
+   *  first, then embeds, then plain refs. Quadratic, so only an oracle. */
+  const parseByRegex = (content: string): ParsedBlockRef[] => {
+    const aliased = new RegExp(aliasedBlockRefSpanSource(UUID_RE_SOURCE), 'gi')
+    const embed = new RegExp(`!${blockRefSpanSource(UUID_RE_SOURCE)}`, 'gi')
+    const plain = new RegExp(blockRefSpanSource(UUID_RE_SOURCE), 'gi')
+    const found: ParsedBlockRef[] = [...content.matchAll(aliased)].map(match => ({
+      blockId: match[2].toLowerCase(), startIndex: match.index, endIndex: match.index + match[0].length,
+      embed: false, label: match[1].trim(),
+    }))
+    for (const [pattern, isEmbed] of [[embed, true], [plain, false]] as const) {
+      for (const match of content.matchAll(pattern)) {
+        const [startIndex, endIndex] = [match.index, match.index + match[0].length]
+        if (found.some(mark => startIndex < mark.endIndex && endIndex > mark.startIndex)) continue
+        found.push({blockId: match[1].toLowerCase(), startIndex, endIndex, embed: isEmbed})
+      }
+    }
+    return found.sort((a, b) => a.startIndex - b.startIndex)
+  }
+
+  it('parseBlockRefs reads the marks one regex per form reads', () => {
+    const [ID_A, ID_B] = ['3F2a9c1d-0000-4000-8000-00000000000a', '3f2a9c1d-0000-4000-8000-00000000000b']
+    // Whole and cut pieces of the tail, so labels nest, abut and fail to close.
+    const piece = fc.constantFrom(
+      '[', ']', '!', '(', ')', '\n', ' ', 'x', `(((${ID_A})))`, `](((${ID_B})))`, `((${ID_A}))`, `!((${ID_B}))`, ID_A,
+    )
+    fc.assert(
+      fc.property(fc.oneof(saladArb, fc.array(piece, {maxLength: 24}).map(parts => parts.join(''))), content => {
+        expect(parseBlockRefs(content)).toEqual(parseByRegex(content))
+      }),
+      fuzzParams(1000),
+    )
+  }, fuzzTestTimeout())
+
+  // Read quadratically, each measures over 1.5s at this length; linearly, under 100ms.
+  it.each([
+    ['openers', '['.repeat(65_536)],
+    ['openers cut by a stray tail', `${'['.repeat(65_536)}\n](((3f2a9c1d-0000-4000-8000-00000000000a)))`],
+    ['embeds', '!((3f2a9c1d-0000-4000-8000-00000000000a))'.repeat(40_000)],
+  ])('parseBlockRefs stays linear: %s', (_label, content) => {
+    const started = performance.now()
+    parseBlockRefs(content)
+    expect(performance.now() - started).toBeLessThan(700)
+  }, 60_000)
 
   it('parseBlockRefs agrees with the fragment model', () => {
     fc.assert(

@@ -19,8 +19,8 @@ const MEDIA_DRAIN_INTERVAL_MS = 5 * 60 * 1000
 export type HostMediaRemote = Pick<MediaLaneDeps, 'blobStore' | 'getAccessToken' | 'readLiveWorkspace'>
 
 /** `client` is the app's signed-in singleton, which the live mode read also uses. */
-export const supabaseMediaRemote = (client: SupabaseClient): HostMediaRemote => {
-  const getAccessToken = () => sessionAccessToken(client)
+export const supabaseMediaRemote = (client: SupabaseClient, userId: string): HostMediaRemote => {
+  const getAccessToken = () => sessionAccessToken(client, userId)
   return {
     blobStore: createSupabaseBlobStore({client, getAccessToken}),
     getAccessToken,

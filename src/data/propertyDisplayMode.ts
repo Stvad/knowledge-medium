@@ -85,8 +85,8 @@ export const blockPropertyDisplaySetting = (
 ): PropertyDisplaySetting => parsePropertyDisplaySetting(data?.properties[propertyDisplayProp.name])
 
 /** A stored setting read TOLERANTLY: anything but a known value is `inherit`.
- *  Every rendered block reads one, above the per-block error boundary, so a
- *  malformed value from sync or a hand edit must degrade, never throw. */
+ *  Every rendered block reads one, so a malformed value from sync or a hand
+ *  edit must degrade, never throw. */
 export const parsePropertyDisplaySetting = (raw: unknown): PropertyDisplaySetting =>
   typeof raw === 'string' && (PROPERTY_DISPLAY_MODES as readonly string[]).includes(raw)
     ? raw as PropertyDisplayMode

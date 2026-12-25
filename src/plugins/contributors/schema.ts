@@ -1,6 +1,6 @@
 import {ChangeScope, seedProperty, seedType, type BlockData} from '@/data/api'
 import {USER_TYPE} from '@/data/blockTypes'
-import {hasBlockType} from '@/data/properties'
+import {getBlockTypes} from '@/data/properties'
 import {MEDIA_TYPE} from '@/plugins/attachments/mediaBlock'
 
 export const CONTRIBUTOR_TYPE = 'contributor:profile'
@@ -23,7 +23,7 @@ export const contributorKindProp = seedProperty<ContributorKind>({
 
 // User identity takes precedence over an editable contributor kind.
 export const contributorKindOf = (row: Pick<BlockData, 'properties'> | null | undefined): ContributorKind => {
-  if (row && hasBlockType(row, USER_TYPE)) return 'human'
+  if (row && getBlockTypes(row).includes(USER_TYPE)) return 'human'
   return contributorKindProp.codec.decode(row?.properties[contributorKindProp.name] ?? 'agent')
 }
 

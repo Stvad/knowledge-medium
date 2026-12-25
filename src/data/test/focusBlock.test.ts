@@ -61,6 +61,18 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('focusBlock', () => {
+  it('focuses on a surface whose stored edit flag is malformed', async () => {
+    const uiStateBlock = env.repo.block('ui')
+    await env.h.db.writeTransaction(tx => tx.execute(
+      "UPDATE blocks SET properties_json = json_set(properties_json, '$.isEditing', 5) WHERE id = 'ui'"))
+    env.repo.cache.deleteSnapshot('ui')
+    await uiStateBlock.load()
+
+    await focusBlock(uiStateBlock, 'note-1', {renderScopeId: NOTE_SCOPE})
+    expect(uiStateBlock.peekProperty(focusedBlockLocationProp)?.blockId).toBe('note-1')
+    expect(uiStateBlock.peekProperty(isEditingProp)).toBe(false)
+  })
+
   it('preserves edit mode when a same-location normal focus write lands after edit mode', async () => {
     const uiStateBlock = env.repo.block('ui')
 

@@ -93,8 +93,9 @@ export type CommandPayload = z.infer<typeof commandPayloadSchema>
  *  pinned client leaves alone. */
 export const namedWorkspaceId = (payload: object): string | null => {
   const named = (value: unknown) => typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  const {workspaceId, data} = payload as {workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
-  return named(workspaceId) ?? named(data?.workspaceId)
+  const {type, workspaceId, data} = payload as {type?: unknown, workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
+  // `data` on another verb is the caller's own: an eval's, say.
+  return named(workspaceId) ?? (type === 'create-block' ? named(data?.workspaceId) : null)
 }
 
 // ---------- Known command discriminated union ----------
@@ -918,24 +919,30 @@ export interface CommentsView {
  *  name and its paren makes a valid call that a `\s*\(` guard would miss
  *  — but the function name itself must appear as one contiguous
  *  identifier to be callable (a comment can't split it), so the bare
- *  token match is comment-proof. The app registers no other writable UDFs,
- *  so this family is the whole vector. */
-const SIDE_EFFECTING_FN = /\bpowersync_/i
+ *  token match is comment-proof. The app registers no other writable UDFs.
+ *  `pragma_optimize` is the one SQLite pragma that writes when read as a
+ *  table: `SELECT * FROM pragma_optimize(…)` runs ANALYZE. */
+const SIDE_EFFECTING_FN = /\b(?:powersync_|pragma_optimize)/i
+
+/** SQLite applies many pragmas while preparing the statement, so EXPLAIN of
+ *  one is not a read: only the explained statement decides. */
+const EXPLAIN_PREFIX = /^explain\b(?:\s+query\s+plan\b)?\s*/i
 
 /** Textual read-only enforcement, shared by every surface that accepts
  *  SQL it will run repeatedly or on someone else's authority (the km MCP
  *  graph tools, agent-dispatch watcher configs, watch-events registrations,
  *  the bridge's read-only token scope): single statement, no
- *  side-effecting function call, and either a SELECT/PRAGMA-info/EXPLAIN
- *  prologue or a WITH containing no mutating keyword — CTEs can head
- *  `WITH … UPDATE/INSERT/DELETE`, so `with` alone proves nothing. The
+ *  side-effecting function call, and either a SELECT/PRAGMA-info prologue
+ *  or a WITH containing no mutating keyword — CTEs can head
+ *  `WITH … UPDATE/INSERT/DELETE`, so `with` alone proves nothing. EXPLAIN
+ *  is allowed in front of a statement that passes by itself. The
  *  keyword/function scan can false-positive on string literals; rewrite
  *  the query (or use the write tools) in that case. */
 export const isReadOnlySql = (sql: string): boolean => {
-  const body = sql.trim().replace(/;\s*$/, '')
+  const body = sql.trim().replace(EXPLAIN_PREFIX, '').replace(/;\s*$/, '')
   if (body.includes(';')) return false
   if (SIDE_EFFECTING_FN.test(body)) return false
-  if (/^(select|pragma table_info|explain)\b/i.test(body)) return true
+  if (/^(select|pragma table_info)\b/i.test(body)) return true
   if (/^with\b/i.test(body)) {
     return !/\b(insert|update|delete|replace|drop|alter|create|vacuum|attach|detach|reindex)\b/i.test(body)
   }
@@ -979,7 +986,7 @@ export const watchEventsSqlWatcherSchema = z.looseObject({
   kind: z.literal('sql'),
   name: z.string().min(1),
   sql: z.string().refine(isReadOnlySql, {
-    message: 'watcher sql must be a single read-only statement (SELECT / PRAGMA table_info / EXPLAIN, or a non-mutating WITH)',
+    message: 'watcher sql must be a single read-only statement (SELECT / PRAGMA table_info, or a non-mutating WITH, optionally after EXPLAIN)',
   }),
   params: z.array(z.unknown()).optional(),
   /** Tables whose changes re-run the query (default: blocks). */
@@ -1379,7 +1386,7 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
   },
   'retry-rejected-upload': {
     usage: 'kmagent retry-rejected-upload <txId>',
-    description: 'Requeue one rejected transaction whole. Its quarantine records go in the same write. Fix the cause first (restore the role, recreate the parent); a transaction the server refuses again goes back into quarantine. Retry oldest first, since a later edit can depend on an earlier create. Refuses, leaving the quarantine as it is, when a column it wrote has changed on this device since (a later edit here, or a download): sending either value would lose the other, so re-apply the edit by hand if it is still wanted. Also refuses while the upload queue holds a write to one of its rows (retry once it drains), and when a row is no longer in this device\'s blocks. The headless host serves it only while it can upload: open, configured writable, its member role editor or owner, and no stale-queue hold. A tab serves it without those checks.',
+    description: 'Requeue one rejected transaction. The writes that can still be sent go back to the queue and leave quarantine; the rest stay, listed in `kept` with the reason for each block. Fix the cause first (restore the role, recreate the parent); a transaction the server refuses again goes back into quarantine. Retry oldest first, since a later edit can depend on an earlier create. Keeps a block\'s writes when a column they set has changed on this device since (a later edit here, or a download): sending either value would lose the other, so re-apply the edit by hand if it is still wanted. Also keeps them while the upload queue holds a write to the block (retry once it drains), and when the block is no longer in this device\'s blocks. Refuses when it would keep them all. The headless host serves it only while it can upload: open, configured writable, its member role editor or owner, and no stale-queue hold. A tab serves it without those checks.',
     readOnly: false,
   },
   'run-action': {

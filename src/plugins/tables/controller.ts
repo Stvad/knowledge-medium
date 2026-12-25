@@ -9,7 +9,8 @@ import type { ChildrenInsertRequest, InsertedBlock } from '@/data/structuralInse
 import { clearPropertyValue, finishPropertyValueEdit, openPropertyValue } from '@/data/internals/propertyValueEdits'
 import { PropertyEditRefusedError } from '@/data/internals/propertyEditRefusal'
 import { exitEditModeForBlock, focusBlock, isCollapsedProp, isEditingBlock, isFocusedBlock, peekFocusedBlockLocation } from '@/data/properties'
-import { recordLiveEditorCaret, storeTypedEdit, typeEdit, unstoredEdit } from '@/data/openEditorState'
+import { saveTypedEdit } from '@/components/saveTypedEdit.js'
+import { recordLiveEditorCaret, typeEdit, unstoredEdit } from '@/data/openEditorState'
 import { NO_PROPERTY_DISPLAY_SCOPE, type PropertyDisplayScopeLevels } from '@/data/propertyDisplayMode'
 import type { OutlineSurface } from '@/data/outlineSurface'
 import { lastDrawnStep } from '@/utils/drawnWalk'
@@ -560,7 +561,7 @@ export class GridController {
     if (!text || block.repo.isReadOnly) return
     const typed = textBeingEdited(block) + text
     recordLiveEditorCaret(this.uiStateBlock, {blockId: block.id, start: typed.length, end: typed.length})
-    void storeTypedEdit(block, typeEdit(block, typed))
+    void saveTypedEdit(block, typeEdit(block, typed, unstoredEdit(block)))
   }
 
   /** Give `open` its block, with what was typed before the block was known. */

@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
 import { formatQuery } from '../query/format'
-import { parseQuery, type CompareOp, type QueryProperty, type QueryTerm } from '../query/parse'
+import { closingQuote, parseQuery, type CompareOp, type QueryProperty, type QueryTerm } from '../query/parse'
 import { ALIASES, PROPERTIES, TYPES, localDayStart, resolver } from './queryFixtures'
 
 const SELF = '0190a0c0-0000-7000-8000-00000000000c'
@@ -106,6 +106,17 @@ describe('query parser', () => {
         expect(error.message).not.toBe('')
       }
     }), fuzzParams(300))
+  }, fuzzTestTimeout())
+
+  // What lets the reader remember one unclosed quote instead of rescanning from each later one.
+  it('finds no closed quote after an unclosed one', () => {
+    fc.assert(fc.property(fc.array(fc.constantFrom('"', '\\', 'a', ' '), {maxLength: 24}), chars => {
+      const input = chars.join('')
+      const quotes = chars.flatMap((char, i) => char === '"' ? [i] : [])
+      const unclosed = quotes.findIndex(at => closingQuote(input, at) < 0)
+      if (unclosed < 0) return
+      expect(quotes.slice(unclosed).filter(at => closingQuote(input, at) >= 0)).toEqual([])
+    }), fuzzParams(500))
   }, fuzzTestTimeout())
 
   it('reads the saved form back as the same terms', () => {

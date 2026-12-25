@@ -2,17 +2,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 
 import {normalizeBlockMarkdownForHtml} from '../src/markdownHtml'
 import {postToTwitter} from '../src/platforms'
-import {processBlockText} from '../src/textProcessing'
-import {withOptionalProxy} from '../src/url'
+import {processBlockText, type QuoteReader} from '../src/textProcessing'
+import {proxyHost, withOptionalProxy} from '../src/url'
 
-const repoWithRefs = (refs: Record<string, string>) => ({
-  block: (id: string) => ({
-    load: async () => {
-      if (!(id in refs)) throw new Error(`missing ${id}`)
-      return {content: refs[id]}
-    },
-  }),
-})
+const quoting = (blocks: Record<string, string>): QuoteReader => async id => blocks[id] ?? null
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -45,13 +38,9 @@ const stubBufferFetch = () => {
 
 describe('social publisher text preprocessing', () => {
   it('prepares block text for platform character counts and posting', async () => {
-    const repo = repoWithRefs({
-      abc123: 'Referenced [[Deep Page]]',
-    })
-
     const result = await processBlockText(
       'Before ![pic](https://img.test/a.jpg) ((abc123)) [Alias](https://example.com) #[[Hash Tag]] [[Page Name]] **bold** __italic__ ^^mark^^ ~~gone~~ `code` {{publish}}',
-      repo,
+      quoting({abc123: 'Referenced [[Deep Page]]'}),
     )
 
     expect(result).toEqual({
@@ -59,18 +48,12 @@ describe('social publisher text preprocessing', () => {
       mediaUrls: ['https://img.test/a.jpg'],
     })
   })
-
-  it('drops missing block refs without leaving double spaces', async () => {
-    const result = await processBlockText('hello ((missing1)) world', repoWithRefs({}))
-
-    expect(result.text).toBe('hello world')
-  })
 })
 
 describe('posted text is what the block shows', () => {
   const ID = '11111111-1111-4111-8111-111111111111'
   const post = (markdown: string) =>
-    processBlockText(markdown, repoWithRefs({[ID]: 'Target text'}))
+    processBlockText(markdown, quoting({[ID]: 'Target text'}))
 
   it.each([
     ['see https://docs.python.org/3/library/__main__.html ok', 'see https://docs.python.org/3/library/__main__.html ok'],
@@ -117,16 +100,16 @@ describe('posted text is what the block shows', () => {
 
   it('renders a referenced block the same way, images and nested refs included', async () => {
     const OTHER = '22222222-2222-4222-8222-222222222222'
-    const refs = repoWithRefs({
+    const read = quoting({
       [ID]: `![a](https://e.com/a.png) *see* ((${OTHER}))`,
       [OTHER]: `\`__x__\` and back ((${ID}))`,
     })
     // Following the cycle never yields to the test timeout, so it is cut off
     // here to fail instead of hanging.
     let loads = 0
-    const repo = {block: (id: string) => refs.block(++loads > 10 ? 'none' : id)}
+    const quote: QuoteReader = id => read(++loads > 10 ? 'none' : id)
 
-    expect(await processBlockText(`((${ID}))`, repo)).toEqual({
+    expect(await processBlockText(`((${ID}))`, quote)).toEqual({
       text: 'see __x__ and back',
       mediaUrls: ['https://e.com/a.png'],
     })
@@ -135,18 +118,14 @@ describe('posted text is what the block shows', () => {
   it('stops expanding references in blocks that keep holding more of them', async () => {
     const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
     let loads = 0
-    const repo = {
-      block: (ref: string) => ({
-        load: async () => {
-          // Each block shows the next one twice, so the last is shown 2^40 times.
-          if (++loads > 5_000) throw new Error('expands without a bound')
-          const next = Number(ref.slice(-12)) + 1
-          return {content: next > 40 ? 'end' : `((${id(next)})) ((${id(next)}))`}
-        },
-      }),
+    const quote: QuoteReader = async ref => {
+      // Each block shows the next one twice, so the last is shown 2^40 times.
+      if (++loads > 5_000) throw new Error('expands without a bound')
+      const next = Number(ref.slice(-12)) + 1
+      return next > 40 ? 'end' : `((${id(next)})) ((${id(next)}))`
     }
 
-    const {text} = await processBlockText(`((${id(1)}))`, repo)
+    const {text} = await processBlockText(`((${id(1)}))`, quote)
 
     expect(loads).toBeLessThan(5_000)
     // What is not expanded stays readable as a reference.
@@ -155,17 +134,9 @@ describe('posted text is what the block shows', () => {
 })
 
 describe('LessWrong markdown normalization', () => {
-  it('keeps markdown while resolving Knowledge Medium-only references', async () => {
-    const repo = repoWithRefs({
-      abc123: '**nested**',
-    })
-
-    const normalized = await normalizeBlockMarkdownForHtml(
-      '[[Page Name]] ((abc123)) {{button}} #[[Tag Name]]',
-      repo,
-    )
-
-    expect(normalized).toBe('Page Name **nested**  Tag Name')
+  it('keeps markdown while resolving Knowledge Medium-only references', () => {
+    expect(normalizeBlockMarkdownForHtml('[[Page Name]] **nested** {{button}} #[[Tag Name]]'))
+      .toBe('Page Name **nested**  Tag Name')
   })
 })
 
@@ -178,6 +149,16 @@ describe('optional CORS proxy URL handling', () => {
   })
 })
 
+describe('naming a proxy to the user', () => {
+  it.each([
+    ['https://name@proxy.example:8443/path/', 'proxy.example:8443'],
+    ['proxy.example', 'proxy.example'],
+    ['localhost:8080', 'localhost:8080'],
+  ])('shows %s as %s', (url, shown) => {
+    expect(proxyHost(url)).toBe(shown)
+  })
+})
+
 describe('Twitter publishing', () => {
   it('sends Buffer image assets in the list shape expected by createPost', async () => {
     const fetchMock = stubBufferFetch()
@@ -186,13 +167,11 @@ describe('Twitter publishing', () => {
       [
         {
           id: 'first',
-          raw: 'first',
           text: 'first',
           mediaUrls: ['https://images.test/first.jpg'],
         },
         {
           id: 'second',
-          raw: 'second',
           text: 'second',
           mediaUrls: [],
         },
@@ -245,7 +224,6 @@ describe('Twitter publishing', () => {
       [
         {
           id: 'only',
-          raw: 'only text',
           text: 'only text',
           mediaUrls: [],
         },

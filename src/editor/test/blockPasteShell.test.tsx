@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
+import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 import { SOURCE_BLOCK, setupBlockUi } from '@/test/blockUiFixture.tsx'
 import { childIdsOf } from '@/data/test/createTestRepo'
@@ -97,5 +98,24 @@ describe('pasting on a source block that already has content', () => {
     expect(target.peek()?.content).toBe('<p>keep</p>')
     const [first] = await childIdsOf(target.repo, target.id)
     expect(target.repo.block(first).peek()?.content).toBe('<div>')
+  })
+})
+
+describe('pasting a file on a block that was deleted under the cursor', () => {
+  const capture = vi.fn(async () => ({references: ['((captured-file))']}))
+  const ui = setupBlockUi('text', [
+    pasteDecisionVerb.decorator(next => request => (request.files?.length ? {kind: 'media'} : next(request)), {source: 'test'}),
+    captureMediaVerb.impl(capture, {source: 'test'}),
+  ])
+
+  it('does not store it in whichever workspace is open instead', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
+    const target = await openBlock(ui, [])
+    await target.repo.tx(tx => tx.delete(SOURCE_BLOCK), {scope: ChangeScope.BlockDefault})
+    target.repo.setActiveWorkspaceId('another-workspace')
+    await paste({files: [new File(['x'], 'x.png', {type: 'image/png'})]})
+    await waitFor(() => expect(error).toHaveBeenCalled())
+    expect(capture).not.toHaveBeenCalled()
+    error.mockRestore()
   })
 })

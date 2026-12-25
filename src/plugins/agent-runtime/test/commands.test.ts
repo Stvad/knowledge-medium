@@ -2079,7 +2079,7 @@ describe('mutating bridge commands rely on the transaction workspace guard', () 
   it('create-block refuses an explicit foreign workspaceId for a root block', async () => {
     await expect(executeCommand({
       commandId: 'c', type: 'create-block', data: {workspaceId: BG, content: 'injected'},
-    }, env.context)).rejects.toThrow(refusal)
+    }, env.context)).rejects.toThrow(/ws-bg is not the one open in the app tab/)
 
     const rows = await env.h.db.getAll<{id: string}>(
       'SELECT id FROM blocks WHERE workspace_id = ?', [BG])

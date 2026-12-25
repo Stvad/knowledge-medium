@@ -6,7 +6,7 @@
  */
 import type { Block } from '@/data/block'
 import { ChangeScope } from '@/data/api'
-import { getAliases, getBlockTypes } from '@/data/properties.js'
+import { getAliases, getBlockTypes, hasBlockType } from '@/data/properties.js'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { getOrCreateDailyNote, isValidDateAlias } from '@/plugins/daily-notes/dailyNotes'
 import type { BlockDateAdapter } from '@/plugins/daily-notes/blockDateAdapter.js'
@@ -37,7 +37,7 @@ export const srsBlockDateAdapter: BlockDateAdapter = {
   canHandle: (block: Block) => {
     const data = block.peek()
     if (!data) return false
-    if (!getBlockTypes(data).includes(SRS_SM25_TYPE)) return false
+    if (!hasBlockType(data, SRS_SM25_TYPE)) return false
     return decodeNextReviewDateId(data.properties) !== null
   },
   getCurrentIso: async (block: Block) => {

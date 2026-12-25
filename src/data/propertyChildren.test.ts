@@ -576,13 +576,14 @@ describe('flipped workspace: string values that verbatim content would destroy (
     expect(values[0]!.reference_target_id ?? null).toBeNull()
   })
 
-  // The second shape (bead comment): the cell keeps a lone surrogate, the
+  // The second shape (bead comment): the cell keeps the character, the
   // content column returns U+FFFD, and the projection writes the mangled
   // spelling back over the cell as authoritative.
   it.each([
-    ['high', 'a\uD800b'],
-    ['low', 'a\uDC00b'],
-  ])('a lone %s surrogate survives instead of projecting back as U+FFFD', async (_kind, value) => {
+    ['lone high surrogate', 'a\uD800b'],
+    ['lone low surrogate', 'a\uDC00b'],
+    ['NUL', 'a\u0000b'],
+  ])('a %s survives instead of projecting back as U+FFFD', async (_kind, value) => {
     await seedWorkspace('children')
     const repo = setup()
     await createBlock(repo, 'p')
@@ -595,14 +596,13 @@ describe('flipped workspace: string values that verbatim content would destroy (
   })
 
   // The scope line for the escape: it engages only for values verbatim content
-  // cannot hold. A well-formed emoji is a surrogate PAIR, and padding, control
+  // cannot hold. A well-formed emoji is a surrogate PAIR, and padding, other control
   // characters and newlines all round-trip the column verbatim (measured), so
   // none of them are escaped — the tree keeps showing the value as itself.
   it.each([
     ['an emoji (a valid surrogate pair)', 'a😀b'],
     ['padding', '  padded  '],
     ['a newline', 'a\r\nb'],
-    ['a NUL byte', 'a\u0000b'],
   ])('leaves %s verbatim — the escape is not a blanket re-encoding', async (_name, value) => {
     await seedWorkspace('children')
     const repo = setup()
@@ -3882,20 +3882,21 @@ describe('content <-> value codecs: escaping strings content cannot hold as itse
     }
   })
 
-  it('escapes a lone surrogate, which the content column would return as U+FFFD', () => {
-    for (const value of ['a\uD800b', 'a\uDC00b', '\uD800']) {
+  it('escapes a lone surrogate and a NUL, which the content column would return as U+FFFD', () => {
+    for (const value of ['a\uD800b', 'a\uDC00b', '\uD800', 'a\u0000b', '\u0000']) {
       const content = propertyValueToChildContent(statusSchema, value)
       // JSON spells it `\ud800` — pure ASCII, so nothing below the content
       // column has an ill-formed sequence to replace.
       expectEscapedEnvelope(statusSchema, value, content)
       // ...and specifically ASCII-escaped, which is what the content column
-      // needs — a raw surrogate there comes back as U+FFFD.
+      // needs — a raw one there comes back as U+FFFD.
       expect(/[\uD800-\uDFFF]/.test(content)).toBe(false)
+      expect(content).not.toContain('\u0000')
     }
   })
 
-  it('leaves strings content CAN hold verbatim (valid pairs, NUL, controls, padding)', () => {
-    for (const value of ['a😀b', 'a\u0000b', 'a\u0001\u001Fb', '  padded  ', 'a\r\nb', '((']) {
+  it('leaves strings content CAN hold verbatim (valid pairs, controls, padding)', () => {
+    for (const value of ['a😀b', 'a\u0001\u001Fb', '  padded  ', 'a\r\nb', '((']) {
       expect(propertyValueToChildContent(statusSchema, value)).toBe(value)
       expect(valueChildContentToEncoded(statusSchema, value)).toBe(value)
     }
@@ -5320,7 +5321,7 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect([...await memberContents(keep!.id, TAGS_FIELD_ID)].sort()).toEqual(['y', 'z'])
     })
 
-    it('folding a repeated member folds field rows of a seed whose block the same tx deletes', async () => {
+    it('folding a repeated member folds field rows of a seed whose block is deleted', async () => {
       // A seed's declaration resolves its fieldId with or without the block,
       // so these are still field rows at commit — declining the fold would
       // leave the survivor two of them for one property.
@@ -5328,7 +5329,7 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       const aliasFieldId = propertyDefinitionBlockId(WS, aliasesProp.seedKey)
       await repo.tx(tx => tx.create({
         id: aliasFieldId, workspaceId: WS, parentId: null, orderKey: 'zz', content: 'alias',
-      }), {scope: ChangeScope.BlockDefault})
+      }), {scope: ChangeScope.Automation})
       await createBlock(repo, 'p')
       await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'a']),
         {scope: ChangeScope.BlockDefault})
@@ -5336,10 +5337,8 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       await repo.tx(tx => tx.setProperty(keep!.id, aliasesProp, ['k']), {scope: ChangeScope.BlockDefault})
       await repo.tx(tx => tx.setProperty(fold!.id, aliasesProp, ['f']), {scope: ChangeScope.BlockDefault})
 
-      await repo.tx(async tx => {
-        await tx.delete(aliasFieldId)
-        await tx.setProperty('p', tagsSchema, ['a'])
-      }, {scope: ChangeScope.BlockDefault})
+      await repo.tx(tx => tx.delete(aliasFieldId), {scope: ChangeScope.Automation})
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a']), {scope: ChangeScope.BlockDefault})
 
       expect(await liveFieldRowsFor(aliasFieldId)(keep!.id)).toHaveLength(1)
     })

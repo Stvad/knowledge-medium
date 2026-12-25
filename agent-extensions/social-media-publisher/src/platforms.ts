@@ -11,11 +11,10 @@ import {
   BUFFER_API_URL,
   LW_GRAPHQL_URL,
 } from './constants'
-import {blocksToHtml} from './markdownHtml'
 import type {
+  Draft,
   PlatformConfig,
   PlatformId,
-  PostBlock,
   PostResult,
   ProcessedBlock,
 } from './types'
@@ -89,7 +88,7 @@ export const postToTwitter = async (
   try {
     const channelId = await resolveTwitterChannelId(config.bufferToken, config.corsProxyUrl)
     const buildAssets = (mediaUrls: string[]): BufferImageAssets =>
-      mediaUrls.slice(0, 4).map(url => ({
+      mediaUrls.map(url => ({
         image: {
           url,
           metadata: {altText: 'Image from Knowledge Medium'},
@@ -150,7 +149,7 @@ const uploadBlueskyImages = async (
   corsProxyUrl: string,
 ): Promise<BlueskyImageEmbed | null> => {
   if (mediaUrls.length === 0) return null
-  const images = await Promise.all(mediaUrls.slice(0, 4).map(async url => {
+  const images = await Promise.all(mediaUrls.map(async url => {
     const blob = await fetchImageAsBlob(url, corsProxyUrl)
     const bytes = new Uint8Array(await blob.arrayBuffer())
     const {data} = await agent.uploadBlob(bytes, {
@@ -224,8 +223,7 @@ export const postToBluesky = async (
 }
 
 export const postToLessWrong = async (
-  blocks: PostBlock[],
-  repo: any,
+  html: string,
   config: PlatformConfig,
 ): Promise<PostResult> => {
   if (!config.lesswrongToken) {
@@ -233,7 +231,6 @@ export const postToLessWrong = async (
   }
 
   try {
-    const html = await blocksToHtml(blocks, repo)
     if (!html.trim()) return {platform: 'lesswrong', success: false, error: 'No content to post'}
 
     const response = await fetch(withOptionalProxy(LW_GRAPHQL_URL, config.corsProxyUrl), {
@@ -285,12 +282,10 @@ export const postToLessWrong = async (
 
 export const postToPlatform = async (
   platform: PlatformId,
-  processedBlocks: ProcessedBlock[],
-  rawBlocks: PostBlock[],
-  repo: any,
+  draft: Draft,
   config: PlatformConfig,
 ): Promise<PostResult> => {
-  if (platform === 'twitter') return postToTwitter(processedBlocks, config)
-  if (platform === 'bluesky') return postToBluesky(processedBlocks, config)
-  return postToLessWrong(rawBlocks, repo, config)
+  if (platform === 'twitter') return postToTwitter(draft.posts, config)
+  if (platform === 'bluesky') return postToBluesky(draft.posts, config)
+  return postToLessWrong(draft.lessWrongHtml, config)
 }

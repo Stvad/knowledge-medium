@@ -1753,7 +1753,7 @@ const graphqlRepository = async (fields, env, verb) => {
 const LIST_CHUNK = 100
 const LIST_READS_AT_ONCE = 8
 const LISTING_VERB = 'gh api graphql (listing)'
-const ISSUE_FIELDS = 'number state updatedAt title body labels(first: 100) { nodes { name } } assignees(first: 1) { nodes { login } }'
+const ISSUE_FIELDS = 'number state updatedAt title body labels(first: 100) { nodes { name } } assignees(first: 1) { nodes { login } } authorAssociation'
 const fetchIssues = async (env, numbers = null) => {
   if (!numbers) {
     const newest = connection => `${connection}(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number } }`
@@ -1785,6 +1785,7 @@ const fetchIssues = async (env, numbers = null) => {
           body: i.body,
           // bd reads REST's singular `assignee`, which is the first of these.
           assignee: i.assignees.nodes[0]?.login ?? '',
+          authorAssociation: i.authorAssociation,
         },
       ]),
     ),
@@ -1792,10 +1793,22 @@ const fetchIssues = async (env, numbers = null) => {
   }
 }
 
+// The repo is public, and a bead shows no author: agents read it as work the
+// maintainer filed. So a stranger's text becomes a bead, or edits one, only
+// once someone with triage rights puts this label on the issue; GitHub lets
+// nobody else label one. Never set it from an issue template, which would.
+export const ADOPT_LABEL = 'beads:adopt'
+// CONTRIBUTOR is anyone with a commit on the default branch, which someone
+// reviewed and merged. The Actions bot, whose fuzz-nightly.yml files issues, is one.
+const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR'])
+const mayImport = issue =>
+  TRUSTED_ASSOCIATIONS.has(issue.authorAssociation) || issue.labels.includes(ADOPT_LABEL)
+
 // Issues to hand the pull, BY IDENTIFIER (header 5 says why):
 //   - an issue with no bead yet: the GitHub→beads direction, where a
 //     hand-filed issue becomes a bead.
 //   - a bead the pull would carry faithfully: the edit import.
+// Both only from an author mayImport accepts; `unadopted` lists the rest.
 // A bead the pull would damage is simply never named, so it cannot be written.
 // Nor is a bead whose local row is newer: the push carries that direction,
 // and where bd's push skips it (its push cache) a pull would revert the very
@@ -1812,7 +1825,11 @@ export const planPullSet = (beads, issueByNumber, excludedIds) => {
     if (!excludedIds.has(b.id) && !localNewer(b, issue) && pullWouldWrite(b, issue)) faithful.push(number)
   }
   const unlinked = [...issueByNumber.keys()].filter(n => !linked.has(n))
-  return [...new Set([...unlinked, ...faithful])].sort((a, b) => a - b)
+  const wanted = [...new Set([...unlinked, ...faithful])].sort((a, b) => a - b)
+  return {
+    pull: wanted.filter(n => mayImport(issueByNumber.get(n))),
+    unadopted: wanted.filter(n => !mayImport(issueByNumber.get(n))),
+  }
 }
 
 // One owner for "push these beads out, or pull them in". bd takes the ids as
@@ -2352,7 +2369,14 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
     // 2. The pull: a bead another worktree edited since the push was planned
     // is newer locally by now, and planPullSet leaves it out.
     // Pull-only: a push leg would bypass planPrePullPush's selection.
-    const pullSet = await planFresh(beads => planPullSet(beads, issueByNumber, pullExcluded))
+    const pullSet = await planFresh(beads => planPullSet(beads, issueByNumber, pullExcluded).pull)
+    const { unadopted } = planPullSet(latest, issueByNumber, pullExcluded)
+    if (unadopted.length) {
+      // Numbers only: this output reaches agents, and the titles are a stranger's text.
+      const line = `not imported, filed by outside contributors: ${unadopted.map(n => `#${n}`).join(', ')} — label an issue ${ADOPT_LABEL} to let it in`
+      routine.add(line)
+      report.push(line)
+    }
     const syncOut = syncIssues('--pull-only', pullSet, env, { dryRun })
     const syncSummary = syncOut
       .split('\n')

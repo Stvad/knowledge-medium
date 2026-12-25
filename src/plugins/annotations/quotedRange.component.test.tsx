@@ -2,6 +2,7 @@
 
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest'
 import {cleanup, render, waitFor} from '@testing-library/react'
+import type {ReactNode} from 'react'
 import {ChangeScope} from '@/data/api'
 import type {Block} from '@/data/block'
 import {PAGE_TYPE} from '@/data/blockTypes'
@@ -11,6 +12,7 @@ import {createTestDb, resetTestDb, type TestDb} from '@/data/test/createTestDb'
 import {createTestRepo} from '@/data/test/createTestRepo'
 import {kernelPropertyUiExtension} from '@/components/propertyEditors/typesPropertyUi'
 import {kernelValuePresetsExtension} from '@/components/propertyEditors/kernelValuePresets'
+import {BlockComponent} from '@/components/BlockComponent'
 import {BlockRef} from '@/components/references/BlockRef'
 import {referenceLayoutContribution} from '@/components/references/referenceLayout'
 import {BlockContextProvider} from '@/context/block'
@@ -23,6 +25,7 @@ import {referencesDataExtension} from '@/plugins/references/dataExtension.js'
 import {ActiveContextsProvider} from '@/shortcuts/ActiveContexts'
 import {captureAnchor} from './anchor'
 import {annotationsPlugin} from './index'
+import {annotationTargetProp} from './schema'
 import {createThread} from './threads'
 
 const repoRef = vi.hoisted(() => ({current: undefined as Repo | undefined}))
@@ -97,15 +100,17 @@ describe('a thread root rendered as a reference', () => {
     uiStateBlockRef.current = undefined
   })
 
-  const renderReference = () => render(
+  const renderWithin = (children: ReactNode) => render(
     <AppRuntimeContextProvider value={repo.facetRuntime!}>
       <BlockContextProvider initialValue={{panelId: 'panel', scopeRootId: 'page'}}>
         <ActiveContextsProvider>
-          <BlockRef blockId={threadId} sourceBlockId="X" occurrenceId="text:0"/>
+          {children}
         </ActiveContextsProvider>
       </BlockContextProvider>
     </AppRuntimeContextProvider>,
   )
+
+  const renderReference = () => renderWithin(<BlockRef blockId={threadId} sourceBlockId="X" occurrenceId="text:0"/>)
 
   const quoteIn = (container: HTMLElement) => {
     const link = container.querySelector(`a.blockref[data-block-id="${threadId}"]`)
@@ -135,6 +140,26 @@ describe('a thread root rendered as a reference', () => {
     await waitFor(() => expect(quoteIn(container)).toEqual({
       state: 'deleted', text: '“Thursday”(source deleted)', bold: 'Thursday',
     }))
+  })
+
+  it('reads a target in another workspace as deleted, and shows none of its text', async () => {
+    const secret = 'Thursday is when the offer expires.'
+    await repo.tx(tx => tx.create({id: 'P', workspaceId: 'ws-private', parentId: null, orderKey: 'a0', content: secret}), {...opts, allowUnloadedWorkspace: true})
+    const wholeBlock = await createThread(repo, {targetId: 'B', anchor: null})
+    await repo.tx(async tx => {
+      await tx.setProperty(threadId, annotationTargetProp, 'P')
+      await tx.setProperty(wholeBlock.threadId, annotationTargetProp, 'P')
+    }, opts)
+    await repo.load('P')
+
+    const {container} = renderWithin(<>
+      <BlockRef blockId={threadId} sourceBlockId="X" occurrenceId="text:0"/>
+      <BlockRef blockId={wholeBlock.threadId} sourceBlockId="X" occurrenceId="text:1"/>
+      <BlockComponent blockId={threadId}/>
+    </>)
+    await waitFor(() => expect(quoteIn(container)?.state).toBe('deleted'))
+    await waitFor(() => expect(container.textContent).toContain('on a deleted block'))
+    expect(container.textContent).not.toContain('offer expires')
   })
 
   it('renders no controls inside the link', async () => {

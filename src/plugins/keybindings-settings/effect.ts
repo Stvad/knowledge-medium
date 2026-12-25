@@ -24,7 +24,7 @@ import {
   keybindingsPrefsType,
   type StoredKeybindingOverrides,
 } from './config.ts'
-import {toFacetOverride} from './overrideStore.ts'
+import {toFacetOverrides} from './overrideStore.ts'
 
 interface OverridesReadable {
   peekProperty(
@@ -57,7 +57,7 @@ export const pushOverridesToRuntime = (
   runtime.setRuntimeContributions(
     keybindingOverridesFacet,
     KEYBINDING_OVERRIDE_USER_SOURCE,
-    stored.map(toFacetOverride),
+    toFacetOverrides(stored),
   )
 }
 

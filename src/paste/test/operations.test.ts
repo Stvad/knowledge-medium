@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import { ChangeScope } from '@/data/api'
 import { childrenViewFacet, surfaceOwnerFacet } from '@/data/childrenView'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
@@ -955,7 +956,8 @@ describe('resolvePasteWithMediaCapture', () => {
     expect(await resolvePasteWithMediaCapture(runtime, req({ text: '', files }), { repo, workspaceId: 'ws' })).toBeNull()
   })
 
-  it('swallows a capture throw — the text half still pastes', async () => {
+  it('reports a capture throw, and the text half still pastes', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
     const runtime = resolveFacetRuntimeSync([
       mediaWhenFiles,
       captureMediaVerb.impl(() => {
@@ -964,6 +966,19 @@ describe('resolvePasteWithMediaCapture', () => {
     ])
     const r = await resolvePasteWithMediaCapture(runtime, req({ text: 'kept', files }), { repo, workspaceId: 'ws' })
     expect(r?.text).toBe('kept')
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
+  })
+
+  it('captures nothing for a block whose workspace is gone, and says so', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
+    const capture = vi.fn(() => ({ references: ['((a))'] }))
+    const runtime = resolveFacetRuntimeSync([mediaWhenFiles, captureMediaVerb.impl(capture)])
+    const r = await resolvePasteWithMediaCapture(runtime, req({ text: 'kept', files }), { repo, workspaceId: null })
+    expect(capture).not.toHaveBeenCalled()
+    expect(r?.text).toBe('kept')
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 })
 
