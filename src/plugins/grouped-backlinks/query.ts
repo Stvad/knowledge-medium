@@ -358,26 +358,29 @@ export const groupBacklinkSources = async (
   // shape: a plain content edit to a member won't re-fire this collection
   // handle (a date-ref add/remove still will — the sources already declare
   // refs-of deps via `dependOnSourceContextNode`).
-  const memberRows = await ctx.db.getAll<BlockRow>(
-    SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL,
-    [sourceIdsJson],
-  )
+  //
+  // These three only after `resolveSourceParents`: it declares the dependencies
+  // of every block they read through, and a write that lands before that and
+  // after one of these reads would go unnoticed.
+  const [memberRows, contextRows, fieldCandidateRows] = await Promise.all([
+    ctx.db.getAll<BlockRow>(SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL, [sourceIdsJson]),
+    ctx.db.getAll<CandidateRow | AbsentContextRow>(
+      SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
+      [sourceIdsJson, workspaceId, targetIdsJson, workspaceId],
+    ),
+    ctx.db.getAll<FieldCandidateRow>(
+      SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
+      [sourceIdsJson, workspaceId, targetIdsJson],
+    ),
+  ])
   ctx.hydrateBlocks(asBlockRows(memberRows), {declareRowDeps: false})
 
-  const contextRows = await ctx.db.getAll<CandidateRow | AbsentContextRow>(
-    SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-    [sourceIdsJson, workspaceId, targetIdsJson, workspaceId],
-  )
   const candidateRows: CandidateRow[] = []
   for (const row of contextRows) {
     // `typesOf` fires when the block returns or arrives, typed or not.
     if (row.id === null) dependOnTypesOf(ctx, workspaceId, row.context_id)
     else candidateRows.push(row)
   }
-  const fieldCandidateRows = await ctx.db.getAll<FieldCandidateRow>(
-    SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
-    [sourceIdsJson, workspaceId, targetIdsJson],
-  )
 
   // groupWith expansion (roam-date `addAttributeGroups` parallel). The
   // distinct set of context blocks the main query found becomes the
@@ -398,23 +401,22 @@ export const groupBacklinkSources = async (
   // Both enrichments below read each context block's outgoing references.
   for (const contextId of contextIds) dependOnRefsOf(ctx, workspaceId, contextId)
   const contextIdsJson = contextIds.length === 0 ? '[]' : JSON.stringify(contextIds)
-  const attributeCandidateRows = contextIds.length === 0
-    ? []
-    : await ctx.db.getAll<AttributeCandidateRow>(
-      SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL,
-      [contextIdsJson, workspaceId, GROUP_WITH_PROP_NAME, targetIdsJson],
-    )
-
   // Type enrichment runs against the same context_ids set: types of
   // each context block (Path A) UNION types of blocks each context
   // block references one hop out (Path B). Both paths feed 'type'-kind
   // candidates that participate in the normal default-priority pool.
-  const typeCandidateRows = contextIds.length === 0
-    ? []
-    : await ctx.db.getAll<TypeCandidateRow>(
-      SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
-      [contextIdsJson, workspaceId, workspaceId],
-    )
+  const [attributeCandidateRows, typeCandidateRows] = contextIds.length === 0
+    ? [[], []]
+    : await Promise.all([
+      ctx.db.getAll<AttributeCandidateRow>(
+        SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL,
+        [contextIdsJson, workspaceId, GROUP_WITH_PROP_NAME, targetIdsJson],
+      ),
+      ctx.db.getAll<TypeCandidateRow>(
+        SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL,
+        [contextIdsJson, workspaceId, workspaceId],
+      ),
+    ])
   for (const typedId of new Set(typeCandidateRows.map(row => row.typed_id))) {
     dependOnTypesOf(ctx, workspaceId, typedId)
   }
