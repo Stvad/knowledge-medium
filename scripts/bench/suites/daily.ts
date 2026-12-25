@@ -6,9 +6,8 @@
  *  panel, scrolling, sync. Every repetition starts from the same blocks, by
  *  undoing the one before it.
  *
- *  `emptyTxs` counts transactions that changed no row, `sameRows` rows written
- *  back as they were, and `repeatedReads` reads outside a transaction that ask
- *  what the same repetition had already asked. */
+ *  `emptyTxs` counts transactions that changed no row, and `repeatedReads` reads
+ *  outside a transaction that ask what the same repetition had already asked. */
 
 import {ChangeScope} from '@/data/api'
 import type {Block} from '@/data/block.js'
@@ -34,24 +33,18 @@ const REPORT = 100
 
 const TRIGGER = {type: 'bench'} as unknown as ActionTrigger
 
-/** Transactions that wrote nothing, and rows a transaction wrote unchanged. Sees
- *  none of `UiEphemeral`'s, whose rows are not journaled. */
-const wastedWritesProbe = (db: TestDb['db']): Probe => {
-  let [tx, event] = [0, 0]
+/** Transactions that wrote nothing. Sees none of `UiEphemeral`'s, whose rows are
+ *  not journaled. */
+const emptyTxProbe = (db: TestDb['db']): Probe => {
+  let last = 0
   let transactions: {description: string | null; rows: number}[] = []
-  const last = async (table: string, key: string) =>
-    (await db.get<{n: number}>(`SELECT COALESCE(MAX(${key}), 0) AS n FROM ${table}`)).n
   return {
-    async start() { [tx, event] = [await last('command_events', 'rowid'), await last('row_events', 'id')] },
+    async start() { last = (await db.get<{n: number}>('SELECT COALESCE(MAX(rowid), 0) AS n FROM command_events')).n },
     async stop() {
       transactions = await db.getAll(`
         SELECT description, (SELECT count(*) FROM row_events r WHERE r.tx_id = c.tx_id) AS rows FROM command_events c
-         WHERE c.rowid > ? AND c.scope <> ? ORDER BY c.rowid`, [tx, ChangeScope.UiEphemeral])
-      const {n: sameRows} = await db.get<{n: number}>(`
-        SELECT count(*) AS n FROM row_events
-         WHERE id > ? AND json_remove(before_json, '$.updated_at', '$.user_updated_at', '$.updated_by')
-           = json_remove(after_json, '$.updated_at', '$.user_updated_at', '$.updated_by')`, [event])
-      return {emptyTxs: transactions.filter(({rows}) => rows === 0).length, sameRows}
+         WHERE c.rowid > ? AND c.scope <> ? ORDER BY c.rowid`, [last, ChangeScope.UiEphemeral])
+      return {emptyTxs: transactions.filter(({rows}) => rows === 0).length}
     },
     explain: () => transactions.map(({description, rows}) => `transaction rows=${rows}  ${description}`),
   }
@@ -102,8 +95,11 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
   const app = await mountApp(repo, workspaceId, [typicalPage, todayId], async () => {})
   const settle = () => app.settle(() => reruns.busy())
   await settle()
+  // Some of a page's rows and margins wait for a timer before they mount.
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  await settle()
   ensureDrawn([typicalPage, todayId], 'daily')
-  const watching = [...probes, reruns, calls, appProbe(repo, app), wastedWritesProbe(db), repeatedReadsProbe(sql)]
+  const watching = [...probes, reruns, calls, appProbe(repo, app), emptyTxProbe(db), repeatedReadsProbe(sql)]
 
   let undone = true
   const takeBack = async () => {
