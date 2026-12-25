@@ -10,11 +10,11 @@
 
 import * as kernelPage from '@/data/kernelPage'
 import {migrationsPageBlockId} from '@/data/migrationsPage'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { propertiesPageBlockId } from '@/data/propertiesPage'
 import { typesPageBlockId } from '@/data/typesPage'
 import { recentsPageBlockId } from '@/data/recentsPage'
-import { systemPagesFacet } from '@/data/facets'
+import { systemPagesFacet, typeSeedsFacet } from '@/data/facets'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -26,6 +26,11 @@ import { storeWorkspaceKey } from '@/data/test/e2eeFixtures'
 import { getWorkspaceKeyStore } from '@/sync/keys/keyStore'
 import { setModePin } from '@/sync/keys/modePin'
 import { propertyChildNamespaceInTx } from '@/data/internals/propertyChildMint'
+import {
+  getPluginPrefsBlock, layoutSessionsContainerBlockId, pluginPrefsBlockId,
+  stateChildBlockId, userPageBlockId,
+} from '@/data/stateBlocks'
+import { keybindingsPrefsType } from '@/plugins/keybindings-settings/config'
 import { bootstrapWorkspace } from './workspaceBootstrap.ts'
 
 const WS = 'ws-bootstrap'
@@ -35,14 +40,17 @@ let repo: Repo
 
 beforeAll(async () => { sharedDb = await createTestDb() })
 afterAll(async () => { await sharedDb.cleanup() })
-beforeEach(async () => {
-  await resetTestDb(sharedDb.db)
+const startRepo = () => {
   repo = createTestRepo({
     db: sharedDb.db,
     user: {id: 'user-1'},
-    extensions: [dailyNotesDataExtension],
+    extensions: [dailyNotesDataExtension, typeSeedsFacet.of(keybindingsPrefsType, {source: 'test'})],
   }).repo
   repo.setActiveWorkspaceId(WS)
+}
+beforeEach(async () => {
+  await resetTestDb(sharedDb.db)
+  startRepo()
 })
 
 // The deferred work `bootstrapWorkspace` schedules is released by the global
@@ -183,5 +191,84 @@ describe('bootstrapWorkspace', () => {
     } finally {
       localStorage.clear()
     }
+  })
+})
+
+/** A co-member's raw write reaches this device with only its JSON syntax
+ *  checked, so every row the boot reads can hold a value of the wrong shape. */
+describe('bootstrapWorkspace over malformed synced rows', () => {
+  const storedProperties = async (id: string): Promise<string> =>
+    (await sharedDb.db.get<{properties_json: string}>('SELECT properties_json FROM blocks WHERE id = ?', [id])).properties_json
+
+  /** Overwrite the row as a synced one would be, then start over as a reload does. */
+  const plantAndReload = async (id: string, propertiesJson: string, deleted = 0) => {
+    await repo.awaitProcessors()
+    await sharedDb.db.writeTransaction(tx =>
+      tx.execute('UPDATE blocks SET properties_json = ?, deleted = ? WHERE id = ?', [propertiesJson, deleted, id]))
+    expect(await storedProperties(id)).toBe(propertiesJson)
+    startRepo()
+  }
+
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each([
+    ['a string alias', '{"alias":"x"}'],
+    ['a non-string alias', '{"alias":[1]}'],
+    ['a string types list', '{"alias":["user-1"],"types":"user","user:id":"user-1"}'],
+    ['a numeric user id', '{"alias":["user-1"],"types":["user"],"user:id":5}'],
+    ['no property bag', 'null'],
+  ])('opens when the user page holds %s, and leaves the row alone', async (_, propertiesJson) => {
+    await open()
+    const userPage = userPageBlockId(WS, 'user-1')
+    await plantAndReload(userPage, propertiesJson)
+
+    expect((await open()).id).toBeTruthy()
+    expect(await storedProperties(userPage)).toBe(propertiesJson)
+  })
+
+  it.each([
+    ['a contested alias', '{"alias":["Properties"],"types":"x"}'],
+    ['a contested string alias', '{"alias":"Properties"}'],
+    ['a string types list', '{"alias":["user-1"],"types":"x"}'],
+  ])('opens when the user page is deleted and holds %s', async (_, propertiesJson) => {
+    await open()
+    const userPage = userPageBlockId(WS, 'user-1')
+    await plantAndReload(userPage, propertiesJson, 1)
+
+    expect((await open()).id).toBeTruthy()
+    expect((await repo.load(userPage))?.id).toBe(userPage)
+  })
+
+  it('leaves a deleted user page that another workspace holds deleted', async () => {
+    await open()
+    const userPage = userPageBlockId(WS, 'user-1')
+    await repo.awaitProcessors()
+    await sharedDb.db.writeTransaction(tx =>
+      tx.execute('UPDATE blocks SET workspace_id = ?, deleted = 1 WHERE id = ?', ['ws-other', userPage]))
+    startRepo()
+
+    await expect(open()).rejects.toThrow('belongs to another workspace')
+    expect(await repo.load(userPage)).toBeNull()
+  })
+
+  it.each([
+    ['ui-state', () => stateChildBlockId(userPageBlockId(WS, 'user-1'), 'ui-state')],
+    ['sessions container', () => layoutSessionsContainerBlockId(WS, 'user-1')],
+  ])('opens when the %s row holds no property bag', async (_, idOf) => {
+    await open()
+    await plantAndReload(idOf(), 'null')
+    expect((await open()).id).toBeTruthy()
+  })
+
+  it.each([['live', 0], ['deleted', 1]])('resolves a %s preferences row whose types list is malformed', async (_, deleted) => {
+    await open()
+    await getPluginPrefsBlock(repo, WS, repo.user, keybindingsPrefsType)
+    const prefs = pluginPrefsBlockId(WS, 'user-1', keybindingsPrefsType.id)
+    await plantAndReload(prefs, '{"types":"x"}', deleted)
+
+    expect((await getPluginPrefsBlock(repo, WS, repo.user, keybindingsPrefsType)).id).toBe(prefs)
+    expect((await repo.load(prefs))?.id).toBe(prefs)
+    expect(await storedProperties(prefs)).toBe('{"types":"x"}')
   })
 })

@@ -567,13 +567,19 @@ export const aliasesProp = seedProperty({
 
 // ──── Helpers ────
 
+/** The block's `types` list; a malformed one THROWS. For code that rewrites the
+ *  list, or whose write depends on it, where reading a malformed list as empty
+ *  would replace it. */
 export const getBlockTypes = (data: Pick<BlockData, 'properties'>): readonly string[] =>
   decodeRowProperty(data, typesProp)
 
+/** Whether the block carries the type. A malformed `types` list carries none:
+ *  this runs for every row that is booted from or rendered, where a throw takes
+ *  down whatever holds the row. */
 export const hasBlockType = (
   data: Pick<BlockData, 'properties'>,
   typeId: string,
-): boolean => getBlockTypes(data).includes(typeId)
+): boolean => safeDecodeRowProperty(data, typesProp).includes(typeId)
 
 /** The block's `alias` list, tolerant of an absent / malformed value
  *  (treated as none). Shared by every reader that only needs "which
