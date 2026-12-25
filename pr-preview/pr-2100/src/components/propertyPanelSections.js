@@ -1,0 +1,1 @@
+export{Bq as buildPropertyPanelSections}from"../../chunks/app-sFaHDFUk.js";

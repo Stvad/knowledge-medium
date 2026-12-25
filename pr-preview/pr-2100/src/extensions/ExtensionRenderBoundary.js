@@ -1,0 +1,1 @@
+export{NG as ExtensionRenderBoundary}from"../../chunks/app-sFaHDFUk.js";

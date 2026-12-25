@@ -1,0 +1,1 @@
+export{P3 as annotationsDataExtension}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{jb as backlinksViewPlugin}from"../../../chunks/app-sFaHDFUk.js";

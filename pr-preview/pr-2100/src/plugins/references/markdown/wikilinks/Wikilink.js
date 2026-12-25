@@ -1,0 +1,1 @@
+export{Kx as Wikilink}from"../../../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{oC as richPasteDecisionContribution}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{Xbt as defineQuery}from"../../../chunks/app-sFaHDFUk.js";

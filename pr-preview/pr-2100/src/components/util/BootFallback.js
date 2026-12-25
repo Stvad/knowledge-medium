@@ -1,0 +1,1 @@
+export{KQ as BootFallback}from"../../../chunks/app-sFaHDFUk.js";

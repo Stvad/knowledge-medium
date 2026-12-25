@@ -1,0 +1,1 @@
+export{$R as appUpdatePromptExtension}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{tR as chipStyle}from"../../../chunks/app-sFaHDFUk.js";

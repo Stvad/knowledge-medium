@@ -1,0 +1,1 @@
+export{GM as todayDailyNoteLanding}from"../../../chunks/app-sFaHDFUk.js";

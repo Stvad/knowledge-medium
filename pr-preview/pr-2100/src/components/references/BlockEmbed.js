@@ -1,0 +1,1 @@
+export{GL as BlockEmbed}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{eR as TypeChip}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{HV as ensureMetricsConsoleHook}from"../../chunks/app-sFaHDFUk.js";

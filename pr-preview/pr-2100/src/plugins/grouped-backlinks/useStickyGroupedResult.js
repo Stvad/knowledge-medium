@@ -1,0 +1,1 @@
+export{Ib as useStickyGroupedResult}from"../../../chunks/app-sFaHDFUk.js";

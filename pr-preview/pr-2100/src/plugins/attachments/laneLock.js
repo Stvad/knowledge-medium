@@ -1,0 +1,1 @@
+export{ow as runSingleOwner}from"../../../chunks/app-sFaHDFUk.js";

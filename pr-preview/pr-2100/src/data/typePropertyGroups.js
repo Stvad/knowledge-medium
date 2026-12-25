@@ -1,0 +1,1 @@
+export{Vq as typePropertyGroups}from"../../chunks/app-sFaHDFUk.js";

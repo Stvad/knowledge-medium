@@ -1,0 +1,1 @@
+export{NX as isIOS,PX as isMacPlatform}from"../../chunks/app-sFaHDFUk.js";

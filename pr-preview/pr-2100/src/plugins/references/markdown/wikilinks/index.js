@@ -1,0 +1,1 @@
+export{Gx as wikilinkMarkdownExtension}from"../../../../../chunks/app-sFaHDFUk.js";

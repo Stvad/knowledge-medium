@@ -1,0 +1,1 @@
+export{Q_ as authorIdOf}from"../../../chunks/app-sFaHDFUk.js";

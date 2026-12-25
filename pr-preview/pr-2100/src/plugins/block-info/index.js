@@ -1,0 +1,1 @@
+export{hb as blockInfoPlugin}from"../../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{kW as BlockEditor}from"../../chunks/app-sFaHDFUk.js";

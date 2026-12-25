@@ -1,0 +1,1 @@
+export{fR as BlockPasteShellDecorator,pR as blockPasteShellDecorator}from"../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{tg as contributorsPlugin}from"../../../chunks/app-sFaHDFUk.js";

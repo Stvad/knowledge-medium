@@ -1,0 +1,1 @@
+export{tQ as propertyShapeLabel}from"../../../chunks/app-sFaHDFUk.js";

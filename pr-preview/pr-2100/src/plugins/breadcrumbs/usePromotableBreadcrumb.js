@@ -1,0 +1,1 @@
+export{cO as usePromotableBreadcrumb}from"../../../chunks/app-sFaHDFUk.js";

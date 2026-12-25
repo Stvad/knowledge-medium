@@ -1,0 +1,1 @@
+export{dw as useAssetObjectUrl}from"../../../chunks/app-sFaHDFUk.js";

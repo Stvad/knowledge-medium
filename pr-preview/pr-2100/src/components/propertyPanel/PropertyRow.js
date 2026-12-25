@@ -1,0 +1,1 @@
+export{Sq as PropertyRow,Cq as PropertyValueCell}from"../../../chunks/app-sFaHDFUk.js";

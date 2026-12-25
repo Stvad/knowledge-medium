@@ -1,0 +1,1 @@
+export{F4 as dailyNotesLocalSchema}from"../../../chunks/app-sFaHDFUk.js";

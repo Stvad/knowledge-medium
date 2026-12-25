@@ -1,0 +1,1 @@
+export{uq as EmptyOutlinePrompt}from"../../chunks/app-sFaHDFUk.js";

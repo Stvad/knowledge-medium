@@ -1,0 +1,1 @@
+export{F0 as preferredSpanReplacement}from"../../../chunks/app-sFaHDFUk.js";

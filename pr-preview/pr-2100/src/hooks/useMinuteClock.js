@@ -1,0 +1,1 @@
+export{VA as useMinuteClock}from"../../chunks/app-sFaHDFUk.js";

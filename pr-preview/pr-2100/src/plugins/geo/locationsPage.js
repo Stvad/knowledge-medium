@@ -1,0 +1,1 @@
+export{F2 as getOrCreateLocationsPage,I2 as locationsPageBlockId,L2 as locationsPageSpec}from"../../../chunks/app-sFaHDFUk.js";

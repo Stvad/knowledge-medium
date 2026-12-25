@@ -1,0 +1,1 @@
+export{IW as useShortcutSurfaceActivations}from"../../chunks/app-sFaHDFUk.js";

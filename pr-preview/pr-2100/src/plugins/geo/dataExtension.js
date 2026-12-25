@@ -1,0 +1,1 @@
+export{w2 as geoDataExtension}from"../../../chunks/app-sFaHDFUk.js";

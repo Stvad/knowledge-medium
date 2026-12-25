@@ -1,0 +1,1 @@
+export{nZ as prefersReducedMotion}from"../../chunks/app-sFaHDFUk.js";

@@ -1,0 +1,1 @@
+export{QT as useIsReadOnly}from"../../chunks/app-sFaHDFUk.js";
