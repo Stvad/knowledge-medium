@@ -47,13 +47,11 @@ const readRows = async (ctx: QueryCtx, ids: readonly string[]): Promise<Readonly
 /** Pinned to the source's own links: without statistics the planner reads every
  *  link of the workspace once per source. */
 export const SELECT_LINKS_SQL = `
-  WITH targets(id) AS (SELECT value FROM json_each(?))
   SELECT DISTINCT r.source_id AS id, r.source_field AS field
     FROM json_each(?) s
     CROSS JOIN block_references r INDEXED BY sqlite_autoindex_block_references_1 ON r.source_id = s.value
    WHERE r.workspace_id = ?
-     AND (r.target_id IN (SELECT id FROM targets) OR NOT EXISTS (
-       SELECT 1 FROM block_types day WHERE day.type = ? AND day.block_id IN (SELECT id FROM targets)))
+     AND (? OR r.target_id IN (SELECT value FROM json_each(?)))
 `
 
 /** How each source links the target days: the properties it does so through,
@@ -62,7 +60,11 @@ export const SELECT_LINKS_SQL = `
 const readLinks = async (
   ctx: QueryCtx, workspaceId: string, targetIds: readonly string[], sourceIds: readonly string[],
 ): Promise<ReadonlyMap<string, readonly string[]>> => {
-  const rows = await ctx.db.getAll<{id: string; field: string}>(SELECT_LINKS_SQL, [JSON.stringify(targetIds), JSON.stringify(sourceIds), workspaceId, DAILY_NOTE_TYPE])
+  // Off the rows, not `block_types`: a target's type can change with no link changing.
+  const targets = await readRows(ctx, targetIds)
+  const seenFromDay = [...targets.values()].some(row => !row.deleted && hasBlockType(row, DAILY_NOTE_TYPE))
+  const rows = await ctx.db.getAll<{id: string; field: string}>(SELECT_LINKS_SQL,
+    [JSON.stringify(sourceIds), workspaceId, seenFromDay ? 0 : 1, JSON.stringify(targetIds)])
   const links = new Map<string, string[]>()
   for (const {id, field} of rows) links.set(id, [...links.get(id) ?? [], field])
   return links

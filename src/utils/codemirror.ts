@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { EditorSelection, type EditorState, type Extension, type SelectionRange, type StateCommand } from '@codemirror/state'
+import { diff } from '@codemirror/merge'
+import { EditorSelection, type ChangeSet, type EditorState, type Extension, type SelectionRange, type StateCommand } from '@codemirror/state'
 import { EditorView, ViewPlugin, keymap, type KeyBinding } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -11,14 +12,16 @@ import type { BasicSetupOptions } from '@uiw/react-codemirror'
 import { holdEnterForCompletion } from '@/editor/heldCompletionEnter.js'
 import { isIOS } from '@/utils/platform.js'
 
+/** `stored` as a view holds it. CodeMirror takes CR and CRLF for line breaks and
+ *  gives every line break back as LF, so stored text goes through here before it
+ *  is compared with a view's text or measured for an offset in one. */
+export const storedTextInView = (stored: string): string => stored.replace(/\r\n?/g, '\n')
+
 /** Clamp every range of a selection into `[0, docLength]`. For
  *  dispatching a REMEMBERED selection against a doc that may have
- *  shrunk since it was captured — a debounce-persisted selection
- *  restored on focus, or a selection carried across an external
- *  content adoption. CodeMirror throws "Selection points outside of
- *  document" on a raw out-of-range anchor, and (for adoption) omitting
- *  the selection instead would let default mapping collapse the cursor
- *  to 0. */
+ *  shrunk since it was captured, such as the debounce-persisted one
+ *  restored on focus. CodeMirror throws "Selection points outside of
+ *  document" on a raw out-of-range anchor. */
 export const clampSelectionToLength = (
   selection: EditorSelection,
   docLength: number,
@@ -35,6 +38,34 @@ export const clampSelectionToLength = (
       )),
     selection.mainIndex,
   )
+
+/** Bounds the search for shared text, so two long texts with little in common
+ *  can't hold up the frame. */
+const DIFF_SCAN_LIMIT = 500
+
+/** Turn the document into `text`, given as a view holds it, changing only what
+ *  differs: each end of the selection, and a composition, stays with the text
+ *  around it.
+ *
+ *  The selection is mapped here because CodeMirror's own mapping leaves a range
+ *  whose text was replaced with its start past its end, and the next key typed
+ *  over that throws. Text put in at an end of the selection stays outside it. */
+export const changeDocTo = (
+  state: EditorState,
+  text: string,
+): {changes: ChangeSet; selection: EditorSelection} => {
+  const changes = state.changes(
+    diff(state.doc.toString(), text, {scanLimit: DIFF_SCAN_LIMIT})
+      .map(({fromA, toA, fromB, toB}) => ({from: fromA, to: toA, insert: text.slice(fromB, toB)})),
+  )
+  const ranges = state.selection.ranges.map(range => {
+    const from = changes.mapPos(range.from, 1)
+    const to = changes.mapPos(range.to, -1)
+    if (from > to) return EditorSelection.cursor(to)
+    return range.anchor < range.head ? EditorSelection.range(from, to) : EditorSelection.range(to, from)
+  })
+  return {changes, selection: EditorSelection.create(ranges, state.selection.mainIndex)}
+}
 
 /** Produce the change/range spec for one selection range that either
  *  inserts an empty `open`/`close` pair at the cursor or wraps the

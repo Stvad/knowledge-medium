@@ -8,6 +8,7 @@ import type { ListingSurface } from '@/data/childrenView'
 import { refusesMerge, type DrawnMergeAnchor } from '@/data/structuralEditPolicy'
 import { drawnChildrenOf } from '@/data/visibleChildren'
 import { nestedWriteLocation } from '@/utils/drawnWalk'
+import { storedTextInView } from '@/utils/codemirror'
 import { ensureDeletableThroughUi } from '@/utils/deleteBlockThroughUi'
 
 /** The Roam rule both merge gestures refuse on: `into` and `from` each show
@@ -73,7 +74,7 @@ export const mergeUp = async (
     (await from.repo.query.childIds({id: from.id, propertyChildren: 'all'}).load()).length === 0
   if (!deleteLeaf && (anchor?.deleteOnly || holdsSource(from) || holdsSource(into) || await bothShowIndependentChildren({into, from}, surface))) return false
   onTaken?.()
-  const joinOffset = into.peek()?.content.length ?? 0
+  let joinOffset = 0
   if (!await ensureDeletableThroughUi([from])) return false
   // The editor's pending text is saved as its own undo step first, so undoing
   // the merge restores `from` with what was typed.
@@ -83,6 +84,9 @@ export const mergeUp = async (
     if (!await current(tx)) return false
     if (deleteLeaf && await tx.hasChildren(from.id)) return false
     if (isCurrent?.() === false) return false
+    // Read here: a cached length can predate a write to `into` that is queued
+    // ahead of this one.
+    joinOffset = storedTextInView((await tx.get(into.id))?.content ?? '').length
     if (deleteLeaf) {
       await tx.run(deleteBlock, {id: from.id})
       return true

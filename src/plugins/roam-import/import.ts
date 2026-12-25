@@ -724,8 +724,9 @@ const ensureAliasSeat = async (
     return result
   } catch (err) {
     if (!(err instanceof DeletedConflictError)) throw err
-    await tx.restore(id, {content: alias, properties, references: []})
+    // Moved first: the stored parent may be a tombstone, which refuses a live child.
     await tx.move(id, {parentId: null, orderKey: 'a0'})
+    await tx.restore(id, {content: alias, properties, references: []})
     await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: [alias]}, typeSnapshot)
     return {id, inserted: true}
   }
@@ -1135,8 +1136,8 @@ const isPristineRestorableStub = async (tx: Tx, row: BlockData): Promise<boolean
  *   - Fresh insert: write an empty stub at workspace root.
  *   - Live-row hit: leave alone (a real block with content may
  *     already live at this id; a placeholder must NOT clobber it).
- *   - Tombstone hit, pristine stub: tx.restore to an empty placeholder
- *     and move it to the workspace root so references resolve. "Pristine"
+ *   - Tombstone hit, pristine stub: moved to the workspace root and
+ *     restored to an empty placeholder so references resolve. "Pristine"
  *     = empty content/references/properties and no children (live or
  *     tombstoned) (see isPristineRestorableStub). The user can re-delete
  *     after the import if they were intentionally cleaning up; leaving the
@@ -1175,17 +1176,16 @@ const ensurePlaceholderRow = async (
     // tx.get returns deleted rows (no `deleted` filter).
     const existing = await tx.get(id)
     if (!existing || !(await isPristineRestorableStub(tx, existing))) return
+    // Move the row to the placeholder location. tx.restore keeps
+    // parentId / orderKey at whatever they were when the tombstone was
+    // created: somewhere else entirely, or under a deleted parent, where
+    // the restore throws — hence the move first. Match the fresh-create
+    // branch above: parent_id = NULL, order_key = 'a0'.
+    await tx.move(id, {parentId: null, orderKey: 'a0'})
     // Pristine stub: restore as an empty placeholder so the ((uid)) ref
     // resolves. The empty patch is a no-op on already-empty fields but
     // keeps the restored shape explicit.
     await tx.restore(id, {content: '', references: [], properties: {}})
-    // Move the restored row to the placeholder location. tx.restore
-    // alone keeps parentId / orderKey at whatever they were when the
-    // tombstone was created — that may be under a deleted parent or
-    // somewhere else entirely, neither of which is a valid spot for
-    // an unresolved ((uid)) placeholder. Match the fresh-create branch
-    // above: parent_id = NULL, order_key = 'a0'.
-    await tx.move(id, {parentId: null, orderKey: 'a0'})
   }
 }
 
@@ -1362,8 +1362,8 @@ const applyMappedTypesInTx = async (
  *     only when parentId/orderKey differ so re-importing unchanged
  *     rows doesn't emit metadata-only updates.
  *   - Tombstone hit (createOrGet throws DeletedConflictError):
- *     tx.restore writes deleted=0 + the data-field patch in one
- *     UPDATE; tx.move handles parent_id + order_key. Without this
+ *     tx.move handles parent_id + order_key, then tx.restore writes
+ *     deleted=0 + the data-field patch in one UPDATE. Without this
  *     branch a re-import of a previously-deleted Roam block / page
  *     would crash the entire import tx.
  *
@@ -1465,12 +1465,13 @@ const upsertImportedBlock = async (
           }),
         )
       : references
+    // Moved first: the stored parent may be a tombstone, which refuses a live child.
+    await tx.move(data.id, {parentId: data.parentId, orderKey: data.orderKey})
     await tx.restore(data.id, {
       content: data.content,
       properties: data.properties ?? {},
       references: restoredReferences,
     })
-    await tx.move(data.id, {parentId: data.parentId, orderKey: data.orderKey})
   }
 }
 

@@ -34,8 +34,6 @@ export const registerGrid = (renderScopeId: string, controller: GridController):
 
 export const gridInScope = (renderScopeId: string): GridController | undefined => grids.get(renderScopeId)
 
-export const isGridMounted = (renderScopeId: string): boolean => grids.has(renderScopeId)
-
 /** The grid a host drawn in `parentRenderScopeId` shows, if one is mounted. */
 export const gridOfHost = (parentRenderScopeId: string, hostId: string): GridController | undefined =>
   grids.get(tableRenderScopeId(parentRenderScopeId, hostId))

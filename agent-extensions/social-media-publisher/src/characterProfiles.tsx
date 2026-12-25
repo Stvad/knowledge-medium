@@ -10,7 +10,7 @@ import {
   blueskyGraphemeLength,
   twitterWeightedLength,
 } from './platformCounts'
-import {quoteReferences} from './draft'
+import {quotesFrom} from './draft'
 import {processBlockText} from './textProcessing'
 
 const useProcessedSocialText = (block: any): string => {
@@ -24,9 +24,9 @@ const useProcessedSocialText = (block: any): string => {
     let cancelled = false
     setProcessed(current =>
       current.content === content ? current : {content, text: ''})
-    void quoteReferences(block.repo, block.peek()?.workspaceId, content)
-      .then(quoted => {
-        if (!cancelled) setProcessed({content, text: processBlockText(quoted.content).text})
+    void processBlockText(content, quotesFrom(block.repo, block.peek()?.workspaceId))
+      .then(({text}) => {
+        if (!cancelled) setProcessed({content, text})
       })
       .catch(() => {
         if (!cancelled) setProcessed({content, text: content.trim()})

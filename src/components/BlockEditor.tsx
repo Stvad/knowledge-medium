@@ -19,7 +19,7 @@ import {
 import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, useSyncExternalStore, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
-import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords } from '@/utils/codemirror.js'
+import { changeDocTo, clampSelectionToLength, placeCursorAtX, placeCursorAtCoords, storedTextInView } from '@/utils/codemirror.js'
 import { useContentRevision } from '@/hooks/block.js'
 import { shouldExitEditModeAfterBlur } from '@/utils/dom.js'
 import { EditorView, tooltips } from '@codemirror/view'
@@ -31,6 +31,7 @@ import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { saveTypedEdit } from '@/components/saveTypedEdit.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
+import { editorRewriteHost, editorRewrites, type EditorRewriteHost } from '@/editor/writeWithEditor.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
@@ -59,9 +60,11 @@ export const BlockEditor = ({
   // still be saving what was typed in it: this one carries that edit on.
   const [inheritedEdit] = useState(() => unstoredEdit(block))
   const [initialContent] = useState(inheritedEdit?.text ?? blockEditData?.content ?? '')
-  // The stored text this editor last showed as its own: what it saved, or
-  // adopted. While the view matches it, the view holds nothing the store lacks.
-  const lastCommittedContent = useRef(blockEditData?.content ?? '')
+  // The stored text this editor last showed as its own, as the view holds it:
+  // what it saved, or adopted. While the view matches it, the view holds
+  // nothing the store lacks. The adoption check on mount sets it again, so the
+  // first value is defence in depth for a write that lands before that.
+  const lastCommittedContent = useRef(storedTextInView(blockEditData?.content ?? ''))
   // The latest typed text, from the keystroke until its own write is stored.
   // Meanwhile a stored change can be an echo of an older write of this editor,
   // and comparing texts can't tell: typing back to the last committed text
@@ -80,32 +83,41 @@ export const BlockEditor = ({
    *  leave this editor on old text, to be saved over that row. */
   const adoptStoredContent = useCallback(() => {
     const view = cm.current?.view
-    const stored = block.peek()
-    if (!view || !stored) return
+    const row = block.peek()
+    if (!view || !row) return
     if (unsavedEdit.current) {
       if (!unsavedEdit.current.stored) return
       lastCommittedContent.current = unsavedEdit.current.text
       unsavedEdit.current = null
     }
     const live = view.state.doc.toString()
-    if (live === stored.content) {
-      lastCommittedContent.current = stored.content
+    const stored = storedTextInView(row.content)
+    if (live === stored) {
+      lastCommittedContent.current = stored
       return
     }
     // The view differs from what was saved without the user having typed: a
-    // paste shows its text ahead of its own transaction.
+    // rewrite (`writeWithEditor`) shows its text before its transaction commits.
     if (live !== lastCommittedContent.current) return
     view.dispatch({
-      changes: {from: 0, to: live.length, insert: stored.content},
-      // Clamped because the new text can end before the cursor. Leaving the
-      // selection out would collapse it to 0, as it sits inside the replaced
-      // range.
-      selection: clampSelectionToLength(view.state.selection, stored.content.length),
+      ...changeDocTo(view.state, stored),
       // Not typing: saving it back would commit a no-op, which clears redo.
       annotations: ExternalChange.of(true),
     })
-    lastCommittedContent.current = stored.content
+    lastCommittedContent.current = stored
   }, [block])
+
+  const rewriteHost = useMemo<EditorRewriteHost>(() => ({
+    stored: text => {
+      if (unsavedEdit.current && !unsavedEdit.current.stored) return
+      unsavedEdit.current = null
+      lastCommittedContent.current = text
+      // The transaction may have stored something else in the end: a processor
+      // points a reference to the merged block at the one that took it in.
+      adoptStoredContent()
+    },
+    save: text => { void saveTypedEdit(block, typeEdit(block, text)) },
+  }), [block, adoptStoredContent])
 
   // A write from elsewhere may have been skipped while this view's edit was in
   // flight, saved by this editor or by the one it was inherited from.
@@ -181,9 +193,7 @@ export const BlockEditor = ({
       } else if (selection.start !== undefined) {
         // The stored selection is debounce-persisted and can outlive
         // a doc-shrinking dispatch (e.g. the supertags `#`
-        // autocomplete deleting its trigger text) — clamp it (see
-        // clampSelectionToLength, shared with the adoption path
-        // above).
+        // autocomplete deleting its trigger text) — clamp it.
         editorView.dispatch({selection: clampSelectionToLength(
           EditorSelection.single(selection.start, selection.end ?? selection.start),
           editorView.state.doc.length,
@@ -228,10 +238,13 @@ export const BlockEditor = ({
       // is a stable ref-backed callback (same identity across renders).
       // eslint-disable-next-line react-hooks/refs -- facet stores, never calls during render
       editorContentFlushFacet.of(flushDebouncers),
+      editorRewrites,
+      // eslint-disable-next-line react-hooks/refs -- as above
+      editorRewriteHost.of(rewriteHost),
       ...(providedExtensions ?? []),
       editorTooltipParent ? tooltips({parent: editorTooltipParent}) : [],
     ],
-    [providedExtensions, flushDebouncers, editorTooltipParent],
+    [providedExtensions, flushDebouncers, rewriteHost, editorTooltipParent],
   )
 
   if (!blockEditData) return null

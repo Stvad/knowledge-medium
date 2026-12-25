@@ -141,7 +141,7 @@ import { replayApplicationOrder } from './internals/txSnapshots'
 import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
-import type { TxDb, TxImpl } from './internals/txEngine'
+import type { ReplayRow, TxDb, TxImpl } from './internals/txEngine'
 import { SUBTREE_SQL } from './internals/treeQueries'
 import { ancestorWalk } from './internals/ancestorBatch'
 import { childRows, liveBlockRow } from './internals/blockReads'
@@ -162,6 +162,7 @@ import { KERNEL_PROPERTY_SEEDS } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
 import { releaseUntouchedAliasSeats } from './targets'
+import { reapedSeatRows } from './internals/reapedSeatRows'
 import type { AliasCollisionOrigin } from './aliasClaim'
 import { propertiesPageBlockId } from './propertiesPage'
 import { typesPageBlockId } from './typesPage'
@@ -292,6 +293,11 @@ type TransactionRuntime = Pick<RunTxParams<unknown>,
   propertyDefinitions: PropertyDefinitionRegistrySnapshot | null
   typeDefinitions: TypeDefinitionRegistrySnapshot | null
 }
+
+/** How long a press waits for the previous one's processors before it goes
+ *  ahead without them: a processor is free to await something that never comes
+ *  (`ProcessorRunner.awaitIdle`), and undo must outlive it. */
+const REPLAY_SETTLE_LIMIT_MS = 2_000
 
 /** What `repo.tx` and `_replay` pass `runTx` beyond the public tx options. */
 interface RunAndDispatchInternals {
@@ -811,6 +817,10 @@ export class Repo {
    *  workspace; `repo.undo` / `repo.redo` pop + replay via
    *  `TxImpl.applyRaw`. */
   private readonly undoManagers = new Map<string, UndoManager>()
+
+  /** The last undo or redo and what follows from it ({@link replayGesture});
+   *  null once that is over. */
+  private replaySettling: Promise<void> | null = null
   /** Identity-stable Block facades, keyed by id. Block satisfies
    *  Handle<BlockData|null> structurally (spec §5.1, §5.2) — its
    *  row-grain reactivity goes through BlockCache.subscribe directly,
@@ -2072,10 +2082,25 @@ export class Repo {
     return this.replayGesture('redo', scope)
   }
 
+  private async settleReplay(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      this.awaitProcessors(),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, REPLAY_SETTLE_LIMIT_MS) }),
+    ])
+    clearTimeout(timer)
+  }
+
   /** The body of {@link undo} and {@link redo}, which are mirror images: take
    *  the top entry, replay it, move it onto the other stack — and on failure put
    *  it back where it came from. The stack motion lives in {@link _replay},
-   *  under the write lock; this only answers the user. */
+   *  under the write lock; this only answers the user.
+   *
+   *  A press waits for the previous one's post-commit processors: the entry
+   *  under it was recorded after such work, and can hold a row only that work
+   *  brings back (the page a `[[link]]` names), or the state it left.
+   *  ACCEPTED: an edit made while a press waits commits first, so an undo takes
+   *  back that edit, as if pressed after it. */
   private async replayGesture(
     action: 'undo' | 'redo',
     scope: ChangeScope,
@@ -2089,8 +2114,16 @@ export class Repo {
     // held, and `_replay` asks again there.
     const top = action === 'undo' ? manager.peekUndo(scope) : manager.peekRedo(scope)
     if (top === null) return false
+    const previous = this.replaySettling
+    const replayed = previous === null
+      ? this._replay(manager, action, scope)
+      : previous.then(() => this._replay(manager, action, scope))
+    const settling = replayed.then(() => this.settleReplay(), () => {}).finally(() => {
+      if (this.replaySettling === settling) this.replaySettling = null
+    })
+    this.replaySettling = settling
     try {
-      await this._replay(manager, action, scope)
+      await replayed
     } catch (err) {
       if (err instanceof UndoHistoryDroppedError || err instanceof NothingToReplay) return false
       throw err
@@ -2556,39 +2589,57 @@ export class Repo {
       // eventually unblocks. A page created since can hold a name the entry
       // restores, and so can a row merged with a later write (field-level
       // replay). A full pass with zero progress first drops what
-      // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
-      // rather than forcing it.
-      let pending = replayApplicationOrder(replaying.snapshots, direction)
-      const fromOf = (id: string): BlockData | null => {
+      // `releaseUntouchedAliasSeats` may and brings back what `reapedSeatRows`
+      // finds, else rethrows, failing the gesture rather than forcing it.
+      const entryRows = replayApplicationOrder(replaying.snapshots, direction).map(([id, target]): ReplayRow => {
         const snap = replaying.snapshots.get(id)!
-        return direction === 'before' ? snap.after : snap.before
+        return {id, target, from: direction === 'before' ? snap.after : snap.before}
+      })
+      const resolvedSince = await txImpl.replayRowsResolvedSince(entryRows)
+      const merge = !await txImpl.replayEntryConflicts(entryRows)
+      // Asked once per page: one that cannot come back stays the refusal.
+      const askedToRestore = new Set<string>()
+      const restoreReaped = async (id: string): Promise<ReplayRow[]> => {
+        if (askedToRestore.has(id)) return []
+        askedToRestore.add(id)
+        return (await reapedSeatRows(txImpl, this, id)).map(from => ({id: from.id, target: {...from, deleted: false}, from}))
       }
-      const resolvedSince = await txImpl.replayRowsResolvedSince(pending.map(([id]) => [id, fromOf(id)] as const))
-      const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
+      let pending: ReplayRow[] = []
+      for (const row of entryRows) {
+        // An edit of the page itself lands on the page, not on its tombstone.
+        if (row.target?.deleted === false && row.from?.deleted === false) pending.unshift(...await restoreReaped(row.id))
+        pending.push(row)
+      }
       while (pending.length > 0) {
-        const deferred: typeof pending = []
+        const deferred: ReplayRow[] = []
         const collisions: Array<{err: unknown; name: ParsedAliasCollision}> = []
+        const orphanedUnder = new Set<string>()
         let lastError: unknown = null
-        for (const [id, target] of pending) {
+        for (const row of pending) {
           try {
-            await txImpl.applyRaw(id, target, fromOf(id), merge)
+            await txImpl.applyRaw(row.id, row.target, row.from, merge)
           } catch (err) {
             const name = parseAliasCollisionError(err)
-            if (name === null && parseParentDeletedError(err) === null) throw err
-            deferred.push([id, target])
+            const missing = parseParentDeletedError(err)
+            if (name === null && missing === null) throw err
+            deferred.push(row)
             if (name !== null) collisions.push({err, name})
+            if (missing !== null) orphanedUnder.add(missing.parentId)
             lastError = err
           }
         }
-        // A redo's own re-parse mints a released page again.
+        // A redo's own re-parse mints a released page again, and the cleanup
+        // that follows a redo removes a restored one again.
+        const restored: ReplayRow[] = []
         if (deferred.length === pending.length) {
           const moved = await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))
+          for (const parentId of orphanedUnder) restored.push(...await restoreReaped(parentId))
           // A blocked page takes its descendants with it, so the collision is
           // the cause to report whenever there is one.
-          if (moved === null) throw collisions[0]?.err ?? lastError
-          resolvedSince.push(...moved)
+          if (moved === null && restored.length === 0) throw collisions[0]?.err ?? lastError
+          resolvedSince.push(...moved ?? [])
         }
-        pending = deferred
+        pending = [...restored, ...deferred]
       }
       await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()

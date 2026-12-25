@@ -6,7 +6,7 @@
  *
  * Random sequences of content edits (with `[[alias]]` / `((uuid))` /
  * `!((uuid))` / `[label](((uuid)))` marks), ref-typed property writes,
- * alias renames, deletes/restores, and merges run against a repo with
+ * alias renames, moves, deletes/restores, and merges run against a repo with
  * the REAL references + daily-notes extensions registered (the kernel
  * fuzzer in `repoMutators.fuzz.test.ts` deliberately runs kernel-only,
  * so `references.parseReferences`, the rename rewriter, the same-tx
@@ -15,7 +15,7 @@
  *
  * Oracle: ops run in fc-generated batches of 1-3 (so a processor plan
  * can still be in flight when the next op in the batch lands — the
- * mid-plan-interleaving shape; see caseArb's docblock); after each
+ * mid-plan-interleaving shape; see caseArbFor's docblock); after each
  * batch the processor pipeline is drained (`flush` — the fake-timer +
  * awaitReprojections + awaitProcessors pattern from
  * referencesProcessor.test.ts), then the FULL consistency audit must
@@ -64,7 +64,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier, statefulFuzzGuard } from '@/test/fuzz'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { assertLegalKernelRejection, pick, pickNonRoot } from '@/data/test/fuzzKernelHarness'
@@ -136,18 +136,16 @@ type Frag =
   | {k: 'wikilink'; a: number}
   | {k: 'blockref'; t: number; form: 'plain' | 'embed' | 'aliased'}
 
-const fragArb: fc.Arbitrary<Frag> = fc.oneof(
+const fragArbFor = (selArb: fc.Arbitrary<number>, aliasArb: fc.Arbitrary<number>): fc.Arbitrary<Frag> => fc.oneof(
   {weight: 2, arbitrary: fc.record({k: fc.constant('text' as const), s: fc.string({maxLength: 6})})},
   {weight: 1, arbitrary: fc.record({k: fc.constant('noise' as const), n: fc.nat(NOISE_POOL.length - 1)})},
-  {weight: 3, arbitrary: fc.record({k: fc.constant('wikilink' as const), a: fc.nat(ALIAS_POOL.length - 1)})},
+  {weight: 3, arbitrary: fc.record({k: fc.constant('wikilink' as const), a: aliasArb})},
   {weight: 3, arbitrary: fc.record({
     k: fc.constant('blockref' as const),
-    t: fc.nat(31),
+    t: selArb,
     form: fc.constantFrom('plain' as const, 'embed' as const, 'aliased' as const),
   })},
 )
-
-const contentArb = fc.array(fragArb, {maxLength: 4})
 
 const renderContent = (frags: readonly Frag[], ids: readonly string[]): string =>
   frags.map(f => {
@@ -164,8 +162,6 @@ const renderContent = (frags: readonly Frag[], ids: readonly string[]): string =
     }
   }).join(' ')
 
-const sel = fc.nat(31)
-
 type OpSpec =
   | {op: 'create'; parent: number; frags: Frag[]}
   | {op: 'setContent'; id: number; frags: Frag[]}
@@ -174,18 +170,54 @@ type OpSpec =
   | {op: 'setAlias'; id: number; alias: number; clear: boolean}
   | {op: 'deleteBlock' | 'restoreBlock'; id: number}
   | {op: 'merge'; into: number; from: number}
+  | {op: 'move'; id: number; under: number}
+  /** Move a row under another, then delete that one with it. */
+  | {op: 'moveAndDelete'; id: number; under: number}
   | {op: 'advanceTime'}
 
-const opArb: fc.Arbitrary<OpSpec> = fc.oneof(
-  {weight: 4, arbitrary: fc.record({op: fc.constant('create' as const), parent: sel, frags: contentArb})},
-  {weight: 5, arbitrary: fc.record({op: fc.constant('setContent' as const), id: sel, frags: contentArb})},
-  {weight: 2, arbitrary: fc.record({op: fc.constant('setReviewer' as const), id: sel, target: sel, clear: fc.boolean()})},
-  {weight: 2, arbitrary: fc.record({op: fc.constant('setRelated' as const), id: sel, targets: fc.array(sel, {maxLength: 3})})},
-  {weight: 2, arbitrary: fc.record({op: fc.constant('setAlias' as const), id: sel, alias: fc.nat(ALIAS_POOL.length - 1), clear: fc.boolean()})},
-  {weight: 2, arbitrary: fc.record({op: fc.constantFrom('deleteBlock' as const, 'restoreBlock' as const), id: sel})},
-  {weight: 1, arbitrary: fc.record({op: fc.constant('merge' as const), into: sel, from: sel})},
-  {weight: 1, arbitrary: fc.constant({op: 'advanceTime'} as OpSpec)},
-)
+interface Pools {
+  /** Which row an op picks. */
+  sel: fc.Arbitrary<number>
+  /** Index into ALIAS_POOL. */
+  alias: fc.Arbitrary<number>
+  moveAndDeleteWeight: number
+}
+
+const WIDE: Pools = {sel: fc.nat(31), alias: fc.nat(ALIAS_POOL.length - 1), moveAndDeleteWeight: 1}
+
+/** Few rows and two names, one a day, so that a sequence after
+ *  {@link LINKED_PAGES} moves a page under a block, deletes that block and
+ *  links the page again. */
+const NARROW: Pools = {
+  sel: fc.nat(5),
+  alias: fc.constantFrom(ALIAS_POOL.indexOf('ax'), ALIAS_POOL.indexOf('2026-01-05')),
+  moveAndDeleteWeight: 6,
+}
+
+const opArbFor = ({sel, alias, moveAndDeleteWeight}: Pools): fc.Arbitrary<OpSpec> => {
+  const contentArb = fc.array(fragArbFor(sel, alias), {maxLength: 4})
+  return fc.oneof(
+    {weight: 4, arbitrary: fc.record({op: fc.constant('create' as const), parent: sel, frags: contentArb})},
+    {weight: 5, arbitrary: fc.record({op: fc.constant('setContent' as const), id: sel, frags: contentArb})},
+    {weight: 2, arbitrary: fc.record({op: fc.constant('setReviewer' as const), id: sel, target: sel, clear: fc.boolean()})},
+    {weight: 2, arbitrary: fc.record({op: fc.constant('setRelated' as const), id: sel, targets: fc.array(sel, {maxLength: 3})})},
+    {weight: 2, arbitrary: fc.record({op: fc.constant('setAlias' as const), id: sel, alias, clear: fc.boolean()})},
+    {weight: 2, arbitrary: fc.record({op: fc.constant('deleteBlock' as const), id: sel})},
+    {weight: 1, arbitrary: fc.record({op: fc.constant('restoreBlock' as const), id: sel})},
+    {weight: 1, arbitrary: fc.record({op: fc.constant('merge' as const), into: sel, from: sel})},
+    {weight: 2, arbitrary: fc.record({op: fc.constant('move' as const), id: sel, under: sel})},
+    {weight: moveAndDeleteWeight, arbitrary: fc.record({op: fc.constant('moveAndDelete' as const), id: sel, under: sel})},
+    {weight: 1, arbitrary: fc.constant({op: 'advanceTime'} as OpSpec)},
+  )
+}
+
+/** A block to file pages under, and a page behind each of NARROW's names. */
+const LINKED_PAGES: OpSpec[] = [
+  {op: 'create', parent: 0, frags: []},
+  {op: 'setContent', id: 0, frags: ['ax', '2026-01-05'].map(name => (
+    {k: 'wikilink', a: ALIAS_POOL.findIndex(alias => alias === name)}
+  ))},
+]
 
 // Batches, not a flat op list: each batch applies 1-3 ops back-to-back
 // BEFORE the single flush+audit that follows it, so a processor plan
@@ -205,8 +237,8 @@ const opArb: fc.Arbitrary<OpSpec> = fc.oneof(
  *  regardless of which one `reviewerProp`/`relatedProp` declare. */
 const changeScopeArb: fc.Arbitrary<ChangeScope> = fc.constantFrom(...Object.values(ChangeScope))
 
-const caseArb = fc.record({
-  batches: fc.array(fc.array(opArb, {minLength: 1, maxLength: 3}), {minLength: 1, maxLength: 12}),
+const caseArbFor = (pools: Pools) => fc.record({
+  batches: fc.array(fc.array(opArbFor(pools), {minLength: 1, maxLength: 3}), {minLength: 1, maxLength: 12}),
   reviewerScope: changeScopeArb,
   relatedScope: changeScopeArb,
   prngSeed: fc.integer({min: 1, max: 2 ** 31 - 2}),
@@ -273,6 +305,17 @@ const applyOp = async (env: Env, op: OpSpec, ids: readonly string[]): Promise<st
       return []
     case 'merge':
       await repo.mutate.merge({intoId: pick(op.into, ids), fromId: pickNonRoot(op.from, ids)})
+      return []
+    case 'move':
+      await repo.mutate.move({
+        id: pickNonRoot(op.id, ids), parentId: pick(op.under, ids), position: {kind: 'last'},
+      })
+      return []
+    case 'moveAndDelete':
+      await repo.mutate.move({
+        id: pickNonRoot(op.id, ids), parentId: pickNonRoot(op.under, ids), position: {kind: 'last'},
+      })
+      await repo.mutate.delete({id: pickNonRoot(op.under, ids)})
       return []
     case 'advanceTime':
       await env.flush(4001)
@@ -474,7 +517,17 @@ const buildEnv = async (
   return {repo, flush, reviewerProp, relatedProp}
 }
 
-const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'prngSeed'>): Promise<void> => {
+/** Tombstones no restore in place can bring back: their parent is dead too. */
+const deadUnderDead = async (db: TestDb['db']): Promise<string[]> => (await db.getAll<{id: string}>(
+  `SELECT c.id FROM blocks c JOIN blocks p ON p.id = c.parent_id
+   WHERE c.workspace_id = ? AND c.deleted = 1 AND p.deleted = 1`, [WS])).map(row => row.id)
+
+const areLive = async (db: TestDb['db'], ids: readonly string[]): Promise<string[]> => (await db.getAll<{id: string}>(
+  `SELECT id FROM blocks WHERE deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`, [...ids])).map(row => row.id)
+
+/** Returns how many pages came back from under a dead parent because a link
+ *  names them, the gestures that could have moved them out left aside. */
+const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'prngSeed'>): Promise<number> => {
   // Fake timers so the 4s orphan-cleanup delay is drivable in-case and
   // can never leak a live timeout into a later case (cleared below).
   // No `shouldAdvanceTime`: that option auto-advances fake time in step
@@ -485,13 +538,16 @@ const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'p
   // (which may await a still-running prior case) precedes it.
   vi.useFakeTimers()
   let env: Env | null = null
+  let broughtBack = 0
   try {
     env = await buildEnv(reviewerScope, relatedScope)
     const ids: string[] = [ROOT]
     for (const batch of batches) {
+      const buried = new Set(await deadUnderDead(sharedDb.db))
       // All ops in the batch land before the batch's single flush —
-      // the mid-plan-interleaving window (see caseArb's docblock).
+      // the mid-plan-interleaving window (see caseArbFor's docblock).
       for (const op of batch) {
+        if (op.op === 'move' || op.op === 'moveAndDelete') buried.delete(pickNonRoot(op.id, ids))
         try {
           ids.push(...await applyOp(env, op, ids))
         } catch (e) {
@@ -499,6 +555,7 @@ const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'p
         }
       }
       await env.flush()
+      broughtBack += (await areLive(sharedDb.db, [...buried])).length
       await collectMintedIds(sharedDb.db, ids)
       await auditOrFail(sharedDb.db, env.repo)
       await sweepAliasBindings(sharedDb.db, WS)
@@ -508,6 +565,7 @@ const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'p
     await collectMintedIds(sharedDb.db, ids)
     await auditOrFail(sharedDb.db, env.repo)
     await sweepAliasBindings(sharedDb.db, WS)
+    return broughtBack
   } finally {
     // A failing/abandoned case may leave detached processor work — drain
     // it so it can't write into the next case's freshly reset DB.
@@ -522,11 +580,56 @@ const runCase = async ({batches, reviewerScope, relatedScope}: Omit<CaseArgs, 'p
 describe('references pipeline sequences', () => {
   it('reach a content/property ↔ references fixpoint the full audit certifies', async () => {
     await fc.assert(
-      fc.asyncProperty(caseArb, ({batches, reviewerScope, relatedScope, prngSeed}) =>
-        guard.run(prngSeed, () => runCase({batches, reviewerScope, relatedScope}))),
+      fc.asyncProperty(caseArbFor(WIDE), async ({batches, reviewerScope, relatedScope, prngSeed}) => {
+        await guard.run(prngSeed, () => runCase({batches, reviewerScope, relatedScope}))
+      }),
       fuzzParams(8),
     )
   }, fuzzTestTimeout())
+
+  it('reach it when a link names a page deleted with the block it was moved under', async () => {
+    let broughtBack = 0
+    await fc.assert(
+      fc.asyncProperty(caseArbFor(NARROW), async ({batches, reviewerScope, relatedScope, prngSeed}) => {
+        broughtBack += await guard.run(prngSeed, () => runCase({batches: [LINKED_PAGES, ...batches], reviewerScope, relatedScope}))
+      }),
+      fuzzParams(12),
+    )
+    if (isSmokeTier()) expect(broughtBack).toBeGreaterThan(0)
+  }, fuzzTestTimeout())
+
+  it.each(['ax', '2026-01-05'])('links every block written with one naming %s, deleted with the block it was moved under', async name => {
+    vi.useFakeTimers({shouldAdvanceTime: true})
+    try {
+      const {repo, flush} = await buildEnv()
+      const add = (content: string) => repo.mutate.createChild({parentId: ROOT, position: {kind: 'last'}, content})
+      const linkedNames = async (id: string) => (JSON.parse(
+        (await sharedDb.db.get<{references_json: string}>('SELECT references_json FROM blocks WHERE id = ?', [id])).references_json,
+      ) as Array<{id: string; alias: string}>).map(ref => ref.alias)
+
+      const folder = await add('folder')
+      await add(`[[${name}]]`)
+      await flush()
+      const page = (await sharedDb.db.get<{block_id: string}>(
+        'SELECT block_id FROM block_aliases WHERE workspace_id = ? AND alias = ?', [WS, name])).block_id
+      await repo.mutate.move({id: page, parentId: folder, position: {kind: 'last'}})
+      await repo.mutate.delete({id: folder})
+      await flush()
+      expect((await repo.load(page))?.deleted ?? true, 'the page went with the folder').toBe(true)
+
+      const pasted = await repo.tx(tx => tx.createMany(['one [[ay]]', `two [[${name}]]`].map((content, i) => (
+        {workspaceId: WS, parentId: ROOT, orderKey: `b${i}`, content}
+      ))), {scope: ChangeScope.BlockDefault})
+      await flush()
+      expect(await Promise.all(pasted.map(linkedNames))).toEqual([['ay'], [name]])
+      expect(repo.block(page).peek() ?? await repo.load(page)).toMatchObject({deleted: false, parentId: null})
+      await auditOrFail(sharedDb.db, repo)
+      await sweepAliasBindings(sharedDb.db, WS)
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
 
   // Non-vacuity canary for the `reviewerScope`/`relatedScope` axis
   // (#435 item 6). At fuzzParams(8) with the fixed smoke seed, none of

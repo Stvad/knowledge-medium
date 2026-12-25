@@ -121,17 +121,12 @@ export const planSingleBlockPaste = (
 const isCollapsed = (properties: Record<string, unknown>): boolean =>
   decodeRowProperty({properties}, isCollapsedProp)
 
-const editorContentForFirstPastedLine = (
-  pastedText: string,
-  fallback: string,
-): string => {
-  const line = pastedText.split('\n').find(item => item.trim().length > 0)
-  if (line === undefined) return fallback
-
-  const bullet = line.trim().match(/^[-*+]\s+(.*)$/)
-  if (bullet) return bullet[1]
-
-  return line.replace(/\r$/, '')
+/** What the first pasted block adds at the caret: the content the parser gave
+ *  it. The parser trims a line, and spaces around a line pasted mid-text
+ *  separate words there, so a line it kept whole keeps them. */
+const editorContentForFirstPastedLine = (pastedText: string, parsedContent: string): string => {
+  const line = normalizeEditorLineEndings(pastedText).split('\n').find(item => item.trim().length > 0)
+  return line?.trim() === parsedContent ? line : parsedContent
 }
 
 const insertionForFirstChild = (
@@ -385,12 +380,8 @@ export const planEditModeMultilinePaste = (
   const prefix = currentContent.slice(0, from)
   const suffix = currentContent.slice(to)
   const createsAdditionalBlocks = parsed.some(block => block.id !== absorbedRoot.id)
-  // A pre-built tree's root content is already final. A multi-line parsed
-  // root is an atomic token (`OutlineToken`'s `atomic` kind) — the "merge
-  // only the first source line" rule would drop its body, so merge it whole.
-  // Single-line parsed roots keep the first-line merge (strips the bullet
-  // marker, preserves leading whitespace at the cursor).
-  const mergedFirstContent = typeof pasted !== 'string' || absorbedRoot.content.includes('\n')
+  // A pre-built tree's root content is already final.
+  const mergedFirstContent = typeof pasted !== 'string'
     ? absorbedRoot.content
     : editorContentForFirstPastedLine(pasted, absorbedRoot.content)
   const contentBeforeStructuralBreak = `${prefix}${mergedFirstContent}`

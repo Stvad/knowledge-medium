@@ -46,6 +46,7 @@ import {
   type SpanReplacement,
 } from '../referenceParser'
 import { preferredSpanReplacement } from '../spanReplacement'
+import { mustPartFromDisplay, opensPlainDisplay } from './spliceOracle'
 
 const TARGET = 'cccccccc-1111-4111-8111-111111111111'
 const OTHER = '11111111-1111-4111-8111-111111111111'
@@ -136,7 +137,7 @@ const expectedSplice = (
   const isDestination = c.prefix.endsWith('](') && c.suffix.startsWith(')')
   const split = {start: start - 1, end, text: ` (${replacement.text}`}
   if (replacement.toTargetId === null) {
-    return isDestination && wrapper === null && /\s/.test(c.old) && !/\s/.test(replacement.text)
+    return mustPartFromDisplay({before: c.prefix, alias: c.old, after: c.suffix, text: replacement.text})
       ? split : {start, end, text: replacement.text}
   }
   if (wrapper !== null && c.suffix.startsWith(')')) {
@@ -349,10 +350,11 @@ const expectStillRendered = (c: Case, replacement: SpanReplacement): void => {
   const name = replacement.toTargetId === null ? replacement.refAlias : c.pinLabel
   if (!keepsDisplay) {
     if (!replacement.lossyLabel) expect(texts).toContain(name)
-  } else if (replacement.toTargetId === null && /[[\]]/.test(before.text) && /\s/.test(name)) {
+  } else if (replacement.toTargetId === null && !opensPlainDisplay(c.prefix) && /\s/.test(name)) {
     // Markdown makes no link of a destination with a space in it, and the text
-    // form it is then read as takes no bracketed display: the name shows.
-    expect(texts).toContain(name)
+    // form it is then read as takes no bracketed display: the name shows,
+    // unless a link inside that display is the one markdown makes.
+    expect(texts.some(text => text === name || text === before.text)).toBe(true)
   } else {
     expect(texts).toContain(before.text)
   }

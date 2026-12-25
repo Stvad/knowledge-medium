@@ -254,6 +254,11 @@ describe('convertClipboardHtml: content', () => {
       .toEqual(['# T', '  ~~struck~~ **a _b_**'])
   })
 
+  it('joins marks of one kind left touching by a nested one it unwraps', () => {
+    // `~~a~~~~b~~` would show the tildes in the middle.
+    expect(outline('<h1>T</h1><p><i><del>a</del><i><del>b</del></i></i></p>')).toEqual(['# T', '  *~~ab~~*'])
+  })
+
   it('escapes text left touching by what it drops, as one text', () => {
     // Escaped apart, `1` and `. Install` would read back as a list item.
     expect(outline('<h1>T</h1><p>1<img src="data:image/png;base64,AAAA">. Install</p><p>2<b></b>) Run</p>'))
@@ -295,7 +300,7 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<h1>T</h1><a href="https://e.com/">See<ul><li>x</li></ul></a>'))
       .toEqual(['# T', '  [See](https://e.com/)', '    x'])
     // An empty block left inside would take the escape off the text before it.
-    expect(convert('<summary>-<ul></ul></summary>')).toEqual({kind: 'inline', markdown: '\\-'})
+    expect(convert('<summary>-<ul></ul></summary>', '')).toEqual({kind: 'inline', markdown: '\\-'})
   })
 
   it('keeps text a list holds outside its items', () => {
@@ -303,6 +308,29 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<h1>T</h1><ul><li>kept<ul>nested</ul></li></ul>')).toEqual(['# T', '  kept', '    nested'])
     expect(outline('<h1>T</h1><li>kept<ul>nested</ul></li>')).toEqual(['# T', '  kept', '    nested'])
     expect(outline('<h1>T</h1><ul><li>a</li><br><li>b</li></ul>')).toEqual(['# T', '  a', '  b'])
+  })
+
+  it('keeps items that are directly in a quote, or in a link in their list, as items', () => {
+    expect(outline('<blockquote><li>a</li><li>b</li></blockquote>')).toEqual(['> - a\n> - b'])
+    expect(outline('<blockquote><ol><a href="https://e.com/"><li>a</li><li>b</li></a></ol></blockquote>'))
+      .toEqual(['> 1. - a\n>    - b'])
+    expect(outline('<blockquote><li>a</li><p>x</p><li>b</li></blockquote>')).toEqual(['> - a\n>\n> x\n>\n> - b'])
+  })
+
+  it('keeps a table after a list in a quoted list item from continuing the list\'s text', () => {
+    const table = '<table><tr><td>b</td></tr><tr><td>c</td></tr></table>'
+    expect(outline(`<blockquote><ul><li><b><ul><li>a</li></ul>${table}</b></li></ul></blockquote>`))
+      .toEqual(['> - - a\n>\n>   | b |\n>   | - |\n>   | c |'])
+    expect(outline('<blockquote><ul><li>a<ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>   - b'])
+    // An item the page itself spaces out stays so.
+    expect(outline('<blockquote><ul><li><p>a</p><ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>\n>   - b'])
+  })
+
+  it('leaves an empty block out of a quote', () => {
+    expect(outline('<blockquote><ol><li><ul></ul>a</li><li>b</li></ol></blockquote>')).toEqual(['> 1. a\n> 2. b'])
+    // An empty item still counts, and a rule shows.
+    expect(outline('<ol><li></li><li>b</li></ol>')).toEqual(['2. b'])
+    expect(outline('<blockquote>a<hr>b</blockquote>')).toEqual(['> a\n>\n> ***\n>\n> b'])
   })
 
   it('makes no block of markup with no text in it', () => {
@@ -324,6 +352,79 @@ describe('convertClipboardHtml: content', () => {
       '<table><caption>Scores</caption><tr><th><h3>Name</h3></th><th>Notes</th></tr>' +
       '<tr><td><p>first</p><p>second</p></td><td><ul><li>x</li><li>y</li></ul></td></tr></table>',
     )).toEqual(['Scores', '| Name         | Notes |\n| ------------ | ----- |\n| first second | x y   |'])
+  })
+
+  it('separates every block in a table cell from the text on both its sides', () => {
+    const cell = (html: string) => outline(`<table><tr><th>${html}</th></tr><tr><td>z</td></tr></table>`)[0].split('\n')[0]
+    expect(cell('Total<div>5 items</div>')).toBe('| Total 5 items |')
+    expect(cell('<a href="https://e.com/">Name</a><ul><li>one</li><li>two</li></ul>more')).toBe('| [Name](https://e.com/) one two more |')
+    expect(cell('a<section>b</section>c<div></div>d')).toBe('| a b c d |')
+    expect(cell('a<table><tr><td>b</td><td>c</td></tr></table>d')).toBe('| a b c d |')
+  })
+
+  it('keeps an empty block between two texts as the boundary it draws', () => {
+    for (const empty of ['<p></p>', '<div></div>', '<p><br></p>', '<section><div></div></section>', '<ul></ul>', '<dl></dl>']) {
+      expect(outline(`<h1>T</h1>a${empty}b`), empty).toEqual(['# T', '  a', '  b'])
+      expect(outline(`<h1>T</h1><b>a${empty}b</b>`), empty).toEqual(['# T', '  **a**', '  **b**'])
+    }
+    expect(outline('<h3><b>a<h3></h3>b</b></h3>')).toEqual(['### **a**', '### **b**'])
+    // It is no item text of its own, which would cost the item its number.
+    expect(outline('<ol><li><div></div>a</li></ol>')).toEqual(['1. a'])
+    // Beside a block it separates nothing.
+    expect(convert('<p>a</p><div></div><p>b</p>')).toEqual(plain)
+    expect(convert('<p>a</p><ul></ul><p>b</p>')).toEqual(plain)
+  })
+
+  it('reads a <details> as a block', () => {
+    expect(outline('<h1>T</h1>a<details>b</details>c')).toEqual(['# T', '  a', '  b', '  c'])
+  })
+
+  it('keeps the cells of a table inside a link or strikethrough, dropping the markup', () => {
+    const table = '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>'
+    const markdown = '| a | b |\n| - | - |\n| c | d |'
+    expect(outline(`<a href="https://e.com/">${table}</a>`)).toEqual([markdown])
+    expect(outline(`<del>${table}</del>`)).toEqual([markdown])
+  })
+
+  it('moves a line break at the edge of inline markup outside it', () => {
+    expect(outline('<b>Title<br></b>text after')).toEqual(['**Title**\ntext after'])
+    expect(outline('one<i><br>two</i>')).toEqual(['one\n*two*'])
+    expect(convert('<a href="https://e.com/">w<br><br></a>')).toEqual({kind: 'inline', markdown: '[w](https://e.com/)'})
+    expect(outline('<blockquote><b>a<br></b></blockquote>')).toEqual(['> **a**'])
+    // Half of a paragraph break inside the markup, half after it.
+    expect(outline('<b>a<br></b><br>b')).toEqual(['**a**', 'b'])
+  })
+
+  it('splits inline markup at a double line break inside it', () => {
+    expect(outline('<i>one<br><br>two<br>three</i>')).toEqual(['*one*', '*two\nthree*'])
+    expect(outline('<a href="https://e.com/">one <b>two<br><br>three</b></a>'))
+      .toEqual(['[one **two**](https://e.com/)', '[**three**](https://e.com/)'])
+    // A heading is one line, so its markup stays whole.
+    expect(outline('<h2><a href="https://e.com/">one<br><br>two</a></h2>')).toEqual(['## [one  two](https://e.com/)'])
+  })
+
+  it('flattens line breaks in a heading or table inside a quote', () => {
+    expect(outline('<blockquote><h2>a<br>b</h2></blockquote>')).toEqual(['> ## a b'])
+    expect(outline('<blockquote><table><tr><th>a<br>b</th></tr><tr><td>c</td></tr></table></blockquote>'))
+      .toEqual(['> | a b |\n> | --- |\n> | c   |'])
+  })
+
+  it('keeps a backslash before a pipe in a table cell\'s code, as plain text', () => {
+    // GFM reads `\\|` in a row as a pipe, in code too.
+    expect(outline('<table><tr><th><code>a\\|b</code></th></tr><tr><td><code>c|d</code></td></tr></table>'))
+      .toEqual(['| a\\\\\\|b |\n| ------ |\n| `c\\|d` |'])
+    expect(outline('<h2><code>a\\|b</code></h2>')).toEqual(['## `a\\|b`'])
+  })
+
+  it('escapes a heading\'s closing hash, which would read back as its closing marker', () => {
+    expect(outline('<h2>foo #</h2>')).toEqual(['## foo \\#'])
+    expect(outline('<h2>foo ##</h2>')).toEqual(['## foo \\##'])
+    expect(outline('<h2>In C#</h2>')).toEqual(['## In C#'])
+  })
+
+  it('drops the space a dropped image leaves at the edge of a line', () => {
+    const icon = '<img src="data:image/png;base64,AAAA">'
+    expect(outline(`<h2>${icon} Title</h2><p>${icon} one<br>${icon} two</p>`)).toEqual(['## Title', '  one\ntwo'])
   })
 
   it('defers to the plain text rather than drop text the converter cannot read', () => {

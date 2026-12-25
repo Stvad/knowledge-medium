@@ -178,6 +178,16 @@ describe('what a draft may quote, and what is posted', () => {
     expect(document.body.textContent).not.toContain('private words')
   })
 
+  it('refuses to publish a block of another workspace that a quoted block quotes', async () => {
+    window.localStorage.setItem(BUFFER_TOKEN_KEY, 'buffer-secret')
+    await landRow('secret-block', OTHER_WS, null, 'private words')
+    await landRow('quoted-block', WS, null, 'see ((secret-block))')
+    await landDraft('((quoted-block))')
+    expect((await openPublish('twitter')).disabled).toBe(true)
+    expect(screen.getByText(/Post 1 .*\(\(secret-block\)\)/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('private words')
+  })
+
   it.each([
     ['a deleted block', 1],
     ['a missing block', null],

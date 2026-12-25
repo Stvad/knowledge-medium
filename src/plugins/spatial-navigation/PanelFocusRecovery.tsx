@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { usePropertyValue } from '@/hooks/block.js'
 import {
-  focusBlock,
+  moveFocusFrom,
   focusedBlockLocationProp,
   peekFocusedBlockLocation,
   type FocusedBlockLocation,
@@ -207,6 +207,6 @@ const runRecoveryCheck = (
         recoveryLocation.renderScopeId === focusedLocation.renderScopeId
       )
     ) return
-    void focusBlock(block, recoveryLocation.blockId, {renderScopeId: recoveryLocation.renderScopeId})
+    void moveFocusFrom(block, focusedLocation, recoveryLocation)
   }, RECOVERY_DEBOUNCE_MS)
 }

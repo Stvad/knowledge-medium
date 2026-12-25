@@ -1,12 +1,18 @@
 // @vitest-environment node
 /**
- * Fuzz suite for `clampSelectionToLength` (src/utils/codemirror.ts:17-31).
- * See `src/test/fuzz.ts` for the smoke/deep tier mechanics and
- * `docs/fuzzing.md` for conventions.
+ * Fuzz suite for `clampSelectionToLength` and `changeDocTo`
+ * (src/utils/codemirror.ts). See `src/test/fuzz.ts` for the smoke/deep tier
+ * mechanics and `docs/fuzzing.md` for conventions.
  *
- * ──── Contract under test (codemirror.ts:9-31) ────
+ * `changeDocTo` is last in the file: any text to any other, over characters
+ * that share half of their UTF-16 encoding. Which text the selection stays with
+ * is `src/components/test/blockEditorAdoption.fuzz.test.tsx`'s subject; here
+ * the oracle is only that the result is the asked text with a selection that
+ * can be typed over and that never cuts a character in half.
  *
- * Clamps every range of a REMEMBERED/external `EditorSelection` into
+ * ──── Contract under test: clampSelectionToLength ────
+ *
+ * Clamps every range of a REMEMBERED `EditorSelection` into
  * `[0, docLength]` before it's dispatched against a doc that may have
  * shrunk (or been swapped) since the selection was captured. The docblock
  * names the exact regression this guards, fixed twice (11c0f10be,
@@ -76,8 +82,8 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { EditorSelection, EditorState } from '@codemirror/state'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
-import { clampSelectionToLength } from './codemirror.ts'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
+import { changeDocTo, clampSelectionToLength } from './codemirror.ts'
 
 // ──── generators ────
 
@@ -135,7 +141,7 @@ const singleRangeArb: fc.Arbitrary<{ anchor: number; head: number; docLength: nu
 
 // ──── properties ────
 
-describe('clampSelectionToLength — dispatch safety (codemirror.ts:9-16)', () => {
+describe('clampSelectionToLength — dispatch safety', () => {
   it('never throws, keeps every range in [0, docLength], and the result dispatches into a real EditorState', () => {
     fc.assert(
       fc.property(
@@ -266,4 +272,41 @@ describe('clampSelectionToLength — deterministic boundary pins', () => {
       expect(range.head).toBe(0)
     }
   })
+})
+
+describe('changeDocTo', () => {
+  // U+1F600 shares its first code unit with U+1F601 and its second with U+1FA00.
+  const textArb = fc.array(
+    fc.constantFrom('a', 'b', ' ', '\n', '\u{1F600}', '\u{1F601}', '\u{1FA00}'), {maxLength: 12},
+  )
+  const cutsCharacter = (text: string, at: number) =>
+    /[\uD800-\uDBFF]/.test(text.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(at))
+  const reached = {selectedTextGone: 0, halvesShared: 0}
+
+  it('gives the asked text and a selection that can be typed over', () => {
+    fc.assert(
+      fc.property(textArb, textArb, fc.nat(12), fc.nat(12), (doc, next, anchorAt, headAt) => {
+        const text = next.join('')
+        const offset = (at: number) => doc.slice(0, at).join('').length
+        const state = EditorState.create({
+          doc: doc.join(''), selection: {anchor: offset(anchorAt), head: offset(headAt)},
+        })
+        const before = state.selection.main
+        const after = state.update(changeDocTo(state, text)).state
+        const {main} = after.selection
+
+        expect(after.doc.toString()).toBe(text)
+        expect(main.from).toBeLessThanOrEqual(main.to)
+        expect([main.from, main.to].filter(at => cutsCharacter(text, at))).toEqual([])
+        if (!main.empty) expect(main.anchor < main.head).toBe(before.anchor < before.head)
+        expect(after.update(after.replaceSelection('!')).state.doc.toString())
+          .toBe(`${text.slice(0, main.from)}!${text.slice(main.to)}`)
+
+        if (!before.empty && main.empty) reached.selectedTextGone++
+        if (doc[0] === '\u{1F600}' && next[0] === '\u{1F601}') reached.halvesShared++
+      }),
+      fuzzParams(500),
+    )
+    if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
+  }, fuzzTestTimeout())
 })

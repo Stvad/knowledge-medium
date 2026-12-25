@@ -452,6 +452,20 @@ describe('in an encrypted workspace', () => {
     expect(await outline(event)).toEqual(['[[March 12th, 2027]]'])
   })
 
+  it('leaves an older reminder dragged under the next occurrence, and keeps up the one that is there', async () => {
+    const event = await makeEvent('weekly on Tue', 3)
+    await reconcileEvent(repo, event, DAY)
+    const first = await only(event)
+    const older = await only(first.id)
+    await reconcileEvent(repo, event, '2027-01-13')
+    const next = (await childrenOf(event)).find(row => row.id !== first.id)!
+    await write(tx => tx.move(older.id, {parentId: next.id, orderKey: 'Zz'}))
+    await setNotice(event, 2)
+    await reconcileEvent(repo, event, '2027-01-14')
+
+    expect((await childrenOf(next.id)).map(row => row.content)).toEqual([older.content, '[[January 17th, 2027]]'])
+  })
+
   it('does not write a dragged-away occurrence again when it has a public id', async () => {
     const event = await makeEvent('yearly on Mar 12')
     const {id} = await addPublicIdLine(event, OCCURRENCE_TYPE, '2027-03-12', `${WS}|${event}|2027-03-12`)
