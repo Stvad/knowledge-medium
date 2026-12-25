@@ -1328,6 +1328,9 @@ describe('a write that names a workspace the tab does not have open', () => {
     ['create-block under a date', {type: 'create-block', parentId: 'today', content: 'x'}],
     ['create-block at the root', {type: 'create-block', content: 'x'}],
     ['uninstall-extension by name', {type: 'uninstall-extension', label: 'Tool'}],
+    ['set-extension-enabled by name', {type: 'set-extension-enabled', label: 'Tool', enabled: true}],
+    ['run-action', {type: 'run-action', actionId: 'any'}],
+    ['its alias', {type: 'action', actionId: 'any'}],
   ])('refuses %s and writes nothing', async (_label, command) => {
     const before = await rowCount()
     await expect(run({...command, workspaceId: OTHER_WS})).rejects.toThrow(refusal)

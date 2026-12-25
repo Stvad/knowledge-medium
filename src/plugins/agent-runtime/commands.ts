@@ -2313,11 +2313,12 @@ export const createAgentRuntimeContext = ({
   return context
 }
 
-/** The writes placed by a name, a date or the root, which this tab looks up in
- *  the workspace it has open. A write to a block id is refused by the
- *  transaction when the block is elsewhere; anything else acts on the tab. */
-const PLACED_IN_OPEN_WORKSPACE: ReadonlySet<string> = new Set<KnownAgentCommand['type']>([
-  'append-markdown', 'create-page', 'create-block',
+/** The commands placed by a name, a date or the root, which this tab looks up in
+ *  the workspace it has open, and the actions, which act there. A write to a
+ *  block id is refused by the transaction when the block is elsewhere. An eval
+ *  is not listed: `navigate` is one, and opens the workspace a call names. */
+const PLACED_IN_OPEN_WORKSPACE: ReadonlySet<string> = new Set<string>([
+  'append-markdown', 'create-page', 'create-block', 'run-action', 'action', 'set-extension-enabled',
   'install-extension', 'enable-extension', 'disable-extension', 'uninstall-extension',
 ])
 
