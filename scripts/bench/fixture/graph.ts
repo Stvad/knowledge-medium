@@ -40,7 +40,7 @@ import {writeShared, writeUnits, type Shared} from './content.js'
 import {fixJitter} from './fixJitter.js'
 
 /** Bump when the shape built below changes: a cached graph is keyed on it. */
-const SHAPE = 5
+const SHAPE = 6
 /** The sizes one run of every suite opens. */
 const KEPT_GRAPHS = 3
 
@@ -187,6 +187,10 @@ export const buildGraph = async (blocks: number, into: string): Promise<void> =>
     // the plugins' tables as installed.
     await runAnalyzeTables(second.db,
       resolveAnalyzeTables(resolveLocalSchemaContributions(staticDataExtensions)).map(table => table.name))
+    // The app's SQLite in the browser is built without these statistics.
+    if (await second.db.getOptional(`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat4'`)) {
+      await second.db.execute('DELETE FROM sqlite_stat4')
+    }
     const count = await second.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')
     await second.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
     await second.db.close()

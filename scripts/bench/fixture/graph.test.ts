@@ -25,6 +25,10 @@ const checkShape = (db: Database.Database, {workspaceId, blocks, days, upcoming,
   const ids = (sql: string, ...params: unknown[]) => db.prepare<unknown[], string>(sql).pluck().all(...params)
   const linkedFrom = (id: string) => new Set(ids('SELECT source_id FROM block_references WHERE target_id = ?', id)).size
 
+  // The app's SQLite makes none, so a plan that needs them is not the app's.
+  if (ids(`SELECT name FROM sqlite_schema WHERE name = 'sqlite_stat4'`).length) expect(ids('SELECT tbl FROM sqlite_stat4')).toEqual([])
+  expect(ids('SELECT tbl FROM sqlite_stat1')).not.toEqual([])
+
   // A day or page a copy was renamed to wrongly would be missing, or made anew.
   expect(ids('SELECT source_id FROM block_references WHERE target_id NOT IN (SELECT id FROM blocks)')).toEqual([])
   expect(new Set(ids(`SELECT block_id FROM block_types WHERE type = 'daily-note'`)))
