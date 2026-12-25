@@ -1,1 +1,1 @@
-export{kat as KERNEL_PROCESSORS}from"../../../chunks/app-CDrhu6BR.js";
+export{kat as KERNEL_PROCESSORS}from"../../../chunks/app-D7QHkb69.js";

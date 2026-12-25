@@ -1,1 +1,1 @@
-export{TS as blockDragPlugin}from"../../../chunks/app-CDrhu6BR.js";
+export{TS as blockDragPlugin}from"../../../chunks/app-D7QHkb69.js";

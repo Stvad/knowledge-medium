@@ -1,1 +1,1 @@
-export{hb as blockInfoPlugin}from"../../../chunks/app-CDrhu6BR.js";
+export{hb as blockInfoPlugin}from"../../../chunks/app-D7QHkb69.js";

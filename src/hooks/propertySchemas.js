@@ -1,1 +1,1 @@
-export{iQ as usePropertySchemas}from"../../chunks/app-CDrhu6BR.js";
+export{iQ as usePropertySchemas}from"../../chunks/app-D7QHkb69.js";

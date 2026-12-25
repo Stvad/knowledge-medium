@@ -1,1 +1,1 @@
-export{HN as EXAMPLE_EXTENSIONS_TITLE,UN as HANDBOOK_TITLE,WN as TUTORIAL_TITLE,GN as exampleExtensionsOutline,KN as handbookOutline,qN as tutorialOutline}from"../../../chunks/app-CDrhu6BR.js";
+export{HN as EXAMPLE_EXTENSIONS_TITLE,UN as HANDBOOK_TITLE,WN as TUTORIAL_TITLE,GN as exampleExtensionsOutline,KN as handbookOutline,qN as tutorialOutline}from"../../../chunks/app-D7QHkb69.js";

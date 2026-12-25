@@ -1,1 +1,1 @@
-export{KP as confirmThreadDeletion}from"../../../chunks/app-CDrhu6BR.js";
+export{KP as confirmThreadDeletion}from"../../../chunks/app-D7QHkb69.js";

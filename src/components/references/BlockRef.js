@@ -1,1 +1,1 @@
-export{WA as BlockRef}from"../../../chunks/app-CDrhu6BR.js";
+export{WA as BlockRef}from"../../../chunks/app-D7QHkb69.js";
