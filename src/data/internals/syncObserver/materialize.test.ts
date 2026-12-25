@@ -19,6 +19,7 @@ import { materializeStagingRows } from './materialize.js'
 import { encodeForWire, type GetCek } from '@/sync/transform.js'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey.js'
 import type { BlockData } from '@/data/api'
+import { setDevAssertionsEnabled } from '@/data/internals/devAssertions.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
 import { constMat, noKey, stagingCiphertextParams, setupObserverTestDb } from './test/harness.js'
 
@@ -620,6 +621,41 @@ describe('materializeStagingRows — quarantine (JSON SQLite cannot read)', () =
     expect(await allBlocks()).toEqual([])
     expect(await needsApply('a')).toBe(1)
     expect(await needsApply('b')).toBe(1)
+  })
+})
+
+describe('materializeStagingRows — a repeated list entry', () => {
+  // The dev assertion refuses repeated references before the write under test.
+  beforeEach(() => { setDevAssertionsEnabled(false) })
+  afterEach(() => { setDevAssertionsEnabled(true) })
+
+  const reference = { id: 'target', alias: 'T' }
+  // The local row matters: only the upsert's UPDATE path runs the index
+  // triggers under a conflict policy that ignores their own OR IGNORE.
+  it.each([
+    ['alias', { properties: { alias: ['a', 'a'] } }, 'SELECT alias AS entry FROM block_aliases', ['a']],
+    ['type', { properties: { types: ['t', 't'] } }, 'SELECT type AS entry FROM block_types', ['t']],
+    ['reference', { references: [reference, reference] }, 'SELECT target_id AS entry FROM block_references', ['target']],
+  ])('indexes a repeated %s once and applies the window', async (_, overrides, indexSql, entries) => {
+    const local = blockData({ updatedAt: 1 })
+    await seedLocalBlock(local)
+    const arriving = blockData({ ...overrides, updatedAt: 2 })
+    await stageRow(arriving)
+
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['b1'], removed: [] }, { getMaterializability: constMat('copy'), getCek: noKey },
+    )
+
+    expect(out.applied).toEqual(['b1'])
+    expect((await env.db.getAll<{ entry: string }>(indexSql)).map(row => row.entry)).toEqual(entries)
+    // The index drops the repeat; the stored list keeps it.
+    const stored = await env.db.get<{ properties_json: string; references_json: string }>(
+      'SELECT properties_json, references_json FROM blocks WHERE id = ?', ['b1'],
+    )
+    expect(stored).toEqual({
+      properties_json: JSON.stringify(arriving.properties),
+      references_json: JSON.stringify(arriving.references),
+    })
   })
 })
 

@@ -147,9 +147,9 @@ export const CREATE_COMMAND_EVENTS_WORKSPACE_INDEX_SQL = `
  *  here. Restoring a tombstone (`UPDATE deleted = 1 → 0`) re-fires the
  *  UPDATE trigger and re-populates from `properties_json`.
  *
- *  PRIMARY KEY (block_id, alias) makes the per-(block, alias) write
- *  idempotent under `INSERT OR IGNORE` (e.g. duplicate aliases on the
- *  same block, or backfill running over already-populated rows).
+ *  PRIMARY KEY (block_id, alias): a value the block's list repeats is one
+ *  row, so every writer deduplicates (the triggers with `SELECT DISTINCT`,
+ *  the backfill with `INSERT OR IGNORE`).
  *  `alias` is stored verbatim (case preserved); `alias_lower` is the
  *  pre-computed `LOWER(alias)` so case-insensitive autocomplete doesn't
  *  re-evaluate `LOWER()` per row.
@@ -885,19 +885,20 @@ export const CREATE_BLOCKS_PARENT_NOT_DELETED_UPDATE_TRIGGER_SQL = `
 //                     | blocks row deleted = 0
 //                     ∧ alias ∈ properties_json $.alias }
 //
-// `INSERT OR IGNORE` covers re-entrant cases (duplicate alias values on
-// the same block, backfill against already-populated rows). The
-// `typeof(je.value) = 'text'` guard rejects malformed array elements
+// `SELECT DISTINCT`, not `OR IGNORE`, is what makes a value repeated in the
+// list index once: the conflict policy of the statement that fires a trigger
+// overrides the trigger's own, and the sync materializer's upsert aborts on
+// conflict. The `typeof(je.value) = 'text'` guard rejects malformed array elements
 // (numbers, nulls, nested objects) defensively — the codec only writes
 // strings, but stale data from earlier shapes shouldn't crash the
 // trigger.
 // ============================================================================
 
-const aliasInsertSelectSql = (rowRef: 'NEW') => `
-      INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
-      SELECT ${rowRef}.id, ${rowRef}.workspace_id, je.value, LOWER(je.value)
-      FROM json_each(${rowRef}.properties_json, '$.alias') AS je
-      WHERE typeof(je.value) = 'text';
+const INDEX_NEW_ALIASES_SQL = `
+    INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
+    SELECT DISTINCT NEW.id, NEW.workspace_id, je.value, LOWER(je.value)
+    FROM json_each(NEW.properties_json, '$.alias') AS je
+    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
 `.trim()
 
 export const CREATE_BLOCKS_ALIAS_INSERT_TRIGGER_SQL = `
@@ -905,7 +906,7 @@ export const CREATE_BLOCKS_ALIAS_INSERT_TRIGGER_SQL = `
   AFTER INSERT ON blocks
   WHEN NEW.deleted = 0
   BEGIN
-    ${aliasInsertSelectSql('NEW')}
+    ${INDEX_NEW_ALIASES_SQL}
   END
 `
 
@@ -919,10 +920,7 @@ export const CREATE_BLOCKS_ALIAS_UPDATE_TRIGGER_SQL = `
   AFTER UPDATE OF properties_json, deleted, workspace_id ON blocks
   BEGIN
     DELETE FROM block_aliases WHERE block_id = NEW.id;
-    INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
-    SELECT NEW.id, NEW.workspace_id, je.value, LOWER(je.value)
-    FROM json_each(NEW.properties_json, '$.alias') AS je
-    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
+    ${INDEX_NEW_ALIASES_SQL}
   END
 `
 
@@ -999,11 +997,11 @@ export const CREATE_BLOCK_ALIASES_WORKSPACE_UNIQUE_TRIGGER_SQL = `
 // indexing every string in properties_json $.types.
 // ============================================================================
 
-const typeInsertSelectSql = (rowRef: 'NEW') => `
-      INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
-      SELECT ${rowRef}.id, ${rowRef}.workspace_id, je.value
-      FROM json_each(${rowRef}.properties_json, '$.types') AS je
-      WHERE typeof(je.value) = 'text';
+const INDEX_NEW_TYPES_SQL = `
+    INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
+    SELECT DISTINCT NEW.id, NEW.workspace_id, je.value
+    FROM json_each(NEW.properties_json, '$.types') AS je
+    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
 `.trim()
 
 export const CREATE_BLOCKS_TYPE_INSERT_TRIGGER_SQL = `
@@ -1011,7 +1009,7 @@ export const CREATE_BLOCKS_TYPE_INSERT_TRIGGER_SQL = `
   AFTER INSERT ON blocks
   WHEN NEW.deleted = 0
   BEGIN
-    ${typeInsertSelectSql('NEW')}
+    ${INDEX_NEW_TYPES_SQL}
   END
 `
 
@@ -1020,10 +1018,7 @@ export const CREATE_BLOCKS_TYPE_UPDATE_TRIGGER_SQL = `
   AFTER UPDATE OF properties_json, deleted, workspace_id ON blocks
   BEGIN
     DELETE FROM block_types WHERE block_id = NEW.id;
-    INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
-    SELECT NEW.id, NEW.workspace_id, je.value
-    FROM json_each(NEW.properties_json, '$.types') AS je
-    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
+    ${INDEX_NEW_TYPES_SQL}
   END
 `
 
