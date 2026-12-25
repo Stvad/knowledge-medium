@@ -1,1 +1,1 @@
-export{RO as WorkspaceSwitcher}from"../../../chunks/app-CSsd-fAJ.js";
+export{WO as WorkspaceSwitcher}from"../../../chunks/app-xNxZBzkY.js";

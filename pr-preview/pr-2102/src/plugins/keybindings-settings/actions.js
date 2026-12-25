@@ -1,1 +1,1 @@
-export{ZF as openKeybindingsSettingsAction}from"../../../chunks/app-CSsd-fAJ.js";
+export{yI as openKeybindingsSettingsAction}from"../../../chunks/app-xNxZBzkY.js";

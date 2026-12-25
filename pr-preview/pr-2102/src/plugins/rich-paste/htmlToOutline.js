@@ -1,1 +1,1 @@
-export{oC as convertClipboardHtml}from"../../../chunks/app-CSsd-fAJ.js";
+export{fC as convertClipboardHtml}from"../../../chunks/app-xNxZBzkY.js";

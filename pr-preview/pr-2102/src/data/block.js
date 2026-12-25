@@ -1,1 +1,1 @@
-export{Tit as Block,Eit as requireLoadedBlock}from"../../chunks/app-CSsd-fAJ.js";
+export{eat as Block,tat as requireLoadedBlock}from"../../chunks/app-xNxZBzkY.js";

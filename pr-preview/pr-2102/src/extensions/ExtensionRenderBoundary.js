@@ -1,1 +1,1 @@
-export{vG as ExtensionRenderBoundary}from"../../chunks/app-CSsd-fAJ.js";
+export{eK as ExtensionRenderBoundary}from"../../chunks/app-xNxZBzkY.js";

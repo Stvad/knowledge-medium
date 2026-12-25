@@ -1,1 +1,1 @@
-export{lC as attachmentsPlugin}from"../../../chunks/app-CSsd-fAJ.js";
+export{hC as attachmentsPlugin}from"../../../chunks/app-xNxZBzkY.js";

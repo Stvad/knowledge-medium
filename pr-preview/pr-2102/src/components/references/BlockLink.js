@@ -1,1 +1,1 @@
-export{$M as BlockLink}from"../../../chunks/app-CSsd-fAJ.js";
+export{XL as BlockLink}from"../../../chunks/app-xNxZBzkY.js";

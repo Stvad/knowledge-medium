@@ -1,1 +1,1 @@
-export{IB as MarkdownImage}from"../../chunks/app-CSsd-fAJ.js";
+export{fV as MarkdownImage}from"../../chunks/app-xNxZBzkY.js";

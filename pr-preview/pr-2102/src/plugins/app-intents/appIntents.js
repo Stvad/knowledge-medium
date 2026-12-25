@@ -1,1 +1,1 @@
-export{Wm as __resetAppIntentForTesting,Gm as consumeAppIntent,Km as formatSharedContent}from"../../../chunks/app-CSsd-fAJ.js";
+export{Gm as __resetAppIntentForTesting,Km as consumeAppIntent,qm as formatSharedContent}from"../../../chunks/app-xNxZBzkY.js";
