@@ -1,0 +1,1 @@
+export{c_ as extensionApiCatalog,l_ as extensionApiRuntimeExports}from"../../chunks/app-B2tw1Psb.js";

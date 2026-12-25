@@ -1,0 +1,1 @@
+export{N8 as contributorsDataExtension}from"../../../chunks/app-B2tw1Psb.js";

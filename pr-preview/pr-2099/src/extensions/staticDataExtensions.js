@@ -1,0 +1,1 @@
+export{N$ as staticDataExtensions}from"../../chunks/app-B2tw1Psb.js";

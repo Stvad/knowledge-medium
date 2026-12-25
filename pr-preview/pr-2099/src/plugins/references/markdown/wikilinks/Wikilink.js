@@ -1,0 +1,1 @@
+export{Kx as Wikilink}from"../../../../../chunks/app-B2tw1Psb.js";

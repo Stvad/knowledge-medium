@@ -1,0 +1,1 @@
+export{_L as BlockEmbed}from"../../../chunks/app-B2tw1Psb.js";

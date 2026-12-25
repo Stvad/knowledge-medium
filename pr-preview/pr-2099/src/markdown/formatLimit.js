@@ -1,0 +1,1 @@
+export{UK as MAX_FORMATTED_LENGTH,WK as isTooLongToFormat}from"../../chunks/app-B2tw1Psb.js";

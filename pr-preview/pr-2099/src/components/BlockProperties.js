@@ -1,0 +1,1 @@
+export{iq as BlockProperties}from"../../chunks/app-B2tw1Psb.js";

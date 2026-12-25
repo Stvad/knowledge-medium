@@ -1,0 +1,1 @@
+export{VM as dailyNotesDeletionGuard}from"../../../chunks/app-B2tw1Psb.js";

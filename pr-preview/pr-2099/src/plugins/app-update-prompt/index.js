@@ -1,0 +1,1 @@
+export{AR as appUpdatePromptExtension}from"../../../chunks/app-B2tw1Psb.js";

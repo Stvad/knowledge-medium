@@ -1,0 +1,1 @@
+export{II as SWIPE_QUICK_ACTIONS_GESTURE_ID,LI as SWIPE_TRIGGER_PX,RI as swipeRecognizer}from"../../../chunks/app-B2tw1Psb.js";

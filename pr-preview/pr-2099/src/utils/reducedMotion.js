@@ -1,0 +1,1 @@
+export{WX as prefersReducedMotion}from"../../chunks/app-B2tw1Psb.js";

@@ -1,0 +1,1 @@
+export{Iit as Block,Lit as requireLoadedBlock}from"../../chunks/app-B2tw1Psb.js";

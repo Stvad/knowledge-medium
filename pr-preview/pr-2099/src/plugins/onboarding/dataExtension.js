@@ -1,0 +1,1 @@
+export{N1 as onboardingDataExtension}from"../../../chunks/app-B2tw1Psb.js";

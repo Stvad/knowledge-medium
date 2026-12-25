@@ -1,0 +1,1 @@
+export{fR as approveExtensionHere}from"../../chunks/app-B2tw1Psb.js";

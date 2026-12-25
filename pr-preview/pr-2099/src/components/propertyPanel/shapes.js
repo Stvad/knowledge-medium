@@ -1,0 +1,1 @@
+export{UZ as propertyShapeLabel}from"../../../chunks/app-B2tw1Psb.js";

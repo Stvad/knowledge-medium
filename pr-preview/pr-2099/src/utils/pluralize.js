@@ -1,0 +1,1 @@
+export{pot as agree,mot as pluralize}from"../../chunks/app-B2tw1Psb.js";

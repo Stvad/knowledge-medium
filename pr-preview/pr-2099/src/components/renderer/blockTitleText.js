@@ -1,0 +1,1 @@
+export{KG as BLOCK_TITLE_TEXT_CLASS,qG as useBlockTitleTextClass}from"../../../chunks/app-B2tw1Psb.js";

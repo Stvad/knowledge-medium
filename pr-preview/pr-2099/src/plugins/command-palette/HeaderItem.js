@@ -1,0 +1,1 @@
+export{SI as CommandPaletteHeaderItem}from"../../../chunks/app-B2tw1Psb.js";

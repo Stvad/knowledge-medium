@@ -1,0 +1,1 @@
+export{hG as ExtensionRenderBoundary}from"../../chunks/app-B2tw1Psb.js";

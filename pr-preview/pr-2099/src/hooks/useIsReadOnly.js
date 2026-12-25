@@ -1,0 +1,1 @@
+export{QT as useIsReadOnly}from"../../chunks/app-B2tw1Psb.js";

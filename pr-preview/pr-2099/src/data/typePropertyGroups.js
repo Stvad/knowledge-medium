@@ -1,0 +1,1 @@
+export{kq as typePropertyGroups}from"../../chunks/app-B2tw1Psb.js";

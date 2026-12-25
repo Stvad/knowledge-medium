@@ -1,0 +1,1 @@
+export{Rmt as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,zmt as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,Bmt as __resetLayoutSessionIdForTesting,Vmt as getLayoutSessionId,Hmt as isInstalledAppDisplayMode,Umt as readOrCreateLayoutSessionId}from"../../chunks/app-B2tw1Psb.js";

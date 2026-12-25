@@ -1,0 +1,1 @@
+export{J$ as tablesDataExtension}from"../../../chunks/app-B2tw1Psb.js";

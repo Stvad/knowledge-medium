@@ -1,0 +1,1 @@
+export{m2 as geoDataExtension}from"../../../chunks/app-B2tw1Psb.js";

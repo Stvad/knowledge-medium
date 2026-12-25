@@ -1,0 +1,1 @@
+export{g0 as RENAME_BACKLINKS_PRECEDENCE,_0 as RENAME_BACKLINKS_PROCESSOR,v0 as applyRefRewrites,y0 as renameBacklinksProcessor,b0 as renameSameTxProcessors,x0 as replacementFor,S0 as splitBySurvivingSpan}from"../../../chunks/app-B2tw1Psb.js";

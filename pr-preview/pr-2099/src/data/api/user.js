@@ -1,0 +1,1 @@
+export{dxt as SYSTEM_AUTHOR_PREFIX,fxt as isSystemAuthor,pxt as systemAuthor}from"../../../chunks/app-B2tw1Psb.js";

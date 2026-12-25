@@ -1,0 +1,1 @@
+export{zR as checkForAppUpdate,BR as registerServiceWorker}from"../chunks/app-B2tw1Psb.js";

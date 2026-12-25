@@ -1,0 +1,1 @@
+export{mO as plainOutlinerPlugin}from"../../../chunks/app-B2tw1Psb.js";
