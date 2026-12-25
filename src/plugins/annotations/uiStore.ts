@@ -12,6 +12,7 @@
 
 import {useSyncExternalStore} from 'react'
 import {CallbackSet} from '@/utils/callbackSet'
+import {holdTabWhen} from '@/utils/tabHold'
 import {surfaceOfRenderScopeId, surfaceRenderScopeId} from '@/utils/renderScope'
 import {createKeyedToggleSet} from '@/utils/toggleStore'
 import type {RangeAnchor} from './anchor.ts'
@@ -67,6 +68,11 @@ export const useShowResolved = showingResolved.useHas
  *  across a re-aim; an untouched prefill follows the new quote. */
 const editedReplacement = (current: ComposerState | undefined): string | undefined =>
   current && current.replacement !== current.anchor.quote ? current.replacement : undefined
+
+// Keyed on what was typed, not on being open: a composer stays open when its
+// panel closes, and an untouched one has nothing to lose.
+holdTabWhen(() => [...composers.values()].some(composer =>
+  composer.draft !== '' || editedReplacement(composer) !== undefined))
 
 /** Open (or re-aim) a composer, keeping what was typed there: a submit
  *  refused because the text changed keeps it, and the user's next selection

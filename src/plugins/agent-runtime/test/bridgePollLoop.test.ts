@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startAgentRuntimeBridge } from '../bridge.ts'
 import type { AgentRuntimeBridgeOptions } from '../protocol.ts'
+import { isTabHeld } from '@/utils/tabHold'
 
 /** Controllable executeCommand: each call parks until the test resolves
  *  it, so the test decides which commands are slow. vi.hoisted because
@@ -152,6 +153,27 @@ describe('bridge poll loop — command concurrency', () => {
     mockState.executions[0]!.resolve('slow-value')
     await vi.waitFor(() => expect(resultFor('slow')).toBeTruthy())
     expect(resultFor('slow')!.body.ok).toBe(true)
+  })
+
+  it('holds the tab until the result has been delivered, not just computed', async () => {
+    let deliver = () => {}
+    vi.mocked(window.fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/result')) await new Promise<void>(resolve => { deliver = resolve })
+      return fakeBridgeFetch(input, init)
+    })
+    cleanup = startAgentRuntimeBridge(bridgeOptions)
+    enqueueCommand({type: 'ping', commandId: 'big'})
+    await vi.waitFor(() => expect(mockState.executions).toHaveLength(1))
+    expect(isTabHeld()).toBe(true)
+
+    mockState.executions[0]!.resolve('value')
+    await vi.waitFor(() => expect(window.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/result'), expect.anything()))
+    expect(isTabHeld()).toBe(true)
+
+    deliver()
+    await vi.waitFor(() => expect(isTabHeld()).toBe(false))
+    expect(resultFor('big')).toBeTruthy()
   })
 
   it('bounds concurrency: saturated executions park delivery until a slot frees', async () => {
