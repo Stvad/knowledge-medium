@@ -1,1 +1,1 @@
-export{bh as acceptSuggestion,xh as appliedContent,Sh as rejectSuggestion}from"../../../chunks/app-D7QHkb69.js";
+export{xh as acceptSuggestion,Sh as appliedContent,Ch as rejectSuggestion}from"../../../chunks/app-DX_71LgV.js";

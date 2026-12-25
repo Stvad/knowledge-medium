@@ -1,1 +1,1 @@
-export{QL as BlockRefAncestorsContext}from"../../../chunks/app-D7QHkb69.js";
+export{QL as BlockRefAncestorsContext,$L as MAX_NESTED_REFERENCES}from"../../../chunks/app-DX_71LgV.js";

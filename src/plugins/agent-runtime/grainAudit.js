@@ -1,1 +1,1 @@
-export{E_ as AUDIT_BLOCK_LIMIT,D_ as auditBlocks,O_ as auditExtensionData,k_ as createBlockResolver,A_ as grainWarningsForProperties,j_ as writeWarnings}from"../../../chunks/app-D7QHkb69.js";
+export{D_ as AUDIT_BLOCK_LIMIT,O_ as auditBlocks,k_ as auditExtensionData,A_ as createBlockResolver,j_ as grainWarningsForProperties,M_ as writeWarnings}from"../../../chunks/app-DX_71LgV.js";

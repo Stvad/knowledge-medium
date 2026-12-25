@@ -1,1 +1,1 @@
-export{i4 as acceptCompletionInsert,a4 as editorContentFlushFacet,o4 as flushEditorContent}from"../../chunks/app-D7QHkb69.js";
+export{v4 as acceptCompletionInsert,y4 as editorContentFlushFacet,b4 as flushEditorContent}from"../../chunks/app-DX_71LgV.js";

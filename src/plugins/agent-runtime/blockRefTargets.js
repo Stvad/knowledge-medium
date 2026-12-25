@@ -1,1 +1,1 @@
-export{pv as markDanglingReplyLinks,mv as refuseDanglingBlockRefs}from"../../../chunks/app-D7QHkb69.js";
+export{mv as markDanglingReplyLinks,hv as refuseDanglingBlockRefs}from"../../../chunks/app-DX_71LgV.js";

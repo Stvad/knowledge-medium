@@ -1,1 +1,1 @@
-export{Eit as Block,Dit as requireLoadedBlock}from"../../chunks/app-D7QHkb69.js";
+export{Kit as Block,qit as requireLoadedBlock}from"../../chunks/app-DX_71LgV.js";
