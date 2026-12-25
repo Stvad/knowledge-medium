@@ -1,1 +1,1 @@
-export{F_ as findExtensionBlock}from"../../chunks/app-Bhr0QVF4.js";
+export{F_ as findExtensionBlock}from"../../chunks/app-BeEP17q1.js";

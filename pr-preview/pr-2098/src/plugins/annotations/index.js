@@ -1,1 +1,1 @@
-export{qm as annotationsPlugin}from"../../../chunks/app-Bhr0QVF4.js";
+export{qm as annotationsPlugin}from"../../../chunks/app-BeEP17q1.js";

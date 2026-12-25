@@ -1,1 +1,1 @@
-export{x8 as CONTRIBUTOR_PROFILES_BY_IDS_QUERY,S8 as contributorProfilesByIdsQuery}from"../../../chunks/app-Bhr0QVF4.js";
+export{x8 as CONTRIBUTOR_PROFILES_BY_IDS_QUERY,S8 as contributorProfilesByIdsQuery}from"../../../chunks/app-BeEP17q1.js";

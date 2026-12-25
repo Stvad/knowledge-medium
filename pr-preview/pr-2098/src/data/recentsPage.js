@@ -1,1 +1,1 @@
-export{Cat as getOrCreateRecentsPage,wat as recentsPageBlockId,Tat as recentsPageSpec}from"../../chunks/app-Bhr0QVF4.js";
+export{Cat as getOrCreateRecentsPage,wat as recentsPageBlockId,Tat as recentsPageSpec}from"../../chunks/app-BeEP17q1.js";

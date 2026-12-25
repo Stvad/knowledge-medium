@@ -1,1 +1,1 @@
-export{UM as dailyNotesDeletionGuard}from"../../../chunks/app-Bhr0QVF4.js";
+export{UM as dailyNotesDeletionGuard}from"../../../chunks/app-BeEP17q1.js";
