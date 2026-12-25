@@ -1,1 +1,1 @@
-export{rV as BlockLoadingPlaceholder}from"../../chunks/app-fyeVH3jV.js";
+export{rV as BlockLoadingPlaceholder}from"../../chunks/app-CbBboXOd.js";

@@ -1,1 +1,1 @@
-export{cO as mobileBottomNavItemsFacet}from"../../../chunks/app-fyeVH3jV.js";
+export{cO as mobileBottomNavItemsFacet}from"../../../chunks/app-CbBboXOd.js";
