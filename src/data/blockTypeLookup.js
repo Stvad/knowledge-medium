@@ -1,1 +1,1 @@
-export{Git as loadTypeIdsByBlock}from"../../chunks/app-c8Y-etUJ.js";
+export{Qit as loadTypeIdsByBlock}from"../../chunks/app-CDrhu6BR.js";

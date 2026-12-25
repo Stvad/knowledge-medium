@@ -1,1 +1,1 @@
-export{Zb as DEFAULT_BACKLINKS_VIEW_ID,Qb as FLAT_BACKLINKS_VIEW_ID,$b as GROUPED_BACKLINKS_VIEW_ID,ex as backlinksViewProp,tx as defaultBacklinksViewIdForBlock}from"../../../chunks/app-c8Y-etUJ.js";
+export{Qb as DEFAULT_BACKLINKS_VIEW_ID,$b as FLAT_BACKLINKS_VIEW_ID,ex as GROUPED_BACKLINKS_VIEW_ID,tx as backlinksViewProp,nx as defaultBacklinksViewIdForBlock}from"../../../chunks/app-CDrhu6BR.js";

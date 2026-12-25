@@ -1,1 +1,1 @@
-export{py as boundDisplayId,my as idMark}from"../../../../chunks/app-c8Y-etUJ.js";
+export{my as boundDisplayId,hy as idMark}from"../../../../chunks/app-CDrhu6BR.js";

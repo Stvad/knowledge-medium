@@ -1,1 +1,1 @@
-export{i2 as geoCodeMirrorExtensions}from"../../../chunks/app-c8Y-etUJ.js";
+export{P2 as geoCodeMirrorExtensions}from"../../../chunks/app-CDrhu6BR.js";

@@ -1,1 +1,1 @@
-export{BI as SwipeActionMenu}from"../../../chunks/app-c8Y-etUJ.js";
+export{pL as SwipeActionMenu}from"../../../chunks/app-CDrhu6BR.js";

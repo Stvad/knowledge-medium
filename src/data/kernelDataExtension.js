@@ -1,1 +1,1 @@
-export{Sit as kernelDataExtension}from"../../chunks/app-c8Y-etUJ.js";
+export{kit as kernelDataExtension}from"../../chunks/app-CDrhu6BR.js";

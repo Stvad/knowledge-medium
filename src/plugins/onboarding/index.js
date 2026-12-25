@@ -1,1 +1,1 @@
-export{UT as onboardingPlugin}from"../../../chunks/app-c8Y-etUJ.js";
+export{JT as onboardingPlugin}from"../../../chunks/app-CDrhu6BR.js";
