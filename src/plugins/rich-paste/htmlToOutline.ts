@@ -1,7 +1,7 @@
 import { fromDom } from 'hast-util-from-dom'
 import { defaultHandlers, toMdast, type Handle } from 'hast-util-to-mdast'
 import type {
-  Delete, Emphasis, InlineCode, Link, Nodes, Paragraph, Parents, PhrasingContent, Root, RootContent, Strong, Text,
+  Delete, Emphasis, InlineCode, Link, List, Nodes, Paragraph, Parents, PhrasingContent, Root, RootContent, Strong, Text,
 } from 'mdast'
 import { gfmToMarkdown } from 'mdast-util-gfm'
 import { toMarkdown, type Options as ToMarkdownOptions } from 'mdast-util-to-markdown'
@@ -157,9 +157,6 @@ const walkFlow = (nodes: readonly RootContent[], indent: number, tokens: Outline
           walkFlow(inline ? rest : item.children, indent + 1, tokens)
         })
         break
-      case 'listItem': // an `<li>` outside a list
-        walkFlow([{type: 'list', children: [node]}], indent, tokens)
-        break
       case 'code':
       case 'blockquote':
       case 'table':
@@ -261,7 +258,23 @@ const separate = (node: Nodes): Nodes[] => {
   const paragraph = (run: Nodes[]): Nodes[] =>
     run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
   const separated = node.type === 'listItem' ? aroundBlocks(children, paragraph) : children
-  return [{...node, children: separated.filter(child => !isBoundary(child))} as Nodes]
+  const kept = separated.filter(child => !isBoundary(child))
+  return [{...node, children: node.type === 'list' ? kept : itemsInLists(kept)} as Nodes]
+}
+
+/** `nodes` with each run of list items put in a list: an `<li>` can stand
+ *  outside one, or in a link inside its list, and has no spelling there. */
+const itemsInLists = (nodes: readonly Nodes[]): Nodes[] => {
+  const result: Nodes[] = []
+  let list: List | undefined
+  for (const node of nodes) {
+    if (node.type !== 'listItem') {
+      list = undefined
+      result.push(node)
+    } else if (list) list.children.push(node)
+    else result.push(list = {type: 'list', spread: false, children: [node]})
+  }
+  return result
 }
 
 /** `nodes` with each run of phrasing between their blocks replaced by `wrap(run)`. */

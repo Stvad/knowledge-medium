@@ -310,6 +310,12 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<h1>T</h1><ul><li>a</li><br><li>b</li></ul>')).toEqual(['# T', '  a', '  b'])
   })
 
+  it('keeps items that are directly in a quote, or in a link in their list, as items', () => {
+    expect(outline('<blockquote><li>a</li><li>b</li></blockquote>')).toEqual(['> - a\n> - b'])
+    expect(outline('<blockquote><ol><a href="https://e.com/"><li>a</li><li>b</li></a></ol></blockquote>'))
+      .toEqual(['> 1. - a\n>    - b'])
+  })
+
   it('makes no block of markup with no text in it', () => {
     expect(outline('<h1>T</h1><b><h2></h2></b><i><hr></i><h2><del><br></del></h2><p>end</p>'))
       .toEqual(['# T', '  end'])
