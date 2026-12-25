@@ -875,6 +875,15 @@ pinned test:
   serializer encodes beside every attention marker, GFM's `~` included,
   and the escape listed only `*` and `_`.
 
+A second suite, `renderedText.fuzz.test.ts`, compares what the paste
+shows with what a browser would: letters-in-order cannot see two words run
+together, nor syntax showing as text. It found, each fixed with a pinned
+test: markup left touching its own kind once a nested one is unwrapped
+(`~~a~~~~b~~`); a backslash before a pipe in a table cell's code, which GFM
+drops; and, inside a quote, a list item in no list, blocks of an item
+joined without the blank line between them, and an empty list taking the
+place of an item's text.
+
 The oracle reads each block's markdown back rather than matching the raw
 string, because the serializer spells a letter beside such emphasis as a
 character reference (`&#x41;**!**`) so the emphasis can still form; its

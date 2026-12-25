@@ -231,7 +231,6 @@ const FLOW_HANDLERS: Record<string, Handle> = Object.fromEntries(FLOW_ELEMENTS.m
   }]
 }))
 
-
 /** The block types the converter emits. A `tableRow` is one here because,
  *  splitting a link around a table, the converter puts the link inside it. */
 const BLOCKS: ReadonlySet<Nodes['type']> = new Set([

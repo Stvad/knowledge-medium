@@ -322,6 +322,8 @@ describe('convertClipboardHtml: content', () => {
     expect(outline(`<blockquote><ul><li><b><ul><li>a</li></ul>${table}</b></li></ul></blockquote>`))
       .toEqual(['> - - a\n>\n>   | b |\n>   | - |\n>   | c |'])
     expect(outline('<blockquote><ul><li>a<ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>   - b'])
+    // An item the page itself spaces out stays so.
+    expect(outline('<blockquote><ul><li><p>a</p><ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>\n>   - b'])
   })
 
   it('leaves an empty block out of a quote', () => {
