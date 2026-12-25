@@ -14,6 +14,10 @@
  * merging one without the other would split them. A write since that touched
  * either side of such a pair overlaps the entry there; such an entry restores
  * its far side whole instead, consistent and over the later write.
+ *
+ * Not in a child-backed workspace: a property (a page's aliases included) is
+ * its rows there, which the replay restores part by part like any other, and
+ * the cells follow them (`reprojectOwnersAfterReplay`).
  */
 import { isEqual } from 'lodash-es'
 import { normalizeReferences, type BlockData, type BlockReference } from '@/data/api'
@@ -88,6 +92,13 @@ const overlap = (entry: ChangedParts, since: ChangedParts): boolean =>
 /** The state the entry left the row in, seen from `to`'s side. A created
  *  row's undo only tombstones it, so its redo starts from that tombstone. */
 const entrySide = (from: BlockData | null, to: BlockData): BlockData => from ?? {...to, deleted: true}
+
+/** Whether anything wrote the row since the entry left it, what is derived from
+ *  its text included. */
+export const changedSince = (current: BlockData, from: BlockData | null, to: BlockData | null): boolean => {
+  const side = to === null ? from : entrySide(from, to)
+  return side !== null && !noneChanged(changedParts(side, current))
+}
 
 /** Whether a write since the entry left the row (`current`) touched a part
  *  the entry changed between `from` and `to`. */

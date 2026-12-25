@@ -127,7 +127,9 @@ import {
   PROPERTY_VALUES_RESOLVED_EVENT,
   type ProjectableRow,
   type ProjectionLookups,
+  type ReplayedRow,
 } from './internals/propertyChildrenProcessor'
+import { fieldValueChildren } from './propertyChildren'
 import { readIsChildBackedWorkspace } from '@/data/workspaceSchema'
 import { PendingIdleJobs, MarkerStore, type ParkHandle } from './internals/idleMarkerJobs'
 import {
@@ -2558,13 +2560,22 @@ export class Repo {
       // replay). A full pass with zero progress first drops what
       // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
       // rather than forcing it.
-      let pending = replayApplicationOrder(replaying.snapshots, direction)
+      const ordered = replayApplicationOrder(replaying.snapshots, direction)
       const fromOf = (id: string): BlockData | null => {
         const snap = replaying.snapshots.get(id)!
         return direction === 'before' ? snap.after : snap.before
       }
-      const resolvedSince = await txImpl.replayRowsResolvedSince(pending.map(([id]) => [id, fromOf(id)] as const))
-      const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
+      const entryRows: ReplayedRow[] = []
+      for (const [id, to] of ordered) entryRows.push({from: fromOf(id), to, before: await tx.get(id)})
+      const relinked: BlockData[] = []
+      // In a child-backed workspace cells follow their rows, below, so no write
+      // since needs overwriting to keep the two together (`replayMerge.ts`).
+      const {workspaceId} = (ordered[0]![1] ?? fromOf(ordered[0]![0]))!
+      const merge = !await txImpl.replayEntryConflicts(ordered.map(([id, target]) => [id, target, fromOf(id)] as const))
+        || await txImpl.isPropertyChildBackedWorkspace(workspaceId)
+      const isDepartingFieldRow = ([id, target]: typeof ordered[number]): boolean =>
+        (target === null || target.deleted) && fromOf(id)?.isFieldForm === true
+      let pending = ordered.filter(entry => !isDepartingFieldRow(entry))
       while (pending.length > 0) {
         const deferred: typeof pending = []
         const collisions: Array<{err: unknown; name: ParsedAliasCollision}> = []
@@ -2586,11 +2597,17 @@ export class Repo {
           // A blocked page takes its descendants with it, so the collision is
           // the cause to report whenever there is one.
           if (moved === null) throw collisions[0]?.err ?? lastError
-          resolvedSince.push(...moved)
+          relinked.push(...moved)
         }
         pending = deferred
       }
-      await reprojectOwnersAfterReplay(tx, resolvedSince)
+      // Every other row of the entry is in place, so a value still under a field
+      // row is another writer's: the property is still set, and tombstoning its
+      // field row would take their value out of view.
+      for (const [id, target] of ordered.filter(isDepartingFieldRow)) {
+        if ((await fieldValueChildren(tx, id)).length === 0) await txImpl.applyRaw(id, target, fromOf(id), merge)
+      }
+      await reprojectOwnersAfterReplay(tx, entryRows, relinked)
       await txImpl.assertReplayAcyclic()
     }, {scope, description: action}, {replay: action, lockHooks: {
       beforeCommit: () => {

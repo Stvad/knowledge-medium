@@ -105,6 +105,23 @@ describe('undo of a value whose page resolved later', {timeout: 20_000}, () => {
     expect(await cell('links')).toEqual([BAR])
   })
 
+  it('drops the member beside one this device cannot read yet', async () => {
+    await repo.tx(tx => tx.setProperty(OWNER, links, [BAR] as never), SCOPE)
+    const {parent_id: fieldRow} = await valueRow()
+    // Raw, as sync applies it: a page of that name has not arrived.
+    await h.db.writeTransaction(tx => tx.execute(
+      `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json, references_json,
+         created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+       VALUES (?, ?, ?, 'y', '[[Elsewhere]]', '{}', '[]', 1, 1, 1, 'user-1', 'user-1', 0)`,
+      [uuid(77), WS, fieldRow]))
+    await editAndResolve('links', tx =>
+      tx.create({workspaceId: WS, parentId: fieldRow, orderKey: 'z', content: '[[New]]'}))
+
+    expect(await repo.undo()).toBe(true)
+
+    expect(await cell('links')).toEqual([BAR])
+  })
+
   it('puts back a scalar the edit replaced', async () => {
     await repo.tx(tx => tx.setProperty(OWNER, assignee, BAR as never), SCOPE)
     const {id} = await valueRow()
