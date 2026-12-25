@@ -1,1 +1,1 @@
-export{Eat as assertAliasClaimable,Dat as claimedAliases}from"../../chunks/app-DqhcwYqa.js";
+export{Eat as assertAliasClaimable,Dat as claimedAliases}from"../../chunks/app-CSsd-fAJ.js";

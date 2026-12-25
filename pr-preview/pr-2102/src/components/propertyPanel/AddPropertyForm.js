@@ -1,1 +1,1 @@
-export{Dq as AddPropertyForm}from"../../../chunks/app-DqhcwYqa.js";
+export{Dq as AddPropertyForm}from"../../../chunks/app-CSsd-fAJ.js";

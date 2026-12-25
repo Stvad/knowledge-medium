@@ -1,1 +1,1 @@
-export{Oit as kernelDataExtension}from"../../chunks/app-DqhcwYqa.js";
+export{Oit as kernelDataExtension}from"../../chunks/app-CSsd-fAJ.js";

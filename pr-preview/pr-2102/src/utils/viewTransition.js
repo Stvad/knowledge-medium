@@ -1,1 +1,1 @@
-export{BX as withMoveTransition}from"../../chunks/app-DqhcwYqa.js";
+export{BX as withMoveTransition}from"../../chunks/app-CSsd-fAJ.js";

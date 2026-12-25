@@ -1,1 +1,1 @@
-export{_R as confirmExtensionApproval}from"../../chunks/app-DqhcwYqa.js";
+export{_R as confirmExtensionApproval}from"../../chunks/app-CSsd-fAJ.js";

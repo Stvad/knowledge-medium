@@ -1,1 +1,1 @@
-export{oxt as defineQuery}from"../../../chunks/app-DqhcwYqa.js";
+export{oxt as defineQuery}from"../../../chunks/app-CSsd-fAJ.js";
