@@ -369,6 +369,9 @@ one.
 - `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
   against its stored row: typing, saves in flight, undo and writes from elsewhere,
   over text stored with any line ending; and where each of those leaves the selection.
+- `src/shortcuts/test/structuralTyping.fuzz.test.tsx` — typing, Enter, merges,
+  Tab, moves and pastes pressed while earlier ones are still writing, through real
+  editors: every letter ends up in the outline exactly once.
 
 ## Found so far
 

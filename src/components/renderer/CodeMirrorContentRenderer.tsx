@@ -3,9 +3,8 @@ import { useCallback, useContext, useMemo, ClipboardEvent, KeyboardEvent, useRef
 import { PropertyDisplayScopeContext, PropertyFieldRowContext } from '@/context/propertyDisplay'
 import { useHandle } from '@/hooks/block'
 import { isFieldValueChild } from '@/data/propertyChildren'
-import { EditorSelection, type ChangeSet } from '@codemirror/state'
-import { ViewPlugin, type ViewUpdate } from '@codemirror/view'
-import { ExternalChange, type ReactCodeMirrorRef } from '@uiw/react-codemirror'
+import { EditorSelection } from '@codemirror/state'
+import type { ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import { BLOCK_EDITOR_BASIC_SETUP, createMinimalMarkdownConfig } from '@/utils/codemirror.js'
 import { showError } from '@/utils/toast.js'
 import { BlockEditor } from '@/components/BlockEditor.js'
@@ -21,20 +20,13 @@ import {
 } from '@/paste/operations.js'
 import { editorPasteRequest, readClipboardContent, readPasteCaret } from '@/paste/clipboard.js'
 import { flushEditorContent } from '@/editor/contentFlush.js'
+import { writeWithEditor } from '@/editor/writeWithEditor.js'
 import { useRepo } from '@/context/repo.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { codeMirrorExtensionsFacet } from '@/editor/codeMirrorExtensions.js'
 import { useBlockContext } from '@/context/block.js'
 import { useBlockTitleTextClass } from './blockTitleText.js'
 import { useGutterText } from './BlockGutter.js'
-
-/** Map pending paste inverses through typing so a failed write rolls back only the paste. */
-const pasteEdits = ViewPlugin.fromClass(class {
-  readonly pending = new Set<{inverse: ChangeSet}>()
-  update(update: ViewUpdate) {
-    for (const paste of this.pending) paste.inverse = paste.inverse.map(update.changes)
-  }
-})
 
 export function CodeMirrorContentRenderer({block}: BlockRendererProps) {
   const repo = useRepo()
@@ -69,7 +61,7 @@ export function CodeMirrorContentRenderer({block}: BlockRendererProps) {
     const pluginExtensions = runtime.read(codeMirrorExtensionsFacet)({repo, block, uiStateBlock, propertyValueSchema,
       childBacked: propertyDisplay.childBacked, disablePropertyFieldCompletion: blockContext.disablePropertyFieldCompletion,
       renderScopeId: typeof blockContext.renderScopeId === 'string' ? blockContext.renderScopeId : undefined})
-    return createMinimalMarkdownConfig([...pluginExtensions, pasteEdits])
+    return createMinimalMarkdownConfig(pluginExtensions)
   }, [block, repo, runtime, uiStateBlock, blockContext.renderScopeId, blockContext.disablePropertyFieldCompletion, propertyDisplay.childBacked, propertyValueSchema])
 
   // Latch the paste chord's Shift state before the paste event fires
@@ -173,28 +165,12 @@ export function CodeMirrorContentRenderer({block}: BlockRendererProps) {
     })
     if (!plan) return
 
-    // A media capture can let the editor accrue more text after the first flush.
-    flushEditorContent(editorView)
-    const edit = editorView.state.changes({from: insertAt.from, to: source.length, insert: plan.targetContent.slice(insertAt.from)})
-    const pending = {inverse: edit.invert(source)}
-    const tracker = editorView.plugin(pasteEdits)!
-    const accept = () => {
-      if (editorRef.current?.view !== editorView || editorView.state.doc !== source || !editorView.state.selection.main.eq(insertAt)) return false
-      editorView.dispatch({
-        changes: edit, selection: EditorSelection.cursor(plan.focusOffsetInTarget), annotations: ExternalChange.of(true),
-      })
-      tracker.pending.add(pending)
-      return true
-    }
-    let result
-    try {
-      result = await pasteEditModeMultilineText(plan, block, repo, surface, accept)
-    } finally {
-      if (tracker.pending.delete(pending) && !result) {
-        editorView.dispatch({changes: pending.inverse})
-        flushEditorContent(editorView)
-      }
-    }
+    const result = await writeWithEditor(editorView, rewrite => {
+      const accept = () =>
+        editorView.state.doc === source && editorView.state.selection.main.eq(insertAt)
+        && rewrite({from: insertAt.from, to: source.length, insert: plan.targetContent.slice(insertAt.from)}, plan.focusOffsetInTarget)
+      return pasteEditModeMultilineText(plan, block, repo, surface, accept)
+    })
     if (!result) {
       showError("Couldn't paste here. Try again.")
       return

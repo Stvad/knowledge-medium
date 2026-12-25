@@ -31,6 +31,7 @@ import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
+import { editorRewrites } from '@/editor/writeWithEditor.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
@@ -225,6 +226,7 @@ export const BlockEditor = ({
       // is a stable ref-backed callback (same identity across renders).
       // eslint-disable-next-line react-hooks/refs -- facet stores, never calls during render
       editorContentFlushFacet.of(flushDebouncers),
+      editorRewrites,
       ...(providedExtensions ?? []),
       editorTooltipParent ? tooltips({parent: editorTooltipParent}) : [],
     ],

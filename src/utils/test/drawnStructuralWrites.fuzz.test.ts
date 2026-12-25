@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { EditorView } from '@codemirror/view'
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { ChangeScope } from '@/data/api'
@@ -11,6 +10,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { getVimNormalModeActions } from '@/plugins/vim-normal-mode/actions'
 import { getDefaultActionGroups } from '@/shortcuts/defaultShortcuts'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
+import { editorViewAt } from '@/test/editorView'
 
 let db: TestDb
 beforeAll(async () => { db = await createTestDb() })
@@ -118,7 +118,7 @@ async function checkGesture(input: Forest, gesture: Gesture, note?: string) {
       'empty-enter': 'split_block_cm', 'empty-merge': 'delete_empty_block_cm',
     })[gesture])!
     const doc = gesture.startsWith('empty-') ? '' : (await deps.block.load())!.content
-    const editor = new EditorView({doc, selection: {anchor: gesture === 'merge' ? 0 : gesture === 'split' ? 1 : doc.length}})
+    const editor = editorViewAt(doc, gesture === 'merge' ? 0 : gesture === 'split' ? 1 : doc.length)
     try {
       await action.handler({...deps, editorView: editor}, trigger)
     } finally {

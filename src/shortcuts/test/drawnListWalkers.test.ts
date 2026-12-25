@@ -15,7 +15,6 @@
  *     after
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EditorView } from '@codemirror/view'
 import { ChangeScope, seedProperty, type BlockData, type User } from '@/data/api'
 import { definitionSeedsFacet } from '@/data/facets'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
@@ -49,6 +48,7 @@ import {
   nextVisibleBlock,
   previousVisibleBlock,
 } from '@/utils/selection'
+import { editorViewAt } from '@/test/editorView'
 
 const USER: User = {id: 'user-1', name: 'Alice'}
 const WS = 'ws-drawn-list-walkers'
@@ -107,24 +107,6 @@ beforeEach(async () => {
   soloStatusRow = (await allChildren('solo')).find(child => child.isFieldForm)!.id
 })
 
-const editorAt = (content: string, cursor: number): EditorView => {
-  let text = content
-  const view = {
-    dispatch: vi.fn((spec: {changes?: {from: number; to: number; insert: string}}) => {
-      if (spec.changes) text = text.slice(0, spec.changes.from) + spec.changes.insert + text.slice(spec.changes.to)
-    }),
-    moveToLineBoundary: (_selection: unknown, forward: boolean) => ({head: forward ? text.length : 0}),
-    coordsAtPos: () => ({left: 0, right: 0, top: 0, bottom: 1}),
-  }
-  Object.defineProperty(view, 'state', {
-    get: () => ({
-      selection: {main: {empty: true, from: cursor, to: cursor, anchor: cursor, head: cursor}},
-      doc: {length: text.length, toString: () => text, sliceString: (from: number, to = text.length) => text.slice(from, to)},
-    }),
-  })
-  return view as unknown as EditorView
-}
-
 const pressInEditor = async (
   actionId: string,
   blockId: string,
@@ -137,7 +119,7 @@ const pressInEditor = async (
   const content = (await contentOf(blockId))!
   await action.handler({
     block: repo.block(blockId),
-    editorView: editorAt(content, cursor === 'start' ? 0 : content.length),
+    editorView: editorViewAt(content, cursor === 'start' ? 0 : content.length),
     uiStateBlock: repo.block('ui'),
     scopeRootId: 'page',
     propertyDisplay,
@@ -260,7 +242,7 @@ describe('the edit-mode caret can land on a row drawn as a property\'s name', ()
       (candidate): candidate is ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> =>
         candidate.id === 'move_left_from_cm_start' && candidate.context === ActionContextTypes.EDIT_MODE_CM)!
     await action.handler({
-      block: repo.block(draftRow), editorView: editorAt('draft', 0), uiStateBlock: repo.block('ui'),
+      block: repo.block(draftRow), editorView: editorViewAt('draft', 0), uiStateBlock: repo.block('ui'),
       scopeRootId: statusRow, propertyDisplay: NON_HIDDEN,
     } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
     expect(focusedId()).toBe(statusRow)

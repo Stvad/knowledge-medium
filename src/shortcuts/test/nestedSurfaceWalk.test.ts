@@ -16,7 +16,6 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import type { EditorView } from '@codemirror/view'
 import { ChangeScope, defineQuery, type User } from '@/data/api'
 import { childrenViewFacet, surfaceOwnerFacet, type DrawnChild } from '@/data/childrenView'
 import { queriesFacet } from '@/data/facets'
@@ -38,6 +37,7 @@ import {
   ActionContextTypes, type ActionConfig, type ActionTrigger, type CodeMirrorEditModeDependencies,
 } from '@/shortcuts/types'
 import { extendSelection, getBlocksInRange, getLastVisibleDescendant, nextDrawnStep, nextVisibleBlock, previousDrawnStep } from '@/utils/selection'
+import { editorViewAt } from '@/test/editorView'
 
 const USER: User = {id: 'user-1', name: 'Alice'}
 const WS = 'ws-nested-surface-walk'
@@ -121,19 +121,6 @@ beforeEach(async () => {
 
 const SURFACE_OF_PAGE = () => outlineSurfaceOf({scopeRootId: 'page', propertyDisplay: DISPLAY, renderScopeId: OUTLINE_SCOPE})!
 
-const editorAt = (content: string, cursor: number): EditorView => {
-  const view = {
-    dispatch: vi.fn(),
-    moveToLineBoundary: (_selection: unknown, forward: boolean) => ({head: forward ? content.length : 0}),
-    coordsAtPos: () => ({left: 0, right: 0, top: 0, bottom: 1}),
-    state: {
-      selection: {main: {empty: true, from: cursor, to: cursor, anchor: cursor, head: cursor}},
-      doc: {length: content.length, toString: () => content, sliceString: (from: number, to = content.length) => content.slice(from, to)},
-    },
-  }
-  return view as unknown as EditorView
-}
-
 const pressInEditor = async (actionId: string, blockId: string, cursor: 'start' | 'end', surface: SurfaceCarrier = SURFACE_OF_PAGE()) => {
   const action = getDefaultActions({repo}).find(
     (candidate): candidate is ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> =>
@@ -141,7 +128,7 @@ const pressInEditor = async (actionId: string, blockId: string, cursor: 'start' 
   const content = (await repo.load(blockId))!.content
   await action.handler({
     block: repo.block(blockId),
-    editorView: editorAt(content, cursor === 'start' ? 0 : content.length),
+    editorView: editorViewAt(content, cursor === 'start' ? 0 : content.length),
     uiStateBlock: repo.block('ui'),
     ...surface,
   } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
