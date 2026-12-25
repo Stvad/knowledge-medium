@@ -669,7 +669,7 @@ const effectiveDefinitionName = (
 ): string | undefined => {
   const metadata = parsePropertyDefinitionMetadata(block)
   if (metadata === null) return undefined
-  return effectivePropertyDefinitionName(metadata, registry.seedsByKey)
+  return effectivePropertyDefinitionName(metadata, registry.seedsByFieldId)
 }
 
 /** A live definition block already serving as `key`'s definition — the only

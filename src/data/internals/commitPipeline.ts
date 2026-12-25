@@ -32,7 +32,6 @@ import type {
   AnyPropertySchema,
   AnySameTxProcessor,
   AnyValuePresetCore,
-  SameTxTypeOwnership,
   BlockData,
   BlockReference,
   ChangedRow,
@@ -66,6 +65,7 @@ import {
   propertyDefinitionClaimantsForName,
   type PropertyDefinitionRegistrySnapshot,
 } from '@/data/propertyDefinitionRegistry'
+import type { TypeDefinitionRegistrySnapshot } from '@/data/typeDefinitionRegistry'
 
 const NO_OUTLINE_SKIPPED_FIELD_IDS: ReadonlySet<string> = new Set()
 
@@ -368,7 +368,7 @@ export interface RunTxParams<R> {
   /** Tx-start-captured type-ownership factory, resolved once the tx's workspace
    *  is known — the same shape (and the same fail-closed rule) as
    *  `propertyDefinitionRegistryForWorkspace`. */
-  typeDefinitionsForWorkspace: (workspaceId: string) => SameTxTypeOwnership | null
+  typeDefinitionsForWorkspace: (workspaceId: string) => TypeDefinitionRegistrySnapshot | null
   /** Tx-start-captured workspace registry factory. It reads no live runtime
    * state when the target row's workspace becomes known inside the tx. */
   propertyDefinitionRegistryForWorkspace: (
@@ -819,7 +819,9 @@ export const runTx = async <R>(params: RunTxParams<R>): Promise<TxResult<R>> => 
     // Replaying it restores that snapshot verbatim, which can transiently
     // restore an earlier bag. Schema migrations must clear undo history;
     // blocking replays outright would break undo atomicity.
-    if (!isReplay) assertNoSeedDefinitionWrites(snapshots, scope)
+    if (!isReplay) assertNoSeedDefinitionWrites(snapshots, scope, ({id, workspaceId}) =>
+      (propertyDefinitionRegistryForWorkspace(workspaceId)?.seedsByFieldId.get(id)
+        ?? typeDefinitionsForWorkspace(workspaceId)?.seedsByBlockId.get(id))?.seedKey)
 
     // Step 4: write command_events row — one per repo.tx invocation
     // (per §4.4). workspace_id is the pinned value (or NULL on

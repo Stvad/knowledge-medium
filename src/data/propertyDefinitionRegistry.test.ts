@@ -436,10 +436,12 @@ describe('property definition registry snapshot', () => {
     })
   })
 
-  it('excludes a wrong-provenance occupant of a seed id from the seed name (no shadowing)', () => {
+  it.each([
+    {label: 'lost its seed marker', storedName: titleSeed.name},
+    {label: 'lost its seed marker and was renamed', storedName: 'renamed'},
+  ])('reads the row at a declared seed id as that seed when it $label', ({storedName}) => {
     const fieldId = propertyDefinitionBlockId(WS, titleSeed.seedKey)
-    const ordinary = metadata(fieldId, titleSeed.name, 10)
-    const ordinarySchema = defineProperty(titleSeed.name, {
+    const rowSchema = defineProperty(storedName, {
       codec: codecs.number,
       defaultValue: 7,
       changeScope: ChangeScope.BlockDefault,
@@ -447,24 +449,32 @@ describe('property definition registry snapshot', () => {
     const snapshot = build({
       projectedDefinitions: new Map([[
         fieldId,
-        {metadata: ordinary, schema: ordinarySchema},
+        {metadata: metadata(fieldId, storedName, 10), schema: rowSchema},
       ]]),
     })
     const resolver = createPropertySchemaResolver(snapshot)
+    const resolved = {
+      status: 'resolved',
+      schema: expect.objectContaining({
+        fieldId, name: titleSeed.name, codec: titleSeed.codec, origin: 'kernel',
+      }),
+    }
 
-    // A non-seed block squatting a seed's deterministic id can neither shadow
-    // the seed's name (it's excluded from name selection) nor let the seed
-    // materialize there (the id carries the wrong provenance), so the name is
-    // simply unresolvable until the collision is cleared.
-    expect(snapshot.schemas.has(titleSeed.name)).toBe(false)
-    expect(resolver.resolve(titleSeed.name)).toEqual({
-      status: 'identity-unavailable',
-      reason: 'definition-unavailable',
+    expect([...snapshot.schemas]).toEqual([[titleSeed.name, titleSeed]])
+    expect(snapshot.definitionsByFieldId.get(fieldId)).toMatchObject({
+      name: titleSeed.name, seedKey: titleSeed.seedKey, origin: 'kernel',
     })
-    expect(resolver.resolve(titleSeed)).toEqual({
-      status: 'identity-unavailable',
-      reason: 'definition-unavailable',
+    expect(resolver.resolve(titleSeed)).toEqual(resolved)
+    expect(resolver.resolve(titleSeed.name)).toEqual(resolved)
+    expect(resolver.resolveField(fieldId)).toEqual(resolved)
+  })
+
+  it('leaves a row at an undeclared seed id to its own metadata', () => {
+    const fieldId = propertyDefinitionBlockId(WS, otherSeed.seedKey)
+    const snapshot = build({
+      projectedDefinitions: new Map([[fieldId, {metadata: metadata(fieldId, 'mine', 10)}]]),
     })
+    expect(snapshot.definitionsByFieldId.get(fieldId)).toMatchObject({name: 'mine', origin: 'user'})
   })
 })
 

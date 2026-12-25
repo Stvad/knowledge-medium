@@ -275,9 +275,6 @@ class SnapshotPropertySchemaResolver implements PropertySchemaResolver {
     }
     const fieldId = propertyDefinitionBlockId(this.snapshot.workspaceId, declaration.seedKey)
     const metadata = this.snapshot.definitionsByFieldId.get(fieldId)
-    if (metadata && metadata.seedKey !== declaration.seedKey) {
-      return {status: 'identity-unavailable', reason: 'definition-unavailable'}
-    }
     const name = metadata?.name ?? declaration.name
     const winner = this.snapshot.definitionsByName.get(name)?.[0]
     if (winner && winner.fieldId !== fieldId) {
@@ -318,8 +315,7 @@ class SnapshotPropertySchemaResolver implements PropertySchemaResolver {
   resolveField<T>(fieldId: string): PropertySchemaResolution<T> {
     const metadata = this.snapshot.definitionsByFieldId.get(fieldId)
     if (!metadata) {
-      const declaration = [...this.snapshot.seedsByKey.values()].find(seed =>
-        propertyDefinitionBlockId(this.snapshot.workspaceId, seed.seedKey) === fieldId)
+      const declaration = this.snapshot.seedsByFieldId.get(fieldId)
       return declaration
         ? this.resolve(declaration) as PropertySchemaResolution<T>
         : {status: 'identity-unavailable', reason: 'definition-unavailable'}
