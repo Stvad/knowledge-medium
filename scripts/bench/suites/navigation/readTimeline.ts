@@ -87,7 +87,8 @@ const listedTwice = (): number => {
 /** SQLite's part of each statement. The workers' clocks are not exactly the
  *  page's, so the calls of one text are paired in order, not by time. */
 const timeInSql = ({locks}: PageWork, calls: readonly WorkerCall[]): Map<Statement, number> => {
-  const byText = Map.groupBy([...calls].sort((a, b) => a.began - b.began), ({sql}) => sql)
+  const byText = new Map<string, WorkerCall[]>()
+  for (const call of [...calls].sort((a, b) => a.began - b.began)) byText.set(call.sql, [...byText.get(call.sql) ?? [], call])
   const sent = locks.flatMap(({statements}) => statements).sort((a, b) => a.at - b.at)
   return new Map(sent.map(statement => {
     const call = byText.get(statement.sql)?.shift()
@@ -112,6 +113,7 @@ const ms = (value: number): string => value.toFixed(1).padStart(6)
 export class ReadTimeline implements Probe {
   private lastGauges: Record<string, number> = {}
   private lines: string[] = []
+  private twiceBefore = 0
 
   constructor(private readonly session: BenchSession) {}
 
@@ -122,21 +124,21 @@ export class ReadTimeline implements Probe {
       await worker.evaluate(recordWorkerCalls)
       await worker.evaluate(() => { (globalThis as unknown as TimelineGlobals).__workerCalls!.length = 0 })
     }
+    this.twiceBefore = await page.evaluate(listedTwice)
     await page.evaluate(() => { (window as unknown as TimelineGlobals).__resolves!.length = 0 })
   }
 
   async stop(): Promise<Record<string, number>> {
     const {page} = this.session
-    const {work, resolves, twice} = await page.evaluate(source => ({
-      work: window.__bench.read(),
-      resolves: (window as unknown as TimelineGlobals).__resolves!,
-      twice: (0, eval)(`(${source})()`) as number,
-    }), listedTwice.toString())
+    const {work, resolves} = await page.evaluate(() => ({
+      work: window.__bench.read(), resolves: (window as unknown as TimelineGlobals).__resolves!,
+    }))
+    const twice = await page.evaluate(listedTwice)
     const workers = (await Promise.all(page.workers().map(worker =>
       worker.evaluate(() => (globalThis as unknown as TimelineGlobals).__workerCalls ?? [])))).flat()
     const turns = readTurns(work, workers)
     this.report(work, turns, resolves)
-    return {childrenListedTwice: twice}
+    return {childrenListedTwice: twice - this.twiceBefore}
   }
 
   gauges(): Record<string, number> {

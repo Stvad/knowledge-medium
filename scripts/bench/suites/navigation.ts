@@ -143,7 +143,7 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
     if (!scrolled) await session.scrollToEnd()
     await session.navigate(manifest.page, {rows: PAGE_ROWS})
     await run({
-      ...cold, steady: asked, id: 'reopen-long-scrolled', what: 'Open the 1500-block page again after having scrolled through it',
+      ...filling, id: 'reopen-long-scrolled', what: 'Open the 1500-block page again after having scrolled through it',
       run: () => session.navigate(manifest.longPage, {rows: SCREEN_ROWS}),
     })
   }

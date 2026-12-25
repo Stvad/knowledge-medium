@@ -1,5 +1,5 @@
-/** What the reads behind a page waited for: the arithmetic of `readTimeline.ts`,
- *  on plain records. Times are milliseconds on one clock. */
+// What the reads behind a page waited for: the arithmetic of `readTimeline.ts`,
+// on plain records. Times are milliseconds on one clock.
 
 /** One read's turn on a connection. */
 export interface ReadTurn {
