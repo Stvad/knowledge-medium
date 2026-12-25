@@ -1,1 +1,1 @@
-export{C$ as closePowerSyncDbIfOpen,w$ as ensurePowerSyncReady,T$ as getActiveSyncResolver,E$ as getActiveUserId,D$ as getPowerSyncDb,O$ as isRemoteSyncActive,k$ as syncObserverDepsFor,A$ as syncResolverForUser,j$ as webDatabaseOptions}from"../../chunks/app-B-qi3z0T.js";
+export{C$ as closePowerSyncDbIfOpen,w$ as ensurePowerSyncReady,T$ as getActiveSyncResolver,E$ as getActiveUserId,D$ as getPowerSyncDb,O$ as isRemoteSyncActive,k$ as syncObserverDepsFor,A$ as syncResolverForUser,j$ as webDatabaseOptions}from"../../chunks/app-Dubyr5d9.js";

@@ -1,1 +1,1 @@
-export{KP as holdsSelection,qP as locateReadSelection,JP as mapReadSelection,YP as recordedTexts,XP as useHoldsReadSelection}from"../../../chunks/app-B-qi3z0T.js";
+export{KP as holdsSelection,qP as locateReadSelection,JP as mapReadSelection,YP as recordedTexts,XP as useHoldsReadSelection}from"../../../chunks/app-Dubyr5d9.js";

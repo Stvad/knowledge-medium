@@ -1,1 +1,1 @@
-export{NQ as declarationOnlyDefinitionForName,PQ as declarationOnlyStatusText}from"../../../chunks/app-B-qi3z0T.js";
+export{NQ as declarationOnlyDefinitionForName,PQ as declarationOnlyStatusText}from"../../../chunks/app-Dubyr5d9.js";
