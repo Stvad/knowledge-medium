@@ -30,6 +30,7 @@ import {
   propertyNameProp,
   seedKeyProp,
   seedRevisionProp,
+  typesProp,
 } from '@/data/properties'
 import {propertiesPageBlockId} from '@/data/propertiesPage'
 import {typesPageBlockId} from '@/data/typesPage'
@@ -114,6 +115,21 @@ beforeEach(async () => {
   repo.setActiveWorkspaceId(WS)
   await repo.ensureSystemPages(WS)
 })
+/** Edit a definition row's stored bag the way sync delivers one: no processor
+ *  runs and no write guard sees it. */
+const damageRow = async (
+  id: string, edit: (bag: Record<string, unknown>) => void, deleted = 0,
+): Promise<void> => {
+  const row = await sharedDb.db.get<{properties_json: string}>(
+    'SELECT properties_json FROM blocks WHERE id = ?', [id],
+  )
+  const bag = JSON.parse(row.properties_json) as Record<string, unknown>
+  edit(bag)
+  await sharedDb.db.writeTransaction(tx => tx.execute(
+    'UPDATE blocks SET properties_json = ?, deleted = ? WHERE id = ?', [JSON.stringify(bag), deleted, id],
+  ))
+}
+
 /** Seed-materialization passes `repo` still has scheduled or in flight. */
 const outstandingSeedPasses = (): number => (repo as unknown as {
   pendingSeedMaterializationWorkspaces: Set<string>
@@ -366,71 +382,44 @@ describe('materializePropertySeeds', () => {
     ))).toEqual({workspace_id: OTHER_WS, deleted: 1})
   })
 
-  it('rejects a live deterministic-id occupant with the wrong seed provenance', async () => {
-    const id = propertyDefinitionBlockId(WS, seed.seedKey)
-    await repo.tx(tx => tx.create({
-      id,
-      workspaceId: WS,
-      parentId: propertiesPageBlockId(WS),
-      orderKey: 'a0',
-      content: 'wrong provenance',
-      properties: {
-        ...canonicalPropertySeedProperties(seed),
-        [seedKeyProp.name]: 'system:test/property/impostor',
-      },
-    }), {scope: ChangeScope.BlockDefault})
+  it.each([
+    {label: 'live', deleted: 0},
+    {label: 'tombstoned', deleted: 1},
+  ])('leaves a $label row that lost its seed marker as found, and materializes the rest', async ({deleted}) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const damagedId = propertyDefinitionBlockId(WS, seed.seedKey)
+    await materializePropertySeeds(repo, WS, [seed])
+    await damageRow(damagedId, bag => { delete bag[seedKeyProp.name] }, deleted)
+    const before = await sharedDb.db.get('SELECT * FROM blocks WHERE id = ?', [damagedId])
 
-    await expect(materializePropertySeeds(repo, WS, [seed])).rejects.toThrow(
-      `seed id ${id} does not carry expected seed key ${seed.seedKey}`,
-    )
+    expect(await materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+      .toEqual({created: 1, restored: 0, skippedReadOnly: false})
+
+    expect(await sharedDb.db.get('SELECT * FROM blocks WHERE id = ?', [damagedId])).toEqual(before)
+    expect(await sharedDb.db.getOptional('SELECT id FROM blocks WHERE id = ?',
+      [propertyDefinitionBlockId(WS, seedWithoutDefault.seedKey)])).not.toBeNull()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(seed.seedKey))
   })
 
-  it('aborts the whole batch before writing when any deterministic id is poisoned', async () => {
-    const poisonedId = propertyDefinitionBlockId(WS, seed.seedKey)
-    const untouchedId = propertyDefinitionBlockId(WS, seedWithoutDefault.seedKey)
-    await repo.tx(tx => tx.create({
-      id: poisonedId,
-      workspaceId: WS,
-      parentId: propertiesPageBlockId(WS),
-      orderKey: 'a0',
-      content: 'wrong provenance',
-      properties: {
-        ...canonicalPropertySeedProperties(seed),
-        [seedKeyProp.name]: 'system:test/property/impostor',
-      },
-    }), {scope: ChangeScope.BlockDefault})
+  it.each([{label: 'live', deleted: 0}, {label: 'tombstoned', deleted: 1}])(
+    'leaves a $label row without the seed marker alone when it arrives after the probe, and writes the rest of its batch',
+    async ({deleted}) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const racedId = propertyDefinitionBlockId(WS, seed.seedKey)
+      const originalGetAll = repo.db.getAll.bind(repo.db)
+      vi.spyOn(repo.db, 'getAll').mockImplementationOnce(async (sql, params) => {
+        const rows = await originalGetAll(sql, params)
+        await materializePropertySeeds(repo, WS, [seed])
+        await damageRow(racedId, bag => { bag[seedKeyProp.name] = 'system:test/property/raced' }, deleted)
+        return rows
+      })
 
-    await expect(materializePropertySeeds(repo, WS, [seedWithoutDefault, seed]))
-      .rejects.toThrow(`seed id ${poisonedId} does not carry expected seed key ${seed.seedKey}`)
-    expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
-  })
-
-  it('writes none of a batch when one of its ids is taken after the probe', async () => {
-    const poisonedId = propertyDefinitionBlockId(WS, seed.seedKey)
-    const untouchedId = propertyDefinitionBlockId(WS, seedWithoutDefault.seedKey)
-    const originalGetAll = repo.db.getAll.bind(repo.db)
-    vi.spyOn(repo.db, 'getAll').mockImplementationOnce(async (sql, params) => {
-      const rows = await originalGetAll(sql, params)
-      // Automation scope: the raced impostor mimics a synced/legacy write, not
-      // a (guarded) user edit to the seed row.
-      await repo.tx(tx => tx.create({
-        id: poisonedId,
-        workspaceId: WS,
-        parentId: propertiesPageBlockId(WS),
-        orderKey: 'a0',
-        content: 'raced impostor',
-        properties: {
-          ...canonicalPropertySeedProperties(seed),
-          [seedKeyProp.name]: 'system:test/property/raced-impostor',
-        },
-      }), {scope: ChangeScope.Automation})
-      return rows
-    })
-
-    await expect(materializePropertySeeds(repo, WS, [seedWithoutDefault, seed]))
-      .rejects.toThrow(`seed id ${poisonedId} does not carry expected seed key ${seed.seedKey}`)
-    expect(await repo.db.getOptional('SELECT id FROM blocks WHERE id = ?', [untouchedId])).toBeNull()
-  })
+      expect(await materializePropertySeeds(repo, WS, [seed, seedWithoutDefault]))
+        .toEqual({created: 1, restored: 0, skippedReadOnly: false})
+      expect(await sharedDb.db.get('SELECT deleted FROM blocks WHERE id = ?', [racedId])).toEqual({deleted})
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(seed.seedKey))
+    },
+  )
 
   it('leaves a seed alone when its valid row arrives after the probe', async () => {
     const originalGetAll = repo.db.getAll.bind(repo.db)
@@ -521,30 +510,6 @@ describe('materializePropertySeeds', () => {
         expect(await seedRowCount(sharedDb.db)).toBe(0)
       },
     )
-  })
-
-  it('never restores a tombstoned deterministic-id occupant with missing provenance', async () => {
-    const id = propertyDefinitionBlockId(WS, seed.seedKey)
-    const properties = canonicalPropertySeedProperties(seed)
-    delete properties[seedKeyProp.name]
-    await repo.tx(async tx => {
-      await tx.create({
-        id,
-        workspaceId: WS,
-        parentId: propertiesPageBlockId(WS),
-        orderKey: 'a0',
-        content: 'missing provenance',
-        properties,
-      })
-      await tx.delete(id)
-    }, {scope: ChangeScope.BlockDefault})
-
-    await expect(materializePropertySeeds(repo, WS, [seed])).rejects.toThrow(
-      `seed id ${id} does not carry expected seed key ${seed.seedKey}`,
-    )
-    expect((await repo.db.get<{deleted: number}>(
-      'SELECT deleted FROM blocks WHERE id = ?', [id],
-    )).deleted).toBe(1)
   })
 
   it('rejects duplicate seed keys before probing or writing', async () => {
@@ -1356,6 +1321,79 @@ describe('seed definition write guard (tx layer)', () => {
       'SELECT deleted FROM blocks WHERE id = ?', [siblingId],
     )
     expect(siblingRow.deleted, 'the donor was tombstoned by the merge').toBe(1)
+  })
+})
+
+describe('a declared seed whose row lost its seed marker', () => {
+  /** Damage a materialized row, then reopen the workspace over it. */
+  const reopenOver = async (
+    id: string, edit: (bag: Record<string, unknown>) => void, typeSeeds: readonly TypeSeedDeclaration[] = [],
+  ): Promise<void> => {
+    await damageRow(id, edit)
+    await releaseRepo(repo)
+    repo = createTestRepo({db: sharedDb.db}).repo
+    repo.setActiveWorkspaceId(WS)
+    if (typeSeeds.length > 0) repo.setRuntimeContributions(typeSeedsFacet, 'test-type-seed', typeSeeds)
+    await repo.whenPropertyDefinitionsReady(WS)
+  }
+  const typesDefinitionId = propertyDefinitionBlockId(WS, typesProp.seedKey)
+  const stripMarker = (bag: Record<string, unknown>): void => { delete bag[seedKeyProp.name] }
+  const storedRow = (id: string) => sharedDb.db.get<{deleted: number; properties_json: string}>(
+    'SELECT deleted, properties_json FROM blocks WHERE id = ?', [id])
+
+  it.each([
+    {label: 'stripped', edit: stripMarker},
+    {label: 'stripped and renamed', edit: (bag: Record<string, unknown>) => {
+      stripMarker(bag)
+      bag[propertyNameProp.name] = 'renamed'
+    }},
+    {label: 'untagged', edit: (bag: Record<string, unknown>) => { bag[typesProp.name] = [PAGE_TYPE] }},
+  ])('keeps the built-in property writable: $label', async ({edit}) => {
+    await materializePropertySeeds(repo, WS, [typesProp])
+    await reopenOver(typesDefinitionId, edit)
+
+    const blockId = await repo.mutate.createChild({parentId: propertiesPageBlockId(WS), content: 'a block'})
+    await repo.addType(blockId, PAGE_TYPE)
+    expect(getBlockTypes((await repo.load(blockId))!)).toContain(PAGE_TYPE)
+  })
+
+  it('refuses user edits and deletes of the row, and still takes its outline preference', async () => {
+    await materializePropertySeeds(repo, WS, [typesProp])
+    await reopenOver(typesDefinitionId, stripMarker)
+    const before = await storedRow(typesDefinitionId)
+    const userWrite = (fn: Parameters<Repo['tx']>[0]) => repo.tx(fn, {scope: ChangeScope.BlockDefault})
+
+    await expect(userWrite(tx => tx.setProperty(typesDefinitionId, propertyNameProp, 'hacked')))
+      .rejects.toThrow(SeededDefinitionWriteError)
+    await expect(userWrite(tx => tx.delete(typesDefinitionId))).rejects.toThrow(SeededDefinitionWriteError)
+    expect(await storedRow(typesDefinitionId)).toEqual(before)
+
+    await userWrite(tx => tx.setProperty(typesDefinitionId, propertyHideInOutlineProp, true))
+    expect(JSON.parse((await storedRow(typesDefinitionId)).properties_json))
+      .toEqual({...JSON.parse(before.properties_json), [propertyHideInOutlineProp.name]: true})
+  })
+
+  it('refuses a user write that creates a row at a declared seed id, marker or not', async () => {
+    await repo.whenPropertyDefinitionsReady(WS)
+    await expect(repo.tx(tx => tx.create({
+      id: typesDefinitionId,
+      workspaceId: WS,
+      parentId: propertiesPageBlockId(WS),
+      orderKey: 'a0',
+      content: 'no marker',
+    }), {scope: ChangeScope.BlockDefault})).rejects.toThrow(SeededDefinitionWriteError)
+  })
+
+  it('keeps a type bound to its row, and refuses user edits of it', async () => {
+    const id = typeDefinitionBlockId(WS, typeSeed.seedKey)
+    await materializeTypeSeeds(repo, WS, [typeSeed])
+    await reopenOver(id, stripMarker, [typeSeed])
+
+    await vi.waitFor(() => expect(repo.typeDefinitions?.definitionsByBlockId.has(id)).toBe(true))
+    expect(repo.typeDefinitions?.blockIdByTypeId.get(typeSeed.id)).toBe(id)
+    expect(repo.types.has(id)).toBe(false)
+    await expect(repo.tx(tx => tx.setProperty(id, blockTypeColorProp, 'blue'), {scope: ChangeScope.BlockDefault}))
+      .rejects.toThrow(SeededDefinitionWriteError)
   })
 })
 

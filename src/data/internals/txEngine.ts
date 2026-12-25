@@ -72,7 +72,7 @@ import {
   normalizeReferences,
   scopePoliciesEquivalent,
 } from '@/data/api'
-import { isValidSeededDefinition, seededDefinitionKey } from '@/data/definitionSeeds'
+import { seededDefinitionKey } from '@/data/definitionSeeds'
 import { isPropertySeedKey } from '@/data/propertySeeds'
 import { propertyHideInOutlineProp } from '@/data/properties'
 import { assertCanonicalBlockId, type BlockIdPolicy } from '@/data/blockId'
@@ -179,8 +179,8 @@ const effectivePatch = (before: BlockData, patch: BlockDataPatch): BlockDataPatc
 /** A property's outline visibility is user-owned; all other seed metadata
  *  and type-definition metadata stay code-owned. Removing the override
  *  restores the declaration's default. */
-const isEditableSeedPreference = (row: BlockData, name: string): boolean =>
-  isPropertySeedKey(seededDefinitionKey(row))
+const isEditableSeedPreference = (seedKey: string, row: BlockData, name: string): boolean =>
+  isPropertySeedKey(seedKey)
   && name === propertyHideInOutlineProp.name
   && (row.properties[name] === undefined || typeof row.properties[name] === 'boolean')
 
@@ -198,9 +198,13 @@ const isEditableSeedPreference = (row: BlockData, name: string): boolean =>
  *  row). Checking (before, after) pairs here covers both directions for
  *  every primitive at once.
  *
+ *  A seed row is one at a DECLARED seed's id (`declaredSeedKey`), whatever its
+ *  bag says, or one whose own `seed:key` proves its id — which is all a seed
+ *  this client does not declare (a disabled plugin's) has to go by.
+ *
  *  Rules, under `BlockDefault` scope only:
- *   - a row may not BECOME a valid seeded definition (forgery);
- *   - a valid seeded definition's code-owned metadata may not change (which also covers
+ *   - a row may not BECOME a seed row (forgery);
+ *   - a seed row's code-owned metadata may not change (which also covers
  *     stripping its provenance) and it may not be tombstoned or
  *     hard-deleted. Content/references edits and plain restores stay
  *     allowed — they don't touch the code-owned fields, and
@@ -217,18 +221,22 @@ const isEditableSeedPreference = (row: BlockData, name: string): boolean =>
 export const assertNoSeedDefinitionWrites = (
   snapshots: SnapshotsMap,
   scope: ChangeScope,
+  declaredSeedKey: (row: BlockData) => string | undefined,
 ): void => {
   if (scope !== ChangeScope.BlockDefault) return
+  const seedKeyOf = (row: BlockData): string | undefined => declaredSeedKey(row) ?? seededDefinitionKey(row)
   for (const [id, {before, after}] of snapshots) {
-    const beforeSeed = before !== null && isValidSeededDefinition(before)
-    if (!beforeSeed && after !== null && isValidSeededDefinition(after)) {
-      throw new SeededDefinitionWriteError(id)
+    const seedKey = before === null ? undefined : seedKeyOf(before)
+    if (before === null || seedKey === undefined) {
+      if (after !== null && seedKeyOf(after) !== undefined) throw new SeededDefinitionWriteError(id)
+      continue
     }
-    if (beforeSeed && (
+    if (
       after === null
-      || changedPropertyNames(before.properties, after.properties).some(name => !isEditableSeedPreference(after, name))
+      || changedPropertyNames(before.properties, after.properties)
+        .some(name => !isEditableSeedPreference(seedKey, after, name))
       || (!before.deleted && after.deleted)
-    )) {
+    ) {
       throw new SeededDefinitionWriteError(id)
     }
   }

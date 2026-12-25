@@ -143,7 +143,11 @@ const validSeedKeyForRow = (row: SeedIdentityRow): string | undefined => {
  * deterministic equation for that row's own workspace. `seededDefinitionKey`
  * returns that validated key so a caller can distinguish PROPERTY from TYPE
  * provenance by its grammar (`isPropertySeedKey`/`isTypeSeedKey`);
- * `isValidSeededDefinition` is the boolean form. */
+ * `isValidSeededDefinition` is the boolean form.
+ *
+ * Reads the bag alone, so a DECLARED seed's row that lost its marker answers
+ * undefined; the registries' `seedsByFieldId` / `seedsByBlockId` know that row by
+ * its id. */
 export const seededDefinitionKey = (row: SeedIdentityRow): string | undefined =>
   validSeedKeyForRow(row)
 
@@ -380,19 +384,13 @@ const assertSeedWorkspace = (
   }
 }
 
-const assertSeedProvenance = (
-  label: string,
-  id: string,
-  workspaceId: string,
-  expectedSeedKey: string,
-  properties: Record<string, unknown>,
-): void => {
-  const actualSeedKey = validSeedKeyForRow({id, workspaceId, properties})
-  if (actualSeedKey !== expectedSeedKey) {
-    throw new Error(
-      `[${label}] seed id ${id} does not carry expected seed key ${expectedSeedKey}`,
-    )
-  }
+/** Whether the row at a seed's id still carries that seed's marker. The pass
+ *  leaves one that does not as found, live or tombstoned: the registries know the
+ *  row by its id, so nothing waits on a repair. */
+const carriesSeedMarker = (label: string, seedKey: string, row: SeedIdentityRow): boolean => {
+  if (validSeedKeyForRow(row) === seedKey) return true
+  console.warn(`[${label}] skipping ${seedKey}: the row at its id ${row.id} does not carry its seed key`)
+  return false
 }
 
 const parseProbeProperties = (row: SeedProbeRow): Record<string, unknown> => {
@@ -402,7 +400,7 @@ const parseProbeProperties = (row: SeedProbeRow): Record<string, unknown> => {
       return value as Record<string, unknown>
     }
   } catch {
-    // Fall through to the collision error below.
+    // Fall through: an unreadable bag carries no seed marker.
   }
   return {}
 }
@@ -457,10 +455,9 @@ const SEEDS_PER_TX = 4
  * access gate.
  *
  * Never repairs payloads: live stale rows only log, a tombstone restore
- * preserves its existing bag. The batched probe validates every occupied
- * deterministic id before the first write; one poisoned id intentionally aborts
- * the whole pass rather than materializing part of a declaration set whose
- * identity is suspect. Missing definitions are minted beneath the deterministic
+ * preserves its existing bag. A seed whose row lost its marker is logged and
+ * skipped (`carriesSeedMarker`); a row belonging to another workspace aborts the
+ * pass, before the first write when the batched probe sees it. Missing definitions are minted beneath the deterministic
  * parent page — which the pass ensures exists first (`config.ensureParent`), so
  * it doesn't depend on bootstrap having created it — with pristine systemMint
  * timestamps, `SEEDS_PER_TX` to an Automation transaction. Seeds are independent
@@ -494,14 +491,16 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
     const seed = seedsById.get(row.id)
     if (!seed) throw new Error(`[${config.label}] unexpected probe row ${row.id}`)
     const properties = parseProbeProperties(row)
-    assertSeedProvenance(config.label, row.id, workspaceId, seed.seedKey, properties)
     return [row.id, {row, properties}] as const
   }))
 
   const pending = materializable.filter((seed, index) => {
     const probed = rowsById.get(ids[index]!)
-    if (!probed || probed.row.deleted === 1) return true
-    const storedRevision = revisionFromProperties(probed.properties)
+    if (!probed) return true
+    const {row, properties} = probed
+    if (!carriesSeedMarker(config.label, seed.seedKey, {id: row.id, workspaceId, properties})) return false
+    if (row.deleted === 1) return true
+    const storedRevision = revisionFromProperties(properties)
     if (storedRevision !== undefined && storedRevision < seed.revision) {
       console.warn(
         `[definitionSeeds] ${seed.seedKey} revision ${storedRevision} trails code revision ${seed.revision}; ` +
@@ -543,7 +542,7 @@ const materializeSeeds = async <S extends {readonly seedKey: string; readonly re
         const current = await tx.get(id)
         if (current) {
           assertSeedWorkspace(config.label, id, workspaceId, current.workspaceId)
-          assertSeedProvenance(config.label, id, workspaceId, seed.seedKey, current.properties)
+          if (!carriesSeedMarker(config.label, seed.seedKey, current)) continue
         }
         // Asked again after the awaits above. `isReadOnly` because the seed write is
         // `ChangeScope.Automation`, which `scopeAllowedInReadOnly` PERMITS: a viewer
