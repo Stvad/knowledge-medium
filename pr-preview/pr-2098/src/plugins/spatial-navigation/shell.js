@@ -1,1 +1,1 @@
-export{RE as spatialNavigationShellDecorator}from"../../../chunks/app-BeEP17q1.js";
+export{RE as spatialNavigationShellDecorator}from"../../../chunks/app-BzV17Xty.js";
