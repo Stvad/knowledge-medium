@@ -197,13 +197,17 @@ const hasContent = (node: Nodes): boolean => {
   return 'children' in node && node.children.some(hasContent)
 }
 
-/** `node` with the line breaks in its headings and tables turned to spaces: a
- *  heading and a GFM table row are each one line. */
+/** `node` with what its headings and tables can't spell replaced: a heading
+ *  and a GFM table row are each one line, so a line break is a space there;
+ *  and a table reads `\|` as a pipe even in code, so code holding one is
+ *  plain text. */
 const fitRows = (node: Nodes, row?: 'heading' | 'table'): Nodes => {
   const within = node.type === 'heading' || node.type === 'table' ? node.type : row
   if (within && node.type === 'break') return {type: 'text', value: ' '}
   if (within && 'value' in node) {
-    return {...node, value: node.value.replace(/\n/g, ' ')}
+    const value = node.value.replace(/\n/g, ' ')
+    const pipeInCode = within === 'table' && node.type === 'inlineCode' && value.includes('\\|')
+    return pipeInCode ? {type: 'text', value} : {...node, value}
   }
   if (!('children' in node)) return node
   return {...node, children: node.children.map(child => fitRows(child, within))} as Nodes

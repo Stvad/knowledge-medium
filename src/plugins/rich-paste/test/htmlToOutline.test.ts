@@ -384,6 +384,13 @@ describe('convertClipboardHtml: content', () => {
       .toEqual(['> | a b |\n> | --- |\n> | c   |'])
   })
 
+  it('keeps a backslash before a pipe in a table cell\'s code, as plain text', () => {
+    // GFM reads `\\|` in a row as a pipe, in code too.
+    expect(outline('<table><tr><th><code>a\\|b</code></th></tr><tr><td><code>c|d</code></td></tr></table>'))
+      .toEqual(['| a\\\\\\|b |\n| ------ |\n| `c\\|d` |'])
+    expect(outline('<h2><code>a\\|b</code></h2>')).toEqual(['## `a\\|b`'])
+  })
+
   it('escapes a heading\'s closing hash, which would read back as its closing marker', () => {
     expect(outline('<h2>foo #</h2>')).toEqual(['## foo \\#'])
     expect(outline('<h2>foo ##</h2>')).toEqual(['## foo \\##'])
