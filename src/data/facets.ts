@@ -70,6 +70,8 @@ export interface LocalSchemaAnalyzeTable {
 
 export interface LocalSchemaContribution {
   id: string
+  /** Every trigger the contribution needs is created here: boot installs these
+   *  by their text and drops any trigger it finds in no contribution. */
   statements?: readonly string[]
   triggerNames?: readonly string[]
   backfills?: readonly LocalSchemaBackfill[]

@@ -1912,11 +1912,11 @@ describe('boot-path trigger recreate', () => {
         .map(row => [(row as {name: string}).name, (row as {sql: string}).sql] as const),
     )
     for (const name of CLIENT_SCHEMA_TRIGGER_CREATE_SQL.keys()) expect(stored.has(name)).toBe(true)
-    expect(triggerRecreateStatements(stored)).toEqual([])
+    expect(triggerRecreateStatements(stored, CLIENT_SCHEMA_TRIGGER_CREATE_SQL)).toEqual([])
 
     const [name, createSql] = [...CLIENT_SCHEMA_TRIGGER_CREATE_SQL][0]
     const drifted = new Map(stored)
     drifted.delete(name)
-    expect(triggerRecreateStatements(drifted)).toEqual([`DROP TRIGGER IF EXISTS ${name}`, createSql])
+    expect(triggerRecreateStatements(drifted, CLIENT_SCHEMA_TRIGGER_CREATE_SQL)).toEqual([`DROP TRIGGER IF EXISTS ${name}`, createSql])
   })
 })

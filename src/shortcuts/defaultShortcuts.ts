@@ -613,6 +613,8 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           const ok = window.confirm(
             `Replace this device's database with ${files.map(f => `"${f.name}"`).join(', ')} ` +
             `(${sizeMiB} MiB)?\n\n` +
+            `Only use a backup you made yourself. Changes waiting to upload in the file ` +
+            `are sent as yours, to every workspace you can edit.\n\n` +
             `Any local data not already synced to the server will be lost. ` +
             `The page will reload after the import.`,
           )

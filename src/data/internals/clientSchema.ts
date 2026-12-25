@@ -1550,8 +1550,8 @@ const GRANDFATHER_WORKSPACE_FIRST_SYNC_SQL = `
 //
 // So triggers are re-applied from current source: `CLIENT_SCHEMA_STATEMENTS`
 // prepends `DROP TRIGGER IF EXISTS <name>` to every CREATE TRIGGER (the
-// fresh-database and test path), and the boot path drops + recreates only the
-// triggers whose `sqlite_master` text differs (`triggerRecreateStatements`).
+// test path), and the boot path drops + recreates only the triggers, core and
+// plugin alike, whose `sqlite_master` text differs (`triggerRecreateStatements`).
 // Either way a body change installs on next startup with no per-change
 // migration. Only triggers are recreated — tables and indexes keep
 // `IF NOT EXISTS` (dropping a table would destroy data). The bootstrap runs
@@ -1656,12 +1656,13 @@ export const CLIENT_SCHEMA_STATEMENTS: readonly string[] = withTriggerRecreate(C
  *  and the trigger CREATE statements by name. */
 export const CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS: readonly string[] =
   CLIENT_SCHEMA_BASE_STATEMENTS.filter(stmt => !CREATE_TRIGGER_NAME_RE.test(stmt))
-export const CLIENT_SCHEMA_TRIGGER_CREATE_SQL: ReadonlyMap<string, string> = new Map(
-  CLIENT_SCHEMA_BASE_STATEMENTS.flatMap(stmt => {
+export const triggerCreateSqlByName = (statements: readonly string[]): ReadonlyMap<string, string> => new Map(
+  statements.flatMap(stmt => {
     const name = stmt.match(CREATE_TRIGGER_NAME_RE)?.[1]
     return name ? [[name, stmt] as const] : []
   }),
 )
+export const CLIENT_SCHEMA_TRIGGER_CREATE_SQL = triggerCreateSqlByName(CLIENT_SCHEMA_BASE_STATEMENTS)
 
 /** SQLite stores a CREATE statement's text as written, except that it drops
  *  `IF NOT EXISTS`; whitespace outside string literals is ours. Compare after
@@ -1678,24 +1679,35 @@ const normalizeTriggerSql = (sql: string): string =>
 export const triggerSqlMatches = (stored: string | null | undefined, createSql: string): boolean =>
   typeof stored === 'string' && normalizeTriggerSql(stored) === normalizeTriggerSql(createSql)
 
-/** Triggers an earlier build installed and this one does not. */
-const RETIRED_TRIGGER_NAMES: readonly string[] = [
-  // The download hold on `ps_crud`, from before the SDK raised its own. Its
-  // body writes `ps_buckets.target_op`, which core schema 14 drops, so while it
-  // exists every enqueue fails.
-  'ps_crud_hold_downloads',
-]
+/** The SQL a database carries that runs by itself, read back from the file. */
+export interface StoredSchemaObject {
+  readonly type: 'trigger' | 'view'
+  readonly name: string
+}
+export const SELECT_TRIGGERS_AND_VIEWS_SQL =
+  `SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')`
 
-/** A DROP for each retired trigger still installed, and DROP + CREATE pairs for
- *  every client-schema trigger whose stored definition is missing or differs
- *  from the code's. Read `stored` from `sqlite_master`, not from a version
- *  marker: a marker cannot see a trigger a crashed `withTriggerSuspended` left
- *  dropped. */
-export const triggerRecreateStatements = (stored: ReadonlyMap<string, string>): string[] => [
-  ...RETIRED_TRIGGER_NAMES.filter(name => stored.has(name)).map(name => `DROP TRIGGER IF EXISTS ${name}`),
-  ...[...CLIENT_SCHEMA_TRIGGER_CREATE_SQL].flatMap(([name, createSql]) =>
-    triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql]),
-]
+/** A DROP for every stored trigger or view the code does not declare. The app
+ *  declares no view, and PowerSync's core creates its own only for schema
+ *  tables, of which the client schema has none (it uses raw tables). An
+ *  imported file is data, so SQL it brings must not run on what syncs in later;
+ *  a trigger an earlier build installed goes the same way. */
+export const undeclaredSchemaDropStatements = (
+  stored: readonly StoredSchemaObject[],
+  declared: ReadonlyMap<string, string>,
+): string[] => stored
+  .filter(({name}) => !declared.has(name))
+  .map(({type, name}) => `DROP ${type.toUpperCase()} IF EXISTS main."${name.replaceAll('"', '""')}"`)
+
+/** DROP + CREATE pairs for every declared trigger whose stored definition is
+ *  missing or differs from the code's. Read `stored` from `sqlite_master`, not
+ *  from a version marker: a marker cannot see a trigger a crashed
+ *  `withTriggerSuspended` left dropped. */
+export const triggerRecreateStatements = (
+  stored: ReadonlyMap<string, string>,
+  declared: ReadonlyMap<string, string>,
+): string[] => [...declared].flatMap(([name, createSql]) =>
+  triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql])
 
 export const SELECT_CLIENT_SCHEMA_TRIGGERS_SQL = `SELECT name, sql FROM sqlite_master WHERE type = 'trigger'`
 
