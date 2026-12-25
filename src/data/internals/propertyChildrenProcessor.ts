@@ -78,7 +78,6 @@ import {
   unionValuesAcrossFieldRows,
 } from '@/data/propertyChildren'
 import { jsonValuesEqual, persistedJsonKey } from './jsonCanonical'
-import { changedSince } from './replayMerge'
 import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
 import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
@@ -421,17 +420,15 @@ const reprojectOwner = async (
  * `departed` are the BEFORE states of the tx's changed rows
  * (`AffectedOwner.departed`); a stamp repair has none, since a row before its
  * stamp reads as no member.
- * `when` picks the properties to project; every one when omitted.
  */
 export const reprojectOwnersForRowStates = async (
   tx: Tx,
   rowStates: Iterable<ProjectableRow | null>,
   lookups: ProjectionLookups,
   mode: ProjectionMode,
-  {isUserWrite, departed = [], when}: {
+  {isUserWrite, departed = []}: {
     readonly isUserWrite?: SameTxCtx['hasUserWrite']
     readonly departed?: Iterable<BlockData>
-    readonly when?: (ownerId: string, name: string) => boolean
   } = {},
 ): Promise<void> => {
   const affected: AffectedOwners = new Map()
@@ -449,11 +446,6 @@ export const reprojectOwnersForRowStates = async (
   for (const row of rowStates) {
     const userEdited = row !== null && (isUserWrite?.(row.id) ?? false)
     await collectAffectedProjection(affected, row, lookups, readParent, userEdited)
-  }
-  if (when !== undefined) {
-    for (const [ownerId, {fields}] of affected) {
-      for (const [fieldId, {name}] of fields) if (!when(ownerId, name)) fields.delete(fieldId)
-    }
   }
   const addDeparted = (ownerId: string, fieldId: string, values: readonly BlockData[]): void => {
     const owner = affected.get(ownerId)
@@ -485,67 +477,18 @@ export const reprojectOwnersForRowStates = async (
   }
 }
 
-/** One row of an undo entry: the side a replay restores it `from`, the side it
- *  restores it `to`, and the row as it was `before` the replay. */
-export interface ReplayedRow {
-  readonly from: BlockData | null
-  readonly to: BlockData | null
-  readonly before: BlockData | null
-}
-
-/** The projection for a replay, which runs no processor.
- *
- *  An entry restores a cell to what its rows said when its tx committed. That is
- *  exact until something is written since: a member another writer added has a
- *  row the entry does not hold, and a value whose name resolved late reached the
- *  cell in a transaction of its own. So a cell is read off its rows again when
- *  the entry holds a row of it and either that row or the cell has changed since,
- *  the replay pointed a row of it at another page (`relinked`), or it took the
- *  property away and another writer's field row for it is left.
- *
- *  Any other cell stays as restored: it may disagree with its rows for a reason
- *  of its own. One it must never touch is a value stored before the workspace
- *  kept properties as rows, whose first rows the entry made: the cell is the
- *  only copy, and those rows are gone again. */
-export const reprojectOwnersAfterReplay = async (
-  tx: Tx,
-  entry: readonly ReplayedRow[],
-  relinked: readonly BlockData[],
-): Promise<void> => {
-  const changed = entry.filter(({from, to, before}) => before !== null && changedSince(before, from, to))
-  const departing = entry.flatMap(({from: fieldRow, to}) => {
-    const fieldId = fieldRow === null ? undefined : getPropertyFieldTargetId(fieldRow)
-    return fieldRow?.isFieldForm === true && (to === null || to.deleted) && fieldRow.parentId !== null && fieldId !== undefined
-      ? [{fieldRow, ownerId: fieldRow.parentId, fieldId}] : []
-  })
-  const stillSet: BlockData[] = []
-  for (const {fieldRow, ownerId, fieldId} of departing) {
-    if (fieldRowsForSchema(await tx.childrenOf(ownerId, undefined), fieldId).length > 0) stillSet.push(fieldRow)
-  }
-  const {workspaceId} = tx.meta
-  if (workspaceId === null || changed.length + relinked.length + stillSet.length === 0) return
-  if (!(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
-
-  const lookups: ProjectionLookups = {
-    resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined,
-  }
-  const restored = new Map(entry.flatMap(({to}) => to === null ? [] : [[to.id, to] as const]))
-  const onlyInCell = new Map<string, Set<string>>()
-  for (const {ownerId, fieldId} of departing) {
-    const name = lookups.resolveFieldSchema(fieldId)?.name
-    if (name === undefined || !Object.hasOwn(restored.get(ownerId)?.properties ?? {}, name)) continue
-    onlyInCell.set(ownerId, (onlyInCell.get(ownerId) ?? new Set()).add(name))
-  }
-  const writtenCells = new Map(changed.map(({from, to, before}) =>
-    [before!.id, new Set(changedPropertyNames((from ?? to)!.properties, before!.properties))] as const))
-
-  await reprojectOwnersForRowStates(tx, entry.flatMap(row => [row.from, row.to]), lookups, 'full', {
-    when: (ownerId, name) => (writtenCells.get(ownerId)?.has(name) ?? false) && !onlyInCell.get(ownerId)?.has(name),
-  })
-  const departed = [...changed.map(row => row.before!), ...relinked]
+/** Replay restores a row but runs no processor, so a cell that a value row's
+ *  late resolution wrote after the undo entry would keep the replayed-away
+ *  value. `resolved` are those rows, as they were before the replay. Only their
+ *  owners: any other cell the entry does not restore was not its doing, and may
+ *  disagree with its rows for a reason of its own. */
+export const reprojectOwnersAfterReplay = async (tx: Tx, resolved: readonly BlockData[]): Promise<void> => {
+  const workspaceId = resolved[0]?.workspaceId
+  if (workspaceId === undefined || !(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
   await reprojectOwnersForRowStates(
-    tx, [...departed, ...stillSet], lookups, 'full',
-    {departed, when: (ownerId, name) => !onlyInCell.get(ownerId)?.has(name)},
+    tx, resolved,
+    {resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined},
+    'full', {departed: resolved},
   )
 }
 

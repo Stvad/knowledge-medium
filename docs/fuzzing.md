@@ -197,10 +197,6 @@ one.
   content, depths and stack tops must match the model after every step;
   redo-all / undo-all / redo-all must reach the newest state, the seed,
   and the newest state again.
-- `src/data/test/undoPropertyRows.fuzz.test.ts` — undo and redo of property
-  edits beside another writer, in a workspace that stores properties as blocks.
-  Every member a list gains is a name no other add used, so the members follow
-  from the suite's own bookkeeping; each cell is held against its live rows.
 - `src/plugins/references/test/undoSession.fuzz.test.ts` — undo back through a
   whole session and redo forward again with the page-making pipeline live, slow
   presses and quick ones. Oracle = what every block a person made showed after
