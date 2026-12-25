@@ -227,6 +227,14 @@ export const selectionStateProp = seedProperty<BlockSelectionState>({
   hidden: true,
 })
 
+/** The selection stored on a UI-state row, or none when it has the wrong shape:
+ *  the property's codec passes any JSON, and every block drawn on the surface
+ *  reads this. */
+export const selectionStateOf = (row: Pick<BlockData, 'properties'> | null | undefined): BlockSelectionState => {
+  const stored = row && safeDecodeRowProperty(row, selectionStateProp)
+  return stored && Array.isArray(stored.selectedBlockIds) ? stored : selectionStateProp.defaultValue
+}
+
 // ──── Block-content schemas (changeScope: BlockDefault) ────
 
 export const isCollapsedProp = seedProperty({
@@ -704,7 +712,7 @@ export const sameFocusedBlockLocation = (
 
 const isEditingFromProperties = (
   properties: Record<string, unknown> | undefined,
-): boolean => decodeRowProperty({properties: properties ?? {}}, isEditingProp)
+): boolean => safeDecodeRowProperty({properties: properties ?? {}}, isEditingProp)
 
 /** Default render scope for a location on `uiStateBlock`'s surface when the
  *  caller didn't thread the rendered scope through. Panel rows are the only

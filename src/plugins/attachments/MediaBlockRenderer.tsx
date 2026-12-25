@@ -27,6 +27,7 @@
 import { useCallback, useState } from 'react'
 import { DefaultBlockRenderer } from '@/components/renderer/DefaultBlockRenderer.js'
 import { usePropertyValue, useWorkspaceId } from '@/hooks/block.js'
+import { hasBlockType } from '@/data/properties.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import type { BlockRenderer, BlockRendererProps } from '@/types.js'
 import { getAssetResolver } from './assetResolver.js'
@@ -110,16 +111,12 @@ export const MediaBlockRenderer: BlockRenderer = (props: BlockRendererProps) => 
   <DefaultBlockRenderer {...props} ContentRenderer={MediaContentRenderer} />
 )
 
-// Gate on a LOADED snapshot, read THROW-FREE — exactly as the other peek()-based
-// renderers do (PropertySchema / BlockType / TypesPage). `useRenderer` runs every
-// renderer's canRender for every block during its loading window, ABOVE the
-// BlockComponent ErrorBoundary, so canRender must never throw: `block.hasType()`
-// throws on a not-yet-loaded / missing row, and even `getBlockTypes` throws a
-// CodecError on a malformed `types` value (a non-array, or a non-string element)
-// that the cache boundary doesn't validate. Reading `properties.types` raw +
-// `Array.isArray` is total: undefined / wrong-shape → false, never a throw.
+// Gate on a LOADED snapshot, as the other peek()-based renderers do:
+// `useRenderer` runs every renderer's canRender for every block during its
+// loading window, where `block.hasType()` throws, and a throw here costs a
+// block of any type its render.
 MediaBlockRenderer.canRender = ({ block }: BlockRendererProps) => {
-  const types = block.peek()?.properties.types
-  return Array.isArray(types) && types.includes(MEDIA_TYPE)
+  const row = block.peek()
+  return row ? hasBlockType(row, MEDIA_TYPE) : false
 }
 MediaBlockRenderer.priority = () => 5
