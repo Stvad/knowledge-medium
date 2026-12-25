@@ -55,7 +55,7 @@ The CLI exposes both *local* commands (pairing, profile management) and *bridge*
 
 | Command | Purpose |
 | --- | --- |
-| `kmagent connect [token]` | Pair the CLI with the app (or save a token directly). |
+| `kmagent connect [token]` | Pair the CLI with the app; asks for the token. Passing it as an argument saves it directly, but shows it in `ps` to every account on the machine and leaves it in the shell history. |
 | `kmagent disconnect` | Remove the current profile's token. |
 | `kmagent profiles` | List saved CLI token profiles. |
 | `kmagent ping` | Ping the bridge + runtime; print a status summary. |

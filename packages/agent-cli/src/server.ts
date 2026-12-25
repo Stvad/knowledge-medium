@@ -908,7 +908,7 @@ const handleRequest = async (
     if (request.method === 'POST' && requestUrl.pathname === '/runtime/commands') {
       const token = extractBearer(request)
       if (!token) {
-        sendJson(response, 401, {error: 'Missing bearer token. Run `kmagent connect <token>` first.'})
+        sendJson(response, 401, {error: 'Missing bearer token. Run `kmagent connect` first and paste the token at its prompt.'})
         return
       }
       if (!routeToken(token)) {
