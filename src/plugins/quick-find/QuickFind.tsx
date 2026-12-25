@@ -28,6 +28,7 @@ import { activePanelIdProp, aliasesProp } from '@/data/properties.js'
 import { usePropertyValue } from '@/hooks/block.js'
 import { PAGE_TYPE } from '@/data/blockTypes.js'
 import { createChild } from '@/data/mutators'
+import { gestureFailureMessage, WORKSPACE_SWITCHED_MESSAGE } from '@/data/workspaceBinding.js'
 import { panelRenderScopeId } from '@/utils/renderScope.js'
 import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
 import { editNewLine } from '@/utils/startFirstLine.js'
@@ -340,20 +341,30 @@ export function QuickFind() {
     quickFindToggle.isOpen,
   )
 
-  if (!open) return null
+  return open ? <OpenQuickFind/> : null
+}
+
+/** Mounted for one opening, and holds the workspace it was opened in: the dialog
+ *  stays up across a workspace switch, and what was typed was meant for this one.
+ *  Outside the Suspense boundary, which discards the state of what suspends in it. */
+function OpenQuickFind() {
+  const repo = useRepo()
+  const [workspaceId] = useState(repo.activeWorkspaceId)
 
   return (
     <Suspense fallback={null}>
-      <QuickFindResources open={open} onOpenChange={quickFindToggle.set}/>
+      <QuickFindResources open workspaceId={workspaceId} onOpenChange={quickFindToggle.set}/>
     </Suspense>
   )
 }
 
 function QuickFindResources({
   open,
+  workspaceId,
   onOpenChange,
 }: {
   open: boolean
+  workspaceId: string | null
   onOpenChange: (open: boolean) => void
 }) {
   // Core's memoized ensures, not a per-mount promise: `QuickFind` unmounts
@@ -366,6 +377,7 @@ function QuickFindResources({
   return (
     <QuickFindDialog
       open={open}
+      workspaceId={workspaceId}
       onOpenChange={onOpenChange}
       quickFindUIStateBlock={quickFindUIStateBlock}
       layoutSessionBlock={layoutSessionBlock}
@@ -375,11 +387,13 @@ function QuickFindResources({
 
 function QuickFindDialog({
   open,
+  workspaceId,
   onOpenChange,
   quickFindUIStateBlock,
   layoutSessionBlock,
 }: {
   open: boolean
+  workspaceId: string | null
   onOpenChange: (open: boolean) => void
   quickFindUIStateBlock: Block
   layoutSessionBlock: Block
@@ -428,9 +442,7 @@ function QuickFindDialog({
   const rowContext = {crumbsByBlockId: blockCrumbs, typeRegistry}
 
   useEffect(() => {
-    if (!open) return
-    const workspaceId = repo.activeWorkspaceId
-    if (!workspaceId) return
+    if (!open || !workspaceId) return
     // Empty-query path: no fetch is needed. The displayed `aliases` /
     // `blocks` are derived from the result query so stale rows stay
     // hidden without clearing state here.
@@ -481,7 +493,7 @@ function QuickFindDialog({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, trimmedQuery, dateValues, repo, recentIds])
+  }, [open, workspaceId, trimmedQuery, dateValues, repo, recentIds])
 
   useEffect(() => {
     if (!open) return
@@ -504,23 +516,27 @@ function QuickFindDialog({
 
   const navigateToBlock = (blockId: string, target: QuickFindOpenTarget) => {
     pushRecentBlockId(quickFindUIStateBlock, blockId)
+    const destination = {blockId, workspaceId: workspaceId ?? undefined}
     if (target === 'stack') {
-      return navigate({blockId, target: 'sidebar-stack', sourcePanelId: activePanelId})
+      return navigate({...destination, target: 'sidebar-stack', sourcePanelId: activePanelId})
     }
     if (target === 'new-panel') {
-      return navigate({blockId, target: 'new-panel', sourcePanelId: activePanelId})
+      return navigate({...destination, target: 'new-panel', sourcePanelId: activePanelId})
     }
-    return navigateFromGlobalCommand({blockId})
+    return navigateFromGlobalCommand(destination)
   }
 
   const openResolvedBlock = (blockId: string, target: QuickFindOpenTarget) => {
-    if (!repo.activeWorkspaceId) return
+    // An existing block opens with no write of its own, so nothing else refuses.
+    if (repo.activeWorkspaceId !== workspaceId) {
+      showError(WORKSPACE_SWITCHED_MESSAGE)
+      return
+    }
     void navigateToBlock(blockId, target)
     onOpenChange(false)
   }
 
   const createPage = async (alias: string, target: QuickFindOpenTarget) => {
-    const workspaceId = repo.activeWorkspaceId
     if (!workspaceId) return
     const trimmed = alias.trim()
     if (!trimmed) return
@@ -557,7 +573,6 @@ function QuickFindDialog({
   }
 
   const openDailyNote = async (iso: string, target: QuickFindOpenTarget) => {
-    const workspaceId = repo.activeWorkspaceId
     if (!workspaceId) return
     const note = await getOrCreateDailyNote(repo, workspaceId, iso)
     openResolvedBlock(note.id, target)
@@ -570,12 +585,15 @@ function QuickFindDialog({
     if (action.kind === 'create-page') {
       createPage(action.alias, action.target).catch(error => {
         console.error('[quick-find] creating the page failed', error)
-        showError(`Could not create “${action.alias}”`)
+        showError(gestureFailureMessage(error, `Could not create “${action.alias}”`))
       })
       return
     }
     if (action.kind === 'open-date') {
-      void openDailyNote(action.iso, action.target)
+      openDailyNote(action.iso, action.target).catch(error => {
+        console.error('[quick-find] opening the daily note failed', error)
+        showError(gestureFailureMessage(error, 'Could not open the daily note'))
+      })
       return
     }
     openResolvedBlock(action.blockId, action.target)
