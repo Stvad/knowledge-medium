@@ -354,7 +354,8 @@ one.
   `src/sync/conversion/bundle/bundleParts.fuzz.test.ts` — no attachment byte is
   lost under injected storage faults, and bundle parts survive any chunking.
 - `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
-  against its stored row: typing, saves in flight, undo and writes from elsewhere.
+  against its stored row: typing, saves in flight, undo and writes from elsewhere,
+  over text stored with any line ending; and where each of those leaves the selection.
 
 ## Found so far
 
