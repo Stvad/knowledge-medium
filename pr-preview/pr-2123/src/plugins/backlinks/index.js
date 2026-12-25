@@ -1,0 +1,1 @@
+export{Vb as backlinksPlugin}from"../../../chunks/app-BgfWsxWS.js";

@@ -1,0 +1,1 @@
+export{iS as referenceCompletionRange}from"../../chunks/app-BgfWsxWS.js";

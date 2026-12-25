@@ -1,0 +1,1 @@
+export{CQ as BootFallback}from"../../../chunks/app-BgfWsxWS.js";

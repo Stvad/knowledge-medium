@@ -1,0 +1,1 @@
+export{QM as BlockLink}from"../../../chunks/app-BgfWsxWS.js";

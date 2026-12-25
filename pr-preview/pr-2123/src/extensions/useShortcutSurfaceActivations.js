@@ -1,0 +1,1 @@
+export{pW as useShortcutSurfaceActivations}from"../../chunks/app-BgfWsxWS.js";

@@ -1,0 +1,1 @@
+export{SL as BlockEmbed}from"../../../chunks/app-BgfWsxWS.js";

@@ -1,0 +1,1 @@
+export{TA as DEFAULT_THEME_ID_DARK,EA as DEFAULT_THEME_ID_LIGHT,uA as defaultThemeContributions,lA as defaultThemesPlugin}from"../../../chunks/app-BgfWsxWS.js";

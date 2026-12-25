@@ -1,0 +1,1 @@
+export{AV as insertDrawnBlock}from"../../chunks/app-BgfWsxWS.js";

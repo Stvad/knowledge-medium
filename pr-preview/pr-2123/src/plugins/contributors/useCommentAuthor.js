@@ -1,0 +1,1 @@
+export{lg as useCommentAuthor}from"../../../chunks/app-BgfWsxWS.js";
