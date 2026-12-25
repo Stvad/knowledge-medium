@@ -62,10 +62,12 @@
 
 import { CallbackSet } from '@/utils/callbackSet.js'
 
+const BLOCK_KEY_PREFIX = 'block:'
+
 /** Cache key for a lazily-mounted block row. Shared by the component that
  *  registers under it (`LazyBlockComponent`) and the callers that request a
  *  mount by block id, so the two can't drift apart. */
-export const lazyBlockCacheKey = (blockId: string): string => `block:${blockId}`
+export const lazyBlockCacheKey = (blockId: string): string => `${BLOCK_KEY_PREFIX}${blockId}`
 
 // Listener fan-out per key — `CallbackSet` snapshots on notify and isolates
 // listener exceptions, both of which this needs (a mount re-renders its row,
@@ -77,6 +79,27 @@ const pendingMounts = new Map<string, CallbackSet>()
  *  standing want (which would leave the second panel's row deferred forever
  *  once its placeholder registers). */
 const wantedKeys = new Map<string, number>()
+
+/** Many rows one surface defers without a component each. */
+export interface PendingLazyMounts {
+  holds: (blockId: string) => boolean
+  mount: (blockId: string) => void
+}
+const pendingGroups = new Set<PendingLazyMounts>()
+
+const mountFromGroup = (group: PendingLazyMounts, cacheKey: string): void => {
+  if (!cacheKey.startsWith(BLOCK_KEY_PREFIX)) return
+  const blockId = cacheKey.slice(BLOCK_KEY_PREFIX.length)
+  if (group.holds(blockId)) group.mount(blockId)
+}
+
+/** Register every row of `group` at once, mounting those already wanted.
+ *  Returns the unregister function (effect-cleanup shaped). */
+export const registerPendingLazyMounts = (group: PendingLazyMounts): (() => void) => {
+  pendingGroups.add(group)
+  for (const key of [...wantedKeys.keys()]) mountFromGroup(group, key)
+  return () => { pendingGroups.delete(group) }
+}
 
 /** Register `mount` as a way to force a row for `cacheKey` to mount. Returns
  *  the unregister function (effect-cleanup shaped). Only rows currently
@@ -131,6 +154,7 @@ export const requestLazyMount = (cacheKey: string): (() => void) => {
     pendingMounts.delete(cacheKey)
     mounts.notify()
   }
+  for (const group of [...pendingGroups]) mountFromGroup(group, cacheKey)
   // Idempotence here is defence in depth: every caller calls each withdraw
   // exactly once. It guards a future caller double-calling and silently
   // decrementing someone else's want.
@@ -147,5 +171,6 @@ export const requestLazyMount = (cacheKey: string): (() => void) => {
 /** Test-only: drop all registrations and wants. */
 export const __resetLazyMountRegistryForTesting = (): void => {
   pendingMounts.clear()
+  pendingGroups.clear()
   wantedKeys.clear()
 }
