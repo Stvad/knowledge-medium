@@ -1,1 +1,1 @@
-export{GZ as appRuntimeUpdateEvent,KZ as refreshAppRuntime}from"../../chunks/app-CUYIO-BV.js";
+export{GZ as appRuntimeUpdateEvent,KZ as refreshAppRuntime}from"../../chunks/app-c8Y-etUJ.js";

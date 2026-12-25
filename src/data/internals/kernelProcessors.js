@@ -1,1 +1,1 @@
-export{bat as KERNEL_PROCESSORS}from"../../../chunks/app-CUYIO-BV.js";
+export{Sat as KERNEL_PROCESSORS}from"../../../chunks/app-c8Y-etUJ.js";

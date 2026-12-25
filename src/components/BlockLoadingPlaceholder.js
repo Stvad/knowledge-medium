@@ -1,1 +1,1 @@
-export{DB as BlockLoadingPlaceholder}from"../../chunks/app-CUYIO-BV.js";
+export{DB as BlockLoadingPlaceholder}from"../../chunks/app-c8Y-etUJ.js";
