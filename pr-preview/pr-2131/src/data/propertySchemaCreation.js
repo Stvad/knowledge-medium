@@ -1,0 +1,1 @@
+export{RQ as adoptOrCreatePropertySchema}from"../../chunks/app-HrfDPsyq.js";

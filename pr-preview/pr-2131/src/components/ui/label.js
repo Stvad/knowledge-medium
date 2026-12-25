@@ -1,0 +1,1 @@
+export{Kj as Label}from"../../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{vj as useAncestorCrumbs}from"../../chunks/app-HrfDPsyq.js";

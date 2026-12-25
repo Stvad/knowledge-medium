@@ -1,0 +1,1 @@
+export{Itt as FacetBridge}from"../../chunks/app-HrfDPsyq.js";

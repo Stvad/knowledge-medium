@@ -1,0 +1,1 @@
+export{b$ as SuspenseFallback}from"../../../chunks/app-HrfDPsyq.js";

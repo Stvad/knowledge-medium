@@ -1,0 +1,1 @@
+export{sR as chipStyle}from"../../../chunks/app-HrfDPsyq.js";

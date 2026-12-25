@@ -1,0 +1,1 @@
+export{az as appUpdatePromptExtension}from"../../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{gb as blockInfoPlugin}from"../../../chunks/app-HrfDPsyq.js";

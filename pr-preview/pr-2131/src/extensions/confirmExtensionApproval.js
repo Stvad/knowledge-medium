@@ -1,0 +1,1 @@
+export{GR as confirmExtensionApproval}from"../../chunks/app-HrfDPsyq.js";

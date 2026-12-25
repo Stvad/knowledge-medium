@@ -1,0 +1,1 @@
+export{kZ as prefersReducedMotion}from"../../chunks/app-HrfDPsyq.js";

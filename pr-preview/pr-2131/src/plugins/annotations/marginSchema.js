@@ -1,0 +1,1 @@
+export{S8 as annotationMarginOpenProp,C8 as annotationMarginShareProp}from"../../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{cot as getOrCreateRecentsPage,lot as recentsPageBlockId,uot as recentsPageSpec}from"../../chunks/app-HrfDPsyq.js";

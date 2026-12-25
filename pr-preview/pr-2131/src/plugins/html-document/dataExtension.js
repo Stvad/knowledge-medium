@@ -1,0 +1,1 @@
+export{y2 as htmlDocumentDataExtension}from"../../../chunks/app-HrfDPsyq.js";

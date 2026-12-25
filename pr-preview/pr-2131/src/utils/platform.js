@@ -1,0 +1,1 @@
+export{oZ as isIOS,sZ as isMacPlatform}from"../../chunks/app-HrfDPsyq.js";

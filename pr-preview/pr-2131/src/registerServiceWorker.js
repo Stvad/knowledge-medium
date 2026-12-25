@@ -1,0 +1,1 @@
+export{mz as checkForAppUpdate,hz as registerServiceWorker}from"../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{gI as adoptTypedBlock,_I as createTypedChild,Ovt as derivedBlockId,vI as getOrCreateTypedChild}from"../../chunks/app-HrfDPsyq.js";

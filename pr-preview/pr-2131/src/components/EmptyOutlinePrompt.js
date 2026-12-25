@@ -1,0 +1,1 @@
+export{Lq as EmptyOutlinePrompt}from"../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{w5 as RAW_CHARACTER_COUNT_PROFILE_ID,T5 as WORDS_COUNT_PROFILE_ID,E5 as charExcludeProp,D5 as charLimitProp,O5 as charProfileProp,k5 as charScopeProp}from"../../../chunks/app-HrfDPsyq.js";

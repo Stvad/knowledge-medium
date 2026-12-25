@@ -1,0 +1,1 @@
+export{Bq as editNewLine,Vq as startFirstLine}from"../../chunks/app-HrfDPsyq.js";

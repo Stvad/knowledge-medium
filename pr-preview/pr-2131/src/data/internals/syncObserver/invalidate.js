@@ -1,0 +1,1 @@
+export{Ent as applySyncInvalidation}from"../../../../chunks/app-HrfDPsyq.js";

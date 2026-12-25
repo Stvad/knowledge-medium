@@ -1,0 +1,1 @@
+export{aat as kernelDataExtension}from"../../chunks/app-HrfDPsyq.js";

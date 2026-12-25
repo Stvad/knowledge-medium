@@ -1,0 +1,1 @@
+export{Fot as NAMES_IN_A_SENTENCE,Iot as describeNames,Lot as firstFew}from"../../chunks/app-HrfDPsyq.js";

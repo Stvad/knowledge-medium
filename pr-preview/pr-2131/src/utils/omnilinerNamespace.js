@@ -1,0 +1,1 @@
+export{K$ as omnilinerNamespace}from"../../chunks/app-HrfDPsyq.js";

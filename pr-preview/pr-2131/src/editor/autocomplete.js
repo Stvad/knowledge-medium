@@ -1,0 +1,1 @@
+export{kR as editorAutocompleteExtension}from"../../chunks/app-HrfDPsyq.js";

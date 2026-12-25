@@ -1,0 +1,1 @@
+export{JB as LazyBlockComponent}from"../../chunks/app-HrfDPsyq.js";

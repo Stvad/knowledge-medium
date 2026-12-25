@@ -1,0 +1,1 @@
+export{g5 as characterCounterDataExtension}from"../../../chunks/app-HrfDPsyq.js";

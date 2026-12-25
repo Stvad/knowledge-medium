@@ -1,0 +1,1 @@
+export{Xft as MIGRATIONS_PAGE_ALIAS,Zft as getOrCreateMigrationsPage,Qft as migrationsPageBlockId,$ft as migrationsPageSpec}from"../../chunks/app-HrfDPsyq.js";

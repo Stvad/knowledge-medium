@@ -1,0 +1,1 @@
+export{Xx as wikilinkMarkdownExtension}from"../../../../../chunks/app-HrfDPsyq.js";

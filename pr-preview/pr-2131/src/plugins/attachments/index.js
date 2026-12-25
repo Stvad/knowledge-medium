@@ -1,0 +1,1 @@
+export{hC as attachmentsPlugin}from"../../../chunks/app-HrfDPsyq.js";

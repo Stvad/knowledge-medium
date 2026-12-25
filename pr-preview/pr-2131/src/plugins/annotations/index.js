@@ -1,0 +1,1 @@
+export{Jm as annotationsPlugin}from"../../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{Pft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,Fft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,Ift as __resetLayoutSessionIdForTesting,Lft as getLayoutSessionId,Rft as isInstalledAppDisplayMode,zft as readOrCreateLayoutSessionId}from"../../chunks/app-HrfDPsyq.js";

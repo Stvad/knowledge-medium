@@ -1,0 +1,1 @@
+export{s2 as preferredSpanReplacement}from"../../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{uC as richPastePlugin}from"../../../chunks/app-HrfDPsyq.js";

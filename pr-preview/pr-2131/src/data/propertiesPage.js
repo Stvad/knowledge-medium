@@ -1,0 +1,1 @@
+export{pmt as getOrCreatePropertiesPage,mmt as propertiesPageBlockId,hmt as propertiesPageSpec}from"../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{y$ as BootFallback}from"../../../chunks/app-HrfDPsyq.js";

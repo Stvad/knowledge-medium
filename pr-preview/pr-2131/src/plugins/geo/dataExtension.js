@@ -1,0 +1,1 @@
+export{Q2 as geoDataExtension}from"../../../chunks/app-HrfDPsyq.js";

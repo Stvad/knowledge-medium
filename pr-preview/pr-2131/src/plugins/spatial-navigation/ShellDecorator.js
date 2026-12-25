@@ -1,0 +1,1 @@
+export{KE as SpatialNavigationShellDecorator}from"../../../chunks/app-HrfDPsyq.js";

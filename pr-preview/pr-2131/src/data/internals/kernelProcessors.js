@@ -1,0 +1,1 @@
+export{aot as KERNEL_PROCESSORS}from"../../../chunks/app-HrfDPsyq.js";

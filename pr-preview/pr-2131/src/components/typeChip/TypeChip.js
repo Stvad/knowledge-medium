@@ -1,0 +1,1 @@
+export{oR as TypeChip}from"../../../chunks/app-HrfDPsyq.js";

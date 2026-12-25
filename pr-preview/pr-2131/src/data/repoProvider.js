@@ -1,0 +1,1 @@
+export{C$ as closePowerSyncDbIfOpen,w$ as ensurePowerSyncReady,T$ as getActiveSyncResolver,E$ as getActiveUserId,D$ as getPowerSyncDb,O$ as isRemoteSyncActive,k$ as syncObserverDepsFor,A$ as syncResolverForUser,j$ as webDatabaseOptions}from"../../chunks/app-HrfDPsyq.js";

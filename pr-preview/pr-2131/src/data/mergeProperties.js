@@ -1,0 +1,1 @@
+export{Vgt as mergeProperties}from"../../chunks/app-HrfDPsyq.js";

@@ -1,0 +1,1 @@
+export{Xxt as definePostCommitProcessor}from"../../../chunks/app-HrfDPsyq.js";
