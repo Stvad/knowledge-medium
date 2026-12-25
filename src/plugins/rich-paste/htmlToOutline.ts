@@ -1,5 +1,5 @@
 import { fromDom } from 'hast-util-from-dom'
-import { toMdast } from 'hast-util-to-mdast'
+import { defaultHandlers, toMdast, type Handle } from 'hast-util-to-mdast'
 import type {
   Delete, Emphasis, InlineCode, Link, Nodes, Paragraph, Parents, PhrasingContent, Root, RootContent, Strong, Text,
 } from 'mdast'
@@ -7,7 +7,7 @@ import { gfmToMarkdown } from 'mdast-util-gfm'
 import { toMarkdown, type Options as ToMarkdownOptions } from 'mdast-util-to-markdown'
 import { parseBlockRefs, parseOutermostReferences } from '@/plugins/references/referenceParser.js'
 import { outlineFromTokens, type OutlineNode, type OutlineToken } from '@/utils/markdownParser.js'
-import { normalizeClipboardDom } from './normalizeClipboardDom.js'
+import { FLOW_ELEMENTS, normalizeClipboardDom } from './normalizeClipboardDom.js'
 
 export type ClipboardHtmlConversion =
   /** The plain text is the better source (an outliner's own copy), or the
@@ -31,7 +31,7 @@ export const convertClipboardHtml = (
   const body = new DOMParser().parseFromString(html, 'text/html').body
   if (hasOutlinerReferences(plainText, body)) return {kind: 'plain'}
   normalizeClipboardDom(body)
-  const mdast = separateBlocks(toMdast(fromDom(body)) as Root)
+  const mdast = separateBlocks(toMdast(fromDom(body), {handlers: FLOW_HANDLERS}) as Root)
   sanitize(mdast)
   splitAtBlankLines(mdast)
   // With no plain text (an html-only clipboard) the html is the only source.
@@ -208,9 +208,29 @@ const withoutBreaks = <T extends Parents>(node: T): T => {
   return replace(node) as T
 }
 
-/** The block types the converter emits. */
+/** What an empty block leaves: a paragraph that holds nothing, only keeping
+ *  apart what is around it. */
+const boundary = (): Paragraph => ({type: 'paragraph', children: []})
+
+const isBoundary = (node: Nodes): boolean => node.type === 'paragraph' && node.children.length === 0
+
+/** Conversion of the {@link FLOW_ELEMENTS}. The converter drops an empty one,
+ *  which would join the texts on either side; here it leaves a boundary. */
+const FLOW_HANDLERS: Record<string, Handle> = Object.fromEntries(FLOW_ELEMENTS.map((tag): [string, Handle] => {
+  // The converter reads a <details> as inline.
+  const convert = defaultHandlers[tag === 'details' ? 'div' : tag] as Handle
+  return [tag, (state, element, parent) => {
+    const converted = convert(state, element, parent)
+    const isEmpty = Array.isArray(converted) ? converted.length === 0 : !converted
+    return isEmpty ? boundary() : converted
+  }]
+}))
+
+
+/** The block types the converter emits. A `tableRow` is one here because,
+ *  splitting a link around a table, the converter puts the link inside it. */
 const BLOCKS: ReadonlySet<Nodes['type']> = new Set([
-  'blockquote', 'code', 'heading', 'list', 'listItem', 'paragraph', 'table', 'thematicBreak',
+  'blockquote', 'code', 'heading', 'list', 'listItem', 'paragraph', 'table', 'tableRow', 'thematicBreak',
 ])
 
 /** Markdown keeps phrasing and blocks apart; the converter mixes them where
@@ -220,23 +240,23 @@ const BLOCKS: ReadonlySet<Nodes['type']> = new Set([
  *  neighbours or is dropped. And it puts a list's content outside its items
  *  in an item of its own, bare, where no block reads it. So each block is
  *  lifted out beside the phrasing around it, dropping the inline markup that
- *  wrapped it, and bare phrasing in a list item becomes a paragraph. */
+ *  wrapped it, and bare phrasing in a list item becomes a paragraph. A
+ *  boundary goes once what it kept apart is. */
 const separateBlocks = (root: Root): Root => separate(root)[0] as Root
 
 /** `node` as a sequence of nodes in which phrasing and blocks don't mix. */
 const separate = (node: Nodes): Nodes[] => {
   if (!('children' in node)) return [node]
   const children = (node.children as Nodes[]).flatMap(separate)
+  if (children.length === 0 && (node.type === 'paragraph' || node.type === 'heading')) return [boundary()]
   if (node.type === 'paragraph' || node.type === 'heading' || isInlineMarkup(node)) {
     return aroundBlocks(children, run => [{...node, children: run} as Nodes])
   }
-  if (node.type === 'listItem') {
-    // A run with no text (a `<br>` between items) is no paragraph.
-    const paragraph = (run: Nodes[]): Nodes[] =>
-      run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
-    return [{...node, children: aroundBlocks(children, paragraph)} as Nodes]
-  }
-  return [{...node, children} as Nodes]
+  // A run with no text (a `<br>` between items) is no paragraph.
+  const paragraph = (run: Nodes[]): Nodes[] =>
+    run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
+  const separated = node.type === 'listItem' ? aroundBlocks(children, paragraph) : children
+  return [{...node, children: separated.filter(child => !isBoundary(child))} as Nodes]
 }
 
 /** `nodes` with each run of phrasing between their blocks replaced by `wrap(run)`. */

@@ -326,6 +326,36 @@ describe('convertClipboardHtml: content', () => {
     )).toEqual(['Scores', '| Name         | Notes |\n| ------------ | ----- |\n| first second | x y   |'])
   })
 
+  it('separates every block in a table cell from the text on both its sides', () => {
+    const cell = (html: string) => outline(`<table><tr><th>${html}</th></tr><tr><td>z</td></tr></table>`)[0].split('\n')[0]
+    expect(cell('Total<div>5 items</div>')).toBe('| Total 5 items |')
+    expect(cell('<a href="https://e.com/">Name</a><ul><li>one</li><li>two</li></ul>more')).toBe('| [Name](https://e.com/) one two more |')
+    expect(cell('a<section>b</section>c<div></div>d')).toBe('| a b c d |')
+    expect(cell('a<table><tr><td>b</td><td>c</td></tr></table>d')).toBe('| a b c d |')
+  })
+
+  it('keeps an empty block between two texts as the boundary it draws', () => {
+    for (const empty of ['<p></p>', '<div></div>', '<p><br></p>', '<section><div></div></section>', '<ul></ul>', '<dl></dl>']) {
+      expect(outline(`<h1>T</h1>a${empty}b`), empty).toEqual(['# T', '  a', '  b'])
+      expect(outline(`<h1>T</h1><b>a${empty}b</b>`), empty).toEqual(['# T', '  **a**', '  **b**'])
+    }
+    expect(outline('<h3><b>a<h3></h3>b</b></h3>')).toEqual(['### **a**', '### **b**'])
+    expect(outline('<h1>T</h1><ul><li><div></div>a</li></ul>')).toEqual(['# T', '  a'])
+    // Beside a block it separates nothing.
+    expect(convert('<p>a</p><div></div><p>b</p>')).toEqual(plain)
+  })
+
+  it('reads a <details> as a block', () => {
+    expect(outline('<h1>T</h1>a<details>b</details>c')).toEqual(['# T', '  a', '  b', '  c'])
+  })
+
+  it('keeps the cells of a table inside a link or strikethrough, dropping the markup', () => {
+    const table = '<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>'
+    const markdown = '| a | b |\n| - | - |\n| c | d |'
+    expect(outline(`<a href="https://e.com/">${table}</a>`)).toEqual([markdown])
+    expect(outline(`<del>${table}</del>`)).toEqual([markdown])
+  })
+
   it('defers to the plain text rather than drop text the converter cannot read', () => {
     expect(convert('<h1>T</h1><p>Energy <math><mi>E</mi></math> is <b>famous</b></p>')).toEqual(plain)
   })

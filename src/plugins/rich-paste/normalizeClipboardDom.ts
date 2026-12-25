@@ -99,9 +99,19 @@ const nestStrayLists = (body: HTMLElement): void => {
   }
 }
 
+/** Elements that start and end a line even when they are empty, and hold
+ *  blocks or text alike (a list, a quote or a table keeps its own shape). */
+export const FLOW_ELEMENTS = [
+  'address', 'article', 'aside', 'center', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer',
+  'form', 'header', 'hgroup', 'legend', 'main', 'nav', 'p', 'section', 'summary',
+] as const
+
 /** Each cell's block content, flattened onto one line: a GFM row can't hold
- *  a paragraph break, a list or a heading. */
-const CELL_BLOCKS = 'p, div, li, ul, ol, dl, dt, dd, h1, h2, h3, h4, h5, h6, pre, blockquote'
+ *  a paragraph break, a list, a heading or another table. */
+const CELL_BLOCKS = [
+  ...FLOW_ELEMENTS, 'blockquote', 'dd', 'dt', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ol', 'pre', 'ul',
+  'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr',
+].join(', ')
 
 /** A single-cell "table" (one copied spreadsheet cell) is just its content.
  *  A caption, which the converter ignores, becomes the paragraph before its
@@ -111,6 +121,7 @@ const CELL_BLOCKS = 'p, div, li, ul, ol, dl, dt, dd, h1, h2, h3, h4, h5, h6, pre
 const normalizeTables = (body: HTMLElement): void => {
   const doc = body.ownerDocument
   for (const table of body.querySelectorAll('table')) {
+    if (!body.contains(table)) continue // flattened into the cell that held it
     for (const caption of table.querySelectorAll('caption')) {
       const paragraph = doc.createElement('p')
       paragraph.append(...caption.childNodes)
@@ -124,10 +135,10 @@ const normalizeTables = (body: HTMLElement): void => {
       continue
     }
     for (const cell of cells) {
-      // Innermost first, so each block is flattened before its parent.
+      // Innermost first, so each block is flattened before its parent. The
+      // converter collapses the spaces that meet and drops a cell's outer ones.
       for (const block of [...cell.querySelectorAll(CELL_BLOCKS)].reverse()) {
-        const separator = block.nextSibling ? [lineBreak(block)] : []
-        block.replaceWith(...block.childNodes, ...separator)
+        block.replaceWith(' ', ...block.childNodes, ' ')
       }
     }
     const firstRow = table.querySelector('tr')
