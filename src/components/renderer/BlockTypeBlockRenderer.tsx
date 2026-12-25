@@ -20,7 +20,7 @@ import {
   getAliases,
 } from '@/data/properties.js'
 import { propertyEditorOverridesFacet } from '@/data/facets.js'
-import { isValidSeededDefinition } from '@/data/definitionSeeds'
+import { seedKeyOfRow } from '@/data/definitionSeeds'
 import { decodeRowProperty } from '@/data/rowProperty'
 import {
   assertNotGrammarShapedLabel,
@@ -132,7 +132,7 @@ export const BlockTypeContentRenderer: BlockRenderer = ({block}: BlockRendererPr
   // A materialized type seed is code-owned and unshadowable — lock its backing
   // row read-only, same rationale as PropertySchemaContentRenderer. A viewer
   // (repo read-only) is the same lock for a different reason.
-  const isSeedBacked = data ? isValidSeededDefinition(data) : false
+  const isSeedBacked = data ? seedKeyOfRow(data, block.repo) !== undefined : false
   const readOnly = block.repo.isReadOnly || isSeedBacked
   const runtime = useAppRuntime()
   const presets = readValuePresets(runtime)

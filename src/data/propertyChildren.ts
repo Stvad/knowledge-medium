@@ -266,13 +266,14 @@ const storesContentVerbatim = (codec: AnyCodec): boolean =>
  *  two readers takes it as a pointer rather than text, EMBEDS included
  *  (`isWholeContentReference`, not `isGrammarShapedLabel`: the latter asks
  *  only the whole-block reader, which has no embed form, so `!((id))` was
- *  stored verbatim and a merge then rewrote it). A lone surrogate does too —
- *  the content column returns U+FFFD.
+ *  stored verbatim and a merge then rewrote it). A lone surrogate and a U+0000
+ *  do too — the content column returns U+FFFD, for the latter because writes
+ *  store no U+0000 (`replaceNul`).
  *
  *  The ENCODER's question, and deliberately wider than
  *  {@link contentLosesPropertyValue}'s — see there for why the two differ. */
 const verbatimContentLosesValue = (content: string): boolean =>
-  isWholeContentReference(content) || hasLoneSurrogate(content)
+  isWholeContentReference(content) || hasLoneSurrogate(content) || content.includes('\u0000')
 
 /** The option value an ENUM value child's content names. The ONE reader, so
  *  that {@link needsEscape}'s enum clause can be stated as its exact negation

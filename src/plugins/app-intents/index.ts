@@ -3,7 +3,7 @@
  * `note_taking.new_note_url` boot-time dispatch.
  *
  * Public surface:
- *   - `consumeAppIntent(repo, layoutSessionBlock, confirm)` — pure-function
+ *   - `consumeAppIntent(repo, workspaceId, layoutSessionBlock, confirm)` — pure-function
  *     entry point (used by `appIntentsBootstrapEffect` and tests).
  *   - `formatSharedContent` — exported for tests and any future
  *     plugin that wants to format Web Share API payloads the same
@@ -38,7 +38,7 @@ export const appIntentsBootstrapEffect: AppEffect = {
       uiState,
       repo.activeLayoutSessionId,
     )
-    await consumeAppIntent(repo, layoutSessionBlock, confirmSharedContent)
+    await consumeAppIntent(repo, workspaceId, layoutSessionBlock, confirmSharedContent)
   },
 }
 

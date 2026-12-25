@@ -7,13 +7,11 @@ import { createContext } from 'react'
  * (TopLevelRenderer by default, or an extension override) consumes it via
  * `usePanelLayoutProjection`.
  *
- * An extension can become the layout-root renderer two ways — a
- * higher-priority renderer registered for `layoutBoundary && !panelId`, OR a
- * `renderer` property (rendererProp) set on the layout-session block itself
- * (useRenderer checks that first, ahead of canRender/priority — see
- * @/hooks/useRendererRegistry). Both fully bypass TopLevelRenderer, so
- * whichever one is in play must call `usePanelLayoutProjection` itself or
- * this context goes unconsumed and the URL⇄layout sync silently dies.
+ * An extension becomes the layout-root renderer by registering a
+ * higher-priority renderer for `layoutBoundary && !panelId` (see
+ * @/hooks/useRendererRegistry). That fully bypasses TopLevelRenderer, so it
+ * must call `usePanelLayoutProjection` itself or this context goes unconsumed
+ * and the URL⇄layout sync silently dies.
  *
  * `onLayoutHashChanged` MUST be called whenever the projection observes a
  * layout hash change — App uses it to bust the initial-layout cache, and

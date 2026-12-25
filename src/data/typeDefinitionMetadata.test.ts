@@ -166,7 +166,7 @@ describe('parseTypeDefinitionMetadata', () => {
   })
 
   it('does not honor a type-id claim backed by /property/ seed provenance', () => {
-    // isValidSeededDefinition accepts either grammar; a block-type row that is
+    // seededDefinitionKey accepts either grammar; a block-type row that is
     // ALSO a valid property-definition row (property seed key at its
     // deterministic property id) must not read as a seeded type or surface a
     // property seed key as type metadata.

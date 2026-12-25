@@ -94,13 +94,13 @@ export async function serveDatabase(
     // requires a validated workspace row and pin before installing the uploader.
     if (!existing && hold.queuedAtBoot) throw new Error('Queued writes without a workspace row. Preserve this database for recovery.')
     const connector = config.writable
-      ? createWorkspaceConnector(dbFilenameForUser(user.id), resolver, hold.beforeUploadBatch)
+      ? createWorkspaceConnector(user.id, dbFilenameForUser(user.id), resolver, hold.beforeUploadBatch)
       : undefined
-    if (!existing) await connect(db, connector)
+    if (!existing) await connect(db, user.id, connector)
     const row = existing ?? await waitForWorkspace(db, workspaceId, signal)
     signal.throwIfAborted()
     await openDeviceWorkspace(access, user.id, parseWorkspaceRow(row))
-    if (existing) await connect(db, connector)
+    if (existing) await connect(db, user.id, connector)
     const cold = !await db.getOptional('SELECT 1 FROM blocks WHERE workspace_id = ? LIMIT 1', [workspaceId])
     // Before the Repo, whose observer starts draining as it is built.
     if (cold) await noteColdFirstSync(db, workspaceId)
@@ -202,7 +202,7 @@ export async function runHost(
     database: {dbLocation: config.stateDir, dbFilename: dbFilenameForUser(user.id), readWorkerCount: 1},
   })
   try {
-    await serveDatabase(db, config, user, signal, {releaseStaleQueue, media: supabaseMediaRemote(supabase)})
+    await serveDatabase(db, config, user, signal, {releaseStaleQueue, media: supabaseMediaRemote(supabase, user.id)})
   } catch (error) {
     if (!signal.aborted || error !== signal.reason) throw error
   } finally {

@@ -36,6 +36,19 @@ describe('routeProcessorRejection', () => {
     expect(showError).not.toHaveBeenCalled()
   })
 
+  it('replaces a contributed toast only when the very same refusal comes again', () => {
+    const contributions = new Map<string, RejectionToastContribution>([
+      ['alias.collision', {code: 'alias.collision', render: () => createElement('span')}],
+    ])
+    for (const alias of ['x', 'x', 'y']) {
+      routeProcessorRejection(new ProcessorRejection('msg', 'alias.collision', {alias}), repo, contributions)
+    }
+    const [first, again, other] = vi.mocked(showCustom).mock.calls.map(([, opts]) => opts?.id)
+    expect(first).toBeDefined()
+    expect(again).toBe(first)
+    expect(other).not.toBe(first)
+  })
+
   it('falls back to the raw message when no contribution claims the code', () => {
     const error = new ProcessorRejection('something failed', 'unknown.code')
 

@@ -19,6 +19,7 @@ import {
   defineQuery,
   type BlockData,
   type BlockReference,
+  type QueryCtx,
 } from '@/data/api'
 import { aliasesProp, seedKeyProp, typesProp } from '@/data/properties'
 import { stateChildBlockId } from '@/data/derivedIds'
@@ -29,7 +30,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { kernelDataExtension } from '../kernelDataExtension'
 import { queriesFacet } from '../facets'
 import { Repo } from '../repo'
-import { SELECT_BLOCKS_BY_CONTENT_SQL, compileBlocksContentSearchQuery, type RecentActivityEntry } from './kernelQueries'
+import { SELECT_BLOCKS_BY_CONTENT_SQL, aliasMatchesFuzzyQuery, compileBlocksContentSearchQuery, type RecentActivityEntry } from './kernelQueries'
 
 const WS = 'ws-1'
 const OTHER_WS = 'ws-2'
@@ -2144,5 +2145,15 @@ describe('plugin queries via setFacetRuntime', () => {
     } finally {
       unsub()
     }
+  })
+})
+
+describe('core.aliasMatchesFuzzy on a stamp the driver returns as a BigInt', () => {
+  it('returns it as the number its schema promises', async () => {
+    const row = {alias: 'A', blockId: 'b1', content: 'A', updatedAt: -(2n ** 63n)}
+    // The Node driver rounds such a value itself, so the row is given.
+    const ctx = {db: {getAll: async () => [row]}, depend: () => {}} as unknown as QueryCtx
+    const matches = await aliasMatchesFuzzyQuery.resolve({workspaceId: 'ws-1', prefixes: []}, ctx)
+    expect(aliasMatchesFuzzyQuery.resultSchema.parse(matches)).toEqual([{...row, updatedAt: -(2 ** 63)}])
   })
 })

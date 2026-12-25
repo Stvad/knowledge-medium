@@ -29,6 +29,7 @@ import {
 
 const WS = 'ws-1'
 const SOURCE_IDS = JSON.stringify(['s-1', 's-2', 's-3'])
+const TARGET_IDS = JSON.stringify(['t-0'])
 
 // `blocks` stats whose per-workspace live-row estimate is far below the
 // table's, as `PRAGMA optimize` leaves them after growth under ~10x. Under them
@@ -56,9 +57,9 @@ const seeksEdgesBySource = (plan: readonly string[]): boolean =>
 const INDEX_PIN = ' INDEXED BY sqlite_autoindex_block_references_1'
 
 it.each([
-  ['candidates', SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0', WS]],
-  ['field candidates', SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL, [SOURCE_IDS, WS, 't-0']],
-  ['attribute candidates', SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL, [SOURCE_IDS, WS, 'groupWith', 't-0']],
+  ['candidates', SELECT_GROUPED_BACKLINK_CANDIDATES_SQL, [SOURCE_IDS, WS, TARGET_IDS, WS]],
+  ['field candidates', SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL, [SOURCE_IDS, WS, TARGET_IDS]],
+  ['attribute candidates', SELECT_GROUPED_BACKLINK_ATTRIBUTE_CANDIDATES_SQL, [SOURCE_IDS, WS, 'groupWith', TARGET_IDS]],
   ['type candidates', SELECT_GROUPED_BACKLINK_TYPE_CANDIDATES_SQL, [SOURCE_IDS, WS, WS]],
 ])('seeks the edges of the %s by source, with and without stats', async (_, sql, params) => {
   expect(await planner.plan(sql, params)).toSatisfy(seeksEdgesBySource)
@@ -69,7 +70,7 @@ it.each([
 it('drives the candidates walk from the chain, not from every workspace edge', async () => {
   await planner.expectPinned({
     sql: SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
-    params: [SOURCE_IDS, WS, 't-0', WS],
+    params: [SOURCE_IDS, WS, TARGET_IDS, WS],
     pin: 'CROSS JOIN block_references refs',
     unpinned: 'JOIN block_references refs',
     check: seeksEdgesBySource,
@@ -77,7 +78,7 @@ it('drives the candidates walk from the chain, not from every workspace edge', a
 })
 
 it('looks up each context block of the candidates by primary key, with and without stats', async () => {
-  const params = [SOURCE_IDS, WS, 't-0', WS]
+  const params = [SOURCE_IDS, WS, TARGET_IDS, WS]
   const seeksGroupBlockById = (plan: readonly string[]): boolean =>
     !plan.some(detail => /AUTOMATIC/.test(detail)) &&
     plan.some(detail => /^SEARCH group_block USING INDEX sqlite_autoindex_blocks_1 \(id=\?\) LEFT-JOIN$/.test(detail))
@@ -89,5 +90,15 @@ it('looks up each context block of the candidates by primary key, with and witho
     pin: 'LEFT JOIN blocks group_block',
     unpinned: 'JOIN blocks group_block',
     check: seeksGroupBlockById,
+  })
+})
+
+it('seeks the field candidates once per source, not once per source and target', async () => {
+  await planner.expectPinned({
+    sql: SELECT_GROUPED_BACKLINK_FIELD_CANDIDATES_SQL,
+    params: [SOURCE_IDS, WS, TARGET_IDS],
+    pin: 'AND +refs.target_id IN',
+    unpinned: 'AND refs.target_id IN',
+    check: plan => plan.some(detail => /^SEARCH refs USING .*sqlite_autoindex_block_references_1 \(source_id=\?\)/.test(detail)),
   })
 })

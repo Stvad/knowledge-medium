@@ -2,7 +2,7 @@ import type {AnyPropertySchema, TypeContribution} from '@/data/api'
 import type {TypeDefinitionMetadata} from '@/data/typeDefinitionMetadata'
 import type {TypeSeedDeclaration} from '@/data/typeSeeds'
 import {isPropertySeedDeclaration, type AnyPropertySeedDeclaration} from '@/data/propertySeeds'
-import {propertySeedKeyOf, seedKeyOwner, typeSeedKeyOutranks} from '@/data/definitionSeeds'
+import {propertySeedKeyOf, seedKeyOwner, typeDefinitionBlockId, typeSeedKeyOutranks} from '@/data/definitionSeeds'
 
 /** A block-built type entry kept beside its durable block identity. The public
  * types map is `typeId`-keyed (the membership token written into `typesProp`);
@@ -28,6 +28,9 @@ export interface TypeDefinitionRegistrySnapshot {
   readonly definitionsByBlockId: ReadonlyMap<string, TypeDefinitionMetadata>
   readonly blockIdByTypeId: ReadonlyMap<string, string>
   readonly seedsByKey: ReadonlyMap<string, TypeSeedDeclaration>
+  /** Each declared seed by its deterministic id here — the same identity rule as
+   *  `PropertyDefinitionRegistrySnapshot.seedsByFieldId`. */
+  readonly seedsByBlockId: ReadonlyMap<string, TypeSeedDeclaration>
   /** Seed keys contributed more than once this rebuild. The keep-first winner
    *  still publishes in-memory (see `indexSeedsByKey`), but a contested key must
    *  be withheld from MATERIALIZATION: its winner is contribution-order-dependent
@@ -180,10 +183,10 @@ export const buildUnboundTypes = (
  * Seeds are code-owned: the DECLARATION — not the materialized/synced block
  * mirror — is authoritative. So a declared seed is synthesized directly into
  * `typesById` (present on a fresh/read-only client before any row materializes,
- * and safe across a `typesFacet.of → seedType` conversion), and a projected row
- * that mirrors a declared seed contributes only its `blockId`/provenance, never
- * its (possibly stale/tampered) contribution or stored `block-type:type-id`
- * claim.
+ * and safe across a `typesFacet.of → seedType` conversion), and the projected row
+ * at a declared seed's deterministic id is that seed's row: it contributes only
+ * its `blockId`, never its (possibly stale/tampered) contribution, provenance or
+ * stored `block-type:type-id` claim.
  *
  * A projected row whose `/type/` seed key is valid provenance (§4.2's id-equation
  * holds, checked upstream by `parseTypeDefinitionMetadata`) but is NOT a current
@@ -204,24 +207,23 @@ export const buildUnboundTypes = (
  *
  * A membership-`id` collision (two key-deduped seeds claiming one `id`) is
  * WINNER-RESOLVED via `typeSeedKeyOutranks` (built-in first, else lowest key), not
- * fail-closed; a warn keeps the collision observable. Only the
- * true authoring/corruption hazard still fails closed — binding a seed to a non-seed
- * block — where `blockIdByTypeId` is
- * populated ONLY from an actual valid mirror row (step 2), never predictively
- * from the deterministic id, since the pure registry can't prove that id is
- * unoccupied (a non-`block-type` or projector-dropped block there never appears
- * in `projectedDefinitions`). An unmaterialized seed is therefore
- * backing-block-less (`getTypeBlockId` → undefined until bootstrap materializes
- * it), never pointing a repair consumer at a possibly-poisoned row. */
+ * fail-closed; a warn keeps the collision observable.
+ *
+ * `blockIdByTypeId` is populated ONLY from a projected row (step 2), never
+ * predictively from the deterministic id: the pure registry can't tell an absent
+ * row from one the projector dropped (not `block-type`, no label). Such a seed is
+ * backing-block-less (`getTypeBlockId` → undefined). */
 export const buildTypeDefinitionRegistry = (
   args: BuildTypeDefinitionRegistryArgs,
 ): TypeDefinitionRegistrySnapshot => {
   // 1. Declared seeds — authoritative contribution, present even without a
   //    materialized row. Dedup by key then by membership id (fail closed).
-  //    blockIdByTypeId is deferred to step 2, bound only from an actual valid
-  //    mirror. Shared with `buildUnboundTypes` (the pre-pin view is step 1 alone).
+  //    blockIdByTypeId is deferred to step 2, bound only from a projected
+  //    row. Shared with `buildUnboundTypes` (the pre-pin view is step 1 alone).
   const {seedsByKey, contestedSeedKeys, typesById, seedKeyById} =
     synthesizeSeedTypes(args.seeds)
+  const seedsByBlockId = new Map([...seedsByKey.values()].map(seed =>
+    [typeDefinitionBlockId(args.workspaceId, seed.seedKey), seed] as const))
   const definitionsByBlockId = new Map<string, TypeDefinitionMetadata>()
   const blockIdByTypeId = new Map<string, string>()
   // Retired-seed rows (valid `/type/` provenance, no live declaration), grouped by
@@ -231,13 +233,13 @@ export const buildTypeDefinitionRegistry = (
   // 2. Projected block rows.
   for (const def of args.projectedDefinitions.values()) {
     if (def.metadata.workspaceId !== args.workspaceId) continue
-    definitionsByBlockId.set(def.metadata.blockId, def.metadata)
+    const declaredSeed = seedsByBlockId.get(def.metadata.blockId)
+    definitionsByBlockId.set(def.metadata.blockId, declaredSeed
+      ? {...def.metadata, seedKey: declaredSeed.seedKey}
+      : def.metadata)
 
-    const declaredSeed = def.metadata.seedKey !== undefined
-      ? seedsByKey.get(def.metadata.seedKey)
-      : undefined
     if (declaredSeed) {
-      // A mirror of a declared seed — code-owned. If it backs the ACTIVE seed
+      // A declared seed's row — code-owned. If it backs the ACTIVE seed
       // for that id, bind the declared id to this block's location (the declared
       // contribution from step 1 stays authoritative). If the seed is INACTIVE
       // (it lost the membership-id dedup to another seed), the mirror is still
@@ -310,6 +312,7 @@ export const buildTypeDefinitionRegistry = (
     definitionsByBlockId,
     blockIdByTypeId,
     seedsByKey,
+    seedsByBlockId,
     contestedSeedKeys,
     seedKeyById,
   }

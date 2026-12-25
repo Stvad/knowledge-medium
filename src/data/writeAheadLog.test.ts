@@ -7,6 +7,7 @@ import {
   drainWriteAheadLog,
   onWriteAheadPause,
   runBulkWrite,
+  withMainFileTurn,
   type WriteAheadPause,
 } from './writeAheadLog.ts'
 import { vfsCheckpointAnswer } from './test/overfullWriteAheadLog.ts'
@@ -92,6 +93,29 @@ describe('awaitWriteAheadHeadroom', () => {
     expect(pauses).toEqual([{logBytes: pages * (4096 + FRAME_HEADER_BYTES)}, null])
   })
 
+  it('waits for a copy of the main file before it takes the writer', async () => {
+    let endCopy!: () => void
+    const copying = withMainFileTurn(() => new Promise<void>(resolve => { endCopy = resolve }))
+    await vi.waitFor(() => expect(endCopy).toBeDefined())
+    const {db, executed} = scriptedDb({noop: vfsCheckpointAnswer(pagesOver(NOTICEABLE_LOG_BYTES))})
+    const writeLock = vi.fn(async (fn: (tx: typeof db) => Promise<unknown>) => fn(db)) as never
+    const {pauses, off} = recordPauses()
+
+    const headroom = awaitWriteAheadHeadroom(db)
+    const drain = drainWriteAheadLog({writeLock})
+    await vi.waitFor(() => expect(pauses).toHaveLength(1))
+    // Both have asked by now; a lock request that queued stays queued.
+    await vi.waitFor(async () => expect((await navigator.locks.query()).pending).toHaveLength(2))
+    expect(executed).not.toContain('PRAGMA wal_checkpoint=truncate')
+    expect(writeLock).not.toHaveBeenCalled()
+
+    endCopy()
+    await Promise.all([copying, headroom, drain])
+    off()
+    expect(executed).toContain('PRAGMA wal_checkpoint=truncate')
+    expect(writeLock).toHaveBeenCalledOnce()
+  })
+
   it('measures the limit in bytes of the database\'s own page size', async () => {
     // Under the limit at 4 KiB pages, over it at 64 KiB.
     const pages = pagesOver(NOTICEABLE_LOG_BYTES, 65536)
@@ -115,8 +139,8 @@ describe('awaitWriteAheadHeadroom', () => {
   })
 
   it('resumes once, when the LAST of two overlapping pauses ends', async () => {
-    // Each check takes the writer separately, so two bulk writers can both be
-    // waiting; the first to finish must not announce that writing has resumed.
+    // Two bulk writers can both be paused, one in its checkpoint and one waiting
+    // its turn; the first to finish must not announce that writing has resumed.
     const ends: (() => void)[] = []
     const pages = pagesOver(NOTICEABLE_LOG_BYTES)
     const {db} = scriptedDb({noop: vfsCheckpointAnswer(pages), truncate: () => new Promise<void>(resolve => { ends.push(resolve) })})
@@ -124,10 +148,12 @@ describe('awaitWriteAheadHeadroom', () => {
 
     const first = awaitWriteAheadHeadroom(db)
     const second = awaitWriteAheadHeadroom(db)
-    await vi.waitFor(() => expect(ends).toHaveLength(2))
+    await vi.waitFor(() => expect(pauses).toHaveLength(2))
+    await vi.waitFor(() => expect(ends).toHaveLength(1))
     ends[0]!()
     await first
     expect(pauses.filter(pause => pause === null)).toEqual([])
+    await vi.waitFor(() => expect(ends).toHaveLength(2))
     ends[1]!()
     await second
     off()

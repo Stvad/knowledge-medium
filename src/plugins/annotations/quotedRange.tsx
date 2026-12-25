@@ -27,7 +27,7 @@ const QUOTE_MARKS: Partial<Record<AnchorState, string>> = {
   deleted: 'source deleted',
 }
 
-const QuotedRange = ({block, root}: {block: Block; root: Pick<BlockData, 'content' | 'properties'>}) => {
+const QuotedRange = ({block, root}: {block: Block; root: Pick<BlockData, 'workspaceId' | 'content' | 'properties'>}) => {
   const {state, targetContent} = useAnchorState(root)
   const mark = QUOTE_MARKS[state]
   return (
@@ -44,7 +44,7 @@ const QuotedRange = ({block, root}: {block: Block; root: Pick<BlockData, 'conten
 }
 
 const QuotedRangeLayout: BlockLayout = ({block}) => {
-  const root = useHandle(block, {selector: data => data && {content: data.content, properties: data.properties}})
+  const root = useHandle(block, {selector: data => data && {workspaceId: data.workspaceId, content: data.content, properties: data.properties}})
   return <ReferenceLink block={block}>{root && <QuotedRange block={block} root={root}/>}</ReferenceLink>
 }
 

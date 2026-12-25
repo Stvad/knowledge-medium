@@ -28,8 +28,13 @@ import {
 } from '@/data/workspaceSchema'
 import {
   CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS,
+  CLIENT_SCHEMA_TRIGGER_CREATE_SQL,
   SELECT_CLIENT_SCHEMA_TRIGGERS_SQL,
+  SELECT_TRIGGERS_AND_VIEWS_SQL,
+  triggerCreateSqlByName,
   triggerRecreateStatements,
+  undeclaredSchemaDropStatements,
+  type StoredSchemaObject,
   backfillBlockAliasesIfEmpty,
   backfillBlocksFtsIfEmpty,
   pruneUiStateSearchIndexOnce,
@@ -47,6 +52,7 @@ import {
   installedAnalyzeArmingProbes,
   resolveLocalSchemaContributions,
 } from '@/data/localSchema.js'
+import type { LocalSchemaContribution } from '@/data/facets.js'
 import { guardSyncedTableWrites } from '@/data/syncedTableWriteGuard.js'
 import { staticDataExtensions } from '@/extensions/staticDataExtensions.js'
 
@@ -86,9 +92,22 @@ export type SchemaDb = Pick<CommonPowerSyncDatabase, 'execute' | 'getAll' | 'get
 export const initializeClientSchema = async (
   db: SchemaDb,
   platform: 'web' | 'node',
+  localSchemaContributions: readonly LocalSchemaContribution[],
 ): Promise<void> => {
   const runBatch = platform === 'web' ? runWebBatch : runNodeBatch
   const runDdl = (statements: readonly string[]) => runBatch(sql => db.execute(sql), statements)
+  const runDdlInTransaction = async (statements: readonly string[]) => {
+    if (statements.length > 0) await db.writeTransaction(tx => runBatch(sql => tx.execute(sql), statements))
+  }
+
+  // First, so no statement below can fire a trigger the database file brought.
+  const declaredTriggers = new Map([
+    ...CLIENT_SCHEMA_TRIGGER_CREATE_SQL,
+    ...triggerCreateSqlByName(localSchemaContributions.flatMap(contribution => contribution.statements ?? [])),
+  ])
+  await runDdlInTransaction(undeclaredSchemaDropStatements(
+    await db.getAll<StoredSchemaObject>(SELECT_TRIGGERS_AND_VIEWS_SQL), declaredTriggers,
+  ))
 
   await runDdl([
     CREATE_BLOCKS_TABLE_SQL,
@@ -125,15 +144,14 @@ export const initializeClientSchema = async (
     ...CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS,
   ])
 
-  // Replace drifted triggers atomically after all columns they reference exist.
+  // Replace drifted triggers atomically after all core columns they reference
+  // exist. A plugin's table may not exist yet; nothing writes `blocks` until
+  // the contributions below have created it.
   const storedTriggers = new Map(
     (await db.getAll<{name: string; sql: string}>(SELECT_CLIENT_SCHEMA_TRIGGERS_SQL))
       .map(row => [row.name, row.sql] as const),
   )
-  const triggerStatements = triggerRecreateStatements(storedTriggers)
-  if (triggerStatements.length > 0) {
-    await db.writeTransaction(tx => runBatch(sql => tx.execute(sql), triggerStatements))
-  }
+  await runDdlInTransaction(triggerRecreateStatements(storedTriggers, declaredTriggers))
 }
 
 /** One planner-statistics pass (`runAnalyzeIfStale`). Logs what it analyzed
@@ -155,7 +173,8 @@ export const initializeClientDatabase = async (
   platform: 'web' | 'node',
   {scheduleAnalyzeCheck, onClientSchemaApplied}: ClientDatabaseOptions,
 ): Promise<void> => {
-  await initializeClientSchema(powerSyncDb, platform)
+  const localSchemaContributions = resolveLocalSchemaContributions(staticDataExtensions)
+  await initializeClientSchema(powerSyncDb, platform, localSchemaContributions)
   onClientSchemaApplied?.()
 
   const backfillDb = {
@@ -186,7 +205,6 @@ export const initializeClientDatabase = async (
     console.error('[clientSchema] building the deferred search index failed; the sync observer retries it', error)
   })
   await grandfatherWorkspaceFirstSync(backfillDb)
-  const localSchemaContributions = resolveLocalSchemaContributions(staticDataExtensions)
   await applyLocalSchemaContributions(backfillDb, localSchemaContributions)
   scheduleAnalyzeCheck(reason => runAnalyzeIfStale(
     backfillDb,

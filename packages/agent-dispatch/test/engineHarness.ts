@@ -10,6 +10,19 @@ import type {MemoryEntry} from '../src/memory'
 
 export const NOW = 1_800_000_000_000
 
+/** Session ids by role. UUIDs, since only those are resumed. */
+export const SESSIONS = {
+  default: '5e551011-0000-4000-8000-000000000001',
+  live: '5e551011-0000-4000-8000-000000000002',
+  parent: '5e551011-0000-4000-8000-000000000003',
+  prior: '5e551011-0000-4000-8000-000000000004',
+  root: '5e551011-0000-4000-8000-000000000005',
+  thread: '5e551011-0000-4000-8000-000000000006',
+  codexRoot: '5e551011-0000-4000-8000-000000000007',
+  shared: '5e551011-0000-4000-8000-000000000008',
+  failed: '5e551011-0000-4000-8000-000000000009',
+}
+
 export interface FakeGraphSeed {
   beingEdited?: string[]
   pageId?: string
@@ -158,7 +171,7 @@ export const memoryState = (
 }
 
 export const okRun = (overrides: Partial<AgentRunResult> = {}): AgentRunResult => ({
-  ok: true, resultText: 'Reply text', failureText: '', sessionId: 'sess-1', exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
+  ok: true, resultText: 'Reply text', failureText: '', sessionId: SESSIONS.default, exitCode: 0, timedOut: false, stderr: '', raw: {}, usage: null,
   ...overrides,
 })
 

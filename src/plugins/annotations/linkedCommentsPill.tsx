@@ -13,17 +13,17 @@ import {useHandle, useWorkspaceId} from '@/hooks/block.js'
 import type {BlockRenderer} from '@/types.js'
 import {reportFailure} from './actions.ts'
 import {goToComment} from './commentLinks.ts'
-import {COMMENT_LINKS_FOR_BLOCK_QUERY, type CommentLink} from './queries.ts'
+import {COMMENT_LINKS_QUERY, type CommentLink} from './queries.ts'
 import {appliesToOutlineBlock} from './ui.tsx'
 
 const NO_LINKS: readonly CommentLink[] = Object.freeze([])
 
-const LinkedCommentsPill: BlockRenderer = ({block}) => {
+export const LinkedCommentsPill: BlockRenderer = ({block}) => {
   const repo = useRepo()
   const workspaceId = useWorkspaceId(block, repo.activeWorkspaceId ?? '')
   const links = useHandle(
-    repo.query[COMMENT_LINKS_FOR_BLOCK_QUERY]({workspaceId, id: block.id}),
-    {selector: loaded => loaded ?? NO_LINKS},
+    repo.query[COMMENT_LINKS_QUERY]({workspaceId}),
+    {selector: byBlock => byBlock?.[block.id] ?? NO_LINKS},
   )
   const {panelId} = useBlockContext()
   /** Which link the next click shows: each click moves to the next. */

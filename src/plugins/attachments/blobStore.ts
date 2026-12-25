@@ -27,6 +27,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { sessionOfUser } from '@/services/accountSession.js'
 import { attachmentObjectPath, storageObjectUrl } from './storagePaths.js'
 
 export const ATTACHMENTS_BUCKET = 'attachments'
@@ -99,19 +100,18 @@ interface StorageFileApiInternals {
 
 export interface SupabaseBlobStoreDeps {
   client: SupabaseClient
-  /** Probes for an active session. A momentarily-absent session is TRANSIENT
-   *  (the §9 up-lane refreshes + retries rather than burning the record to
-   *  `failed`); a present session that isn't a workspace writer is the permanent
-   *  403 the upload itself returns. It is ONLY a presence-probe — the upload
-   *  rides `client`'s own session, so this MUST read the same `SupabaseClient`'s
-   *  auth store or it gives false confidence. (A present-but-expired token sails
-   *  past the probe and is handled as a transient '400' by the classifier.) */
+  /** The token of the account this store works for, or null when that account
+   *  isn't the one signed in. Read before every request, which carries exactly
+   *  this token. Null is TRANSIENT (the §9 up-lane retries rather than burning
+   *  the record to `failed`); a token that isn't a workspace writer's is the
+   *  permanent 403 the upload itself returns. (An expired token is a transient
+   *  '400' to the classifier.) */
   getAccessToken: () => Promise<string | null>
 }
 
-/** Read the session used by this client's storage requests. */
-export const sessionAccessToken = async (client: SupabaseClient | null): Promise<string | null> =>
-  client ? (await client.auth.getSession()).data.session?.access_token ?? null : null
+/** `userId`'s token, for {@link SupabaseBlobStoreDeps.getAccessToken}. */
+export const sessionAccessToken = async (client: SupabaseClient | null, userId: string): Promise<string | null> =>
+  client ? (await sessionOfUser(client, userId))?.access_token ?? null : null
 
 // Storage error shapes vary by storage-api version. supabase-js surfaces
 // `statusCode = body.statusCode ?? body.code ?? String(httpStatus)` alongside a
@@ -175,21 +175,22 @@ export const createSupabaseBlobStore = (deps: SupabaseBlobStoreDeps): BlobStore 
   const objectPath = attachmentObjectPath
   const { client, getAccessToken } = deps
 
+  /** The bucket under the account's own token, or a transient refusal. */
+  const bucket = async () => {
+    const token = await getAccessToken()
+    if (!token) throw new BlobPutError('no active session', false, 401, 'no_session')
+    return client.storage.from(ATTACHMENTS_BUCKET).setHeader('Authorization', `Bearer ${token}`)
+  }
+
   return {
     async put(workspaceId, contentKey, bytes) {
-      // No session → transient: the caller refreshes and retries (don't burn the
-      // §9 record to `failed` over a momentarily-absent token). The upload rides
-      // the client's own session, which the RLS insert policy authorizes.
-      const token = await getAccessToken()
-      if (!token) throw new BlobPutError('no active session', false, 401, 'no_session')
-
+      const files = await bucket()
       // `statusCode` is `string | number`: supabase-js sets it from `body.statusCode
       // ?? body.code ?? String(httpStatus)`, so a numeric body `code` arrives as a
       // number. The classifier helpers `String()`-coerce it; type it honestly.
       let error: { status?: number; statusCode?: string | number; message?: string } | null
       try {
-        ;({ error } = await client.storage
-          .from(ATTACHMENTS_BUCKET)
+        ;({ error } = await files
           .upload(objectPath(workspaceId, contentKey), bytes, {
             contentType: 'application/octet-stream',
             upsert: false, // never overwrite — the path is content-addressed (§10); first-write-wins
@@ -225,8 +226,7 @@ export const createSupabaseBlobStore = (deps: SupabaseBlobStoreDeps): BlobStore 
     },
 
     async get(workspaceId, contentKey) {
-      const { data, error } = await client.storage
-        .from(ATTACHMENTS_BUCKET)
+      const { data, error } = await (await bucket())
         .download(objectPath(workspaceId, contentKey))
       if (error) throw error
       if (!data) throw new Error(`blob get: empty body for ${objectPath(workspaceId, contentKey)}`)
@@ -234,8 +234,7 @@ export const createSupabaseBlobStore = (deps: SupabaseBlobStoreDeps): BlobStore 
     },
 
     async probe(workspaceId, contentKey) {
-      const { data, error } = await client.storage
-        .from(ATTACHMENTS_BUCKET)
+      const { data, error } = await (await bucket())
         .download(objectPath(workspaceId, contentKey))
       if (error) {
         // Only a DEFINITIVE 404 means "path free" → null (re-drive). Everything else
@@ -258,7 +257,7 @@ export const createSupabaseBlobStore = (deps: SupabaseBlobStoreDeps): BlobStore 
       // so a failed key keeps its bytes with no row any listing could find. This
       // route deletes the backend object inside the row's transaction. storage-js
       // has no call for it, so it rides the bucket API's own url and authed fetch.
-      const files = client.storage.from(ATTACHMENTS_BUCKET) as unknown as StorageFileApiInternals
+      const files = (await bucket()) as unknown as StorageFileApiInternals
       const path = objectPath(workspaceId, contentKey)
       const res = await files.fetch(storageObjectUrl(files.url, ATTACHMENTS_BUCKET, path), {
         method: 'DELETE',

@@ -37,9 +37,10 @@ import {
   parseBlockRow,
   type BlockRow,
 } from '@/data/blockSchema.js'
-import { normalizeReferences, type BlockData } from '@/data/api'
+import { normalizeReferences, type BlockData, type BlockReference } from '@/data/api'
 import { PENDING_UPLOAD_IDS_SQL } from '@/data/pendingUploadsSql.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
+import type { TxDb } from '@/data/internals/txEngine.js'
 import { syncBulkLoadScope } from '@/data/internals/clientSchema.js'
 import { devAssertionsEnabled } from '@/data/internals/devAssertions.js'
 import { buildInClause, MAX_IDS_PER_IN_CLAUSE } from '@/data/internals/sqlBinds.js'
@@ -64,6 +65,15 @@ export type { GetMaterializability, Materializability } from '@/sync/transform.j
 
 const COLUMN_NAMES = BLOCK_STORAGE_COLUMNS.map(column => column.name)
 const PLACEHOLDERS = COLUMN_NAMES.map(() => '?').join(', ')
+/** Columns whose text SQLite reads as JSON, in triggers on this row and on others. */
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'references_json'])
+/** `json('')` raises 'malformed JSON'; `json(<the text>)` would instead rewrite
+ *  JSON5 and store it. Without this check only some triggers raise, and none do
+ *  for a tombstone in a bulk window. Accepted: a tombstone an earlier build
+ *  stored that way still fails its own delete. */
+const CHECKED_VALUES = COLUMN_NAMES
+  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(''))` : name)
+  .join(', ')
 const UPDATE_ASSIGNMENTS = COLUMN_NAMES
   .filter(name => name !== 'id')
   .map(name => `${name} = excluded.${name}`)
@@ -76,10 +86,111 @@ const UPDATE_ASSIGNMENTS = COLUMN_NAMES
 // reaches this write always differs from the local row.
 const ROWS_PER_UPSERT = Math.floor(MAX_IDS_PER_IN_CLAUSE / COLUMN_NAMES.length)
 const upsertBlocksSql = (count: number): string => `
+  WITH arrived(${COLUMN_NAMES.join(', ')}) AS (
+    VALUES ${Array.from({length: count}, () => `(${PLACEHOLDERS})`).join(', ')}
+  )
   INSERT INTO blocks (${COLUMN_NAMES.join(', ')})
-  VALUES ${Array.from({length: count}, () => `(${PLACEHOLDERS})`).join(', ')}
+  SELECT ${CHECKED_VALUES} FROM arrived
+  WHERE true -- else ON CONFLICT parses as a join constraint
   ON CONFLICT(id) DO UPDATE SET ${UPDATE_ASSIGNMENTS}
 `
+
+/** Whether the JSON columns, as parsed, have the shape every reader assumes. A
+ *  same-tx processor reads rows it did not write, so one that throws on a
+ *  misshapen row refuses the edits of others. Asked of the parsed value and not
+ *  of the text in SQL: the two read a repeated key differently. Accepted: a
+ *  misshapen deletion is refused too, and a block it deletes stays shown. */
+const hasBlockShape = ({properties, references}: BlockData): boolean =>
+  typeof properties === 'object' && properties !== null && !Array.isArray(properties)
+  && Array.isArray(references)
+  && references.every((ref: Partial<Record<keyof BlockReference, unknown>> | null) =>
+    typeof ref?.id === 'string' && typeof ref.alias === 'string'
+    && (ref.sourceField === undefined || typeof ref.sourceField === 'string'))
+
+/** Upsert `rows`, returning the ids of those whose JSON SQLite cannot read.
+ *
+ *  The server stores the JSON columns as opaque text, so any writer of a shared
+ *  workspace can sync some. One such row must not fail the window: the drain
+ *  queue is shared by every workspace.
+ *
+ *  SQLite is the judge, in {@link CHECKED_VALUES} and in the index triggers, since
+ *  it refuses JSON that `JSON.parse` accepts (deep nesting, a non-JSON string
+ *  where a reference object belongs). Every other error propagates, so a full
+ *  disk or a closed connection retries the window rather than setting rows aside.
+ *  A failed statement undoes itself and leaves the transaction open. */
+const upsertReadableRows = async (
+  tx: Pick<TxDb, 'execute'>, rows: readonly BlockRow[],
+): Promise<string[]> => {
+  try {
+    await tx.execute(upsertBlocksSql(rows.length), rows.flatMap(blockRowParams))
+    return []
+  } catch (error) {
+    if (!/malformed JSON/i.test(String(error))) throw error
+    if (rows.length === 1) {
+      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unreadable:`, error)
+      return [rows[0]!.id]
+    }
+    const unreadable: string[] = []
+    for (const row of rows) unreadable.push(...await upsertReadableRows(tx, [row]))
+    return unreadable
+  }
+}
+
+/** Each binds one JSON list: `[id, parent id, workspace id]` of rows, and
+ *  `[id, workspace id]` of rows. CROSS JOIN keeps the list as the outer loop, so
+ *  an entry costs an index seek. Two arms because the `parent_id` indexes are
+ *  partial on `deleted`. */
+export const STORED_PARENT_ELSEWHERE_SQL = `
+  WITH arrived(id, parent_id, workspace_id) AS (
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)
+  )
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS parent ON parent.id = arrived.parent_id
+   WHERE parent.workspace_id <> arrived.workspace_id`
+export const STORED_CHILD_ELSEWHERE_SQL = `
+  WITH arrived(id, workspace_id) AS (
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
+  )
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS child ON child.parent_id = arrived.id AND child.deleted = 0
+   WHERE child.workspace_id <> arrived.workspace_id
+  UNION ALL
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS child ON child.parent_id = arrived.id AND child.deleted = 1
+   WHERE child.workspace_id <> arrived.workspace_id`
+
+/** Ids of the `arriving` rows that would move a stored block to another
+ *  workspace, or join a parent and child of two workspaces.
+ *
+ *  `blocks` never holds either, and that is what keeps one workspace's text out
+ *  of another: child listings, and the projections built from them, do not
+ *  filter by workspace, and the workspace of a row decides whether its upload is
+ *  sealed. The server's foreign key promises the same, but the server is not
+ *  trusted with an encrypted workspace. A parent not stored yet is allowed; the
+ *  edge is judged again when it arrives. Accepted: an id hard-deleted in one
+ *  workspace and reused in another within one window waits for its next delivery. */
+const crossWorkspaceRowIds = async (
+  tx: RowsReader, arriving: readonly BlockRow[], localById: ReadonlyMap<string, BlockRow>,
+): Promise<Set<string>> => {
+  const workspaceById = new Map(arriving.map(row =>
+    [row.id, localById.get(row.id)?.workspace_id ?? row.workspace_id]))
+  const crossing = new Set<string>()
+  const underStored: string[][] = []
+  const newHere: string[][] = []
+  for (const {id, parent_id: parentId, workspace_id: workspaceId} of arriving) {
+    if (workspaceById.get(id) !== workspaceId) crossing.add(id)
+    // Only new ids, for cost: a stored block's children were judged already.
+    if (!localById.has(id)) newHere.push([id, workspaceId])
+    if (parentId === null) continue
+    const arrivingParentWorkspace = workspaceById.get(parentId)
+    if (arrivingParentWorkspace === undefined) underStored.push([id, parentId, workspaceId])
+    else if (arrivingParentWorkspace !== workspaceId) crossing.add(id)
+  }
+  for (const [sql, rows] of [
+    [STORED_PARENT_ELSEWHERE_SQL, underStored], [STORED_CHILD_ELSEWHERE_SQL, newHere],
+  ] as const) {
+    if (rows.length === 0) continue
+    for (const {id} of await tx.getAll<{id: string}>(sql, [JSON.stringify(rows)])) crossing.add(id)
+  }
+  return crossing
+}
 
 const DELETE_BLOCK_SQL = 'DELETE FROM blocks WHERE id = ?'
 
@@ -187,7 +298,9 @@ export interface MaterializeOutcome {
    *  exactly the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
-   *  well-formed-but-invalid). Left staged; deliberately do NOT wedge the
+   *  well-formed-but-invalid), whose JSON is unusable
+   *  ({@link upsertReadableRows}), or that cross workspaces
+   *  ({@link crossWorkspaceRowIds}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
   /** Ids hard-deleted from `blocks`. */
@@ -552,29 +665,6 @@ export const materializeStagingRows = async (
       })
       if (action.kind === 'apply' && !localHoldsStagedRow(beforeRow, plaintext)) {
         rowsToWrite.push(plaintext)
-        applied.push(plaintext.id)
-        const after = parseBlockRow(plaintext)
-        if (devAssertionsEnabled()) {
-          // Arrived `references_json` is trusted canonical: every writer
-          // runs `core.normalizeReferences` before upload, and sync-applied
-          // rows bypass `repo.tx`, so nothing re-checks it here. Deliberately
-          // NOT fixed by normalizing every arrival — a JSON round-trip per
-          // synced row to guard a risk that has never occurred. Dev-only, so
-          // a writer that stops normalizing fails in CI before it breaks the
-          // set-equality consumers (`json_each` backlinks index, Map-keyed
-          // invalidation). #404 item 2.
-          const canonical = normalizeReferences(after.references)
-          if (JSON.stringify(canonical) !== JSON.stringify(after.references)) {
-            throw new Error(
-              `[materialize] arrived references_json is not canonical for block ${plaintext.id} — ` +
-              'every writer is expected to normalize before upload (core.normalizeReferences)',
-            )
-          }
-        }
-        snapshots.set(plaintext.id, {
-          before: beforeRow ? parseBlockRow(beforeRow) : null,
-          after,
-        })
       } else {
         // The row changed between Phase 1 and the lock: a local edit landed,
         // and wins, or the row became the staged one.
@@ -617,9 +707,55 @@ export const materializeStagingRows = async (
 
     // Keep per-row triggers, ordering, and the authoritative in-tx gates, but
     // send several rows per SQLite worker round trip under the bind ceiling.
-    for (let i = 0; i < rowsToWrite.length; i += ROWS_PER_UPSERT) {
-      const rows = rowsToWrite.slice(i, i + ROWS_PER_UPSERT)
-      await tx.execute(upsertBlocksSql(rows.length), rows.flatMap(blockRowParams))
+    const setAside = await crossWorkspaceRowIds(tx, rowsToWrite, beforeRowById)
+    for (const id of setAside) {
+      console.warn(`[materializeStagingRows] quarantined block ${id}, it crosses workspaces`)
+    }
+    const afterById = new Map(rowsToWrite.map(row => [row.id, parseBlockRow(row)]))
+    for (const [id, after] of afterById) {
+      if (hasBlockShape(after)) continue
+      setAside.add(id)
+      console.warn(`[materializeStagingRows] quarantined block ${id}, its properties or references are malformed`)
+    }
+    const allowedRows = rowsToWrite.filter(row => !setAside.has(row.id))
+    for (let i = 0; i < allowedRows.length; i += ROWS_PER_UPSERT) {
+      for (const id of await upsertReadableRows(tx, allowedRows.slice(i, i + ROWS_PER_UPSERT))) setAside.add(id)
+    }
+    for (const id of setAside) {
+      quarantined.push(id)
+      // The same answer as for an undecryptable row: a deletion of a block this
+      // device never had shows nothing, so it leaves no gap to wait for.
+      if (blocksAlreadyReflects(stagedNow.get(id)!.row, beforeRowById.get(id))) continue
+      // Undo the flag decision above for a row that was then not written.
+      const cleared = resolved.indexOf(id)
+      if (cleared >= 0) resolved.splice(cleared, 1)
+      else reflagged.push(id)
+      await tx.execute(setNeedsApplySql(1, 1), [stagedNow.get(id)!.rowid])
+    }
+
+    for (const row of allowedRows) {
+      if (setAside.has(row.id)) continue
+      const after = afterById.get(row.id)!
+      if (devAssertionsEnabled()) {
+        // Arrived `references_json` is trusted canonical: every writer
+        // runs `core.normalizeReferences` before upload, and sync-applied
+        // rows bypass `repo.tx`, so nothing re-checks it here. Deliberately
+        // NOT fixed by normalizing every arrival — a JSON round-trip per
+        // synced row to guard a risk that has never occurred. Dev-only, so
+        // a writer that stops normalizing fails in CI before it breaks the
+        // set-equality consumers (`json_each` backlinks index, Map-keyed
+        // invalidation). #404 item 2.
+        const canonical = normalizeReferences(after.references)
+        if (JSON.stringify(canonical) !== JSON.stringify(after.references)) {
+          throw new Error(
+            `[materialize] arrived references_json is not canonical for block ${row.id} — ` +
+            'every writer is expected to normalize before upload (core.normalizeReferences)',
+          )
+        }
+      }
+      const before = beforeRowById.get(row.id)
+      snapshots.set(row.id, { before: before ? parseBlockRow(before) : null, after })
+      applied.push(row.id)
     }
 
     // Resolve against this window's complete alias index before invalidation.

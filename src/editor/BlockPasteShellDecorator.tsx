@@ -8,6 +8,7 @@ import {
 } from '@/extensions/blockInteraction.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { focusBlock, isFocusedBlock } from '@/data/properties.js'
+import { workspaceOfBlock } from '@/data/workspaceBinding.js'
 import { readClipboardContent, shellPasteRequest } from '@/paste/clipboard.js'
 import { pasteArmedCut, pasteResolvedDecision, resolvePasteWithMediaCapture } from '@/paste/operations.js'
 
@@ -56,7 +57,7 @@ export function BlockPasteShellDecorator({
       // Block-shell paste (block focused, NOT in edit mode) has no text caret. Resolve
       // the decision, capturing any pasted media first (its reference text is spliced
       // in, landing per the text policy — NOT a forced child). `null` ⇒ nothing to paste.
-      const workspaceId = block.peek()?.workspaceId ?? repo.activeWorkspaceId ?? ''
+      const workspaceId = workspaceOfBlock(block)
       const resolved = await resolvePasteWithMediaCapture(runtime, shellPasteRequest(content, block), { repo, workspaceId })
       if (!resolved) return
       const pasted = await pasteResolvedDecision(resolved, block, repo, surface)

@@ -1,6 +1,7 @@
 /** Multiplies stored block rows into a larger graph, and stages rows the way
  *  a sync delivers them. */
 
+import {normalizeReferences, type BlockReference} from '@/data/api'
 import {BLOCKS_SYNCED_RAW_TABLE, BLOCK_STORAGE_COLUMNS} from '@/data/blockSchema.js'
 import type {TestDb} from '@/data/test/createTestDb.js'
 
@@ -17,6 +18,10 @@ export const readRows = (db: TestDb['db']): Promise<StoredRow[]> =>
 export const scatteredId = (family: number, index: number): string =>
   `${(Math.imul(family * 100_003 + index + 1, 0x9e3779b1) >>> 0).toString(16).padStart(8, '0')}-${family.toString(16).padStart(4, '0')}-4000-8000-${index.toString(16).padStart(12, '0')}`
 
+/** Stored in the order of their ids, which a copy changes. */
+const inStoredOrder = (references: string): string =>
+  JSON.stringify(normalizeReferences(JSON.parse(references) as BlockReference[]))
+
 /** `copies` of `rows` under fresh ids, the first of them copy number `first`:
  *  a number names the same ids every time. References among the rows follow
  *  their copy; references to anything else are kept. `rename` runs on every
@@ -32,11 +37,12 @@ export const cloneRows = (
   const out: StoredRow[] = []
   for (let copy = first; copy < first + copies; copy++) {
     for (const row of rows) {
-      out.push(Object.fromEntries(Object.entries(row).map(([key, value]) => [
+      const cloned: StoredRow = Object.fromEntries(Object.entries(row).map(([key, value]) => [
         key,
         typeof value === 'string' && (key === 'id' || key === 'parent_id' || key === 'content' || key.endsWith('_json'))
           ? rename(value.replace(UUID, id => idIn(copy, id)), copy) : value,
-      ])))
+      ]))
+      out.push({...cloned, references_json: inStoredOrder(String(cloned.references_json))})
     }
   }
   return {rows: out, idIn}

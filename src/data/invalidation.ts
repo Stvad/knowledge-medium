@@ -78,15 +78,19 @@ export const collectPluginInvalidationsFromSnapshots = (
   // advance, the retry would skip-stale the now-equal stamp, and the handle
   // would never re-fire (issue #191). Over-firing an invalidation is a
   // harmless re-read; under-firing is the bug — so keep whatever the rule
-  // emitted before it threw, drop the rest, and log loudly.
+  // emitted before it threw, and run it again row by row: another workspace's
+  // row must not silence the rest of the window.
   for (const rule of rules) {
     try {
       rule.collectFromSnapshots?.(snapshots, emit)
-    } catch (err) {
-      console.warn(
-        `[invalidation] rule "${rule.id}" threw; keeping its emissions so far, dropping the rest`,
-        err,
-      )
+    } catch {
+      for (const [id, snapshot] of snapshots) {
+        try {
+          rule.collectFromSnapshots?.(new Map([[id, snapshot]]), emit)
+        } catch (err) {
+          console.warn(`[invalidation] rule "${rule.id}" threw on ${id}; dropping the rest of its emissions for it`, err)
+        }
+      }
     }
   }
   return out.size > 0 ? out : undefined

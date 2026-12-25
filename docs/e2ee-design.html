@@ -1444,9 +1444,11 @@ CREATE TRIGGER blocks_require_ciphertext_for_e2ee_trg
                 <code>source IS NOT NULL</code> &mdash; local writes only &mdash; so they
                 <strong>do not fire on observer writes</strong> (the observer writes with
                 <code>source = NULL</code>, identical to PowerSync's CRUD-apply today). That is the
-                intended contract, not a gap. Parent/workspace integrity is still backed by the
-                server's composite FK on the plaintext <code>parent_id</code>/<code>workspace_id</code>
-                columns (unencrypted even for E2EE); parent-not-deleted is <em>deliberately</em>
+                intended contract, not a gap. Parent/workspace integrity is checked by the observer
+                itself: it sets aside an arriving row whose parent or stored child is in another
+                workspace, or that would move a stored block to another one. The server's composite
+                FK on the plaintext <code>parent_id</code>/<code>workspace_id</code> columns states
+                the same rule, but the server is the party E2EE does not trust; parent-not-deleted is <em>deliberately</em>
                 permissive on sync (the documented strict-local / permissive-sync asymmetry &mdash; the
                 server accepts a child that lands before its parent's tombstone during cross-client
                 ordering). Re-running these in the observer would <em>regress</em> that asymmetry, not

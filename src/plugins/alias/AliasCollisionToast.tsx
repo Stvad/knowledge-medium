@@ -29,13 +29,14 @@ export interface AliasCollisionToastProps {
   message: string
   alias: string
   attemptedOn: string
-  conflictingBlockId: string
+  /** Null when there is no such block to open. */
+  conflictingBlockId: string | null
   conflictingBlockTitle: string
   workspaceId: string
   dropSourceAliases?: string[]
-  /** False when the rejected source block was created inside the
-   *  rolled-back tx — it no longer exists, so a merge would throw
-   *  "source not found". The merge button is hidden instead. */
+  /** False when there may be no live block to merge from — created in the
+   *  rolled-back tx, or to be restored by a refused undo or redo. The merge
+   *  button is hidden instead. */
   offerMerge: boolean
   repo: Repo
 }
@@ -60,12 +61,13 @@ export const AliasCollisionToast = ({
   const [mergeBlocked, setMergeBlocked] = useState(false)
 
   const openExisting = () => {
+    if (conflictingBlockId === null) return
     navigate(repo, {target: 'main', blockId: conflictingBlockId, workspaceId})
     dismissToast(toastId)
   }
 
   const mergeIntoExisting = async () => {
-    if (pending) return
+    if (pending || conflictingBlockId === null) return
     setPending(true)
     try {
       await repo.run(ALIAS_COLLISION_MERGE_MUTATOR, {
@@ -115,9 +117,11 @@ export const AliasCollisionToast = ({
     <div className="flex w-full min-w-[280px] flex-col gap-2 rounded-md border border-destructive/40 bg-background px-4 py-3 text-sm shadow-lg">
       <span className="text-foreground">{message}</span>
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" disabled={pending} onClick={openExisting}>
-          Open
-        </Button>
+        {conflictingBlockId !== null && (
+          <Button variant="ghost" size="sm" disabled={pending} onClick={openExisting}>
+            Open
+          </Button>
+        )}
         {offerMerge && !mergeBlocked && (
           <Button variant="default" size="sm" disabled={pending} onClick={() => { void mergeIntoExisting() }}>
             {pending ? 'Merging…' : mergeLabel}

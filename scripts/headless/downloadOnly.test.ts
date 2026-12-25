@@ -10,13 +10,13 @@ import {serveDatabase} from './host'
 
 const {rpc} = vi.hoisted(() => {
   vi.stubEnv('VITE_POWERSYNC_URL', 'https://sync.invalid')
-  return {rpc: vi.fn(() => ({abortSignal: async () => ({error: null, status: 200})}))}
+  return {rpc: vi.fn(() => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})}))}
 })
 vi.mock('@/services/supabase', () => ({
   hasSupabaseAuthConfig: true,
   readPersistedSession: () => null,
   supabase: {
-    auth: {getSession: async () => ({data: {session: {access_token: 'fixture-token'}}})},
+    auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})},
     rpc,
   },
 }))

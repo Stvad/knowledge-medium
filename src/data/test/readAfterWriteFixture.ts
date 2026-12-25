@@ -1,3 +1,5 @@
+import {hasWriteAheadLog} from '@/data/writeAheadLog'
+
 const PROBE_TABLE = 'read_after_write_probe'
 
 const activeDb = () => {
@@ -43,7 +45,5 @@ export async function readAfterWrite(workers: number, iterations: number): Promi
 }
 
 /** Whether the database runs on `OPFSWriteAheadVFS`, the one VFS with reader
- *  connections beside the writer. Only it answers this pragma. */
-export async function usesWriteAheadVfs(): Promise<boolean> {
-  return (await activeDb().writeLock(tx => tx.getOptional('PRAGMA wal_read_latest'))) !== null
-}
+ *  connections beside the writer. */
+export const usesWriteAheadVfs = (): Promise<boolean> => activeDb().writeLock(hasWriteAheadLog)

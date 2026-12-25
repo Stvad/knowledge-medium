@@ -4,6 +4,7 @@ import type { Repo } from '../data/repo'
 import { isCollapsedProp } from '@/data/properties.js'
 import { decodeRowProperty } from '@/data/rowProperty'
 import { captureOccurrenceEdge, deleteBlock, moveBlocksInTx, revealChildren, type MoveTarget, type OccurrenceEdge } from '@/data/mutators'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { listingSurfaceOf, type ListingSurface } from '@/data/childrenView'
 import { drawnChildrenOf, visibleChildrenOf } from '@/data/visibleChildren'
 import { pluralize } from '@/utils/pluralize.js'
@@ -752,13 +753,13 @@ export interface ResolvedTextPaste {
  *  Returns `null` when there's nothing to paste — a capture that yielded no references
  *  AND no accompanying text, or a plugin that returned `media` with no files. A
  *  capture THROW is swallowed (a buggy plugin must not break the paste; the text
- *  half still pastes). The capture awaits, so a caller with a DETACHABLE surface (an
+ *  half still pastes) and reported. The capture awaits, so a caller with a DETACHABLE surface (an
  *  editor view that can unmount mid-await) must re-check liveness AFTER this resolves
  *  and before applying. */
 export async function resolvePasteWithMediaCapture(
   runtime: FacetRuntime,
   request: PasteRequest,
-  capture: { repo: Repo; workspaceId: string },
+  capture: { repo: Repo; workspaceId: string | null },
 ): Promise<ResolvedTextPaste | null> {
   const decided = pasteDecisionVerb.runSync(runtime, request)
   if (decided.kind !== 'media') return { decision: decided, text: decided.text ?? request.text }
@@ -772,9 +773,10 @@ export async function resolvePasteWithMediaCapture(
     } catch (err) {
       // A buggy capture plugin must not break the paste — the text half still pastes.
       console.warn('[media] paste capture failed', err)
+      showError(gestureFailureMessage(err, 'Could not attach the pasted file.'))
     }
   } else if (files.length > 0) {
-    console.warn('[media] could not capture pasted file(s): no workspace')
+    showError('Could not attach the pasted file: the block it was pasted into was deleted.')
   }
 
   // Clipboard text first, then one reference per captured file — each on its own line.

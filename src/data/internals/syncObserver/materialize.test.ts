@@ -14,11 +14,12 @@
  * the source-gating and trigger interactions are the real ones.
  */
 
-import { describe, expect, it, vi } from 'vitest'
-import { materializeStagingRows } from './materialize.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { materializeStagingRows, STORED_CHILD_ELSEWHERE_SQL, STORED_PARENT_ELSEWHERE_SQL } from './materialize.js'
 import { encodeForWire, type GetCek } from '@/sync/transform.js'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey.js'
 import type { BlockData } from '@/data/api'
+import { setDevAssertionsEnabled } from '@/data/internals/devAssertions.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
 import { constMat, noKey, stagingCiphertextParams, setupObserverTestDb } from './test/harness.js'
 
@@ -524,6 +525,254 @@ describe('materializeStagingRows — quarantine (undecryptable)', () => {
     expect(out.applied).toEqual(['good'])
     expect(out.quarantined).toEqual(['bad']) // skipped, not thrown
     expect(await env.db.getAll('SELECT id FROM blocks ORDER BY id')).toEqual([{ id: 'good' }])
+  })
+})
+
+describe('materializeStagingRows — quarantine (unusable JSON)', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const copyDeps = { getMaterializability: constMat('copy'), getCek: noKey }
+
+  /** Stage `d` with `json` in its properties column, as a direct writer can. */
+  const stageWithProperties = (d: BlockData, json: string) =>
+    stageRow(d, stagingCiphertextParams(d, {
+      content: d.content, properties_json: json, references_json: '[]',
+    }))
+
+  // The second is valid JSON to `JSON.parse`; only SQLite refuses the nesting.
+  it.each([
+    ['unparseable', '{'],
+    ['nested past SQLite\'s limit', `{"x":${'['.repeat(1500)}${']'.repeat(1500)}}`],
+  ])('applies the rest of the window when one row\'s JSON is %s', async (_, json) => {
+    await stageRow(blockData({ id: 'a' }))
+    await stageWithProperties(blockData({ id: 'bad' }), json)
+    await stageRow(blockData({ id: 'z' }))
+
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['a', 'bad', 'z'], removed: [] }, copyDeps,
+    )
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(out.applied).toEqual(['a', 'z'])
+    expect([...out.snapshots.keys()]).toEqual(['a', 'z'])
+    expect([...out.resolved].sort()).toEqual(['a', 'z'])
+    expect((await allBlocks()).map(row => row.id)).toEqual(['a', 'z'])
+    expect(await needsApply('bad')).toBe(1)
+    expect(await needsApply('a')).toBe(0)
+  })
+
+  it.each([
+    ['properties', '{', '[]'],
+    ['references', '{}', '['],
+    // `json()` accepts JSON5 and would rewrite it.
+    ['JSON5 properties', '{a:1}', '[]'],
+    ['JSON5 references', '{}', '[{id:"t",alias:"T"}]'],
+  ])('refuses a tombstone with unreadable %s in a bulk window, where no trigger reads it', async (_, properties, references) => {
+    const tombstone = blockData({ id: 'bad', deleted: true })
+    await stageRow(tombstone, stagingCiphertextParams(tombstone, {
+      content: 'x', properties_json: properties, references_json: references,
+    }))
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['bad'], removed: [] }, copyDeps, { bulkLoadWorkspaceIds: ['ws-plain'] },
+    )
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(await allBlocks()).toEqual([])
+  })
+
+  // Valid JSON that no reader of these columns can use: a same-tx processor
+  // that meets it throws, which refuses edits to OTHER blocks.
+  it.each([
+    ['null properties', 'null', '[]'],
+    ['array properties', '[]', '[]'],
+    ['object references', '{}', '{"a":{"id":"t","alias":"T"}}'],
+    ['a null reference', '{}', '[null]'],
+    ['a string reference', '{}', JSON.stringify(['{"id":"t","alias":"T"}'])],
+    ['an array reference', '{}', '[["t"]]'],
+    ['a reference with no id', '{}', '[{"alias":"T"}]'],
+    ['a reference with a numeric id', '{}', '[{"id":1,"alias":"T"}]'],
+    ['a reference with no alias', '{}', '[{"id":"t"}]'],
+    ['a reference whose repeated key parses to a number', '{}', '[{"id":"t","alias":"T","alias":1}]'],
+    ['a reference with an object for a source field', '{}', '[{"id":"t","alias":"T","sourceField":{}}]'],
+    ['one bad reference among good ones', '{}', '[{"id":"t","alias":"T"},{"id":"u"}]'],
+  ])('sets aside a row with %s, applying the rest of the window', async (_, properties, references) => {
+    const bad = blockData({ id: 'bad' })
+    await stageRow(bad, stagingCiphertextParams(bad, {
+      content: 'x', properties_json: properties, references_json: references,
+    }))
+    const good = blockData({ id: 'good', properties: { k: null }, references: [{ id: 't', alias: 'T', sourceField: 'f' }] })
+    await stageRow(good)
+
+    const out = await materializeStagingRows(env.db, { upserted: ['bad', 'good'], removed: [] }, copyDeps)
+
+    expect(out.quarantined).toEqual(['bad'])
+    expect(out.applied).toEqual(['good'])
+    expect((await allBlocks()).map(row => row.id)).toEqual(['good'])
+    expect(await needsApply('bad')).toBe(1)
+  })
+
+  it('leaves no gap for a refused deletion of a block this device never had', async () => {
+    const tombstone = blockData({ id: 'bad', deleted: true })
+    await stageRow(tombstone, stagingCiphertextParams(tombstone, {
+      content: 'x', properties_json: '{}', references_json: '[{"id":"t"}]',
+    }))
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+    expect(out.quarantined).toEqual(['bad'])
+    expect(await needsApply('bad')).toBe(0)
+  })
+
+  it('keeps the local version, and reports the flag it raises on an already-settled row', async () => {
+    await seedLocalBlock(blockData({ id: 'bad', content: 'good version' }))
+    await stageWithProperties(blockData({ id: 'bad', content: 'x', updatedAt: 1700000000001 }), '{')
+    await env.db.execute('UPDATE blocks_synced SET needs_apply = 0 WHERE id = ?', ['bad'])
+
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+
+    expect(out.reflagged).toEqual(['bad'])
+    expect(out.resolved).toEqual([])
+    expect(await needsApply('bad')).toBe(1)
+    expect((await allBlocks()).map(row => row.content)).toEqual(['good version'])
+  })
+
+  it('applies the row once valid bytes arrive', async () => {
+    await stageWithProperties(blockData({ id: 'bad' }), '{')
+    await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+
+    await stageRow(blockData({ id: 'bad', content: 'repaired', updatedAt: 1700000000001 }))
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+
+    expect(out.applied).toEqual(['bad'])
+    expect(await needsApply('bad')).toBe(0)
+  })
+
+  it('fails the whole window on any other write error, leaving every row flagged', async () => {
+    await stageRow(blockData({ id: 'a' }))
+    await stageRow(blockData({ id: 'b' }))
+    await env.db.execute(`
+      CREATE TRIGGER test_disk_full BEFORE INSERT ON blocks WHEN NEW.id = 'b'
+      BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`)
+    try {
+      await expect(materializeStagingRows(
+        env.db, { upserted: ['a', 'b'], removed: [] }, copyDeps,
+      )).rejects.toThrow(/disk is full/)
+    } finally {
+      await env.db.execute('DROP TRIGGER test_disk_full')
+    }
+
+    expect(await allBlocks()).toEqual([])
+    expect(await needsApply('a')).toBe(1)
+    expect(await needsApply('b')).toBe(1)
+  })
+})
+
+describe('materializeStagingRows — no parent edge crosses workspaces', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const drain = async (...rows: BlockData[]) => {
+    for (const row of rows) await stageRow(row)
+    return materializeStagingRows(
+      env.db, { upserted: rows.map(row => row.id), removed: [] },
+      { getMaterializability: constMat('copy'), getCek: noKey },
+    )
+  }
+  const storedWorkspaces = async () => Object.fromEntries((await env.db.getAll<{ id: string; workspace_id: string }>(
+    'SELECT id, workspace_id FROM blocks ORDER BY id',
+  )).map(row => [row.id, row.workspace_id]))
+
+  const parent = blockData({ id: 'parent', workspaceId: 'ws-1' })
+  const child = blockData({ id: 'child', workspaceId: 'ws-2', parentId: 'parent' })
+  const sibling = blockData({ id: 'sibling', workspaceId: 'ws-1', parentId: 'parent' })
+
+  it('sets aside a child arriving under a stored parent of another workspace', async () => {
+    await drain(parent)
+    const out = await drain(child, sibling)
+    expect(out.quarantined).toEqual(['child'])
+    expect(out.applied).toEqual(['sibling'])
+    expect(out.resolved).toEqual(['sibling'])
+    expect(await needsApply('child')).toBe(1)
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+  })
+
+  it.each([
+    ['a live child', false],
+    ['a tombstoned child', true],
+  ])('sets aside a parent arriving over %s stored in another workspace', async (_, deleted) => {
+    await drain({ ...child, deleted })
+    const out = await drain(parent, blockData({ id: 'other', workspaceId: 'ws-1' }))
+    expect(out.quarantined).toEqual(['parent'])
+    expect(await storedWorkspaces()).toEqual({ child: 'ws-2', other: 'ws-1' })
+  })
+
+  it.each([
+    ['parent first', [parent, child, sibling]],
+    ['child first', [child, sibling, parent]],
+  ])('sets aside the child when both arrive in one window, %s', async (_, rows) => {
+    const out = await drain(...rows)
+    expect(out.quarantined).toEqual(['child'])
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+  })
+
+  it('leaves a stored block in its workspace, and judges its new children by that one', async () => {
+    await drain(parent)
+    const out = await drain(
+      { ...parent, workspaceId: 'ws-2', content: 'replaced', updatedAt: parent.updatedAt + 1 }, child, sibling,
+    )
+    expect([...out.quarantined].sort()).toEqual(['child', 'parent'])
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+    expect(await env.db.get('SELECT content FROM blocks WHERE id = ?', ['parent'])).toEqual({ content: 'hello' })
+  })
+
+  // Per arrived row, inside the write lock: a scan here would be a scan of the
+  // whole graph for every window of a first sync.
+  it.each([
+    ['parent', STORED_PARENT_ELSEWHERE_SQL], ['child', STORED_CHILD_ELSEWHERE_SQL],
+  ])('looks the stored %s up by index', async (alias, sql) => {
+    const plan = (await env.db.getAll<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ['[]'])).map(row => row.detail)
+    expect(plan.some(detail => detail.startsWith(`SEARCH ${alias} USING INDEX`))).toBe(true)
+    expect(plan.filter(detail => detail.startsWith('SCAN'))
+      .every(detail => /json_each|arrived/.test(detail)), plan.join(' | ')).toBe(true)
+  })
+
+  it('applies a same-workspace child before its parent, and the parent after it', async () => {
+    expect((await drain(sibling)).applied).toEqual(['sibling'])
+    expect((await drain(parent)).applied).toEqual(['parent'])
+  })
+})
+
+describe('materializeStagingRows — a repeated list entry', () => {
+  // The dev assertion refuses repeated references before the write under test.
+  beforeEach(() => { setDevAssertionsEnabled(false) })
+  afterEach(() => { setDevAssertionsEnabled(true) })
+
+  const reference = { id: 'target', alias: 'T' }
+  // The local row matters: only the upsert's UPDATE path runs the index
+  // triggers under a conflict policy that ignores their own OR IGNORE.
+  it.each([
+    ['alias', { properties: { alias: ['a', 'a'] } }, 'SELECT alias AS entry FROM block_aliases', ['a']],
+    ['type', { properties: { types: ['t', 't'] } }, 'SELECT type AS entry FROM block_types', ['t']],
+    ['reference', { references: [reference, reference] }, 'SELECT target_id AS entry FROM block_references', ['target']],
+  ])('indexes a repeated %s once and applies the window', async (_, overrides, indexSql, entries) => {
+    const local = blockData({ updatedAt: 1 })
+    await seedLocalBlock(local)
+    const arriving = blockData({ ...overrides, updatedAt: 2 })
+    await stageRow(arriving)
+
+    const out = await materializeStagingRows(
+      env.db, { upserted: ['b1'], removed: [] }, { getMaterializability: constMat('copy'), getCek: noKey },
+    )
+
+    expect(out.applied).toEqual(['b1'])
+    expect((await env.db.getAll<{ entry: string }>(indexSql)).map(row => row.entry)).toEqual(entries)
+    // The index drops the repeat; the stored list keeps it.
+    const stored = await env.db.get<{ properties_json: string; references_json: string }>(
+      'SELECT properties_json, references_json FROM blocks WHERE id = ?', ['b1'],
+    )
+    expect(stored).toEqual({
+      properties_json: JSON.stringify(arriving.properties),
+      references_json: JSON.stringify(arriving.references),
+    })
   })
 })
 

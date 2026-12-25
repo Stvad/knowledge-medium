@@ -77,6 +77,14 @@ describe('watch-events registry', () => {
     expect(emitted).toEqual([{type: 'watcher-settled', consumer: 'daemon', watcher: 'inbox'}])
   })
 
+  it('keeps watching when a result holds an integer the driver returns as a BigInt', async () => {
+    fake.setRows([{id: 'a', edited_at: -(2n ** 63n)}])
+    await registry.register(fake.db, {consumer: 'daemon', watchers: [sqlWatcher()]})
+    await change([{id: 'a', edited_at: -(2n ** 63n) + 1n}])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(emitted).toHaveLength(1)
+  })
+
   it('does not emit when a change signal re-resolves to the same result set', async () => {
     fake.setRows([{id: 'a'}])
     await registry.register(fake.db, {consumer: 'daemon', watchers: [sqlWatcher()]})

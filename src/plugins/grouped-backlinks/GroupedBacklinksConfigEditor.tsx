@@ -26,6 +26,7 @@ import {
   normalizeGroupedBacklinksConfig,
   type GroupedBacklinksConfig,
 } from './config.ts'
+import { inactivePatternReason } from './excludedPatterns.ts'
 import { dismissOnFieldEscape } from '@/components/propertyPanel/usePropertyEditingActivation.js'
 
 const SEARCH_LIMIT = 6
@@ -254,16 +255,6 @@ const ConfigTagInput = ({
   )
 }
 
-const regexError = (pattern: string): string | null => {
-  if (!pattern.trim()) return null
-  try {
-    new RegExp(pattern)
-    return null
-  } catch (error) {
-    return error instanceof Error ? error.message : 'Invalid regex'
-  }
-}
-
 const PatternListInput = ({
   label,
   values,
@@ -300,7 +291,7 @@ const PatternListInput = ({
     <div className="space-y-1.5">
       <label className="text-xs font-medium text-muted-foreground">{label}</label>
       {patterns.map((pattern, index) => {
-        const error = regexError(pattern)
+        const inactiveReason = inactivePatternReason(pattern)
         return (
           <div key={index} className="space-y-1">
             <div className="flex min-w-0 gap-1">
@@ -309,10 +300,10 @@ const PatternListInput = ({
                 onChange={event => updatePattern(index, event.target.value)}
                 className={cn(
                   'h-8 min-w-0 font-mono text-xs',
-                  error ? 'border-destructive focus-visible:ring-destructive' : '',
+                  inactiveReason ? 'border-destructive focus-visible:ring-destructive' : '',
                 )}
-                aria-invalid={Boolean(error)}
-                title={error ?? pattern}
+                aria-invalid={Boolean(inactiveReason)}
+                title={inactiveReason ?? pattern}
                 disabled={readOnly}
               />
               {!readOnly && (
@@ -328,8 +319,8 @@ const PatternListInput = ({
                 </Button>
               )}
             </div>
-            {error && (
-              <div className="text-xs text-destructive">{truncate(error, 96)}</div>
+            {inactiveReason && (
+              <div className="text-xs text-destructive">Inactive: {truncate(inactiveReason, 96)}</div>
             )}
           </div>
         )

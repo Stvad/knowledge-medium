@@ -2,7 +2,7 @@
 /**
  * Fuzz: the mounted views that read the blocks AROUND each backlink, which are
  * grouped backlinks (`groupedBacklinks.forBlock`) and the comments pill
- * (`annotations.commentLinksForBlock`). `mountedBacklinks.fuzz.test.ts` covers
+ * (`annotations.commentLinks`). `mountedBacklinks.fuzz.test.ts` covers
  * which blocks are backlinks at all. See `src/test/fuzz.ts` for tiers and
  * `docs/fuzzing.md` for conventions.
  *
@@ -37,7 +37,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
 import { annotationsDataExtension } from '@/plugins/annotations/dataExtension.ts'
-import { COMMENT_LINKS_FOR_BLOCK_QUERY } from '@/plugins/annotations/queries.ts'
+import { COMMENT_LINKS_QUERY } from '@/plugins/annotations/queries.ts'
 import { annotationStatusProp, annotationTargetProp, THREAD_TYPE } from '@/plugins/annotations/schema.ts'
 import { GROUP_WITH_PROP_NAME } from '@/plugins/grouped-backlinks/config.ts'
 import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataExtension.ts'
@@ -49,12 +49,24 @@ import { backlinksDataExtension } from '../dataExtension.ts'
 const WS = 'ws-context-views'
 const OTHER_WS = 'ws-elsewhere'
 const IDS = Array.from({length: 10}, (_, i) => `b${i}`)
+/** One block's part of what a handle answers. */
+const partOf = (handle: Handle<Readonly<Record<string, unknown>>>, id: string): MountedView => ({
+  subscribe: onChange => handle.subscribe(onChange),
+  load: async () => (await handle.load())[id],
+  peek: () => handle.peek()?.[id],
+})
+type MountedView = Pick<Handle<unknown>, 'subscribe' | 'load' | 'peek'>
+
 /** `watched`: how many blocks have the view mounted, from the first. The pill
- *  is on every row of a page, and its wave shares one statement. */
+ *  is on every row of a page, and they share one handle. */
 const VIEWS = [
-  {name: 'grouped backlinks', query: GROUPED_BACKLINKS_FOR_BLOCK_QUERY, types: ['page', 'kind'],
+  {name: 'grouped backlinks',
+    mount: (repo: Repo, id: string): MountedView => repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: WS, id}) as Handle<unknown>,
+    types: ['page', 'kind'],
     fields: [GROUP_WITH_PROP_NAME, annotationTargetProp.name, 'other'], maxReferences: 4, watched: 2},
-  {name: 'the comments pill', query: COMMENT_LINKS_FOR_BLOCK_QUERY, types: [THREAD_TYPE, 'kind'],
+  {name: 'the comments pill',
+    mount: (repo: Repo, id: string): MountedView => partOf(repo.query[COMMENT_LINKS_QUERY]({workspaceId: WS}), id),
+    types: [THREAD_TYPE, 'kind'],
     fields: ['other'], maxReferences: 2, watched: IDS.length},
 ] as const
 type View = typeof VIEWS[number]
@@ -173,8 +185,7 @@ describe.each(VIEWS)('fuzz: $name', view => {
   }
 
   const watched = IDS.slice(0, view.watched)
-  const answers = (repo: Repo): Handle<unknown>[] =>
-    watched.map(id => repo.query[view.query]({workspaceId: WS, id}) as Handle<unknown>)
+  const answers = (repo: Repo): MountedView[] => watched.map(id => view.mount(repo, id))
 
   const runCase = async ({shapes, arrived, arrivals}: Case): Promise<void> => {
     const {db} = sharedDb

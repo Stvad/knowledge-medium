@@ -14,7 +14,8 @@
  *    `captureAnchor` produced).
  * 2. Resolution is sound for ANY anchor (a hand-made thread carries arbitrary
  *    props): it never throws, a non-stale range is exactly the quote's text,
- *    and `exact` means at the stored start.
+ *    and `exact` means at the stored start. It answers as a plain `indexOf`
+ *    walk over the occurrences does.
  * 3. An edit outside both context windows never loses the quote: before the
  *    prefix window it resolves to the quote's text, after the suffix window it
  *    stays `exact` where it was.
@@ -32,7 +33,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {parseBlockRefs, parseReferences} from '@/plugins/references/referenceParser.js'
 import {fuzzParams, fuzzTestTimeout} from '@/test/fuzz'
-import {ANCHOR_CONTEXT_LENGTH, captureAnchor, recaptureAnchor, resolveAnchor, type RangeAnchor} from './anchor'
+import {ANCHOR_CONTEXT_LENGTH, captureAnchor, recaptureAnchor, resolveAnchor, type AnchorResolution, type RangeAnchor} from './anchor'
 import {confirmedAnchor} from './reanchor'
 import {anchorAfterSplit} from './splitRetarget'
 
@@ -129,6 +130,43 @@ describe('anchor fuzz', () => {
       expect(content.slice(resolved.from, resolved.to)).toBe(anchor.quote)
       if (resolved.state === 'exact') expect(resolved.from).toBe(anchor.quoteStart)
     }), fuzzParams(400))
+  }, fuzzTestTimeout())
+
+  /** `resolveAnchor` once the exact position is ruled out, over a plain `indexOf` walk. */
+  const movedByIndexOf = (content: string, anchor: RangeAnchor): AnchorResolution => {
+    const sharedEdge = (a: string, b: string) => {
+      let n = 0
+      while (n < a.length && a[n] === b[n]) n++
+      return n
+    }
+    const reversed = (s: string) => s.split('').reverse().join('')
+    const required = Math.min(4, anchor.prefix.length + anchor.suffix.length)
+    const hint = anchor.quoteStart ?? 0
+    const found: {start: number; agreement: number}[] = []
+    for (let start = content.indexOf(anchor.quote); start >= 0; start = content.indexOf(anchor.quote, start + 1)) {
+      const agreement = sharedEdge(reversed(anchor.prefix), reversed(content.slice(0, start))) +
+        sharedEdge(anchor.suffix, content.slice(start + anchor.quote.length))
+      if (agreement >= required) found.push({start, agreement})
+    }
+    const [best] = found.sort((a, b) =>
+      b.agreement - a.agreement || Math.abs(a.start - hint) - Math.abs(b.start - hint) || a.start - b.start)
+    return best ? {state: 'moved', from: best.start, to: best.start + anchor.quote.length} : {state: 'stale'}
+  }
+
+  /** Few letters, so quotes overlap themselves and context half-agrees. */
+  const repetitiveArb = fc.string({unit: fc.constantFrom('a', 'a', 'b'), maxLength: 30})
+
+  it('resolves a moved anchor to the occurrence an indexOf walk picks', () => {
+    const anchorIn = (text: fc.Arbitrary<string>) => fc.record({
+      quote: text.map(s => s.slice(0, 8)).filter(s => s !== ''), quoteStart: fc.option(fc.nat({max: 40}), {nil: undefined}), prefix: text, suffix: text,
+    })
+    fc.assert(fc.property(fc.oneof(
+      fc.tuple(repetitiveArb, anchorIn(repetitiveArb)),
+      fc.tuple(contentArb, anyAnchorArb.filter(anchor => anchor.quote !== '')),
+    ), ([content, anchor]) => {
+      const resolved = resolveAnchor(content, anchor)
+      if (resolved.state !== 'exact') expect(resolved).toEqual(movedByIndexOf(content, anchor))
+    }), fuzzParams(1000))
   }, fuzzTestTimeout())
 
   /** A position in `content` that no character straddles. */

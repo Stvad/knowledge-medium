@@ -10,8 +10,7 @@ import { createMediaLanes, type MediaLanes } from './mediaLanes.js'
 import { refreshUploadLaneStatus } from './uploadLaneStatus.js'
 import { getByteUploadStore } from './uploadStore.js'
 
-const getAccessToken = () => sessionAccessToken(supabase)
-let blobStoreSingleton: BlobStore | null = null
+const tokenFor = (userId: string | null) => userId ? sessionAccessToken(supabase, userId) : Promise.resolve(null)
 
 /** Check the live session on each call, including operations on a cached store. */
 const remoteSyncGated = (remote: BlobStore, canUseRemote: () => boolean): BlobStore => ({
@@ -23,11 +22,12 @@ const remoteSyncGated = (remote: BlobStore, canUseRemote: () => boolean): BlobSt
 
 export const hasRemoteSync = (): boolean => supabase !== null && isRemoteSyncActive()
 
-export const buildBlobStore = (canUseRemote = isRemoteSyncActive): BlobStore => {
-  if (!supabase) return NO_REMOTE_BLOB_STORE
-  blobStoreSingleton ??= createSupabaseBlobStore({ client: supabase, getAccessToken })
-  return remoteSyncGated(blobStoreSingleton, canUseRemote)
-}
+/** A store whose every request is `getUserId()`'s own. */
+export const buildBlobStore = (
+  getUserId: () => string | null = getActiveUserId, canUseRemote = isRemoteSyncActive,
+): BlobStore => supabase
+  ? remoteSyncGated(createSupabaseBlobStore({ client: supabase, getAccessToken: () => tokenFor(getUserId()) }), canUseRemote)
+  : NO_REMOTE_BLOB_STORE
 
 const lanesByUser = new Map<string, MediaLanes>()
 
@@ -40,8 +40,8 @@ export const getMediaLanesForUser = (userId: string): MediaLanes => {
     userId,
     byteStore: getByteStore(),
     uploadStore,
-    blobStore: buildBlobStore(canUseRemote),
-    getAccessToken,
+    blobStore: buildBlobStore(() => userId, canUseRemote),
+    getAccessToken: () => tokenFor(userId),
     keys: syncResolverForUser(userId),
     readLiveWorkspace: fetchWorkspaceConversionState,
     canDrain: canUseRemote,

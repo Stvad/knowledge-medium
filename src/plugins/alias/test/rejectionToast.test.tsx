@@ -39,6 +39,21 @@ describe('aliasCollisionRejectionToast.render', () => {
     expect(el.props.message).toContain('Nothing was created')
   })
 
+  it.each([
+    ['undo', 'Inbox', `Can't undo: it would bring back the name "Inbox", but another page uses it now. Nothing was changed.`],
+    ['redo', 'Mail', `Can't redo: it would bring back the name "Inbox", but the page "Mail" uses it now. Nothing was changed.`],
+  ])('says which page is in the way of an %s, without offering a merge', (collisionOrigin, conflictingBlockTitle, message) => {
+    const el = render({...meta, collisionOrigin, conflictingBlockTitle})
+    expect(el.props.message).toBe(message)
+    expect(el.props.offerMerge).toBe(false)
+  })
+
+  it('says so when an undo would itself bring back two pages with one name', () => {
+    const el = render({...meta, collisionOrigin: 'undo', conflictingBlockId: null, conflictingBlockTitle: ''})
+    expect(el.props.message).toBe(`Can't undo: it would leave two pages with the name "Inbox". Nothing was changed.`)
+    expect(el.props.offerMerge).toBe(false)
+  })
+
   it('falls back to a plain message node when the meta is malformed', () => {
     const el = render({alias: 'Inbox'}) // missing required fields
     expect(el.type).toBe('span')

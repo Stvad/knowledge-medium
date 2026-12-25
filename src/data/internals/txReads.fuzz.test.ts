@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
- * `tx.get` answers from the rows the transaction has read or written, without
- * asking the database (`TxImpl.lookup`). Oracle: after every step of a random
- * transaction, its answer for every id equals a real SELECT on the same
+ * `tx.get` answers from the rows the transaction has read or written, and
+ * `tx.childrenOf` from the listings it has read, without asking the database
+ * again (`TxImpl.lookup`, `TxImpl.liveChildrenOf`). Oracle: after every step of
+ * a random transaction, both answers for every id equal a real SELECT on the same
  * connection, whichever primitive last touched the row, whether the statement
  * was accepted or refused, and whatever a caller did to the objects it holds.
  *
@@ -146,11 +147,14 @@ const applyOne = async (tx: Tx, op: SingleOp): Promise<void> => {
 }
 
 const SELECT = `SELECT ${SELECT_BLOCK_COLUMNS_SQL} FROM blocks WHERE id = ?`
+const SELECT_CHILDREN = `SELECT ${SELECT_BLOCK_COLUMNS_SQL} FROM blocks WHERE parent_id = ? AND deleted = 0 ORDER BY order_key, id`
 
 const expectReadsMatchDatabase = async (tx: Tx, when: string): Promise<void> => {
   for (const rowId of IDS) {
     const row = await tx.readDb.getOptional<BlockRow>(SELECT, [rowId])
     expect(await tx.get(rowId), `${rowId} ${when}`).toEqual(row === null ? null : parseBlockRow(row))
+    const children = await tx.readDb.getAll<BlockRow>(SELECT_CHILDREN, [rowId])
+    expect(await tx.childrenOf(rowId), `children of ${rowId} ${when}`).toEqual(children.map(parseBlockRow))
   }
 }
 
@@ -164,7 +168,7 @@ const {run} = statefulFuzzGuard()
 const isTriggerRefusal = (error: unknown): boolean =>
   error instanceof Error && /alias_collision|parent_deleted|parent must exist/.test(error.message)
 
-describe('by-id reads in a transaction', () => {
+describe('reads in a transaction', () => {
   it('always equal a real SELECT', async () => {
     let probed = 0
     let refused = 0

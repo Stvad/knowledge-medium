@@ -23,6 +23,7 @@ const requests: string[] = []
 const commands: Array<Record<string, unknown>> = []
 /** Both the backlink scan and the fresh block read see the daemon's writes. */
 let mentionProps: Record<string, unknown>
+let mentionId: string
 
 beforeEach(async () => {
   tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-dispatch-selection-'))
@@ -32,6 +33,7 @@ beforeEach(async () => {
   requests.length = 0
   commands.length = 0
   mentionProps = {'agent:status': 'running', 'agent:cancel': true}
+  mentionId = 'source-1'
   await fs.writeFile(tokenFile, JSON.stringify({profiles: {'dispatch-test': {token: 'STUB-TOKEN'}}}))
   await fs.writeFile(configPath, JSON.stringify({
     profile: 'dispatch-test',
@@ -61,7 +63,7 @@ beforeEach(async () => {
       if (req.method === 'POST' && req.url === '/runtime/commands') {
         const command = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
         commands.push(command)
-        if (command.type === 'update-block' && command.id === 'source-1') {
+        if (command.type === 'update-block' && command.id === mentionId) {
           Object.assign(mentionProps, command.properties as Record<string, unknown>)
         }
         return send(202, {id: `command-${commands.length}`})
@@ -69,14 +71,14 @@ beforeEach(async () => {
       const commandMatch = req.method === 'GET' && new URL(req.url!, 'http://localhost').pathname.match(/^\/runtime\/commands\/([^/]+)$/)
       if (commandMatch) {
         const command = commands[Number(commandMatch[1]!.slice('command-'.length)) - 1]
-        const value = command?.type === 'get-block' && command.id === 'source-1'
-          ? {id: 'source-1', content: '[[claude]] x', properties: mentionProps, userUpdatedAt: 1}
+        const value = command?.type === 'get-block' && command.id === mentionId
+          ? {id: mentionId, content: '[[claude]] x', properties: mentionProps, userUpdatedAt: 1}
           : command?.type === 'sql' && String(command.sql).includes('edited_at')
-            ? [{id: 'source-1', properties_json: JSON.stringify(mentionProps), edited_at: 1}]
+            ? [{id: mentionId, properties_json: JSON.stringify(mentionProps), edited_at: 1}]
             : command?.type === 'page'
               ? {match: {id: 'page-1'}}
               : command?.type === 'backlinks'
-                ? {backlinks: [{id: 'source-1', deepLink: 'link:source-1', content: '[[claude]]'}]}
+                ? {backlinks: [{id: mentionId, deepLink: `link:${mentionId}`, content: '[[claude]]'}]}
                 : []
         return send(200, {
           id: commandMatch[1],
@@ -282,5 +284,32 @@ describe('dispatch contributor selection', {timeout: DAEMON_KILL_MS + 10_000}, (
       contributorId: null,
     })
     expect(commands.map(command => command.type)).not.toContain('create-block')
+  })
+})
+
+describe('daemon log', {timeout: DAEMON_KILL_MS + 10_000}, () => {
+  it('keeps each entry on its own line and escapes control characters, whatever a synced id carries', async () => {
+    vi.stubEnv('AGENT_RUNTIME_CONTRIBUTOR_DIR', selectionDir)
+    await saveContributorSelection('dispatch-test', 'workspace-test', null)
+    const statePath = path.join(tempDir, 'state.json')
+    await fs.writeFile(configPath, JSON.stringify({
+      profile: 'dispatch-test',
+      workspaceId: 'workspace-test',
+      statePath,
+      push: false,
+      claudeBin: '/usr/bin/false',
+      watchers: [{kind: 'backlinks', name: 'mentions', target: 'claude'}],
+    }))
+    await fs.writeFile(statePath, JSON.stringify({backlinkBaselines: {mentions: 0}}))
+    mentionProps = {}
+    mentionId = 'x\u001b]52;c;aGk=\u0007\n2026-01-01T00:00:00.000Z forged\u009b2J'
+
+    const {stdout} = await runDaemon()
+
+    expect(stdout).toContain('claiming x\\x1b]52;c;aGk=\\x07\\x0a2026-01-01T00:00:00.000Z forged\\x9b2J')
+    const lines = stdout.trimEnd().split('\n')
+    expect(lines.filter(line => line.startsWith('2026-01-01T00:00:00.000Z'))).toEqual([])
+    // eslint-disable-next-line no-control-regex
+    expect(lines.filter(line => /[\u0000-\u001f\u007f-\u009f]/.test(line))).toEqual([])
   })
 })

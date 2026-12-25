@@ -1,5 +1,16 @@
-import { defineFacet } from '@/facets/facet.js'
-import type { ActionIcon } from '@/shortcuts/types.js'
+import type { Handle } from '@/data/api'
+import type { Block } from '@/data/block'
+import type { Repo } from '@/data/repo'
+import { defineFacet, type FacetRuntime } from '@/facets/facet.js'
+import type { ActionIcon, ActionTrigger } from '@/shortcuts/types.js'
+
+/** The backlinks view a group header sits in. */
+export interface GroupHeaderActionScope {
+  repo: Repo
+  workspaceId: string
+  /** The blocks whose backlinks are grouped. */
+  targetIds: readonly string[]
+}
 
 /** A group-header action entry. Each contribution renders one button
  *  in the grouped-backlinks group header that, when clicked, invokes
@@ -28,6 +39,27 @@ export interface GroupedBacklinksGroupHeaderAction {
    *  action handler. Lets a single action serve multiple buttons
    *  (the chip carries which variant the user picked). */
   triggerDetail?: Record<string, unknown>
+  /** The targets' backlinks this action may act on, as a live list; absent, it
+   *  acts on every member. The button gets the group's members among them and
+   *  shows how many those are. It stays hidden until the list has loaded. */
+  actsOn?: (scope: GroupHeaderActionScope, runtime: FacetRuntime) => Handle<readonly string[]>
+}
+
+/** What a narrowed button adds to its trigger's `detail`. */
+export interface NarrowedTriggerDetail {
+  allowed: Handle<readonly string[]>
+}
+
+/** The `blocks` a group-header trigger may still act on, or all of them for any
+ *  other trigger. For an action that waits before it writes (a dialog): what it
+ *  was handed at the click can stop being allowed meanwhile. */
+export const stillAllowed = async (
+  trigger: ActionTrigger, blocks: readonly Block[],
+): Promise<readonly Block[]> => {
+  const {allowed} = ((trigger as Partial<CustomEvent> | undefined)?.detail ?? {}) as Partial<NarrowedTriggerDetail>
+  if (!allowed) return blocks
+  const ids = new Set(await allowed.load())
+  return blocks.filter(block => ids.has(block.id))
 }
 
 const isGroupedBacklinksGroupHeaderAction = (

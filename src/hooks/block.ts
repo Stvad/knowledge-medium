@@ -36,7 +36,7 @@ import {
 } from 'react'
 import type { BlockData, Handle, PropertyChildrenView, PropertySchema, TypedBlockQuery } from '@/data/api'
 import { getAliases } from '@/data/properties.js'
-import { decodeRowProperty } from '@/data/rowProperty'
+import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { Block } from '../data/block'
 import type { Repo } from '@/data/repo'
 import { useRepo } from '@/context/repo.js'
@@ -357,7 +357,10 @@ export const useUpdateMetadata = (block: Block): BlockUpdateMetadata | undefined
  *  `schema.changeScope` — the scope identity drives undo bucketing and
  *  schema validation; the actual upload routing is uniform across
  *  scopes). Returns `[value, setValue]` where value falls back to
- *  `schema.defaultValue` when the property isn't present. */
+ *  `schema.defaultValue` when the property isn't present, or when the stored
+ *  value doesn't decode: rows sync from other members, and a throw here takes
+ *  down everything drawn under the reader. A write that depends on the stored
+ *  value reads it again in its transaction, where a malformed one refuses. */
 export function useProperty<T>(
   block: Block,
   schema: PropertySchema<T>,
@@ -367,7 +370,7 @@ export function useProperty<T>(
   // user definition the hook can show a different cell than it writes. Not
   // resolved here: the selector would also have to re-run on registry changes (#1555).
   const value = useHandle(block, {
-    selector: doc => doc ? decodeRowProperty(doc, schema) : schema.defaultValue,
+    selector: doc => doc ? safeDecodeRowProperty(doc, schema) : schema.defaultValue,
   }) as T
 
   const setValue = useCallback(
@@ -387,17 +390,11 @@ export const usePropertyValue = useProperty
 
 const EMPTY_STRING_ARRAY: readonly string[] = Object.freeze([])
 
-/** The block's page names (`alias`), reactively.
- *
- *  Deliberately NOT `usePropertyValue(block, aliasesProp)`: that calls
- *  `codec.decode` with no catch, and this read runs for EVERY rendered block
- *  (it feeds the page-styling seams — `useBlockTitleTextClass` and the bullet).
- *  One malformed stored value —
- *  imported, hand-written, arrived over sync — would throw inside the renderer
- *  itself, above the per-block error boundary, and blank out that block's whole
- *  subtree. `getAliases` is the codebase's existing tolerant decode for exactly
- *  this case; the shared empty array keeps the common no-alias path
- *  identity-stable through `useHandle`'s equality bail-out. */
+/** The block's page names (`alias`), reactively. This runs for EVERY rendered
+ *  block (it feeds the page-styling seams — `useBlockTitleTextClass` and the
+ *  bullet), so it takes a selector rather than `useProperty`, with its setter;
+ *  the shared empty array keeps a block that isn't loaded identity-stable
+ *  through `useHandle`'s equality bail-out. */
 export const useBlockAliases = (block: Block): readonly string[] =>
   useHandle(block, {
     selector: data => (data ? getAliases(data) : EMPTY_STRING_ARRAY),
@@ -452,8 +449,7 @@ const loadedListOfAnotherView = (block: Block, view: PropertyChildrenView): stri
 
 /** The outline's property display mode for `block`'s children here: the
  *  block's own switch over the panel's scope (`PropertyDisplayScope`), combined
- *  by `resolvePropertyDisplayMode`, the one resolver. The block setting
- *  is read tolerantly, above the per-block error boundary. */
+ *  by `resolvePropertyDisplayMode`, the one resolver. */
 export const usePropertyDisplayMode = (block: Block): PropertyDisplayMode => {
   const scope = useContext(PropertyDisplayScopeContext)
   const blockSetting = useHandle(block, {

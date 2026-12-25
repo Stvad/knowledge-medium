@@ -2,12 +2,11 @@
  *
  *  The page going away kills a write in flight (a reload or tab close tears the
  *  database worker down mid-transaction), and the editor has no later moment to
- *  save from. So an editor write journals its text synchronously before it
- *  starts, and drops the entry once the text is stored: whatever a dead page
- *  left journaled is text it may not have stored.
+ *  save from. So an editor write (`saveTypedEdit`) journals its text
+ *  synchronously before it starts, and drops the entry once the text needs no
+ *  keeping: whatever a dead page left journaled is text it may not have stored.
  *
- *  Every write gets an entry of its own, under its own key, that nothing but its
- *  own completion or the user's handling of it removes. No write, tab or
+ *  Every write gets an entry of its own, under its own key. No write, tab or
  *  replay ever rewrites or moves another's entry.
  *
  *  Replay drops an entry its block already holds, and one a later entry for its
@@ -19,7 +18,7 @@
  *  and stays journaled until the caller drops it, so text is lost only when the
  *  user lets it go. */
 import { clientLocalSettings } from '@/utils/ClientLocalSettings'
-import { ChangeScope, DeletedConflictError } from './api'
+import { ChangeScope } from './api'
 import type { Repo } from './repo'
 
 /** Text an editor shows that its block does not store yet. `bases` are the
@@ -84,25 +83,6 @@ export const journalEditorText = (entry: PendingEditorText, now = Date.now()): J
 
 export const dropJournaledEditorText = (entry: Pick<JournaledEditorText, 'id'>): void =>
   clientLocalSettings.remove(keyOf(entry))
-
-/** Store `entry.content` through `write`, journaled until it is stored.
- *  Resolves `null` once stored; text a deleted block refuses resolves to its
- *  entry, for the caller to show and then drop. `write` starts synchronously,
- *  so it reaches the write lock in call order. */
-export const writeJournaled = async (
-  entry: PendingEditorText,
-  write: () => Promise<void>,
-): Promise<JournaledEditorText | null> => {
-  const journaled = journalEditorText(entry)
-  try {
-    await write()
-  } catch (err) {
-    if (err instanceof DeletedConflictError) return journaled
-    throw err
-  }
-  dropJournaledEditorText(journaled)
-  return null
-}
 
 const sameBlock = (a: JournaledEditorText, b: JournaledEditorText): boolean =>
   a.blockId === b.blockId && a.workspaceId === b.workspaceId && a.userId === b.userId

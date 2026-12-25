@@ -18,7 +18,8 @@ import { readTableQueryFacets, refValueTarget, type TableQueryFacets } from './r
 const propertyOf = (definitions: PropertyDefinitionRegistrySnapshot | null, fieldId: string | undefined): QueryProperty | undefined => {
   if (!definitions || fieldId === undefined) return undefined
   const name = definitions.definitionsByFieldId.get(fieldId)?.name
-  const schema = definitions.schemasByFieldId.get(fieldId)
+  // A built-in decodes by its declaration, as its writes do, not by what its row spells.
+  const schema = definitions.seedsByFieldId.get(fieldId) ?? definitions.schemasByFieldId.get(fieldId)
   return name !== undefined && schema ? {name, fieldId, schema} : undefined
 }
 

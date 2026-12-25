@@ -703,6 +703,21 @@ describe('workspace-invariant triggers', () => {
     ).toThrow(/parent must exist and share workspace_id/)
   })
 
+  it.each([['live', 0], ['tombstoned', 1]] as const)(
+    'rejects local INSERT of an id a %s child in another workspace already points at', (_, deleted) => {
+      // A synced child may precede its parent, so nothing has judged this edge yet.
+      h.insertBlock({id: 'child', workspace_id: 'ws2', parent_id: 'minted-later', deleted})
+      h.insertBlock({id: 'same-ws-child', workspace_id: 'ws1', parent_id: 'fine', deleted})
+      h.setTxContext({txId: 'tx-1', userId: 'user-1', scope: 'block-default', source: 'user'})
+      expect(() => h.insertBlock({id: 'minted-later', workspace_id: 'ws1'}))
+        .toThrow(/a child in another workspace points at this id/)
+      // A sync-applied insert is the materializer's to refuse, one row at a time.
+      h.clearTxContext()
+      expect(() => h.insertBlock({id: 'minted-later', workspace_id: 'ws1'})).not.toThrow()
+      h.setTxContext({txId: 'tx-2', userId: 'user-1', scope: 'block-default', source: 'user'})
+      expect(() => h.insertBlock({id: 'fine', workspace_id: 'ws1'})).not.toThrow()
+    })
+
   it('rejects local INSERT under a soft-deleted parent (storage-layer enforcement)', () => {
     // Seed parent + soft-delete it (via local user write so triggers fire).
     h.setTxContext({txId: 'tx-1', userId: 'user-1', scope: 'block-default', source: 'user'})
@@ -1912,11 +1927,11 @@ describe('boot-path trigger recreate', () => {
         .map(row => [(row as {name: string}).name, (row as {sql: string}).sql] as const),
     )
     for (const name of CLIENT_SCHEMA_TRIGGER_CREATE_SQL.keys()) expect(stored.has(name)).toBe(true)
-    expect(triggerRecreateStatements(stored)).toEqual([])
+    expect(triggerRecreateStatements(stored, CLIENT_SCHEMA_TRIGGER_CREATE_SQL)).toEqual([])
 
     const [name, createSql] = [...CLIENT_SCHEMA_TRIGGER_CREATE_SQL][0]
     const drifted = new Map(stored)
     drifted.delete(name)
-    expect(triggerRecreateStatements(drifted)).toEqual([`DROP TRIGGER IF EXISTS ${name}`, createSql])
+    expect(triggerRecreateStatements(drifted, CLIENT_SCHEMA_TRIGGER_CREATE_SQL)).toEqual([`DROP TRIGGER IF EXISTS ${name}`, createSql])
   })
 })

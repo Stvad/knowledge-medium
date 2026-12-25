@@ -21,9 +21,10 @@ import remarkGfm from 'remark-gfm'
 import { SKIP, visit } from 'unist-util-visit'
 import type { Text } from 'mdast'
 import {
+  EMBED_MARKER,
   MAX_ALIAS_LENGTH,
   UUID_RE_SOURCE,
-  aliasedBlockRefSpanSource,
+  aliasedBlockRefTailSource,
   blockRefSpanSource,
   endsInUnmatchedBracket,
 } from '@/data/referenceBlock'
@@ -53,9 +54,8 @@ export interface ParsedBlockRef {
 //
 // UUID-only ids, narrower than the whole-block reading, so accidental
 // double-parens in prose ("((not an id))") don't become backlinks.
-const ALIASED_BLOCK_REF_RE = new RegExp(aliasedBlockRefSpanSource(UUID_RE_SOURCE), 'gi')
-const BLOCK_REF_RE = new RegExp(blockRefSpanSource(UUID_RE_SOURCE), 'gi')
-const BLOCK_EMBED_RE = new RegExp(`!${blockRefSpanSource(UUID_RE_SOURCE)}`, 'gi')
+const ALIASED_BLOCK_REF_TAIL_RE = new RegExp(aliasedBlockRefTailSource(UUID_RE_SOURCE), 'gi')
+const BLOCK_REF_RE = new RegExp(`${EMBED_MARKER}?${blockRefSpanSource(UUID_RE_SOURCE)}`, 'gi')
 const BLOCK_REF_TARGET_RE = new RegExp(`^${blockRefSpanSource(UUID_RE_SOURCE)}$`, 'i')
 
 export const isBlockRefId = (s: string) => new RegExp(`^${UUID_RE_SOURCE}$`, 'i').test(s)
@@ -340,64 +340,55 @@ export function hasReferences(content: string): boolean {
   return parseReferences(content).length > 0
 }
 
-/**
- * Parse `((uuid))` block-refs, `!((uuid))` block-embeds, and Roam-style
- * `[label](((uuid)))` aliased block refs out of text. More specific forms are
- * matched first so their inner `((uuid))` spans are not double-counted.
- */
-export function parseBlockRefs(content: string): ParsedBlockRef[] {
+/** The `[label](((uuid)))` spans of `content`, in order. Matching the whole
+ *  span with one regex rescans the line from every `[` that closes nothing,
+ *  which is quadratic; finding the fixed-length tail first and walking back
+ *  over its label reads each character at most twice. */
+const parseAliasedBlockRefs = (content: string): ParsedBlockRef[] => {
   const found: ParsedBlockRef[] = []
-  const consumed: Array<[number, number]> = []
-  const overlapsConsumed = (start: number, end: number) =>
-    consumed.some(([s, e]) => start < e && end > s)
-
-  ALIASED_BLOCK_REF_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = ALIASED_BLOCK_REF_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
+  for (const match of content.matchAll(ALIASED_BLOCK_REF_TAIL_RE)) {
+    let startIndex = -1
+    for (let i = match.index - 1; i >= 0 && content[i] !== ']' && content[i] !== '\n'; i--) {
+      if (content[i] === '[') startIndex = i
+    }
+    if (startIndex < 0) continue
     found.push({
-      blockId: match[2].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
+      blockId: match[1].toLowerCase(),
+      startIndex,
+      endIndex: match.index + match[0].length,
       embed: false,
       // Always present for the aliased form, even when '' — a truthy
       // gate here made `[](((id)))` indistinguishable from `((id))`,
       // so rewriteBlockRefs silently degraded the aliased form to a
       // plain ref (changing display semantics from id-fallback to
       // target content). Found by referenceParser.fuzz.
-      label: match[1].trim(),
+      label: content.slice(startIndex + 1, match.index).trim(),
     })
-    consumed.push([start, end])
   }
+  return found
+}
 
-  BLOCK_EMBED_RE.lastIndex = 0
-  while ((match = BLOCK_EMBED_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
-    if (overlapsConsumed(start, end)) continue
+/**
+ * Parse `((uuid))` block-refs, `!((uuid))` block-embeds, and Roam-style
+ * `[label](((uuid)))` aliased block refs out of text. More specific forms are
+ * matched first so their inner `((uuid))` spans are not double-counted.
+ */
+export function parseBlockRefs(content: string): ParsedBlockRef[] {
+  const aliased = parseAliasedBlockRefs(content)
+  const found = [...aliased]
+  let nextAliased = 0
+  for (const match of content.matchAll(BLOCK_REF_RE)) {
+    const startIndex = match.index
+    const endIndex = startIndex + match[0].length
+    while (nextAliased < aliased.length && aliased[nextAliased].endIndex <= startIndex) nextAliased++
+    if (nextAliased < aliased.length && aliased[nextAliased].startIndex < endIndex) continue
     found.push({
       blockId: match[1].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
-      embed: true,
-    })
-    consumed.push([start, end])
-  }
-
-  BLOCK_REF_RE.lastIndex = 0
-  while ((match = BLOCK_REF_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
-    if (overlapsConsumed(start, end)) continue
-    found.push({
-      blockId: match[1].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
-      embed: false,
+      startIndex,
+      endIndex,
+      embed: match[0].startsWith(EMBED_MARKER),
     })
   }
-
   return found.sort((a, b) => a.startIndex - b.startIndex)
 }
 
@@ -518,7 +509,7 @@ export const canRenderAsWikilink = (alias: string): boolean =>
 
 /** Render an aliased blockref `[label](((id)))`. Strips `]` and
  *  newlines from `label` because the parser's regex rejects them in
- *  the label segment (see `ALIASED_BLOCK_REF_RE`). `id` is assumed
+ *  the label segment (see `aliasedBlockRefSpanSource`). `id` is assumed
  *  to be a UUID — already safe. An empty label (also after stripping)
  *  is allowed — the parser matches `[]` (zero-length label) and the
  *  live renderer then displays the target's content, exactly like a
@@ -613,7 +604,7 @@ const MARKDOWN_UNSAFE_LABEL_RE = /[\\[]/
  *
  *  Returns `null` when the rendered span does not parse back to
  *  `targetId`. The aliased form's id segment is UUID-only
- *  (`ALIASED_BLOCK_REF_RE`), so a non-UUID-shaped target fails here —
+ *  (`aliasedBlockRefTailSource`), so a non-UUID-shaped target fails here —
  *  and that failure MUST NOT be papered over: emitting the text anyway
  *  turns the span into prose and destroys the reference outright.
  *  Callers leave the span alone and report instead.

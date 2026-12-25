@@ -42,4 +42,10 @@ describe('pickMergeContentStrategy', () => {
   it("returns 'keepTarget' when both are pages", () => {
     expect(pickMergeContentStrategy(asPage(makeBlock()), asPage(makeBlock()))).toBe('keepTarget')
   })
+
+  it('refuses a block whose types list is malformed, which could be a page', () => {
+    const malformed = makeBlock({properties: {[typesProp.name]: PAGE_TYPE}})
+    expect(() => pickMergeContentStrategy(malformed, makeBlock())).toThrow('expected array')
+    expect(() => pickMergeContentStrategy(makeBlock(), malformed)).toThrow('expected array')
+  })
 })

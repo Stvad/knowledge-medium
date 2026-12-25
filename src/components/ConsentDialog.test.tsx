@@ -6,16 +6,21 @@ import { revealHiddenCharacters } from './hiddenCharacters.ts'
 
 const confirmButton = () => screen.getByRole('button', {name: 'Approve'})
 
+const onConfirm = vi.fn()
 const renderDialog = (text?: string, {showLabel}: {showLabel?: string} = {}) => render(
   <ConsentDialog
     title="Approve?"
     description="Read it first."
     confirmLabel="Approve"
     review={text === undefined ? undefined : {...textReview(text), showLabel}}
-    onConfirm={vi.fn()}
+    onConfirm={onConfirm}
     onCancel={vi.fn()}
   />,
 )
+
+/** Whether this window is the one the user is on, as the document reports it. */
+let looking = {focused: true, visible: true}
+const setLooking = (next: typeof looking) => { looking = next }
 
 /** happy-dom does no layout: the box's geometry is whatever this says, and a size
  *  change reaches the dialog only through `resize()`, as a browser's ResizeObserver would. */
@@ -29,6 +34,10 @@ const resize = (next: typeof geometry) => {
 describe('ConsentDialog', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    onConfirm.mockClear()
+    setLooking({focused: true, visible: true})
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => looking.focused)
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => looking.visible ? 'visible' : 'hidden')
     geometry = {scrollHeight: 0, clientHeight: 0}
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => geometry.scrollHeight)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => geometry.clientHeight)
@@ -51,6 +60,53 @@ describe('ConsentDialog', () => {
     expect(confirmButton()).toBeDisabled()
     act(() => { vi.advanceTimersByTime(600) })
     expect(confirmButton()).toBeEnabled()
+  })
+
+  // A page can open the prompt in a window behind its own, then get out of the way
+  // between the two clicks of a double click.
+  it.each([
+    ['unfocused', {focused: false, visible: true}, () => window.dispatchEvent(new Event('focus'))],
+    ['hidden', {focused: true, visible: false}, () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('starts the delay only once a window opened %s is looked at', (_name, away, arrive) => {
+    setLooking(away)
+    renderDialog()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(confirmButton()).toBeDisabled()
+
+    setLooking({focused: true, visible: true})
+    act(() => { arrive() })
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(confirmButton()).toBeDisabled()
+    act(() => { vi.advanceTimersByTime(200) })
+    expect(confirmButton()).toBeEnabled()
+  })
+
+  it('disarms when the user leaves for another window', () => {
+    renderDialog()
+    act(() => { vi.advanceTimersByTime(600) })
+    setLooking({focused: false, visible: true})
+    act(() => {
+      window.dispatchEvent(new Event('blur'))
+      confirmButton().click()
+    })
+    expect(onConfirm).not.toHaveBeenCalled()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(confirmButton()).toBeDisabled()
+  })
+
+  it('ignores a click that arrives with the focus, before the button could be drawn disabled', () => {
+    renderDialog()
+    act(() => { vi.advanceTimersByTime(600) })
+
+    // Outside act: nothing has rendered between the focus and the click.
+    window.dispatchEvent(new Event('focus'))
+    expect(confirmButton()).toBeEnabled()
+    confirmButton().click()
+    expect(onConfirm).not.toHaveBeenCalled()
+
+    act(() => { vi.advanceTimersByTime(600) })
+    fireEvent.click(confirmButton())
+    expect(onConfirm).toHaveBeenCalledOnce()
   })
 
   it('arms the confirm only once the reviewed text has been scrolled to its end', () => {

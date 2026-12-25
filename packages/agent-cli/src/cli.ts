@@ -1002,6 +1002,7 @@ cli
   .command('install-extension <file> [...label]', wireDescription('install-extension'))
   .option('--verify', 'Verify the extension shape and report what it contributes')
   .option('--description <text>', 'Human-readable description')
+  .option('--id <block>', 'Update this extension block; for a label two extensions share')
   .option(
     '--allow-preset-change',
     'Install even though a value preset it registers now builds a different codec '
@@ -1013,7 +1014,7 @@ cli
   .action(async (
     file: string,
     label: string[],
-    options: {verify?: boolean, description?: string, allowPresetChange?: boolean},
+    options: {verify?: boolean, description?: string, id?: string, allowPresetChange?: boolean},
   ) => {
     const source = await fs.readFile(file, 'utf8')
     const {parseExtensionSource, unpinnedExtensionImportUrls} = await import('./extensionImportSyntax.js')
@@ -1031,6 +1032,7 @@ cli
       type: 'install-extension',
       source,
       label: labelText || basename,
+      ...(options.id !== undefined ? {id: String(options.id)} : {}),
       ...(options.verify ? {verify: true} : {}),
       ...(options.allowPresetChange ? {allowPresetChange: true} : {}),
       ...(options.description !== undefined ? {description: options.description} : {}),
@@ -1039,8 +1041,13 @@ cli
 
 cli
   .command('enable-extension <handle>', wireDescription('enable-extension'))
-  .action(async (handle: string) => {
-    await runAndPrint({type: 'enable-extension', ...extensionHandle(handle)})
+  .option('--hash <sha256>', 'SHA-256 of the source to approve; required for source this device has not approved')
+  .action(async (handle: string, options: {hash?: string}) => {
+    await runAndPrint({
+      type: 'enable-extension',
+      ...extensionHandle(handle),
+      ...(options.hash !== undefined ? {sourceHash: String(options.hash)} : {}),
+    })
   })
 
 cli
@@ -1083,7 +1090,7 @@ cli
       next: [
         `cd ${target} && npm install && npm run check`,
         `kmagent install-extension "dist/${title}.js"`,
-        `kmagent enable-extension "${title}"`,
+        `kmagent enable-extension "${title}" --hash <sourceHash from the install result>`,
       ],
     })}\n`)
   })

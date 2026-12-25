@@ -31,10 +31,12 @@ import {
   loadBlueskyAppPassword,
   loadBufferToken,
   loadLessWrongToken,
+  loadSyncedProxySuggestion,
   getCredentialSnapshot,
   prefsBlock,
   saveBlueskyAppPassword,
   saveBufferToken,
+  saveCorsProxyUrl,
   saveLessWrongToken,
   subscribeCredentialState,
 } from './credentials'
@@ -63,15 +65,18 @@ export const CredentialsDialog = ({
   const [blueskyPassword, setBlueskyPassword] = useState('')
   const [lesswrongToken, setLesswrongToken] = useState('')
   const [corsProxyUrl, setCorsProxyUrl] = useState('')
+  const [suggestedProxyUrl, setSuggestedProxyUrl] = useState('')
   const [status, setStatus] = useState({twitter: false, bluesky: false, lesswrong: false})
 
   useEffect(() => {
     let cancelled = false
     const load = async () => {
       const nextConfig = await loadConfig(repo)
+      const suggestion = await loadSyncedProxySuggestion(repo)
       if (cancelled) return
       setBlueskyHandle(nextConfig.blueskyHandle)
       setCorsProxyUrl(nextConfig.corsProxyUrl)
+      setSuggestedProxyUrl(suggestion)
       setStatus({
         twitter: Boolean(nextConfig.bufferToken),
         bluesky: Boolean(nextConfig.blueskyHandle && nextConfig.blueskyAppPassword),
@@ -89,8 +94,8 @@ export const CredentialsDialog = ({
       const prefs = await prefsBlock(repo)
       if (prefs) {
         await prefs.set(blueskyHandleProp, blueskyHandle.trim())
-        await prefs.set(corsProxyUrlProp, corsProxyUrl.trim())
       }
+      saveCorsProxyUrl(corsProxyUrl.trim())
       if (bufferToken.trim()) saveBufferToken(bufferToken.trim())
       if (blueskyPassword.trim()) saveBlueskyAppPassword(blueskyPassword.trim())
       if (lesswrongToken.trim()) saveLessWrongToken(lesswrongToken.trim())
@@ -173,6 +178,25 @@ export const CredentialsDialog = ({
                 placeholder='https://your-cors-proxy.example'
                 onChange={event => setCorsProxyUrl(event.target.value)}
               />
+              <div className='text-xs text-muted-foreground'>
+                The proxy receives your Buffer and LessWrong tokens. It is set per device.
+              </div>
+              {suggestedProxyUrl && suggestedProxyUrl !== corsProxyUrl && (
+                <div className='flex items-center gap-2 text-xs text-muted-foreground'>
+                  <span>
+                    This workspace&apos;s settings name <code>{suggestedProxyUrl}</code>. Anyone who
+                    can edit the workspace can change that; use it only if it is yours.
+                  </span>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => setCorsProxyUrl(suggestedProxyUrl)}
+                  >
+                    Use this proxy
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -254,7 +278,7 @@ export const blueskyHandleEditor = definePropertyEditorOverride(blueskyHandlePro
 })
 
 export const corsProxyUrlEditor = definePropertyEditorOverride(corsProxyUrlProp, {
-  label: 'CORS proxy URL',
+  label: 'Suggested CORS proxy URL (each device confirms it)',
 })
 
 export const twitterConnectedEditor = definePropertyEditorOverride(twitterConnectedHintProp, {

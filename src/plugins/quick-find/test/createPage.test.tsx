@@ -22,6 +22,7 @@ import { grabSoftKeyboard } from '@/utils/softKeyboardGrab'
 import { showError } from '@/utils/toast'
 import { allPanelRowsInLayoutOrder, insertPanelRow, layoutSessionRows } from '@/utils/panelLayoutProjection'
 import { panelRenderScopeId } from '@/utils/renderScope'
+import { dailyNoteBlockId, dailyNotesDataExtension } from '@/plugins/daily-notes'
 import { QuickFind, quickFindPlugin } from '../index.ts'
 import { quickFindToggle } from '../toggleStore.ts'
 import { quickFindUIStateType } from '../recents.ts'
@@ -47,7 +48,7 @@ afterAll(async () => { await sharedDb.cleanup() })
 beforeEach(async () => {
   await resetTestDb(sharedDb.db)
   let txSeq = Date.now()
-  repo = createTestRepo({db: sharedDb.db, user: ALICE, newId: uuidv4, newTxSeq: () => ++txSeq, extensions: [quickFindPlugin]}).repo
+  repo = createTestRepo({db: sharedDb.db, user: ALICE, newId: uuidv4, newTxSeq: () => ++txSeq, extensions: [quickFindPlugin, dailyNotesDataExtension]}).repo
   repo.setActiveWorkspaceId(WS)
   Object.defineProperty(Element.prototype, 'scrollIntoView', {configurable: true, value: () => {}})
   const root = await getUIStateBlock(repo, WS, ALICE, {})
@@ -59,6 +60,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.mocked(showError).mockClear()
   cleanup()
   quickFindToggle.set(false)
   repo.stopSyncObserver()
@@ -66,8 +68,18 @@ afterEach(() => {
 
 const searchFor = async (query: string) => {
   quickFindToggle.set(true)
-  render(<RepoContext value={repo}><QuickFind/></RepoContext>)
+  const app = () => <RepoContext value={repo}><QuickFind/></RepoContext>
+  const {rerender} = render(app())
   fireEvent.change(await screen.findByRole('combobox'), {target: {value: query}})
+  return {
+    /** Another workspace opens while the dialog is up. The dialog hides until that
+     *  workspace's UI-state block resolves, then is back as it was. */
+    switchWorkspace: async () => {
+      repo.setActiveWorkspaceId('ws-2')
+      rerender(app())
+      await screen.findByRole('combobox')
+    },
+  }
 }
 
 const pageNamed = async (name: string) =>
@@ -161,6 +173,48 @@ describe('creating a page from quick find', () => {
       expect(panel.peekProperty(isEditingProp)).toBe(true)
     }, {timeout: 5_000})
   }, 15_000)
+
+  it('writes nothing to a workspace opened behind the dialog, and says so', async () => {
+    const {switchWorkspace} = await searchFor(NAME)
+    const option = await screen.findByRole('option', {name: `Create page “${NAME}”`})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await switchWorkspace()
+    fireEvent.click(option)
+
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(expect.stringContaining('switched workspaces')))
+    expect(await pageNamed(NAME)).toBeUndefined()
+    // Still open: going back to the first workspace makes the same choice work.
+    expect(await screen.findByRole('combobox')).toHaveValue(NAME)
+  })
+
+  it('makes no daily note in a workspace opened behind the dialog, and says so', async () => {
+    const {switchWorkspace} = await searchFor('2026-04-28')
+    const option = await screen.findByRole('option')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await switchWorkspace()
+    fireEvent.click(option)
+
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(expect.stringContaining('switched workspaces')))
+    for (const workspaceId of [WS, 'ws-2']) expect(await repo.load(dailyNoteBlockId(workspaceId, '2026-04-28'))).toBeNull()
+  })
+
+  it('does not open its workspace\'s result in one opened behind the dialog, and says so', async () => {
+    const navigated = vi.fn(async () => null)
+    repo.setFacetRuntime(resolveFacetRuntimeSync([kernelDataExtension, quickFindPlugin, navigationVerb.impl(navigated)]))
+    await repo.tx(tx => tx.create({id: 'found', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Findable'}),
+      {scope: ChangeScope.BlockDefault})
+    const {switchWorkspace} = await searchFor('Findable')
+    const option = await vi.waitFor(() => {
+      const row = screen.getAllByRole('option').find(({dataset}) => dataset.value === 'block:found')
+      expect(row).toBeDefined()
+      return row!
+    })
+    await switchWorkspace()
+    fireEvent.click(option)
+
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(expect.stringContaining('switched workspaces')))
+    expect(navigated).not.toHaveBeenCalled()
+  })
 
   it('is not offered in a read-only workspace', async () => {
     repo.setReadOnly(true)

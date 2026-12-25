@@ -149,13 +149,13 @@ jobs:
           HEAD_SHA: ${{ inputs.head_sha }}
         with:
           script: |
-            const { approvePreview, validatePreviewArtifact } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/approved-pr-preview.ts`);
+            const { approvePreview, validateSiteArtifact } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/approved-pr-preview.ts`);
             const approved = await approvePreview({
               prNumber: process.env.PR_NUMBER, headSha: process.env.HEAD_SHA,
               repository: `${context.repo.owner}/${context.repo.repo}`,
               getPull: async number => (await github.rest.pulls.get({ ...context.repo, pull_number: number })).data,
             });
-            validatePreviewArtifact(`${process.env.GITHUB_WORKSPACE}/dist`, approved.sha);
+            validateSiteArtifact(`${process.env.GITHUB_WORKSPACE}/dist`, approved.sha);
       # Before the deploy lands: the edit bumps the PR's updated_at, and the idle sweep
       # reads open PRs after fetching gh-pages, so a sweep that sees this deploy also
       # sees the PR as active.

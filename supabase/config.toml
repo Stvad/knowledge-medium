@@ -17,6 +17,7 @@ enable_signup = true
 # Confirmation stays on even though the app never signs up with a password: the
 # auth API's password sign-up is open to anyone holding the anon key, and
 # without confirmation it would hand out a session for an email nobody proved.
+# (A password given there is never stored: clear_account_password_trg.)
 # A new user's code arrives through the confirmation template, a returning
 # user's through magic_link, so both carry {{ .Token }}.
 enable_confirmations = true

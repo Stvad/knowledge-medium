@@ -275,20 +275,6 @@ class SnapshotPropertySchemaResolver implements PropertySchemaResolver {
     }
     const fieldId = propertyDefinitionBlockId(this.snapshot.workspaceId, declaration.seedKey)
     const metadata = this.snapshot.definitionsByFieldId.get(fieldId)
-    if (metadata && metadata.seedKey !== declaration.seedKey) {
-      return {status: 'identity-unavailable', reason: 'definition-unavailable'}
-    }
-    const name = metadata?.name ?? declaration.name
-    const winner = this.snapshot.definitionsByName.get(name)?.[0]
-    if (winner && winner.fieldId !== fieldId) {
-      return {status: 'identity-unavailable', reason: 'shadowed'}
-    }
-    if (!winner) {
-      const synthesized = this.snapshot.seedsByName.get(name) ?? []
-      if (synthesized.length !== 1 || synthesized[0] !== declaration) {
-        return {status: 'identity-unavailable', reason: 'ambiguous'}
-      }
-    }
     return resolved<T>(
       this.snapshot.workspaceId,
       fieldId,
@@ -305,21 +291,14 @@ class SnapshotPropertySchemaResolver implements PropertySchemaResolver {
     const winner = this.snapshot.definitionsByName.get(name)?.[0]
     if (winner) return this.resolveField(winner.fieldId)
 
-    const seeds = this.snapshot.seedsByName.get(name) ?? []
-    if (seeds.length !== 1) {
-      return {
-        status: 'identity-unavailable',
-        reason: seeds.length > 1 ? 'ambiguous' : 'definition-unavailable',
-      }
-    }
-    return this.resolve(seeds[0]!)
+    const seed = this.snapshot.seedsByName.get(name)
+    return seed ? this.resolve(seed) : {status: 'identity-unavailable', reason: 'definition-unavailable'}
   }
 
   resolveField<T>(fieldId: string): PropertySchemaResolution<T> {
     const metadata = this.snapshot.definitionsByFieldId.get(fieldId)
     if (!metadata) {
-      const declaration = [...this.snapshot.seedsByKey.values()].find(seed =>
-        propertyDefinitionBlockId(this.snapshot.workspaceId, seed.seedKey) === fieldId)
+      const declaration = this.snapshot.seedsByFieldId.get(fieldId)
       return declaration
         ? this.resolve(declaration) as PropertySchemaResolution<T>
         : {status: 'identity-unavailable', reason: 'definition-unavailable'}
@@ -396,13 +375,7 @@ class SnapshotPropertySchemaResolver implements PropertySchemaResolver {
       return {status: 'identity-unavailable', reason: 'stale-schema'}
     }
 
-    const synthesized = this.snapshot.seedsByName.get(schema.name) ?? []
-    if (synthesized.length > 0) {
-      return {
-        status: 'identity-unavailable',
-        reason: synthesized.length > 1 ? 'ambiguous' : 'shadowed',
-      }
-    }
+    if (this.snapshot.seedsByName.has(schema.name)) return {status: 'identity-unavailable', reason: 'shadowed'}
     const declarationCount = this.seedNameCounts.get(schema.name) ?? 0
     if (declarationCount > 0) {
       return {

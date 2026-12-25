@@ -20,6 +20,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { isAlreadyExists } from '@/plugins/attachments/blobStore'
+import { signInAsNewUser } from './verify-user'
 
 const url = process.env.SUPABASE_URL
 const anon = process.env.ANON_KEY
@@ -52,17 +53,6 @@ interface User {
   client: SupabaseClient
 }
 
-async function makeUser(tag: string): Promise<User> {
-  const email = `rlsv-${rid}-${tag}@example.com`
-  const password = 'Password123!'
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
-  if (error || !data.user) throw new Error(`createUser ${tag}: ${error?.message}`)
-  const client = createClient(url!, anon!, noPersist)
-  const { error: signinErr } = await client.auth.signInWithPassword({ email, password })
-  if (signinErr) throw new Error(`signin ${tag}: ${signinErr.message}`)
-  return { id: data.user.id, client }
-}
-
 // Track every gotrue user + workspace we create so the run-level `finally` can
 // tear them down on EVERY exit path — including a mid-setup throw. Without this a
 // partial run (a failed seed/upload after some users exist) orphans real
@@ -70,7 +60,8 @@ async function makeUser(tag: string): Promise<User> {
 const createdUsers: User[] = []
 const createdWorkspaces: string[] = []
 async function newUser(tag: string): Promise<User> {
-  const u = await makeUser(tag)
+  const client = createClient(url!, anon!, noPersist)
+  const u: User = { id: await signInAsNewUser(admin, client, `rlsv-${rid}-${tag}@example.com`), client }
   createdUsers.push(u)
   return u
 }

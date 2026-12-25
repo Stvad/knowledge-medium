@@ -7,6 +7,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
 SELECT plan(6);
 
@@ -20,26 +21,6 @@ SELECT
   (extract(epoch from now()) * 1000)::bigint AS now_ms;
 
 CREATE FUNCTION pg_temp.ws() RETURNS text LANGUAGE sql AS $$ SELECT ws FROM counts_ctx $$;
-
--- Runs p_sql as an authenticated p_sub; returns its first column as text, or
--- '<SQLSTATE>: <message>'.
-CREATE FUNCTION pg_temp.as_user(p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_result text;
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', p_sub, true);
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', p_sub, 'role', 'authenticated')::text, true);
-  SET LOCAL ROLE authenticated;
-  EXECUTE p_sql INTO v_result;
-  RESET ROLE;
-  RETURN v_result;
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE || ': ' || SQLERRM;
-END;
-$$;
 
 INSERT INTO public.workspaces (id, name, owner_user_id, create_time, update_time)
 SELECT ws, 'test', owner_id, now_ms, now_ms FROM counts_ctx
@@ -71,25 +52,25 @@ FROM counts_ctx, generate_series(1, 2) AS n;
 UPDATE public.blocks SET content = 'plaintext 1, edited' WHERE id = pg_temp.ws() || '-block-1';
 
 SELECT is(
-  pg_temp.as_user((SELECT owner_id FROM counts_ctx),
+  pg_temp.value_as((SELECT owner_id FROM counts_ctx),
     format('SELECT row(block_count, history_count)::text FROM public.conversion_workspace_counts(%L)', pg_temp.ws())),
   '(3,4)',
   'counts every block row of the workspace, soft-deleted included, and every history row, and nothing of another');
 
 SELECT is(
-  pg_temp.as_user((SELECT owner_id FROM counts_ctx),
+  pg_temp.value_as((SELECT owner_id FROM counts_ctx),
     format('SELECT max_event_id::text FROM public.conversion_workspace_counts(%L)', pg_temp.ws())),
   (SELECT max(event_id)::text FROM public.blocks_history WHERE workspace_id = pg_temp.ws()),
   'returns the workspace''s last history event');
 
 SELECT is(
-  pg_temp.as_user((SELECT owner_id FROM counts_ctx),
+  pg_temp.value_as((SELECT owner_id FROM counts_ctx),
     $$SELECT row(block_count, history_count, max_event_id)::text FROM public.conversion_workspace_counts('test-ws-none')$$),
   'KMC01: conversion_workspace_counts: only the workspace owner can count it',
   'a workspace that does not exist is refused like one this user does not own');
 
 SELECT is(
-  pg_temp.as_user((SELECT editor_id FROM counts_ctx),
+  pg_temp.value_as((SELECT editor_id FROM counts_ctx),
     format('SELECT block_count::text FROM public.conversion_workspace_counts(%L)', pg_temp.ws())),
   'KMC01: conversion_workspace_counts: only the workspace owner can count it',
   'refuses a member who is not the owner');
@@ -101,7 +82,7 @@ SELECT ok(
 DELETE FROM public.blocks_history WHERE workspace_id = pg_temp.ws();
 
 SELECT is(
-  pg_temp.as_user((SELECT owner_id FROM counts_ctx),
+  pg_temp.value_as((SELECT owner_id FROM counts_ctx),
     format('SELECT row(block_count, history_count, max_event_id)::text FROM public.conversion_workspace_counts(%L)', pg_temp.ws())),
   '(3,0,0)',
   'an empty history counts as 0 through event 0');

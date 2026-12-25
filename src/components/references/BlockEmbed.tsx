@@ -3,6 +3,9 @@ import { NestedBlockContextProvider, useBlockContext } from '@/context/block.js'
 import { useRepo } from '@/context/repo'
 import { useBlockExists } from '@/hooks/block'
 import { BlockRefAncestorsProvider } from './cycleGuard'
+import { MAX_NESTED_REFERENCES } from './cycleGuardContext'
+import { DeepReference } from './DeepReference'
+import { shortBlockRef } from './shortBlockRef'
 import { useBlockRefAncestors } from './useBlockRefAncestors'
 import { embedRenderScopeId, outlineRenderScopeId } from '@/utils/renderScope.js'
 
@@ -41,7 +44,7 @@ export function BlockEmbed({
   if (!targetExists) {
     return (
       <div className="blockembed blockembed--unresolved border border-dashed border-muted-foreground/40 rounded p-2 my-1 text-sm text-muted-foreground">
-        Embedded block not loaded yet (({blockId.slice(0, 8)}…))
+        Embedded block not loaded yet {shortBlockRef(blockId)}
       </div>
     )
   }
@@ -49,9 +52,13 @@ export function BlockEmbed({
   if (ancestors.has(blockId)) {
     return (
       <div className="blockembed blockembed--cycle border border-dashed border-amber-500/60 rounded p-2 my-1 text-sm text-amber-700">
-        ↻ Cycle detected — block (({blockId.slice(0, 8)}…)) already appears in the embed chain
+        ↻ Cycle detected — block {shortBlockRef(blockId)} already appears in the embed chain
       </div>
     )
+  }
+
+  if (ancestors.size >= MAX_NESTED_REFERENCES) {
+    return <DeepReference target={target}/>
   }
 
   // The embed already renders the target through the one block-rendering

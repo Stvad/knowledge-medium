@@ -9,7 +9,7 @@ import {
   ActionContextTypes,
   BlockShortcutDependencies,
 } from '@/shortcuts/types.js'
-import { getBlockTypes } from '@/data/properties.js'
+import { hasBlockType } from '@/data/properties.js'
 import { navigateFromGlobalCommand } from '@/utils/navigation.js'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes'
 import { SRS_SM25_TYPE, srsReschedulingDataExtension } from '@/plugins/srs-rescheduling'
@@ -54,7 +54,7 @@ const srsArchiveAction: ActionConfig<typeof ActionContextTypes.NORMAL_MODE> = {
   icon: ArchiveX,
   isVisible: ({block}) => {
     const data = block.peek()
-    return !!data && getBlockTypes(data).includes(SRS_SM25_TYPE)
+    return !!data && hasBlockType(data, SRS_SM25_TYPE)
   },
   handler: async ({block}: BlockShortcutDependencies) => {
     await archiveSrsCard(block)

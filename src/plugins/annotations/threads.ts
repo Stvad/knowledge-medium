@@ -88,13 +88,18 @@ export const annotatableTarget = async (tx: Tx, targetId: string): Promise<Block
 }
 
 /** A live thread root, and its target as `annotatableTarget` admits it, both
- *  as of `tx`. */
+ *  as of `tx`. A caller may copy the target's text onto the root, so the two
+ *  must share a workspace. */
 export const threadAndTarget = async (tx: Tx, threadId: string): Promise<{root: BlockData; target: BlockData}> => {
   const root = await tx.get(threadId)
   if (!root || root.deleted || !hasBlockType(root, THREAD_TYPE)) {
     throw new UnannotatableTargetError(`Thread ${threadId} is missing or deleted.`)
   }
-  return {root, target: await annotatableTarget(tx, threadTargetIdOf(root) ?? '')}
+  const target = await annotatableTarget(tx, threadTargetIdOf(root) ?? '')
+  if (target.workspaceId !== root.workspaceId) {
+    throw new UnannotatableTargetError('This thread is on a block in another workspace.')
+  }
+  return {root, target}
 }
 
 /** Anchors come from `captureAnchor` in the app, but agents and the bridge

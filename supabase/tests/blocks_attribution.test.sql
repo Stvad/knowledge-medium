@@ -20,8 +20,9 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
-SELECT plan(10);
+SELECT plan(11);
 
 CREATE TEMP TABLE attribution_test_ctx AS
 SELECT
@@ -42,34 +43,6 @@ FROM attribution_test_ctx
 UNION ALL
 SELECT extensions.gen_random_uuid()::text, workspace_id, editor_id, 'editor', now_ms
 FROM attribution_test_ctx;
-
--- Runs `p_sql` as the `authenticated` role with a JWT whose `sub` is
--- `p_sub`, and returns 'ok' or the SQLSTATE and message it raised. A raise
--- rolls back the block's subtransaction, which also reverts the role and
--- claims it set. Both claim settings are set because `auth.uid()` reads the
--- legacy per-claim one in the test image and the JSON one on the hosted
--- project.
-CREATE FUNCTION pg_temp.outcome_as(p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', p_sub, true);
-  PERFORM set_config(
-    'request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', 'authenticated')::text,
-    true
-  );
-  SET LOCAL ROLE authenticated;
-  EXECUTE p_sql;
-  RESET ROLE;
-  PERFORM set_config('request.jwt.claim.sub', '', true);
-  PERFORM set_config('request.jwt.claims', '', true);
-  RETURN 'ok';
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE || ': ' || SQLERRM;
-END;
-$$;
 
 -- `apply_block_creates` for one row with the given authors.
 CREATE FUNCTION pg_temp.create_sql(p_id text, p_created_by text, p_updated_by text)
@@ -132,7 +105,7 @@ CREATE FUNCTION pg_temp.write_as(p_sub text, p_id text, p_sql text)
 RETURNS text
 LANGUAGE sql
 AS $$
-  SELECT pg_temp.outcome_as(p_sub, p_sql) || ' | ' || pg_temp.attribution(p_id);
+  SELECT pg_temp.outcome_as('authenticated', p_sub, p_sql) || ' | ' || pg_temp.attribution(p_id);
 $$;
 
 SELECT pg_temp.seed_owner_block(id)
@@ -205,10 +178,20 @@ SELECT is(
 ) FROM attribution_test_ctx;
 
 -------------------------------------------------------------------------
--- Hard delete.
+-- Hard delete. Members have no DELETE; history still names the caller of one
+-- made by a function that runs as the owner.
 -------------------------------------------------------------------------
-SELECT is(
+CREATE FUNCTION pg_temp.definer_delete() RETURNS void LANGUAGE sql SECURITY DEFINER
+AS 'DELETE FROM public.blocks WHERE id = ''attr-delete''';
+
+SELECT matches(
   pg_temp.write_as(editor_id, 'attr-delete', 'DELETE FROM public.blocks WHERE id = ''attr-delete'''),
+  '^42501',
+  'a member cannot hard-delete a block'
+) FROM attribution_test_ctx;
+
+SELECT is(
+  pg_temp.write_as(editor_id, 'attr-delete', 'SELECT pg_temp.definer_delete()'),
   'ok | (no row) | ' || editor_id,
   'a hard delete records the caller in history'
 ) FROM attribution_test_ctx;

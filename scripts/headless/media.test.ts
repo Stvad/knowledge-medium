@@ -20,10 +20,10 @@ import type {HeadlessConfig} from './config'
 import {MEDIA_DIR, openHostMedia, type HostMediaRemote} from './media'
 import {startHost} from './test/startHost'
 
-const {rpc} = vi.hoisted(() => ({rpc: vi.fn(() => ({abortSignal: async () => ({error: null, status: 200})}))}))
+const {rpc} = vi.hoisted(() => ({rpc: vi.fn(() => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})}))}))
 vi.mock('@/services/supabase', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/supabase')>(),
-  supabase: {rpc},
+  supabase: {rpc, auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})}},
 }))
 
 const workspaceId = 'scratch'

@@ -23,6 +23,9 @@ import { defineFacet, type FacetRuntime } from '@/facets/facet.js'
 export interface BlockDateAdapter {
   /** Diagnostic id, also distinguishes adapters in tests. */
   readonly id: string
+  /** The ref property this adapter moves, when it holds the day the block is
+   *  DUE: a block linked to a day through it is a card for that day. */
+  readonly dueProperty?: string
   /** Sync predicate over `block.peek()` — used by `isVisible` gates and
    *  the swipe-menu visibility filter, which both run during render. */
   canHandle: (block: Block) => boolean

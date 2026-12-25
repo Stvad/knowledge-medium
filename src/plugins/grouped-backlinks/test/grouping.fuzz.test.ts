@@ -109,7 +109,7 @@ describe('buildGroupedBacklinks (fuzz)', () => {
     fc.assert(
       fc.property(caseArb, input => {
         const groups = buildGroupedBacklinks({
-          targetId: TARGET,
+          targetIds: [TARGET],
           sourceOrder: input.sourceOrder,
           candidates: input.candidates,
           groupingConfig: input.config,
@@ -161,7 +161,7 @@ describe('buildGroupedBacklinks (fuzz)', () => {
     fc.assert(
       fc.property(caseArb, input => {
         const groups = buildGroupedBacklinks({
-          targetId: TARGET,
+          targetIds: [TARGET],
           sourceOrder: input.sourceOrder,
           candidates: input.candidates,
           groupingConfig: input.config,

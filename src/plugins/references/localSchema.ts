@@ -39,39 +39,11 @@ export const CREATE_BLOCK_REFERENCES_WS_ALIAS_INDEX_SQL = `
   ON block_references (workspace_id, alias)
 `
 
-const referencesInsertSelectSql = (rowRef: 'NEW') => `
-      INSERT OR IGNORE INTO block_references (source_id, target_id, workspace_id, alias, source_field)
-      SELECT
-        ${rowRef}.id,
-        json_extract(je.value, '$.id'),
-        ${rowRef}.workspace_id,
-        json_extract(je.value, '$.alias'),
-        COALESCE(json_extract(je.value, '$.sourceField'), '')
-      FROM json_each(${rowRef}.references_json) AS je
-      WHERE typeof(json_extract(je.value, '$.id')) = 'text'
-        AND typeof(json_extract(je.value, '$.alias')) = 'text'
-        AND (
-          json_type(je.value, '$.sourceField') IS NULL
-          OR typeof(json_extract(je.value, '$.sourceField')) = 'text'
-        );
-`.trim()
-
-export const CREATE_BLOCKS_REFERENCES_INSERT_TRIGGER_SQL = `
-  CREATE TRIGGER IF NOT EXISTS blocks_references_insert
-  AFTER INSERT ON blocks
-  WHEN NEW.deleted = 0
-  BEGIN
-    ${referencesInsertSelectSql('NEW')}
-  END
-`
-
-export const CREATE_BLOCKS_REFERENCES_UPDATE_TRIGGER_SQL = `
-  CREATE TRIGGER IF NOT EXISTS blocks_references_update
-  AFTER UPDATE OF references_json, deleted, workspace_id ON blocks
-  BEGIN
-    DELETE FROM block_references WHERE source_id = NEW.id;
+/** DISTINCT because `OR IGNORE` does not apply when the firing statement brings
+ *  its own conflict policy, as the sync materializer's upsert does. */
+const INDEX_NEW_REFERENCES_SQL = `
     INSERT OR IGNORE INTO block_references (source_id, target_id, workspace_id, alias, source_field)
-    SELECT
+    SELECT DISTINCT
       NEW.id,
       json_extract(je.value, '$.id'),
       NEW.workspace_id,
@@ -85,6 +57,23 @@ export const CREATE_BLOCKS_REFERENCES_UPDATE_TRIGGER_SQL = `
         json_type(je.value, '$.sourceField') IS NULL
         OR typeof(json_extract(je.value, '$.sourceField')) = 'text'
       );
+`.trim()
+
+export const CREATE_BLOCKS_REFERENCES_INSERT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS blocks_references_insert
+  AFTER INSERT ON blocks
+  WHEN NEW.deleted = 0
+  BEGIN
+    ${INDEX_NEW_REFERENCES_SQL}
+  END
+`
+
+export const CREATE_BLOCKS_REFERENCES_UPDATE_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS blocks_references_update
+  AFTER UPDATE OF references_json, deleted, workspace_id ON blocks
+  BEGIN
+    DELETE FROM block_references WHERE source_id = NEW.id;
+    ${INDEX_NEW_REFERENCES_SQL}
   END
 `
 

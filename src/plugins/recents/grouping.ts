@@ -19,7 +19,7 @@
  */
 
 import type { BlockData } from '@/data/api'
-import { getBlockTypes } from '@/data/properties'
+import { hasBlockType } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
 
 /** Edits this far apart are separate sessions, so they get separate
@@ -51,7 +51,7 @@ export const recentGroupKey = (group: RecentActivityGroup): string =>
 
 const editTime = (block: BlockData): number => block.userUpdatedAt ?? block.updatedAt ?? 0
 
-const isPage = (block: BlockData): boolean => getBlockTypes(block).includes(PAGE_TYPE)
+const isPage = (block: BlockData): boolean => hasBlockType(block, PAGE_TYPE)
 
 interface Tree {
   anchorId: string

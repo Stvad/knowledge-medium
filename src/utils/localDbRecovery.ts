@@ -13,7 +13,8 @@ import {
   getRawSqliteDbBackup,
   removeRecoveryBackupTemps,
 } from './exportSqliteDb'
-import { closePowerSyncDbIfOpen } from '@/data/repoProvider'
+import { closePowerSyncDbIfOpen, getPowerSyncDb } from '@/data/repoProvider'
+import { listLocalWorkspaces } from '@/data/workspaces.js'
 
 export {
   LocalDatabaseCorruptError,
@@ -49,6 +50,14 @@ export const downloadLocalDbBackup = async (
   downloadBlob(blob, filename, cleanup)
   return { filename, size: blob.size }
 }
+
+/** The workspaces held in the user's local database, for a screen that has no
+ *  Repo because the app failed to open one. Rejects when the database itself
+ *  isn't open. */
+export const listWorkspacesOnDevice = async (
+  userId: string,
+): Promise<{id: string; name: string}[]> =>
+  (await listLocalWorkspaces({db: getPowerSyncDb(userId)})).map(({id, name}) => ({id, name}))
 
 /**
  * Reset the local database: close the (possibly failed) PowerSync connection to

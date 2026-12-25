@@ -14,24 +14,30 @@ interface BlockComponentProps {
   blockId: string;
 }
 
+/** Everything a block's row decides, picking its renderer included, happens
+ *  under the block's own boundary: outside it, a throw replaces the parent. */
 export function BlockComponent({blockId}: BlockComponentProps) {
+  return <ErrorBoundary FallbackComponent={FallbackComponent}>
+    <RenderedBlock blockId={blockId}/>
+  </ErrorBoundary>
+}
+
+function RenderedBlock({blockId}: BlockComponentProps) {
   const repo = useRepo()
   const block = repo.block(blockId)
   const context = useBlockContext()
   const Renderer = useRenderer({block, context})
 
-  return <ErrorBoundary FallbackComponent={FallbackComponent}>
-    {/* Block-shaped placeholder keeps the layout frame stable whenever
-        anything in the renderer chain suspends, matching the shape
-        `LazyViewportMount` shows for not-yet-mounted blocks. */}
-    <Suspense fallback={<BlockLoadingPlaceholder/>}>
-      {/* Renderer is selected from the runtime registry, not constructed
-          here — its identity is stable across renders for a given key.
-          The static-components rule can't see through the lookup. */}
-      {/* eslint-disable-next-line react-hooks/static-components */}
-      <Renderer block={block} context={context}/>
-    </Suspense>
-  </ErrorBoundary>
+  // Block-shaped placeholder keeps the layout frame stable whenever
+  // anything in the renderer chain suspends, matching the shape
+  // `LazyViewportMount` shows for not-yet-mounted blocks.
+  return <Suspense fallback={<BlockLoadingPlaceholder/>}>
+    {/* Renderer is selected from the runtime registry, not constructed
+        here — its identity is stable across renders for a given key.
+        The static-components rule can't see through the lookup. */}
+    {/* eslint-disable-next-line react-hooks/static-components */}
+    <Renderer block={block} context={context}/>
+  </Suspense>
 }
 
 /**

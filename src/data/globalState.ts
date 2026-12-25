@@ -12,7 +12,6 @@
  * drives undo bucketing and schema validation, not the upload routing.
  */
 
-import { decodeRowProperty } from '@/data/rowProperty'
 import { use, useCallback } from 'react'
 import { useBlockContext } from '@/context/block.js'
 import { useUser } from '@/components/Login.js'
@@ -29,6 +28,7 @@ import type { Block } from './block'
 import {
   activePanelIdProp,
   focusedBlockLocationFromProperties,
+  selectionStateOf,
   selectionStateProp,
   type BlockSelectionState,
   isEditingProp,
@@ -213,13 +213,13 @@ export function useSelectionState(): [
   (newState: Partial<BlockSelectionState>) => void,
 ] {
   const uiStateBlock = useUIStateBlock()
-  const [current, setRaw] = usePropertyValue(uiStateBlock, selectionStateProp)
+  const current = useHandle(uiStateBlock, {selector: selectionStateOf})
 
   const setSelectionState = useCallback(
     (newState: Partial<BlockSelectionState>) => {
-      setRaw({...current, ...newState})
+      void uiStateBlock.set(selectionStateProp, {...current, ...newState})
     },
-    [current, setRaw],
+    [current, uiStateBlock],
   )
 
   return [current, setSelectionState]
@@ -240,8 +240,7 @@ export const useInFocus = (blockId: string, explicitRenderScopeId?: string): boo
 
 export const useIsSelected = (blockId: string): boolean =>
   useHandle(useUIStateBlock(), {
-    selector: doc =>
-      !!doc && decodeRowProperty(doc, selectionStateProp).selectedBlockIds.includes(blockId),
+    selector: doc => selectionStateOf(doc).selectedBlockIds.includes(blockId),
   })
 
 export const useInEditMode = (blockId: string, explicitRenderScopeId?: string): boolean => {

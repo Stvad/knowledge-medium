@@ -57,6 +57,23 @@ describe('pushOverridesToRuntime', () => {
     }])
   })
 
+  it.each([
+    ['an invalid pattern', '([)'],
+    ['an invalid pattern among usable chords', ['j', 'g ([)']],
+    ['a pattern that matches every key', '(.+)'],
+  ])('leaves out a stored override whose chord is %s, and keeps the rest', (_, keys) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const runtime = resolveFacetRuntimeSync([])
+    const good = {actionId: 'good', context: 'normal-mode', binding: {keys: ['$mod+k', '(', 'g g']}} as const
+    const cleared = {actionId: 'cleared', context: 'normal-mode', binding: {unbound: true}} as const
+
+    pushOverridesToRuntime(runtime, [{actionId: 'bad', context: 'global', binding: {keys}}, good, cleared])
+
+    expect(runtime.read(keybindingOverridesFacet).map(o => o.actionId)).toEqual(['good', 'cleared'])
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('bad'), keys)
+    logged.mockRestore()
+  })
+
   it('replaces the previous bucket on each push (no accumulation)', () => {
     const runtime = resolveFacetRuntimeSync([])
     pushOverridesToRuntime(runtime, [

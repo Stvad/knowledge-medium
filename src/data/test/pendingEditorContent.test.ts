@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /**
  * Pins that editor text survives the page going away: hiding the page flushes
- * every editor, each write is journaled until its text is stored, and the next
- * load settles what a dead page left behind without writing over newer text.
+ * every editor, and the next load settles what a dead page left journaled
+ * without writing over newer text.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChangeScope, DeletedConflictError, type User } from '@/data/api'
+import { ChangeScope, type User } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
@@ -15,7 +15,6 @@ import {
   journalEditorText,
   readPendingEditorJournal,
   replayPendingEditorJournal,
-  writeJournaled,
   type JournaledEditorText,
   type PendingEditorText,
 } from '@/data/pendingEditorJournal'
@@ -109,46 +108,6 @@ describe('pending editor text across the page going away', () => {
     })
   })
 
-  describe('a journaled write', () => {
-    it('journals the text before the write starts, and drops it once stored', async () => {
-      let journaledAtStart: PendingEditorText[] = []
-      const refused = await writeJournaled(pendingText('stored typed'), async () => {
-        journaledAtStart = journaled()
-        await repo.mutate.setContent({id: 'b', content: 'stored typed'})
-      })
-      expect(refused).toBeNull()
-      expect(journaledAtStart).toEqual([pendingText('stored typed')])
-      expect(journaled()).toEqual([])
-    })
-
-    it('keeps the text journaled while the write is in flight', () => {
-      void writeJournaled(pendingText('stored typed'), () => new Promise<void>(() => {}))
-      expect(journaled()).toEqual([pendingText('stored typed')])
-    })
-
-    it('keeps text a deleted block refuses, and hands it to the caller to drop', async () => {
-      const refused = await writeJournaled(pendingText('stored typed'), () =>
-        Promise.reject(new DeletedConflictError('b')))
-      expect(refused && withoutTimestamp(refused)).toEqual(pendingText('stored typed'))
-      expect(journaled()).toEqual([pendingText('stored typed')])
-      dropJournaledEditorText(refused!)
-      expect(journaled()).toEqual([])
-    })
-
-    it('keeps refused text when the same block refuses again', async () => {
-      const refuse = () => Promise.reject(new DeletedConflictError('b'))
-      await writeJournaled(pendingText('first try'), refuse)
-      await writeJournaled(pendingText('second try'), refuse)
-      expect(journaled().map(entry => entry.content).sort()).toEqual(['first try', 'second try'])
-    })
-
-    it('keeps the entry when the write fails otherwise', async () => {
-      await expect(writeJournaled(pendingText('stored typed'), () => Promise.reject(new Error('disk'))))
-        .rejects.toThrow('disk')
-      expect(journaled()).toEqual([pendingText('stored typed')])
-    })
-  })
-
   describe('the journal', () => {
     it('keeps each write\'s entry apart, so dropping one leaves the others', () => {
       const first = journalEditorText(pendingText('b typed'))
@@ -158,14 +117,11 @@ describe('pending editor text across the page going away', () => {
       expect(journaled()).toEqual([pendingText('c typed', ['stored'], 'c'), pendingText('b typed more')])
     })
 
-    it('drops only the write that completed when overlapping writes repeat a text', async () => {
-      const settles: Array<() => void> = []
-      const deferred = () => new Promise<void>(resolve => { settles.push(resolve) })
-      const first = writeJournaled(pendingText('A'), deferred)
-      void writeJournaled(pendingText('B', ['stored', 'A']), deferred)
-      void writeJournaled(pendingText('A', ['stored', 'B']), deferred)
-      settles[0]()
-      await first
+    it('drops only the entry of the write that completed when overlapping writes repeat a text', () => {
+      const first = journalEditorText(pendingText('A'))
+      journalEditorText(pendingText('B', ['stored', 'A']))
+      journalEditorText(pendingText('A', ['stored', 'B']))
+      dropJournaledEditorText(first)
       expect(journaled()).toEqual([pendingText('B', ['stored', 'A']), pendingText('A', ['stored', 'B'])])
     })
   })
@@ -213,20 +169,6 @@ describe('pending editor text across the page going away', () => {
       expect(await replay()).toEqual([pendingText('stored typed')])
       expect(await content('b')).toBe('edited elsewhere')
       expect(journaled()).toEqual([pendingText('stored typed')])
-    })
-
-    it('keeps handed-back text through later writes to its block', async () => {
-      journalEditorText(pendingText('recovered'))
-      const [handedBack] = await (async () => {
-        const entries: JournaledEditorText[] = []
-        await replayPendingEditorJournal(repo, WS, entry => { entries.push(entry) }, {autoWrite: false})
-        return entries
-      })()
-      await writeJournaled(pendingText('stored retyped'), () =>
-        repo.mutate.setContent({id: 'b', content: 'stored retyped'}))
-      expect(journaled()).toEqual([pendingText('recovered')])
-      dropJournaledEditorText(handedBack)
-      expect(journaled()).toEqual([])
     })
 
     it('drops an entry a later entry for its block was typed over', async () => {

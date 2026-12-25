@@ -21,7 +21,7 @@ import {
   type BlockShortcutDependencies,
 } from '@/shortcuts/types.js'
 import { BLOCK_TYPE_TYPE } from '@/data/blockTypes'
-import { getBlockTypes } from '@/data/properties'
+import { hasBlockType } from '@/data/properties'
 import { openDialog } from '@/utils/dialogs.js'
 import { ExtractTypeDialog } from './ExtractTypeDialog.tsx'
 import { FindTypeInstancesDialog } from './FindTypeInstancesDialog.tsx'
@@ -51,7 +51,7 @@ export const findTypeInstancesAction: ActionConfig<typeof ActionContextTypes.NOR
   // swipe menu) hide the entry when isVisible is false.
   isVisible: ({block}) => {
     const data = block.peek()
-    return !!data && getBlockTypes(data).includes(BLOCK_TYPE_TYPE)
+    return !!data && hasBlockType(data, BLOCK_TYPE_TYPE)
   },
   handler: ({block}: BlockShortcutDependencies) => {
     void openDialog(FindTypeInstancesDialog, {typeBlockId: block.id})

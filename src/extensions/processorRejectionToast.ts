@@ -50,9 +50,11 @@ export const routeProcessorRejection = (
     showError(error.message, {id: `${error.code}:${error.message}`})
     return
   }
+  // Keyed by all the rejection says, for the same reason as above: only the
+  // very same refusal, met again, takes the place of its toast.
   showCustom(
     id => contribution.render(error, repo, id),
-    {duration: REJECTION_TOAST_DURATION_MS},
+    {duration: REJECTION_TOAST_DURATION_MS, id: JSON.stringify([error.code, error.message, error.meta])},
   )
 }
 

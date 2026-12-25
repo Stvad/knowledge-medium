@@ -763,9 +763,8 @@ export const wrapDbWithMetrics = (rawDb: unknown, metrics: DbMetrics): unknown =
     timed(metrics.execute, () => db.execute(sql, params))
 
   // `writeLock` / `readLock` pass straight through. A held lock occupies a
-  // connection for as long as its callback runs — the SQLite export holds one
-  // across a checkpoint and a copy of the whole database — and that occupancy
-  // is now recorded where the lock is actually taken, for every caller rather
+  // connection for as long as its callback runs, and that occupancy is
+  // recorded where the lock is actually taken, for every caller rather
   // than only the ones holding this proxy.
   const overrides: Record<string, unknown> = {
     writeTransaction: timedWriteTransaction,

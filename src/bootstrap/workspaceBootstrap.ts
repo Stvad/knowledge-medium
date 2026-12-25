@@ -11,6 +11,7 @@ import { getLayoutSessionId } from '@/utils/layoutSessionId.js'
 import { applyCurrentLayoutUrl, createPanelRowInTx } from '@/utils/panelLayoutProjection.js'
 import { keyAtEnd } from '@/data/orderKey.js'
 import { ChangeScope } from '@/data/api'
+import { showError } from '@/utils/toast.js'
 import { openWorkspaceData } from './openWorkspaceData.js'
 
 const replaceHash = (hash: string): void => {
@@ -88,6 +89,60 @@ const resolveLandingBlockId = async (
   return null
 }
 
+/** Project the URL onto the session's panes, landing on a plugin-resolved block
+ *  when that leaves the layout empty. */
+const applyBootLayout = async ({repo, workspaceId, freshlyCreated, layoutSessionBlock, hash}: {
+  repo: Repo
+  workspaceId: string
+  freshlyCreated: boolean
+  layoutSessionBlock: Block
+  hash: string
+}): Promise<void> => {
+  const applyResult = await applyCurrentLayoutUrl({
+    repo,
+    workspaceId,
+    layoutSessionBlock,
+    hash,
+    replaceHash,
+  })
+
+  if (applyResult.kind === 'empty') {
+    // Empty layout — ask plugins via `workspaceLandingFacet` what block
+    // to land on. The daily-notes plugin contributes the historical
+    // "open today's note (and seed a link to the tutorial on first
+    // run)" behavior; other plugins (or none) can override. We resolve
+    // the static-extension runtime here SYNCHRONOUSLY rather than
+    // waiting for AppRuntimeProvider's full async resolution because
+    // the landing decision blocks the first paint — dynamic
+    // user-defined plugins shouldn't be able to redirect the bootstrap
+    // before we've even built a layout, and the sync runtime carries
+    // the same kernel + static plugin contributions
+    // AppRuntimeProvider's initial render uses.
+    const landingId = await resolveLandingBlockId(repo, workspaceId, freshlyCreated)
+    if (landingId) {
+      // Carry the inbound hash's ws-context (`;persp=` etc.) onto the
+      // landing hash: an empty layout is exactly how a fresh perspective
+      // session boots, and dropping the context here would strip the
+      // extension-side lane marker on its very first paint.
+      replaceHash(buildLayoutFromSlots(
+        workspaceId,
+        [{kind: 'leaf', blockId: landingId}],
+        parseLayout(hash).wsContext,
+      ))
+      await repo.tx(async tx => {
+        const parent = await tx.get(layoutSessionBlock.id)
+        if (!parent) throw new Error(`getInitialLayout: layout session block ${layoutSessionBlock.id} not found`)
+        await createPanelRowInTx(repo, tx, {
+          workspaceId,
+          parentId: layoutSessionBlock.id,
+          orderKey: keyAtEnd(null),
+          blockId: landingId,
+        })
+      }, {scope: ChangeScope.UiState, description: 'bootstrap landing panel'})
+    }
+  }
+}
+
 export interface WorkspaceBootstrapArgs {
   repo: Repo
   workspaceId: string
@@ -123,48 +178,13 @@ export const bootstrapWorkspace = async ({
     ? buildLayout(workspaceId)
     : requestedHash
 
-  const applyResult = await applyCurrentLayoutUrl({
-    repo,
-    workspaceId,
-    layoutSessionBlock,
-    hash: hashForResolvedWorkspace,
-    replaceHash,
-  })
-
-  if (applyResult.kind === 'empty') {
-    // Empty layout — ask plugins via `workspaceLandingFacet` what block
-    // to land on. The daily-notes plugin contributes the historical
-    // "open today's note (and seed a link to the tutorial on first
-    // run)" behavior; other plugins (or none) can override. We resolve
-    // the static-extension runtime here SYNCHRONOUSLY rather than
-    // waiting for AppRuntimeProvider's full async resolution because
-    // the landing decision blocks the first paint — dynamic
-    // user-defined plugins shouldn't be able to redirect the bootstrap
-    // before we've even built a layout, and the sync runtime carries
-    // the same kernel + static plugin contributions
-    // AppRuntimeProvider's initial render uses.
-    const landingId = await resolveLandingBlockId(repo, workspaceId, freshlyCreated)
-    if (landingId) {
-      // Carry the inbound hash's ws-context (`;persp=` etc.) onto the
-      // landing hash: an empty layout is exactly how a fresh perspective
-      // session boots, and dropping the context here would strip the
-      // extension-side lane marker on its very first paint.
-      replaceHash(buildLayoutFromSlots(
-        workspaceId,
-        [{kind: 'leaf', blockId: landingId}],
-        parseLayout(hashForResolvedWorkspace).wsContext,
-      ))
-      await repo.tx(async tx => {
-        const parent = await tx.get(layoutSessionBlock.id)
-        if (!parent) throw new Error(`getInitialLayout: layout session block ${layoutSessionBlock.id} not found`)
-        await createPanelRowInTx(repo, tx, {
-          workspaceId,
-          parentId: layoutSessionBlock.id,
-          orderKey: keyAtEnd(null),
-          blockId: landingId,
-        })
-      }, {scope: ChangeScope.UiState, description: 'bootstrap landing panel'})
-    }
+  // The arrangement is not worth the workspace: without it the shell still
+  // opens, on whatever panes the session's rows hold.
+  try {
+    await applyBootLayout({repo, workspaceId, freshlyCreated, layoutSessionBlock, hash: hashForResolvedWorkspace})
+  } catch (error) {
+    console.error('[App] applying the layout failed; opening the workspace without it', error)
+    showError('Your open panes could not be restored. Your notes are not affected.')
   }
 
   return layoutSessionBlock

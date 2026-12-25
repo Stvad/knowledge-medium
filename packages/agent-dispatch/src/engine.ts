@@ -113,25 +113,13 @@ const latencyNote = ({claimedAt, verifiedAt, preparedAt, memoryMs, startedAt, fi
 const truncate = (value: string, max = 500): string =>
   value.length > max ? `${value.slice(0, max)}…` : value
 
-/** True for a character safe to write into a plain-text log line — i.e.
- *  not an ASCII/C1 control byte: C0 (0x00–0x1F), DEL (0x7F) and C1
- *  (0x80–0x9F) are excluded, since their ANSI/OSC escape sequences could
- *  clear or spoof a terminal tailing the daemon log. */
-const isLoggable = (ch: string): boolean => {
-  const code = ch.codePointAt(0) ?? 0
-  return code > 0x1f && code !== 0x7f && !(code >= 0x80 && code <= 0x9f)
-}
-
 /** One-line, bounded, log-safe quote of a block's text for the daemon
  *  log, so a claimed block is identifiable at a glance (a bare id isn't).
  *  Content can be synced or imported from an external source, so it is
- *  collapsed to one line, stripped of control bytes ({@link isLoggable})
- *  and JSON-encoded, leaving an embedded quote or backslash unambiguous. */
+ *  collapsed to one line and JSON-encoded, leaving an embedded quote or
+ *  backslash unambiguous. */
 const logPreview = (content: string | null | undefined): string => {
-  const cleaned = [...(content ?? '').replace(/\s+/g, ' ')]
-    .filter(isLoggable)
-    .join('')
-    .trim()
+  const cleaned = (content ?? '').replace(/\s+/g, ' ').trim()
   return cleaned ? JSON.stringify(truncate(cleaned, 100)) : '(empty)'
 }
 
@@ -158,11 +146,11 @@ const CODEX_SESSION_PREFIX = 'codex:'
  *  property that any MCP `update_block` caller — including a
  *  prompt-injected run — can write. A planted value like
  *  `codex:-c=tools.web_search="live"` would de-prefix to a `-c` flag and
- *  inject live codex config on the next follow-up. Real session/thread
- *  ids are UUID/token-shaped, so anything with a leading dash or a
- *  non-`[A-Za-z0-9_-]` char is rejected (→ fresh thread) before it can
- *  reach argv. */
-const SESSION_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/
+ *  inject live codex config on the next follow-up. Both CLIs also accept a
+ *  session's NAME there, which would resume one of the operator's own
+ *  sessions by a guessed title. Both issue UUIDs, so anything else is
+ *  rejected (→ fresh thread) before it can reach argv. */
+const SESSION_ID_SHAPE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 const storedSessionFor = (executor: 'claude' | 'codex', sessionId: string | null): string | null =>
   sessionId && executor === 'codex' ? `${CODEX_SESSION_PREFIX}${sessionId}` : sessionId

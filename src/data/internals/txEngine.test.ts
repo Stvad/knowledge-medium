@@ -38,6 +38,7 @@ import {
   defineProperty,
   definePostCommitProcessor,
   type Mutator,
+  type Tx,
   type Schema,
 } from '@/data/api'
 import { aliasesProp } from '@/data/properties'
@@ -455,6 +456,40 @@ describe('tx.stampReferenceTarget (local, no-upload)', () => {
 })
 
 // ──── tx.delete + tx.restore ────
+
+describe('a U+0000 in content', () => {
+  const NUL = 'a\u0000b\u0000'
+  const row = {workspaceId: 'ws-1', parentId: null, orderKey: 'a0', content: NUL}
+
+  it.each<[string, (tx: Tx) => Promise<unknown>]>([
+    ['create', tx => tx.create({id: 'nul', ...row})],
+    ['createMany', tx => tx.createMany([{id: 'nul', ...row}])],
+    ['createOrGet', tx => tx.createOrGet({id: 'nul', ...row})],
+    ['update', async tx => {
+      await tx.create({id: 'nul', ...row, content: 'before'})
+      await tx.update('nul', {content: NUL})
+    }],
+    ['restore', async tx => {
+      await tx.create({id: 'nul', ...row, content: 'before'})
+      await tx.delete('nul')
+      await tx.restore('nul', {content: NUL})
+    }],
+  ])('is stored by tx.%s as the replacement character, which the server accepts', async (_name, write) => {
+    await env.repo.tx(write, {scope: ChangeScope.BlockDefault})
+    const {hex} = await env.h.db.get<{hex: string}>(`SELECT hex(content) AS hex FROM blocks WHERE id = 'nul'`)
+    expect(Buffer.from(hex, 'hex').toString()).toBe('a\uFFFDb\uFFFD')
+    expect(env.repo.block('nul').peek()?.content).toBe('a\uFFFDb\uFFFD')
+  })
+
+  it('already stored is left alone by a write to another column', async () => {
+    await env.h.db.execute(
+      `INSERT INTO blocks (id, workspace_id, parent_id, order_key, content, properties_json, references_json, created_at, updated_at, user_updated_at, created_by, updated_by, deleted)
+       VALUES ('nul', 'ws-1', NULL, 'a0', ?, '{}', '[]', 1, 1, 1, 'u', 'u', 0)`, [NUL])
+    await env.repo.tx(tx => tx.move('nul', {parentId: null, orderKey: 'b0'}), {scope: ChangeScope.BlockDefault})
+    const {hex} = await env.h.db.get<{hex: string}>(`SELECT hex(content) AS hex FROM blocks WHERE id = 'nul'`)
+    expect(Buffer.from(hex, 'hex').toString()).toBe(NUL)
+  })
+})
 
 describe('tx.delete + tx.restore', () => {
   it('soft-delete: deleted flips 0→1 and uploads a PATCH setting deleted', async () => {

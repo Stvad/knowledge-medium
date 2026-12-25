@@ -57,7 +57,7 @@ describe('rejected uploads', () => {
     await rejectQueue()
     const [{txId}] = await listRejectedUploads(shared.db)
 
-    await expect(retryRejectedUpload(shared.db, txId)).resolves.toEqual({txId, requeued: 2})
+    await expect(retryRejectedUpload(shared.db, txId)).resolves.toEqual({txId, requeued: 2, kept: []})
     expect(await queued()).toEqual(before)
     expect((await queued()).map(row => row.txId)).toEqual([txId, txId])
     expect(await rejectedCount()).toBe(0)
@@ -73,7 +73,7 @@ describe('rejected uploads', () => {
     expect(before.map(row => row.op)).toEqual(['PUT', 'PATCH'])
     await rejectQueue()
 
-    await expect(retryRejectedUpload(shared.db, before[0].txId)).resolves.toEqual({txId: before[0].txId, requeued: 2})
+    await expect(retryRejectedUpload(shared.db, before[0].txId)).resolves.toEqual({txId: before[0].txId, requeued: 2, kept: []})
     expect((await queued()).map(row => row.op)).toEqual(['PUT', 'PATCH'])
   })
 
@@ -146,7 +146,7 @@ describe('rejected uploads', () => {
     await retryRejectedUpload(shared.db, first.txId)
     expect((await queued()).find(row => row.id === a)).toMatchObject({op: 'PUT', data: {content: 'edited'}})
     await shared.db.execute('DELETE FROM ps_crud')
-    await expect(retryRejectedUpload(shared.db, second.txId)).resolves.toEqual({txId: second.txId, requeued: 1})
+    await expect(retryRejectedUpload(shared.db, second.txId)).resolves.toEqual({txId: second.txId, requeued: 1, kept: []})
   })
 
   it('refuses while the upload queue holds a write to one of its rows', async () => {
@@ -180,16 +180,50 @@ describe('rejected uploads', () => {
     expect(await queued()).toEqual([{txId: 98, ...envelope}])
   })
 
-  it('refuses, and keeps the quarantine, when a row it wrote is gone locally', async () => {
-    const {a} = await setup()
+  it('requeues the rows that still qualify and keeps the record of one that is gone locally', async () => {
+    const {a, b} = await setup()
+    const [, second] = await queued()
     await rejectQueue()
     const [{txId}] = await listRejectedUploads(shared.db)
-    const before = await shared.db.getAll('SELECT * FROM ps_crud_rejected ORDER BY id')
+    const [first] = await quarantined()
     await shared.db.execute('DELETE FROM blocks WHERE id = ?', [a])
 
-    await expect(retryRejectedUpload(shared.db, txId)).rejects.toThrow(`block ${a} is not in this device's blocks`)
-    expect(await shared.db.getAll('SELECT * FROM ps_crud_rejected ORDER BY id')).toEqual(before)
+    await expect(retryRejectedUpload(shared.db, txId)).resolves.toEqual({
+      txId, requeued: 1, kept: [{id: a, reason: `block ${a} is not in this device's blocks`}],
+    })
+    expect(second.id).toBe(b)
+    expect(await queued()).toEqual([second])
+    expect(await quarantined()).toEqual([first])
+  })
+
+  it('refuses, and keeps the quarantine, when no row of it qualifies', async () => {
+    await setup()
+    await rejectQueue()
+    const [{txId}] = await listRejectedUploads(shared.db)
+    const before = await quarantined()
+    await shared.db.execute('DELETE FROM blocks')
+
+    await expect(retryRejectedUpload(shared.db, txId)).rejects.toThrow("is not in this device's blocks")
+    expect(await quarantined()).toEqual(before)
     expect(await queued()).toEqual([])
+  })
+
+  it('keeps every write to a block together', async () => {
+    const {repo} = createTestRepo({db: shared.db})
+    const id = await repo.tx(async tx => {
+      const created = await tx.create({workspaceId: 'ws-1', parentId: null, orderKey: 'a0', content: 'first'})
+      await tx.create({workspaceId: 'ws-1', parentId: null, orderKey: 'a1', content: 'sibling'})
+      await tx.update(created, {content: 'second'})
+      return created
+    }, {scope: ChangeScope.BlockDefault})
+    await rejectQueue()
+    const [{txId}] = await listRejectedUploads(shared.db)
+    // Moved by a download. The create carries the position; the edit does not.
+    await shared.db.execute("UPDATE blocks SET order_key = 'z9' WHERE id = ?", [id])
+
+    await expect(retryRejectedUpload(shared.db, txId)).resolves.toMatchObject({requeued: 1, kept: [{id}]})
+    expect((await queued()).map(row => row.id)).not.toContain(id)
+    expect((await listRejectedUploads(shared.db))[0].rows.map(row => row.op)).toEqual(['PUT', 'PATCH'])
   })
 
   it('refuses an unknown transaction id', async () => {

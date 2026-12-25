@@ -1,6 +1,6 @@
 import type {BlockData, PropertySchema, Tx} from '@/data/api'
 import type {Repo} from '@/data/repo'
-import {peekRowProperty} from '@/data/rowProperty'
+import {safeDecodeRowProperty} from '@/data/rowProperty'
 import {defineFacet} from '@/facets/facet'
 import {RESERVED_SLOT_CONTEXT_KEYS} from '@/utils/routing'
 
@@ -34,11 +34,15 @@ export const panelUrlFlags = (repo: Pick<Repo, 'facetRuntime'>): readonly PanelU
 export const panelUrlFlagEnabled = (rest: readonly string[] | undefined, key: string): boolean =>
   rest?.some(part => part === key || part === `${key}=true`) ?? false
 
+/** Lenient, like every layout read (see `panelLayoutProjection`). */
+const flagIsOn = (row: Pick<BlockData, 'properties'>, {property}: PanelUrlFlag): boolean =>
+  safeDecodeRowProperty(row, property) === true
+
 export const panelUrlFlagsFromRow = (
   row: Pick<BlockData, 'properties'>,
   flags: readonly PanelUrlFlag[],
 ): string[] => flags
-  .filter(({property}) => peekRowProperty(row, property) === true)
+  .filter(flag => flagIsOn(row, flag))
   .map(({key}) => key)
   .sort()
 
@@ -57,10 +61,10 @@ export const applyPanelUrlFlags = async (
   flags: readonly PanelUrlFlag[],
 ): Promise<boolean> => {
   let changed = false
-  for (const {key, property} of flags) {
-    const enabled = panelUrlFlagEnabled(targetRest, key)
-    if ((peekRowProperty(row, property) === true) === enabled) continue
-    await tx.setProperty(row.id, property, enabled)
+  for (const flag of flags) {
+    const enabled = panelUrlFlagEnabled(targetRest, flag.key)
+    if (flagIsOn(row, flag) === enabled) continue
+    await tx.setProperty(row.id, flag.property, enabled)
     changed = true
   }
   return changed

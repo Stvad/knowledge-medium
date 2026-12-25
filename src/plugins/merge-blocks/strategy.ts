@@ -1,7 +1,11 @@
 import type { BlockData } from '@/data/api'
 import { PAGE_TYPE } from '@/data/blockTypes.js'
-import { hasBlockType } from '@/data/properties.js'
+import { getBlockTypes } from '@/data/properties.js'
 import type { ContentStrategy } from '@/data/mutators'
+
+// The strict read: a merge rewrites content, so a malformed types list refuses
+// it rather than passing for "not a page".
+const isPage = (data: BlockData): boolean => getBlockTypes(data).includes(PAGE_TYPE)
 
 /**
  * Pick the `contentStrategy` for a binary merge based on the two blocks'
@@ -16,7 +20,7 @@ export const pickMergeContentStrategy = (
   sourceData: BlockData,
   targetData: BlockData,
 ): ContentStrategy => {
-  if (hasBlockType(sourceData, PAGE_TYPE) || hasBlockType(targetData, PAGE_TYPE)) {
+  if (isPage(sourceData) || isPage(targetData)) {
     return 'keepTarget'
   }
   return 'concat'

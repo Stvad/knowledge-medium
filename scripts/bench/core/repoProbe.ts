@@ -47,6 +47,11 @@ export const writeFootprintProbe = (db: TestDb['db']): Probe => {
       await db.execute(`INSERT INTO blocks_fts(blocks_fts, rank) VALUES ('automerge', 0), ('optimize', NULL)`)
     },
     async start() { before = await read() },
-    async stop() { return growth(before, await read()) },
+    async stop() {
+      // Entries of one row are merged before sending, so both are reported.
+      const {n: uploadedRows} = await db.get<{n: number}>(
+        `SELECT count(DISTINCT json_extract(data, '$.id')) AS n FROM ps_crud WHERE id > ?`, [before.uploads])
+      return {...growth(before, await read()), uploadedRows}
+    },
   }
 }

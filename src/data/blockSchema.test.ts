@@ -129,4 +129,14 @@ describe('blockToRowParams / parseBlockRow round-trip', () => {
     }
     expect(parseBlockRow(row).userUpdatedAt).toBe(fixture.updatedAt)
   })
+
+  it('reads every stamp as a number, whatever int64 a writer stored', () => {
+    // The Node driver these tests use rounds such a value itself.
+    const lowest = -(2n ** 63n) as unknown as number
+    const decoded = parseBlockRow({
+      ...rowFromParams(blockToRowParams(fixture)),
+      created_at: lowest, updated_at: lowest, user_updated_at: lowest,
+    })
+    expect([decoded.createdAt, decoded.updatedAt, decoded.userUpdatedAt]).toEqual(Array(3).fill(-(2 ** 63)))
+  })
 })

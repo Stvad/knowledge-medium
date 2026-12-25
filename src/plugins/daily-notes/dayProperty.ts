@@ -1,7 +1,8 @@
 import { isoFromRoamDate, storedIsoDay } from '@/utils/dailyPage'
 import { dailyNoteDateValue, isDateAlias, todayIso } from './dailyNotes'
 
-const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+/** Monday first. */
+export const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
 const relativeOffset = (text: string, now: Date): number | undefined => {
   if (text === 'today') return 0

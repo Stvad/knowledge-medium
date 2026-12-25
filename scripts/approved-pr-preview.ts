@@ -41,8 +41,9 @@ export async function approvePreview({ prNumber, headSha, repository, getPull }:
   }
 }
 
-// The privileged publisher accepts files, never Git metadata or filesystem links.
-export function validatePreviewArtifact(directory: string, approvedHeadSha: string): void {
+// Every publishing job runs this over the site its build job made: it accepts
+// files, never Git metadata or filesystem links.
+export function validateSiteArtifact(directory: string, builtSha: string): void {
   function walk(path: string) {
     const stat = lstatSync(path)
     if (stat.isDirectory()) {
@@ -51,7 +52,7 @@ export function validatePreviewArtifact(directory: string, approvedHeadSha: stri
         walk(join(path, entry))
       }
     } else if (!stat.isFile()) {
-      throw new Error('Preview artifacts must contain only directories and regular files')
+      throw new Error('Site artifacts must contain only directories and regular files')
     }
   }
   walk(directory)
@@ -59,7 +60,7 @@ export function validatePreviewArtifact(directory: string, approvedHeadSha: stri
     if (!lstatSync(join(directory, file)).isFile()) throw new Error(`Missing build file: ${file}`)
   }
   const version = JSON.parse(readFileSync(join(directory, 'version.json'), 'utf8')) as { sha?: unknown } | null
-  if (version?.sha !== shortCommitSha(approvedHeadSha)) {
-    throw new Error('Preview version SHA must match the approved head')
+  if (version?.sha !== shortCommitSha(builtSha)) {
+    throw new Error('Site version SHA must match the commit it was built for')
   }
 }

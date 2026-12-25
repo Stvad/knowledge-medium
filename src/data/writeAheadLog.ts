@@ -16,6 +16,8 @@
  */
 import { CallbackSet } from '@/utils/callbackSet'
 import { formatBytes } from '@/utils/formatBytes'
+import { withLock } from '@/utils/webLock'
+import type { TxDb } from '@/data/internals/txEngine'
 
 interface WriteAheadDb {
   execute(sql: string): Promise<unknown>
@@ -26,6 +28,21 @@ interface WriteAheadDb {
 interface WriteLockDb {
   writeLock<T>(fn: (tx: WriteAheadDb) => Promise<T>): Promise<T>
 }
+
+/** Whether `tx`'s connection runs on `OPFSWriteAheadVFS`: only it answers this. */
+export const hasWriteAheadLog = async (tx: Pick<TxDb, 'getOptional'>): Promise<boolean> =>
+  (await tx.getOptional('PRAGMA wal_read_latest')) !== null
+
+/**
+ * Run `work` with no other truncate checkpoint waiting, and no other copy of the
+ * main file being made, on this origin.
+ *
+ * Both need every other read gone, and a copy holds one open for as long as it
+ * runs. Take this BEFORE the writer: whoever waits for a copy while holding the
+ * writer blocks every write, and every read of the tab making the copy.
+ */
+export const withMainFileTurn = <T,>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
+  withLock('km-db-main-file', work, signal)
 
 /** A log the next page load re-reads in a couple of seconds. Bulk writers stop
  *  and wait for a checkpoint here, and the boot screen explains a wait for a
@@ -116,7 +133,7 @@ export const awaitWriteAheadHeadroom = async (db: WriteAheadDb): Promise<void> =
   pausedChecks += 1
   pauseListeners.notify({logBytes})
   try {
-    await db.execute('PRAGMA wal_checkpoint=truncate')
+    await withMainFileTurn(() => db.execute('PRAGMA wal_checkpoint=truncate'))
   } catch (error) {
     console.warn('[writeAheadLog] the checkpoint to bound the log failed; writing on:', error)
   } finally {
@@ -154,7 +171,7 @@ const DRAIN_MARKER_KEY = 'write_ahead_drain'
  * then not swap. Waits out any read in flight, twice, like
  * {@link awaitWriteAheadHeadroom}.
  */
-export const drainWriteAheadLog = (db: WriteLockDb): Promise<void> => db.writeLock(async tx => {
+export const drainWriteAheadLog = (db: WriteLockDb): Promise<void> => withMainFileTurn(() => db.writeLock(async tx => {
   await tx.execute('PRAGMA wal_checkpoint=truncate')
   await tx.execute(`PRAGMA journal_size_limit=${SWAP_ON_NEXT_WRITE}`)
   try {
@@ -165,7 +182,7 @@ export const drainWriteAheadLog = (db: WriteLockDb): Promise<void> => db.writeLo
     await tx.execute(`PRAGMA journal_size_limit=${DEFAULT_JOURNAL_SIZE_LIMIT}`)
   }
   await tx.execute('PRAGMA wal_checkpoint=truncate')
-})
+}))
 
 const DRAINING_STATUS = 'Writing pending changes into the database file…'
 

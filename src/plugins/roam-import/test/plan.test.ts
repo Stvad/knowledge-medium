@@ -170,6 +170,40 @@ describe('planImport', () => {
     )).toBe(true)
   })
 
+  it.each([
+    ['a daily page', 'April 28th, 2026', dailyNoteBlockId(WORKSPACE, '2026-04-28')],
+    ['an ordinary page', 'Plain', roamBlockId(WORKSPACE, 'shared')],
+  ])('gives a nested block with the uid of %s a row of its own', (_kind, title, pageBlockId) => {
+    const blockPage = {
+      title: 'Recipes',
+      uid: 'recipes',
+      children: [
+        {string: 'buy now', uid: 'shared', children: [{string: 'under it', uid: 'nested'}]},
+        {string: 'see ((shared))', uid: 'pointer', ':block/refs': [{':block/uid': 'shared'}]},
+      ],
+    }
+    for (const pages of [[{title, uid: 'shared'}, blockPage], [blockPage, {title, uid: 'shared'}]]) {
+      const plan = planImport(pages, {workspaceId: WORKSPACE, currentUserId: USER})
+      expect(plan.pages.find(p => p.title === title)?.blockId).toBe(pageBlockId)
+
+      const block = plan.descendants.find(d => d.data.content === 'buy now')!
+      expect(plan.pages.map(p => p.blockId)).not.toContain(block.data.id)
+      expect(block.data.parentId).toBe(roamBlockId(WORKSPACE, 'recipes'))
+      expect(plan.descendants.find(d => d.data.content === 'under it')?.data.parentId).toBe(block.data.id)
+      expect(plan.pages.find(p => p.title === 'Recipes')?.childIds).toContain(block.data.id)
+      // The reference still means the page.
+      expect(plan.descendants.find(d => d.roamUid === 'pointer')?.data.content).toBe(`see ((${pageBlockId}))`)
+
+      const diagnostic = plan.diagnostics.find(d => d.startsWith('Duplicate Roam uid shared '))
+      expect(diagnostic).toContain(`[[${title}]] keeps the uid`)
+      expect(diagnostic).toContain('"buy now"')
+      expect(diagnostic).not.toContain('kept first')
+
+      const again = planImport(pages, {workspaceId: WORKSPACE, currentUserId: USER})
+      expect(again.descendants.map(d => d.data.id)).toEqual(plan.descendants.map(d => d.data.id))
+    }
+  })
+
   it('treats pages with implausible :log/id years as non-daily', () => {
     // Real-bug repro: a Roam page with a :log/id that decodes to a
     // 5-digit year (e.g. from a typo'd daily title that Roam still

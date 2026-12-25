@@ -3,7 +3,7 @@
  * Fuzz suite for the property-seed declaration layer:
  * `src/data/propertySeeds.ts` (`seedProperty` / `isPropertySeedDeclaration`),
  * `src/data/definitionSeeds.ts` (`propertyDefinitionBlockId` /
- * `canonicalPropertySeedProperties` / `isValidSeededDefinition`),
+ * `canonicalPropertySeedProperties` / `seededDefinitionKey`),
  * `src/data/propertyDefinitionMetadata.ts` (`parsePropertyDefinitionMetadata`),
  * and the kernel preset codecs (`src/data/kernelValuePresetCores.ts`,
  * `src/data/api/valuePresetCore.ts`). See `src/test/fuzz.ts` for the
@@ -22,7 +22,7 @@
  *    it is silently dropped (propertySeeds.ts:100-102).
  *  - P2 canonical bag -> metadata round-trip + provenance demotion:
  *    `canonicalPropertySeedProperties` (definitionSeeds.ts:51-69) fed back
- *    through `isValidSeededDefinition` / `parsePropertyDefinitionMetadata`
+ *    through `seededDefinitionKey` / `parsePropertyDefinitionMetadata`
  *    recovers the seed's own facts exactly when the row's id/workspace
  *    satisfy the deterministic-id equation (definitionSeeds.ts:29-46:
  *    `row.id === propertyDefinitionBlockId(row.workspaceId, seedKey)`),
@@ -62,7 +62,7 @@ import {
 import {
   propertyDefinitionBlockId,
   canonicalPropertySeedProperties,
-  isValidSeededDefinition,
+  seededDefinitionKey,
 } from '@/data/definitionSeeds'
 import {
   parsePropertyDefinitionMetadata,
@@ -229,7 +229,7 @@ describe('P2: canonical bag -> metadata round-trip + provenance demotion', () =>
           properties,
         })
 
-        expect(isValidSeededDefinition(row)).toBe(true)
+        expect(seededDefinitionKey(row)).toBeDefined()
         const metadata = parsePropertyDefinitionMetadata(row)
         expect(metadata).not.toBeNull()
         expect(metadata?.seedKey).toBe(seed.seedKey)
@@ -254,7 +254,7 @@ describe('P2: canonical bag -> metadata round-trip + provenance demotion', () =>
         const properties = canonicalPropertySeedProperties(seed)
         const row = makeBlockData({ id: randomId, workspaceId, content: seed.name, properties })
 
-        expect(isValidSeededDefinition(row)).toBe(false)
+        expect(seededDefinitionKey(row)).toBeUndefined()
         const metadata = parsePropertyDefinitionMetadata(row)
         expect(metadata).not.toBeNull()
         expect(metadata?.origin).toBe('user')
@@ -277,7 +277,7 @@ describe('P2: canonical bag -> metadata round-trip + provenance demotion', () =>
           properties,
         })
 
-        expect(isValidSeededDefinition(row)).toBe(false)
+        expect(seededDefinitionKey(row)).toBeUndefined()
         const metadata = parsePropertyDefinitionMetadata(row)
         expect(metadata).not.toBeNull()
         expect(metadata?.origin).toBe('user')

@@ -11,7 +11,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
-/** Past the next click of a double click, or of a click aimed at where the dialog opens. */
+/** Past the second click of a double click, and past a click aimed at what was on screen
+ *  before the prompt, whether the prompt opened there or another window uncovered it. */
 const ARM_DELAY_MS = 500
 
 /** Slack for subpixel rounding when deciding the reviewed box is scrolled to its end. */
@@ -66,6 +67,39 @@ const useSeenToEnd = (required: boolean) => {
   }
 }
 
+/** Whether the user has been on this window for {@link ARM_DELAY_MS} without a break.
+ *  A prompt can open behind another window, whose closing hands this one the focus and
+ *  the next click together, before React can draw the button disabled. So `isArmed`
+ *  answers from the listener's own record, and a click must ask it. */
+const useArmDelay = () => {
+  const [armed, setArmed] = useState(false)
+  const onWindowSince = useRef<number | null>(null)
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const restart = () => {
+      clearTimeout(timer)
+      setArmed(false)
+      const onWindow = document.visibilityState === 'visible' && document.hasFocus()
+      onWindowSince.current = onWindow ? performance.now() : null
+      if (onWindow) timer = setTimeout(() => setArmed(true), ARM_DELAY_MS)
+    }
+    restart()
+    window.addEventListener('focus', restart)
+    window.addEventListener('blur', restart)
+    document.addEventListener('visibilitychange', restart)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', restart)
+      window.removeEventListener('blur', restart)
+      document.removeEventListener('visibilitychange', restart)
+    }
+  }, [])
+
+  const isArmed = () => onWindowSince.current !== null && performance.now() - onWindowSince.current >= ARM_DELAY_MS
+  return {armed, isArmed}
+}
+
 interface ConsentDialogProps {
   title: ReactNode
   description: ReactNode
@@ -82,8 +116,8 @@ interface ConsentDialogProps {
 }
 
 /** The one shape for a prompt whose confirm grants something: the confirm is armed
- *  only after a delay (a click already in flight can't land on it) and, when there is
- *  a required review, only once all of it has been on screen. */
+ *  only after a delay on this window (a click already in flight can't land on it)
+ *  and, when there is a required review, only once all of it has been on screen. */
 export const ConsentDialog = ({
   title,
   description,
@@ -95,14 +129,9 @@ export const ConsentDialog = ({
   contentClassName,
   hideOverlay,
 }: ConsentDialogProps) => {
-  const [delayPassed, setDelayPassed] = useState(false)
+  const {armed, isArmed} = useArmDelay()
   const [reviewShown, setReviewShown] = useState(review?.showLabel === undefined)
   const {seen, attach, onScroll} = useSeenToEnd(review !== undefined && review.showLabel === undefined)
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDelayPassed(true), ARM_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [])
 
   return (
     <Dialog open onOpenChange={next => { if (!next) onCancel() }}>
@@ -141,7 +170,7 @@ export const ConsentDialog = ({
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button type="button" disabled={!delayPassed || !seen} onClick={onConfirm}>{confirmLabel}</Button>
+          <Button type="button" disabled={!armed || !seen} onClick={() => { if (isArmed()) onConfirm() }}>{confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

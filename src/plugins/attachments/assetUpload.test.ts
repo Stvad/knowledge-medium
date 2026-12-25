@@ -10,7 +10,11 @@ import { getByteUploadStore } from './uploadStore.js'
 const session = vi.hoisted(() => ({
   userId: '',
   remote: false,
-  getSession: vi.fn(async () => ({ data: { session: { access_token: 'test-token' } } })),
+  /** The account signed in to the browser, when it is not yet the active one. */
+  signedIn: null as string | null,
+  getSession: vi.fn(async () => ({
+    data: { session: { user: { id: session.signedIn ?? session.userId }, access_token: 'test-token' } },
+  })),
   upload: vi.fn<() => Promise<{ error: { status: number } | null }>>(),
   download: vi.fn(),
   onReadWorkspace: vi.fn(),
@@ -29,7 +33,7 @@ vi.mock('@/data/repoProvider.js', () => ({
 vi.mock('@/services/supabase.js', () => ({
   supabase: {
     auth: { getSession: session.getSession },
-    storage: { from: () => ({ upload: session.upload, download: session.download }) },
+    storage: { from: () => ({ setHeader() { return this }, upload: session.upload, download: session.download }) },
   },
 }))
 vi.mock('@/data/workspaceConversion.js', () => ({
@@ -89,6 +93,21 @@ it.each([
   await lanes.drain()
 
   expect(session.upload).toHaveBeenCalledTimes(1)
+  expect(await lanes.counts()).toEqual({ staged: 0, pending: 1, failed: 0 })
+})
+
+it('sends nothing, and gives nothing up, while another account is signed in and this one is still active', async () => {
+  const userId = session.userId = 'still-active-user'
+  session.remote = true
+  session.upload.mockReset().mockResolvedValue({ error: { status: 403 } })
+  const lanes = getMediaLanesForUser(userId)
+  await enqueue(userId, 1, true)
+
+  session.signedIn = 'another-user'
+  await lanes.drain()
+  session.signedIn = null
+
+  expect(session.upload).not.toHaveBeenCalled()
   expect(await lanes.counts()).toEqual({ staged: 0, pending: 1, failed: 0 })
 })
 

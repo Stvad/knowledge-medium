@@ -68,6 +68,12 @@ const world = (specs: readonly Spec[]) => {
 }
 
 describe('groupRecentActivity', () => {
+  it('lists every edit when one row has a malformed types list', () => {
+    const {rows, ancestorsById} = world([{id: 'good', ago: 1}, {id: 'bad', ago: 2}])
+    rows[1]!.properties[typesProp.name] = 'x'
+    expect(groupRecentActivity(rows, ancestorsById).map(group => group.anchorId)).toEqual(['good', 'bad'])
+  })
+
   it('folds an imported tree into its root, at any depth', () => {
     // The shape an ingest writes: root + descendants, same second.
     const {rows, ancestorsById} = world([

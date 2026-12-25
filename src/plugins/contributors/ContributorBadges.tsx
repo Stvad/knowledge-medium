@@ -1,6 +1,5 @@
 import {useMemo, useState} from 'react'
 import type {Block} from '@/data/block'
-import type {BlockData} from '@/data/api'
 import {decodeRowProperty, safeDecodeRowProperty} from '@/data/rowProperty'
 import {useHandle} from '@/hooks/block.js'
 import {useMinuteClock} from '@/hooks/useMinuteClock.js'
@@ -22,7 +21,7 @@ import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, 
 import {
   attributionCreatorsProp,
   attributionEditorsProp,
-  contributorKindOf,
+  contributorKindForDisplay,
   contributorPictureProp,
   contributorRoleProp,
   type ContributorKind,
@@ -53,10 +52,6 @@ const ProfileLink = ({profile, workspaceId}: {profile: Profile; workspaceId: str
       </a>
     </DropdownMenuItem>
   )
-}
-
-const contributorKindForDisplay = (row: BlockData): ContributorKind => {
-  try { return contributorKindOf(row) } catch { return 'agent' }
 }
 
 const useContributorProfiles = (block: Block): {attribution: Attribution | undefined; profiles: Map<string, Profile>} => {

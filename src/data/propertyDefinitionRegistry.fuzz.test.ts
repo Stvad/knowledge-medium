@@ -17,11 +17,9 @@
  *   other two paths to the same resolved schema — three hand-written
  *   lookups over the same snapshot (propertySchemaResolution.ts:241-308);
  * - kept-seed case model: v1 seeds are unshadowable and non-renamable
- *   (propertyDefinitionRegistry.ts:98-128), so a KEPT declaration resolves
- *   iff its deterministic id is unoccupied or occupied by its own
- *   provenance-valid row; a foreign occupant invalidates it
- *   ('definition-unavailable', propertySchemaResolution.ts:249-251), and
- *   'shadowed'/'ambiguous' are unreachable for kept handles;
+ *   (propertyDefinitionRegistry.ts:98-128), and the row at a kept
+ *   declaration's deterministic id is that seed's row whatever it stores, so
+ *   a KEPT declaration always resolves;
  * - insertion-order independence: the snapshot is a pure function of the
  *   projected-row SET (winner sort is total via the fieldId tie-break,
  *   propertyDefinitionRegistry.ts:130-135), so permuting projection order
@@ -144,9 +142,8 @@ type RowSpec =
   | {
       readonly kind: 'seed-row'
       readonly key: number
-      /** 'own' = provenance-valid materialized row; 'none' = a foreign/user
-       * occupant of the deterministic id (a seedKey that fails the id
-       * equation parses to user provenance, propertyDefinitionMetadata.ts:58). */
+      /** 'own' = the row still carries its seed marker; 'none' = it lost it,
+       * so its bag alone parses to user provenance. */
       readonly provenance: 'own' | 'none'
       readonly name: number
       readonly createdAt: number
@@ -290,23 +287,23 @@ describe('property definition registry + resolver (fuzz)', () => {
         }
 
         // Only same-workspace rows project (propertyDefinitionRegistry.ts:97),
-        // and a kept seed's row is pinned to its declared name
-        // (propertyDefinitionRegistry.ts:98-106).
+        // and the row at a kept seed's id is pinned to its declared name.
+        const keptByFieldId = new Map(expectedKept.map(seed =>
+          [propertyDefinitionBlockId(WS, seed.seedKey), seed] as const))
         const sameWsRows = universe.rows.filter(([, row]) => row.metadata.workspaceId === WS)
         expect(snapshot.definitionsByFieldId.size).toBe(sameWsRows.length)
         for (const [fieldId, row] of sameWsRows) {
           const definition = snapshot.definitionsByFieldId.get(fieldId)
           expect(definition).toBeDefined()
-          const declared = row.metadata.seedKey
-            ? snapshot.seedsByKey.get(row.metadata.seedKey)
-            : undefined
+          const declared = keptByFieldId.get(fieldId)
           expect(definition!.name).toBe(declared ? declared.name : row.metadata.name)
+          expect(definition!.seedKey).toBe(declared ? declared.seedKey : row.metadata.seedKey)
         }
 
         // Name groups: members carry the group's name, sorted by
         // (createdAt, fieldId) (propertyDefinitionRegistry.ts:130-135), and a
-        // user/foreign-provenance row never competes at a kept seed's
-        // declared name (propertyDefinitionRegistry.ts:111-128).
+        // user row never competes at a kept seed's declared name
+        // (propertyDefinitionRegistry.ts:111-128).
         const keptNames = new Set(expectedKept.map(seed => seed.name))
         for (const [name, group] of snapshot.definitionsByName) {
           expect(group.length).toBeGreaterThan(0)
@@ -363,27 +360,17 @@ describe('property definition registry + resolver (fuzz)', () => {
           }
         }
 
-        // Kept-seed case model: unoccupied or own-provenance deterministic id
-        // resolves (unshadowable, non-renamable); a foreign occupant
-        // invalidates the declaration for this workspace
-        // (propertySchemaResolution.ts:243-262 + registry pinning).
+        // Kept-seed model: always resolves to its own id and declared name,
+        // whatever the row at that id stores.
         for (const seed of snapshot.seedsByKey.values()) {
           const fieldId = propertyDefinitionBlockId(WS, seed.seedKey)
-          const occupant = snapshot.definitionsByFieldId.get(fieldId)
           const result = resolver.resolve(seed as PropertyHandle<unknown>)
-          if (occupant && occupant.seedKey !== seed.seedKey) {
-            expect(result).toEqual({
-              status: 'identity-unavailable',
-              reason: 'definition-unavailable',
-            })
-          } else {
-            expect(result.status).toBe('resolved')
-            if (result.status === 'resolved') {
-              expect(result.schema.fieldId).toBe(fieldId)
-              expect(result.schema.name).toBe(seed.name)
-              expect(result.schema.defaultValue).toEqual(seed.defaultValue)
-              resolvedSchemas.push(result.schema)
-            }
+          expect(result.status).toBe('resolved')
+          if (result.status === 'resolved') {
+            expect(result.schema.fieldId).toBe(fieldId)
+            expect(result.schema.name).toBe(seed.name)
+            expect(result.schema.defaultValue).toEqual(seed.defaultValue)
+            resolvedSchemas.push(result.schema)
           }
         }
 

@@ -39,9 +39,9 @@ vi.mock('@/utils/toast.js', async importOriginal => ({
 
 const READWISE_NS = '45fb169f-ffac-458b-b2a7-6cec87d2d7ee'
 const LIBRARY_TYPE = 'readwise-library'
-const TOKEN_KEY = 'knowledge-medium:readwise:token:v1'
 const LAST_SYNCED_PROP = 'readwise:lastSyncedAt'
 const WS = 'ws-1'
+const TOKEN_KEY = `knowledge-medium:readwise:token:v2:${WS}`
 const ROOT_ALIAS = 'Readwise Library'
 
 const readwiseDataAndUi = readwiseContributions

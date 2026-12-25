@@ -11,6 +11,7 @@
 import {StateEffect, StateField, type Extension} from '@codemirror/state'
 import {Decoration, EditorView, ViewPlugin, type DecorationSet} from '@codemirror/view'
 import type {Handle} from '@/data/api'
+import {workspaceOfBlock} from '@/data/workspaceBinding.js'
 import type {CodeMirrorExtensionContribution} from '@/editor/codeMirrorExtensions.js'
 import {resolveAnchor} from './anchor.ts'
 import {drawsHighlight, THREADS_FOR_BLOCK_QUERY, type HighlightThread, type ThreadSummary} from './summaries.ts'
@@ -107,7 +108,7 @@ export const threadHighlights = (handle: Handle<ThreadSummary[]>): Extension[] =
 
 export const threadHighlightsContribution: CodeMirrorExtensionContribution = ({repo, block}) => {
   if (!block) return []
-  const workspaceId = block.peek()?.workspaceId ?? repo.activeWorkspaceId
+  const workspaceId = workspaceOfBlock(block)
   if (!workspaceId) return []
   return threadHighlights(repo.query[THREADS_FOR_BLOCK_QUERY]({workspaceId, id: block.id}))
 }

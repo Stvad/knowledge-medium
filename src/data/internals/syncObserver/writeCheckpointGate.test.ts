@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { BLOCK_STORAGE_COLUMNS, blockToRowParams, blockToSyncedRowParams } from '@/data/blockSchema'
-import { SELECT_CLIENT_SCHEMA_TRIGGERS_SQL, triggerRecreateStatements } from '@/data/internals/clientSchema'
+import { initializeClientDatabase } from '@/data/internals/initializeClientDatabase'
 import type { BlockData } from '@/data/api'
 import {
   INSERT_BLOCK_SQL,
@@ -193,10 +193,7 @@ describe('download gating on this device\'s own uploads', () => {
         INSERT INTO ps_buckets(name, last_op, target_op) VALUES('$local', 0, 9223372036854775807);
       END
     `)
-    const stored = await env.db.getAll<{name: string, sql: string}>(SELECT_CLIENT_SCHEMA_TRIGGERS_SQL)
-    for (const stmt of triggerRecreateStatements(new Map(stored.map(row => [row.name, row.sql])))) {
-      await env.db.execute(stmt)
-    }
+    await initializeClientDatabase(env.db, 'node', {scheduleAnalyzeCheck: () => {}})
 
     await createLocally()
     expect(await env.db.getAll('SELECT 1 FROM ps_crud')).toHaveLength(1)

@@ -5,6 +5,7 @@ export const BLUESKY_APP_PASSWORD_KEY =
   'knowledge-medium:social-publisher:bluesky-app-password:v1'
 export const LESSWRONG_TOKEN_KEY =
   'knowledge-medium:social-publisher:lesswrong-token:v1'
+export const CORS_PROXY_URL_KEY = 'knowledge-medium:social-publisher:cors-proxy-url:v1'
 
 export const TWITTER_CHAR_LIMIT = 280
 export const BLUESKY_CHAR_LIMIT = 300

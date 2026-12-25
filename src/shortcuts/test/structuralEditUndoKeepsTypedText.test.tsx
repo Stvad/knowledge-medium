@@ -7,6 +7,7 @@
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
+import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -41,13 +42,6 @@ const ROOT = 'root'
 const SCOPE = outlineRenderScopeId(ROOT)
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => USER}))
-const unsavedText = vi.hoisted(() => ({shown: [] as string[], handled: [] as Array<() => void>}))
-vi.mock('@/components/unsavedEditorText', () => ({
-  showUnsavedEditorText: (text: string, _reason: string, onHandled: () => void) => {
-    unsavedText.shown.push(text)
-    unsavedText.handled.push(onHandled)
-  },
-}))
 
 function EditorWhileEditing({blockId}: {blockId: string}) {
   const repo = useRepo()
@@ -96,6 +90,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     window.removeEventListener('selectionchange', swallowSelectionChange, true)
   })
 
@@ -228,21 +223,22 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     expect(content('block-a')).toBe('first typed [[claude]]')
   })
 
-  it('a delete that lands while the text is pending shows the text, journaled until the user handles it', async () => {
-    unsavedText.shown.length = 0
-    unsavedText.handled.length = 0
+  it('a delete that lands while the text is pending leaves the block alone and reports the text', async () => {
+    const reported = vi.spyOn(toast, 'error').mockReturnValue(1)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     localStorage.clear()
     await typeInto('block-a', ' typed')
     // Not through the UI, which saves pending text first: a delete synced in.
     await repo.tx(tx => tx.delete('block-a'), {scope: ChangeScope.BlockDefault, description: 'remote delete'})
     act(() => flushPendingEditorContent())
 
-    await vi.waitFor(() => expect(unsavedText.shown).toEqual(['first typed']))
+    await vi.waitFor(() => expect(reported).toHaveBeenCalledWith(
+      expect.stringContaining('The block was deleted'),
+      expect.objectContaining({action: expect.objectContaining({label: 'Copy text'}), cancel: undefined}),
+    ))
     expect(await sharedDb.db.get('SELECT deleted, content FROM blocks WHERE id = ?', ['block-a']))
       .toEqual({deleted: 1, content: 'first'})
     expect(readPendingEditorJournal()).toEqual([expect.objectContaining({blockId: 'block-a', content: 'first typed'})])
-    unsavedText.handled[0]()
-    expect(readPendingEditorJournal()).toEqual([])
   })
 
   it('after adopting an outside change, a journal entry is typed over that change alone', async () => {
@@ -262,7 +258,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
   })
 
   it('redo with text pending stores the text first, which ends the redo chain', async () => {
-    unsavedText.shown.length = 0
+    const reported = vi.spyOn(toast, 'error').mockReturnValue(1)
     await repo.block('block-b').delete()
     await undo()
     await typeInto('block-b', ' typed')
@@ -270,7 +266,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     await act(async () => { expect(await repo.redo()).toBe(false) })
     expect(content('block-b')).toBe('second typed')
     expect(await isBlockDeleted(repo, 'block-b')).toBe(false)
-    expect(unsavedText.shown).toEqual([])
+    expect(reported).not.toHaveBeenCalled()
   })
 
   it('an editor write is journaled from its start until its text is stored', async () => {

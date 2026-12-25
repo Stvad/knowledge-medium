@@ -166,11 +166,8 @@ function AgentTokensDialogBody({
               'Paste this token into the waiting terminal prompt to finish pairing.'
             ) : (
               <>
-                Run{' '}
-                <code className="break-all whitespace-normal">
-                  pnpm agent connect {justMinted.token}
-                </code>{' '}
-                to register it with the CLI.
+                Run <code>pnpm agent connect</code> and paste the token at its prompt. If it says
+                the profile is already paired, add <code>--force</code> to save this token instead.
               </>
             )}
           </p>

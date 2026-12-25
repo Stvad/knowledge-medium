@@ -178,7 +178,9 @@ export const createWatchEventsRegistry = (now: () => number = Date.now) => {
         // TTL expiry): this runtime no longer observes changes, so any
         // settle it armed would be a false "quiet" confirmation.
         if (runtime.disposed) return
-        const fingerprint = JSON.stringify(rows)
+        // The driver returns an integer outside the safe range as a BigInt.
+        const fingerprint = JSON.stringify(rows, (_key, value: unknown) =>
+          typeof value === 'bigint' ? value.toString() : value)
         // Every change RE-arms the timer, so the event fires settleMs
         // after the LAST change — quiet-period semantics, detected at
         // the source instead of guessed by a poller.

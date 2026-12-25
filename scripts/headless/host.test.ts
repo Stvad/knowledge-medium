@@ -26,10 +26,10 @@ import * as hostExtensions from './extensions'
 import {assertReadSurface} from './test/readSurface'
 import type {HeadlessConfig} from './config'
 
-const {rpc} = vi.hoisted(() => ({rpc: vi.fn(() => ({abortSignal: async () => ({error: null, status: 200})}))}))
+const {rpc} = vi.hoisted(() => ({rpc: vi.fn(() => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})}))}))
 vi.mock('@/services/supabase', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/supabase')>(),
-  supabase: {rpc},
+  supabase: {rpc, auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})}},
 }))
 
 const workspaceId = 'scratch'
@@ -177,7 +177,7 @@ it('uploads a write after promotion and refuses the next write after demotion', 
   const id = randomUUID()
   const deliver = syncServer(db)
   let uploader: PowerSyncBackendConnector | undefined
-  const host = start(writable(), async (_db, connector) => {
+  const host = start(writable(), async (_db, _userId, connector) => {
     uploader = connector
     await deliver([serverWorkspace(testWorkspaceRow(workspaceId)),
       {...member, data: {...member.data, role: 'viewer'}}, stagedBlock(id, workspaceId)])
@@ -218,7 +218,7 @@ it('uploads fresh workspace seed rows with zero-version stamps', async () => {
   const {db} = fixture
   const deliver = syncServer(db)
   let uploader: PowerSyncBackendConnector | undefined
-  const host = start(writable(), async (_db, connector) => {
+  const host = start(writable(), async (_db, _userId, connector) => {
     uploader = connector
     await deliver([serverWorkspace(testWorkspaceRow(workspaceId)), member, stagedBlock(randomUUID(), workspaceId)])
   })

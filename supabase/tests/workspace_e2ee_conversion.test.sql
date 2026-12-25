@@ -17,6 +17,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
 SELECT plan(67);
 
@@ -45,71 +46,8 @@ AS $$
   SELECT 'enc:v1:' || rtrim(translate(encode(sha256(convert_to(p_seed, 'UTF8')), 'base64'), '+/', '-_'), '=')
 $$;
 
--- Runs p_sql as p_role with a JWT whose `sub` is p_sub, and returns 'ok' or
--- '<SQLSTATE>: <message>'. A raise rolls back the subtransaction, which also
--- reverts the role and claims. Both claim settings are set because
--- `auth.uid()` reads the legacy per-claim one in the test image and the JSON
--- one on the hosted project. p_sql may hold several statements.
-CREATE FUNCTION pg_temp.outcome_as(p_role text, p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
-  PERFORM set_config(
-    'request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', p_role)::text,
-    true
-  );
-  EXECUTE format('SET LOCAL ROLE %I', p_role);
-  EXECUTE p_sql;
-  RESET ROLE;
-  RETURN 'ok';
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE || ': ' || SQLERRM;
-END;
-$$;
-
--- outcome_as after p_setup (run as the test session's role), with both
--- always rolled back: a probe that unexpectedly succeeds, because a refusal
--- was mutated away, cannot change the state later tests read.
-CREATE FUNCTION pg_temp.probe(p_role text, p_sub text, p_sql text, p_setup text DEFAULT NULL)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_outcome text;
-BEGIN
-  BEGIN
-    IF p_setup IS NOT NULL THEN
-      EXECUTE p_setup;
-    END IF;
-    v_outcome := pg_temp.outcome_as(p_role, p_sub, p_sql);
-    RAISE EXCEPTION 'undo' USING ERRCODE = 'KMT00';
-  EXCEPTION WHEN SQLSTATE 'KMT00' THEN
-    NULL;
-  END;
-  RETURN v_outcome;
-END;
-$$;
-
--- The conversion phase of p_ws as the member p_sub sees it through RLS.
-CREATE FUNCTION pg_temp.phase_seen_by(p_sub text, p_ws text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_phase text;
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', p_sub, true);
-  PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', 'authenticated')::text, true);
-  SET LOCAL ROLE authenticated;
-  SELECT phase INTO v_phase FROM public.workspace_conversions WHERE workspace_id = p_ws;
-  RESET ROLE;
-  RETURN coalesce(v_phase, '(no row)');
-END;
-$$;
+CREATE FUNCTION pg_temp.phase_sql() RETURNS text LANGUAGE sql
+AS $$ SELECT format('SELECT phase FROM public.workspace_conversions WHERE workspace_id = %L', pg_temp.ws()) $$;
 
 -- The conversion phase of p_ws, as the server holds it.
 CREATE FUNCTION pg_temp.phase(p_ws text) RETURNS text LANGUAGE sql
@@ -305,10 +243,10 @@ SELECT is(
   'the flip refuses a workspace that is already e2ee'
 );
 
-SELECT is(pg_temp.phase_seen_by(pg_temp.editor_id(), pg_temp.ws()), 'sealing',
+SELECT is(pg_temp.value_as(pg_temp.editor_id(), pg_temp.phase_sql()), 'sealing',
   'a member reads the conversion phase');
 
-SELECT is(pg_temp.phase_seen_by(pg_temp.stranger_id(), pg_temp.ws()), '(no row)',
+SELECT is(pg_temp.value_as(pg_temp.stranger_id(), pg_temp.phase_sql()), NULL,
   'a non-member does not');
 
 SELECT is(

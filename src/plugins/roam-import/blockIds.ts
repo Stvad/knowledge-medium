@@ -12,3 +12,9 @@ export const ROAM_IMPORT_NS = 'b8d6f1c2-7e9a-4f4d-a4f1-2c0a3a6e7f01'
 // same Roam graph imported into two workspaces produces distinct ids.
 export const roamBlockId = (workspaceId: string, roamUid: string): string =>
   derivedBlockId({namespace: ROAM_IMPORT_NS, key: `${workspaceId}:roam:${roamUid}`})
+
+/** Deterministic id for a nested block whose uid a page of the same export also
+ *  has. The page keeps the uid's own id: for a daily page that is the live daily
+ *  note, which a block written to it would overwrite and move. */
+export const roamPageUidBlockId = (workspaceId: string, roamUid: string): string =>
+  derivedBlockId({namespace: ROAM_IMPORT_NS, key: `${workspaceId}:roam-nested:${roamUid}`})

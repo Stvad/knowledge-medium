@@ -24,7 +24,13 @@
  * PowerSync worker's SQL response land), then a handful of
  * `Promise.resolve()` ticks to drain the loader-settle and notify
  * microtasks. React 18 auto-batching commits within that window.
+ *
+ * Clicks anywhere in the document are lost until the crossfade ends, so it is
+ * not for gestures the user follows with a click elsewhere: a page opened in a
+ * panel fades in on its own (`PanelRenderer`).
  */
+
+import { prefersReducedMotion } from './reducedMotion'
 
 const drainTasks = async (): Promise<void> => {
   // One macrotask boundary — lets the worker-thread SQL response
@@ -51,8 +57,7 @@ export const withMoveTransition = async (
   }
   // Reduced-motion users opt out of the crossfade — fall back to the
   // direct path so they don't get an animation they didn't ask for.
-  if (typeof window !== 'undefined'
-    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (prefersReducedMotion()) {
     await run()
     return
   }

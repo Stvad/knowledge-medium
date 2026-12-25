@@ -1,6 +1,6 @@
 /** Showing the user editor text that could not be stored, so they can keep it
- *  by hand. The callers have already refused to write it where nobody would
- *  see it: into a deleted block, or over a block that changed meanwhile.
+ *  by hand: text a page that went away left behind. A save that fails in an
+ *  open editor has a message of its own (`saveTypedEdit`).
  *  `onHandled` runs once the user copied the text or closed the toast. */
 import { dismissToast, showError, showSuccess } from '@/utils/toast'
 import { writeTextToClipboard } from '@/utils/copy'

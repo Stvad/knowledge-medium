@@ -43,6 +43,7 @@ import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
 } from '@/plugins/daily-notes/dailyNotes.js'
 import { leftSidebarSectionsFacet } from '@/plugins/left-sidebar/facet.js'
+import { ownBacklogTypesFacet } from '@/plugins/overdue-view/facet.js'
 import { CallbackSet } from '@/utils/callbackSet.js'
 import { DAILY_NOTE_TYPE } from '@/plugins/daily-notes/schema.js'
 import { SWIPE_RIGHT_BLOCK_ACTION_ID } from '@/plugins/swipe-quick-actions/actions.js'
@@ -79,7 +80,9 @@ import {
 // constants
 
 const READWISE_NS = '45fb169f-ffac-458b-b2a7-6cec87d2d7ee'
-const TOKEN_KEY = 'knowledge-medium:readwise:token:v1'
+const TOKEN_PREFIX = 'knowledge-medium:readwise:token:v2:'
+/** One token for the whole device, from before a token belonged to a workspace. */
+const UNBOUND_TOKEN_KEY = 'knowledge-medium:readwise:token:v1'
 
 // Setup-dialog visibility — a typed module store, NOT a window CustomEvent.
 // The connect action / header button / "Connect" toast flip it directly;
@@ -109,10 +112,28 @@ const DEFAULT_HIGHLIGHT_TEMPLATE = '{text}'
 
 // ---------------------------------------------------------------------------
 // token helpers — never echo the value back through bridge / toast output
+//
+// A sync copies the user's library into a workspace whose members can all read
+// it, and synced settings, which those members can write, decide how often it
+// runs. The token is therefore stored per workspace, and its presence is the
+// user's consent for that one. An unbound token is only ever offered.
 
-const loadToken = (): string | null => window.localStorage.getItem(TOKEN_KEY)
-const saveToken = (t: string) => window.localStorage.setItem(TOKEN_KEY, t)
-const clearToken = () => window.localStorage.removeItem(TOKEN_KEY)
+const tokenKey = (workspaceId: string) => TOKEN_PREFIX + workspaceId
+const tokenChanges = new CallbackSet('readwise-token')
+
+const loadToken = (workspaceId: string): string | null =>
+  window.localStorage.getItem(tokenKey(workspaceId))
+const loadUnboundToken = (): string | null => window.localStorage.getItem(UNBOUND_TOKEN_KEY)
+const saveToken = (workspaceId: string, token: string) => {
+  window.localStorage.setItem(tokenKey(workspaceId), token)
+  if (loadUnboundToken() === token) window.localStorage.removeItem(UNBOUND_TOKEN_KEY)
+  tokenChanges.notify()
+}
+const clearToken = (workspaceId: string) => {
+  window.localStorage.removeItem(tokenKey(workspaceId))
+  tokenChanges.notify()
+}
+const subscribeTokens = (notify: () => void) => tokenChanges.add(notify)
 
 const validateToken = async (candidate: string): Promise<boolean> => {
   try {
@@ -203,8 +224,8 @@ const highlightTypesProp = seedProperty({
   defaultValue: [],
   changeScope: ChangeScope.BlockDefault,
 })
-// purely a UI hint — the source of truth is localStorage. We mirror it so the
-// settings page can render a "Connected" pill without subscribing to storage.
+// Gives `ConnectedEditor` its settings row. The editor reads the token on this
+// device and never writes a value here.
 const connectedHintProp = seedProperty({
   seedKey: extensionPropertySeedKey('connected-hint'),
   revision: 1,
@@ -405,7 +426,7 @@ const reviewedProp = seedProperty({
   changeScope: ChangeScope.BlockDefault,
 })
 
-const readwisePrefsType = seedType({
+export const readwisePrefsType = seedType({
   seedKey: extensionTypeSeedKey('prefs'),
   revision: 1,
   id: 'readwise-prefs',
@@ -2126,15 +2147,15 @@ const isSupplementalBook = (book: BookRecord): boolean => book.category === 'sup
 
 /** Exported for `readwise.idleSync.test.tsx`. */
 export const runSync = async (repo: any, { silent = false } = {}) => {
-  const token = loadToken()
   const workspaceId = repo.activeWorkspaceId
   if (!workspaceId) {
     if (!silent) showError('No active workspace')
     return
   }
+  const token = loadToken(workspaceId)
   if (!token) {
     if (!silent) {
-      showError('Connect Readwise first', {
+      showError('Connect Readwise in this workspace first', {
         action: { label: 'Connect', onClick: () => setSetupOpen(true) },
       })
     }
@@ -2369,6 +2390,11 @@ const ReadwiseSetupDialog = () => {
   }, [open])
 
   const save = async () => {
+    const workspaceId = repo.activeWorkspaceId
+    if (!workspaceId) {
+      showError('No active workspace')
+      return
+    }
     setSaving(true)
     try {
       const ok = await validateToken(token)
@@ -2376,13 +2402,7 @@ const ReadwiseSetupDialog = () => {
         showError('Readwise rejected that token. Check it and try again.')
         return
       }
-      saveToken(token)
-      // mirror connected state into prefs so the settings panel can read it
-      const workspaceId = repo.activeWorkspaceId
-      if (workspaceId) {
-        const prefs = await getPluginPrefsBlock(repo, workspaceId, repo.user, readwisePrefsType)
-        await prefs.set(connectedHintProp, true)
-      }
+      saveToken(workspaceId, token)
       showSuccess('Readwise connected.')
       setSetupOpen(false)
     } finally {
@@ -2400,7 +2420,8 @@ const ReadwiseSetupDialog = () => {
             <a href='https://readwise.io/access_token' target='_blank' rel='noreferrer'>
               readwise.io/access_token
             </a>
-            {' '}and paste it here.
+            {' '}and paste it here. Your library is imported into the workspace you have
+            open, where all its members can read it.
           </DialogDescription>
         </DialogHeader>
         <div className='flex flex-col gap-2'>
@@ -2449,25 +2470,24 @@ const NumberEditor = ({ value, onChange }: PropertyEditorProps<number>) => (
   />
 )
 
-const ConnectedEditor = ({ value, onChange, block }: PropertyEditorProps<boolean>) => {
-  const tokenPresent = loadToken() != null
-  const connected = value && tokenPresent
+const ConnectedEditor = () => {
   const repo = useRepo()
+  const workspaceId = repo.activeWorkspaceId
+  const connected = useSyncExternalStore(
+    subscribeTokens, () => workspaceId !== null && loadToken(workspaceId) !== null)
+  const unboundToken = useSyncExternalStore(subscribeTokens, loadUnboundToken)
   return (
-    <div className='flex items-center gap-2'>
+    <div className='flex flex-wrap items-center gap-2'>
       <span>{connected ? 'Connected ✓' : 'Not connected'}</span>
       {connected
         ? (
           <Button
             variant='outline'
             size='sm'
-            onClick={async () => {
-              clearToken()
-              onChange(false)
-              // also clear sync checkpoint so a reconnect starts fresh
-              void block
-              void repo
-              showInfo('Readwise disconnected.')
+            onClick={() => {
+              if (!workspaceId) return
+              clearToken(workspaceId)
+              showInfo('Readwise disconnected from this workspace.')
             }}
           >Disconnect</Button>
           )
@@ -2481,8 +2501,21 @@ const ConnectedEditor = ({ value, onChange, block }: PropertyEditorProps<boolean
         variant='outline'
         size='sm'
         onClick={() => runSync(repo)}
-        disabled={!tokenPresent}
+        disabled={!connected}
       >Sync now</Button>
+      {!connected && workspaceId && unboundToken && (
+        <>
+          <span style={{ color: 'var(--muted-foreground)' }}>
+            This device has a Readwise token that no workspace uses yet. Using it here
+            imports your library where all members of this workspace can read it.
+          </span>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => saveToken(workspaceId, unboundToken)}
+          >Use saved token here</Button>
+        </>
+      )}
     </div>
   )
 }
@@ -2528,14 +2561,24 @@ const connectAction = {
   handler: () => setSetupOpen(true),
 }
 
+/** Why background sync stopped. No button to connect here: another member can
+ *  turn the interval on, so this can appear in a workspace the user never meant
+ *  to import into. */
+const noteUnboundToken = () => showInfo(
+  'Readwise background sync is off until you choose a workspace for it. Open the one it belongs in and press “Use saved token here” in its Readwise settings.',
+  { id: 'readwise-unbound-token', duration: Infinity },
+)
+
 // ---------------------------------------------------------------------------
-// background sync effect — runs while interval > 0 and a token is present
+// background sync effect — runs while interval > 0; `runSync` needs the open
+// workspace's token
 
 const autoSyncEffect = {
   id: 'readwise.auto-sync',
   start: ({ repo }: { repo: any }) => {
     let timer: ReturnType<typeof setTimeout> | null = null
     let cancelled = false
+    let noted = false
 
     const schedule = async () => {
       if (cancelled) return
@@ -2547,8 +2590,11 @@ const autoSyncEffect = {
       try {
         const prefs = await getPluginPrefsBlock(repo, workspaceId, repo.user, readwisePrefsType)
         const minutes = prefs.peekProperty(autoSyncIntervalProp) ?? 0
-        const token = loadToken()
-        if (minutes > 0 && token) {
+        if (minutes > 0) {
+          if (!noted && loadToken(workspaceId) === null && loadUnboundToken() !== null) {
+            noted = true
+            noteUnboundToken()
+          }
           await runSync(repo, { silent: true })
         }
         const nextMs = minutes > 0 ? minutes * 60_000 : 5 * 60_000
@@ -3239,6 +3285,7 @@ export default [
   blockContentDecoratorsFacet.of(readwiseReviewedContentDecorator, { source }),
   blockContentDecoratorsFacet.of(readwiseDailyNoteBacklogDecorator, { source }),
   leftSidebarSectionsFacet.of(readwiseBacklogSidebarSection, { source }),
+  ownBacklogTypesFacet.of(READWISE_HIGHLIGHT_TYPE, { source }),
 
   blockRenderersFacet.of(
     { id: 'readwiseReviewBacklog', renderer: ReviewBacklogRenderer },

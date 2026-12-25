@@ -72,26 +72,21 @@ describe('readPersistedSession', () => {
 })
 
 // sessionUserToAppUser drives the display name shown across the app. Its
-// getUserName helper is a 4-step fallback chain (metadata name -> email ->
-// "Anonymous" -> short id label) that had no coverage; a regression here
-// shows a wrong/blank name for whole user classes (anonymous, name-less).
+// getUserName helper is a 3-step fallback chain (email -> "Anonymous" ->
+// short id label) that had no coverage; a regression here
+// shows a wrong/blank name for whole user classes (anonymous, email-less).
 describe('sessionUserToAppUser display-name fallback', () => {
   const appUser = async (user: Record<string, unknown>) => {
     const {sessionUserToAppUser} = await import('./supabase.ts')
     return sessionUserToAppUser({user} as unknown as Session)
   }
 
-  it('prefers a trimmed user_metadata.name over email', async () => {
-    const u = await appUser({id: 'u1', user_metadata: {name: '  Alice  '}, email: 'a@b.co'})
-    expect(u.name).toBe('Alice')
-  })
-
-  it('falls back to email when the metadata name is blank/whitespace', async () => {
-    const u = await appUser({id: 'u1', user_metadata: {name: '   '}, email: 'a@b.co'})
+  it('names the user by email, never by the name given at sign-up', async () => {
+    const u = await appUser({id: 'u1', user_metadata: {name: 'Alice'}, email: 'a@b.co'})
     expect(u.name).toBe('a@b.co')
   })
 
-  it('labels anonymous users when there is no name or email', async () => {
+  it('labels anonymous users when there is no email', async () => {
     const u = await appUser({id: 'u1', is_anonymous: true})
     expect(u.name).toBe('Anonymous')
   })

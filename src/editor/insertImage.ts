@@ -16,6 +16,8 @@ import type { EditorView } from '@codemirror/view'
 import { ChangeScope } from '@/data/api'
 import type { Block } from '@/data/block.js'
 import { holdsSource, takesTextEdit } from '@/data/blockTypes'
+import type { Repo } from '@/data/repo.js'
+import { gestureFailureMessage, workspaceOfBlock } from '@/data/workspaceBinding.js'
 import { captureMediaVerb } from '@/paste/captureMediaVerb.js'
 import { resolveEditModeKeepalive, withEditModeKeepalive } from '@/components/editModeKeepalive.js'
 import { showError } from '@/utils/toast.js'
@@ -90,15 +92,17 @@ function pickImageFiles(): Promise<File[]> {
  *  source block is left alone. Shared by the normal-mode append and the edit-mode
  *  editor-unmounted fallback. */
 async function appendReferencesToBlock(block: Block, references: readonly string[]): Promise<void> {
-  await block.repo.tx(async tx => {
+  const appended = await block.repo.tx(async tx => {
     const row = await tx.get(block.id)
-    if (!takesTextEdit(row)) return
+    if (!takesTextEdit(row)) return false
     const refsText = references.join('\n')
     // Trim trailing whitespace so the append doesn't open a blank line (or strand
     // a whitespace-only block before the image).
     const base = row.content.replace(/\s+$/, '')
     await tx.update(block.id, {content: base ? `${base}\n${refsText}` : refsText})
+    return true
   }, {scope: ChangeScope.BlockDefault, description: 'insert image'})
+  if (!appended) showError('Could not add the image: its block was deleted or no longer takes text.')
 }
 
 /** Insert the captured references for an edit-mode pick. With a live editor,
@@ -128,30 +132,49 @@ export async function insertReferences(
   await appendReferencesToBlock(block, references)
 }
 
+/** `block`'s workspace, or null after telling the user the block is gone. */
+const imageWorkspace = (block: Block): string | null => {
+  const workspaceId = workspaceOfBlock(block)
+  if (!workspaceId) showError('Could not attach the image: its block was deleted.')
+  return workspaceId
+}
+
+/** Pick image files for `block`, capture them into its workspace, and hand their
+ *  references to `insert`. Reaches the picker synchronously. */
+async function pickImagesFor(block: Block, insert: (references: readonly string[]) => Promise<void>): Promise<void> {
+  if (!imageWorkspace(block)) return
+  const files = await pickImageFiles()
+  if (files.length === 0) return
+  // Again, before anything is stored: the block can be deleted while the picker is open.
+  const workspaceId = imageWorkspace(block)
+  if (!workspaceId) return
+  const references = await captureFilesToReferences(block.repo, workspaceId, files)
+  if (references.length === 0) return
+  try {
+    await insert(references)
+  } catch (error) {
+    console.warn('[insertImage] insert failed', error)
+    showError(gestureFailureMessage(error, 'Could not add the image to the block.'))
+  }
+}
+
 /** Capture already-read files into `((assetBlockId))` reference strings via the
- *  shared media seam, deriving repo/runtime/workspace from the target block.
- *  Returns [] when there's nothing to insert (no runtime/workspace) or when
- *  capture failed. Per-file failures the impl anticipates (oversize, locked
+ *  shared media seam. Returns [] when there's nothing to insert (no runtime) or
+ *  when capture failed. Per-file failures the impl anticipates (oversize, locked
  *  workspace) come back as a resolved outcome and are toasted there — but
  *  `captureMediaVerb` is `onError: 'rethrow'`, so an UNEXPECTED throw (e.g. a
  *  file the OS revoked between pick and read) would otherwise surface nowhere:
  *  both callers only `console.error` a rejection. Catch it here and toast, so a
  *  failed capture never silently swallows the user's pick. */
-async function captureFilesToReferences(block: Block, files: readonly File[]): Promise<string[]> {
-  const repo = block.repo
+async function captureFilesToReferences(repo: Repo, workspaceId: string, files: readonly File[]): Promise<string[]> {
   const runtime = repo.facetRuntime
   if (!runtime) return []
-  const workspaceId = block.peek()?.workspaceId ?? repo.activeWorkspaceId ?? ''
-  if (!workspaceId) {
-    showError('Open a workspace to attach images.')
-    return []
-  }
   try {
     const { references } = await captureMediaVerb.run(runtime, { repo, workspaceId, files: [...files] })
     return [...references]
   } catch (error) {
     console.warn('[insertImage] media capture failed', error)
-    showError('Could not attach the image.')
+    showError(gestureFailureMessage(error, 'Could not attach the image.'))
     return []
   }
 }
@@ -170,13 +193,8 @@ export async function pickAndInsertImages(
     // return, on nothing) and tear edit mode down. 'refocus' keeps edit mode AND
     // snaps focus back; withEditModeKeepalive holds it past the round-trip and
     // the late post-insert commit. See editModeKeepalive.
-    await withEditModeKeepalive('refocus', async () => {
-      const files = await pickImageFiles()
-      if (files.length === 0) return
-      const references = await captureFilesToReferences(block, files)
-      if (references.length === 0) return
-      await insertReferences(editorView, block, references)
-    })
+    await withEditModeKeepalive('refocus', () =>
+      pickImagesFor(block, references => insertReferences(editorView, block, references)))
   } finally {
     requestAnimationFrame(() => {
       // Don't pull focus back if another surface (an open palette holding a
@@ -198,9 +216,5 @@ export async function pickAndInsertImages(
  *  synchronously from a user gesture so the picker opens. */
 export async function pickImagesIntoBlock(block: Block): Promise<void> {
   if (holdsSource(block)) return
-  const files = await pickImageFiles()
-  if (files.length === 0) return
-  const references = await captureFilesToReferences(block, files)
-  if (references.length === 0) return
-  await appendReferencesToBlock(block, references)
+  await pickImagesFor(block, references => appendReferencesToBlock(block, references))
 }

@@ -1,6 +1,6 @@
 import type { BlockRenderer, BlockRendererProps } from '@/types.js'
 import { DefaultBlockRenderer } from '@/components/renderer/DefaultBlockRenderer.js'
-import { getBlockTypes } from '@/data/properties.js'
+import { hasBlockType } from '@/data/properties.js'
 import { usePropertyValue } from '@/hooks/block.js'
 import {
   SRS_REVIEW_DECK_TYPE,
@@ -35,7 +35,7 @@ export const SrsReviewDeckRenderer: BlockRenderer = Object.assign(
   {
     canRender: ({block}: BlockRendererProps): boolean => {
       const data = block.peek()
-      return !!data && getBlockTypes(data).includes(SRS_REVIEW_DECK_TYPE)
+      return !!data && hasBlockType(data, SRS_REVIEW_DECK_TYPE)
     },
     priority: () => 100,
   },

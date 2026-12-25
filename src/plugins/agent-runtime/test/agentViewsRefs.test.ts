@@ -19,6 +19,7 @@ import type { OutlineView } from '../agentViews/outline'
 import type { BlockView } from '../agentViews/block'
 import type { BacklinksView } from '../agentViews/backlinks'
 import type { SearchView } from '../agentViews/search'
+import { MAX_FORMATTED_LENGTH } from '@/markdown/formatLimit'
 import { contentMarks } from '../agentViews/refs'
 
 const WS = 'ws-1'
@@ -111,6 +112,13 @@ describe('contentMarks', () => {
   it('reads an empty-label ref as a plain one, as the renderer shows it', () => {
     const id = uuid('c0000001', 2)
     expect(contentMarks(`[](((${id})))`)).toEqual([{kind: 'ref', id}])
+  })
+
+  it('reads none in content too long for the renderer to format', () => {
+    const id = uuid('c0000001', 5)
+    const ref = `((${id}))`
+    expect(contentMarks(ref.padEnd(MAX_FORMATTED_LENGTH))).toEqual([{kind: 'ref', id}])
+    expect(contentMarks(ref.padEnd(MAX_FORMATTED_LENGTH + 1))).toEqual([])
   })
 })
 

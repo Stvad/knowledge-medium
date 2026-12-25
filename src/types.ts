@@ -73,6 +73,8 @@ export interface WorkspaceInvitation {
   email: string
   role: Exclude<WorkspaceRole, 'owner'>
   invitedByUserId: string
+  /** Populated by list_my_pending_invitations; null when the inviter's account has no address or is gone. */
+  invitedByEmail?: string | null
   createTime: number
 }
 

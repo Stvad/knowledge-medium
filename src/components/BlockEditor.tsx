@@ -10,7 +10,6 @@ import {
   editorFocusRequests,
   liveEditorCaret,
   recordLiveEditorCaret,
-  storeTypedEdit,
   subscribeEditStored,
   subscribeEditorFocusRequests,
   typeEdit,
@@ -29,11 +28,10 @@ import { keyboardAwareScroll } from '@/utils/keyboardAwareScroll.js'
 import { useShortcutSurfaceActivations } from '@/extensions/useShortcutSurfaceActivations.js'
 import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
+import { saveTypedEdit } from '@/components/saveTypedEdit.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
-import { dropJournaledEditorText, writeJournaled } from '@/data/pendingEditorJournal.js'
-import { showUnsavedEditorText } from '@/components/unsavedEditorText.js'
 
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
   block: Block
@@ -122,7 +120,7 @@ export const BlockEditor = ({
     debounce((edit: TypedEdit) => {
       const bases = [lastCommittedContent.current, lastHandedContent.current]
       lastHandedContent.current = edit.text
-      void storeTypedEdit(block, edit, () => saveEditorText(block, edit.text, bases))
+      void saveTypedEdit(block, edit, bases)
     }, 300),
   ).current
 
@@ -277,7 +275,7 @@ export const BlockEditor = ({
       // changes (see the useEffect above).
       value={initialContent}
       onChange={(text) => {
-        unsavedEdit.current = typeEdit(block, text)
+        unsavedEdit.current = typeEdit(block, text, unsavedEdit.current)
         pushChange(unsavedEdit.current)
       }}
       onUpdate={(viewUpdate) => {
@@ -319,32 +317,3 @@ export const BlockEditor = ({
 }
 
 BlockEditor.displayName = 'BlockEditor'
-
-/** Store `content` in `block`, journaled until it is (`writeJournaled`).
- *  `bases` are the stored contents it was typed over. Text a deleted block
- *  refuses stays journaled while the user reads it in a toast, until they copy
- *  it or close the toast. Starts the write synchronously. */
-const saveEditorText = async (
-  block: Block,
-  content: string,
-  bases: ReadonlyArray<string | null>,
-): Promise<boolean> => {
-  const workspaceId = block.peek()?.workspaceId ?? block.repo.activeWorkspaceId
-  if (workspaceId === null) {
-    await block.setContent(content)
-    return true
-  }
-  const entry = {
-    blockId: block.id,
-    workspaceId,
-    userId: block.repo.user.id,
-    content,
-    bases: [...new Set(bases.filter((base): base is string => base !== null))],
-  }
-  const refused = await writeJournaled(entry, () => block.setContent(content))
-  if (refused) {
-    showUnsavedEditorText(content, 'This block was deleted before your last edit was saved.', () =>
-      dropJournaledEditorText(refused))
-  }
-  return refused === null
-}

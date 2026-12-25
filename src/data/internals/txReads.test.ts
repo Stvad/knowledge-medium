@@ -44,6 +44,24 @@ const readsById = (statements: readonly string[]): number =>
 const byIdReads = async (body: (tx: Tx) => Promise<unknown>): Promise<number> =>
   readsById(await recordTxStatements(h.db, () => repo.tx(body, SCOPE)))
 
+/** Listings `tx` sends answer only after the returned function is called, with
+ *  what the database held when they were sent. */
+const holdListings = (tx: Tx): (() => void) => {
+  const {txDb} = (tx as unknown as {ctx: {txDb: {getAll: (...args: unknown[]) => Promise<unknown>}}}).ctx
+  const {getAll} = txDb
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  txDb.getAll = async (...args) => {
+    const rows = await getAll.apply(txDb, args)
+    await held
+    return rows
+  }
+  return () => {
+    txDb.getAll = getAll
+    release()
+  }
+}
+
 describe('by-id reads in a transaction', () => {
   it('reads a row from the database once, whichever primitive asks', async () => {
     expect(await byIdReads(async tx => {
@@ -76,6 +94,21 @@ describe('by-id reads in a transaction', () => {
         await tx.delete(child.id)
       }
     })).toBe(0)
+  })
+
+  it('lists the children of a parent once, and keeps the list current', async () => {
+    const statements = await recordTxStatements(h.db, () => repo.tx(async tx => {
+      const ids = async (parentId: string) => (await tx.childrenOf(parentId)).map(row => row.id)
+      expect(await ids('root')).toEqual(['c0', 'c1', 'c2'])
+      expect(await ids('c1')).toEqual([])
+      await tx.create({id: 'new', workspaceId: WS, parentId: 'root', orderKey: 'a0V', content: 'between'})
+      await tx.move('c0', {parentId: 'c1', orderKey: 'a0'})
+      await tx.delete('c2')
+      expect(await ids('root')).toEqual(['new', 'c1'])
+      expect(await ids('c1')).toEqual(['c0'])
+      expect((await tx.childrenOf('root'))[0]!.content).toBe('between')
+    }, SCOPE))
+    expect(statements.filter(sql => /WHERE parent_id = \? AND deleted = 0 ORDER BY/.test(sql))).toHaveLength(2)
   })
 
   it('reads each row of an undone entry once', async () => {
@@ -116,21 +149,23 @@ describe('by-id reads in a transaction', () => {
 
   it('keeps a written row when a read issued before the write answers after it', async () => {
     await repo.tx(async tx => {
-      const {txDb} = (tx as unknown as {ctx: {txDb: {getAll: (...args: unknown[]) => Promise<unknown>}}}).ctx
-      const {getAll} = txDb
-      let release = () => {}
-      const held = new Promise<void>(resolve => { release = resolve })
-      txDb.getAll = async (...args) => {
-        const rows = await getAll.apply(txDb, args)
-        await held
-        return rows
-      }
+      const release = holdListings(tx)
       const listing = tx.childrenOf('root')
       await tx.update('c0', {content: 'edited'})
       release()
       expect((await listing)[0]?.content).toBe('child 0')
       expect((await tx.get('c0'))?.content).toBe('edited')
-      txDb.getAll = getAll
+    }, SCOPE)
+  })
+
+  it('reads a listing again when a write landed before it answered', async () => {
+    await repo.tx(async tx => {
+      const release = holdListings(tx)
+      const listing = tx.childrenOf('root')
+      await tx.create({id: 'new', workspaceId: WS, parentId: 'root', orderKey: 'a9'})
+      release()
+      expect((await listing).map(row => row.id)).toEqual(['c0', 'c1', 'c2'])
+      expect((await tx.childrenOf('root')).map(row => row.id)).toEqual(['c0', 'c1', 'c2', 'new'])
     }, SCOPE)
   })
 

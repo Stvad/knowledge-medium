@@ -15,6 +15,7 @@ import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataE
 import { htmlDocumentDataExtension } from '@/plugins/html-document/dataExtension.js'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.js'
 import { onboardingDataExtension } from '@/plugins/onboarding/dataExtension.js'
+import { overdueViewDataExtension } from '@/plugins/overdue-view/dataExtension.js'
 import { tablesDataExtension } from '@/plugins/tables/dataExtension.js'
 import { srsReschedulingDataExtension } from '@/plugins/srs-rescheduling/dataExtension.js'
 import { todoDataExtension } from '@/plugins/todo/dataExtension.js'
@@ -47,4 +48,5 @@ export const staticDataExtensions: AppExtension[] = [
   annotationsDataExtension,
   tablesDataExtension,
   onboardingDataExtension,
+  overdueViewDataExtension,
 ]

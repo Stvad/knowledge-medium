@@ -3,7 +3,7 @@ import type {
   AnyPropertySchema,
 } from '@/data/api'
 import {propertyDefinitionBlockId} from '@/data/definitionSeeds'
-import type {PropertyDefinitionMetadata} from '@/data/propertyDefinitionMetadata'
+import {propertySchemaOriginForSeedKey, type PropertyDefinitionMetadata} from '@/data/propertyDefinitionMetadata'
 import {isPropertySeedDeclaration, type AnyPropertySeedDeclaration} from '@/data/propertySeeds'
 
 /** A block-built behavioral entry kept beside its durable field identity.
@@ -76,7 +76,11 @@ export interface PropertyDefinitionRegistrySnapshot {
   readonly definitionsByName: ReadonlyMap<string, readonly PropertyDefinitionMetadata[]>
   readonly schemasByFieldId: ReadonlyMap<string, AnyPropertySchema>
   readonly seedsByKey: ReadonlyMap<string, AnyPropertySeedDeclaration>
-  readonly seedsByName: ReadonlyMap<string, readonly AnyPropertySeedDeclaration[]>
+  /** Each declared seed by its deterministic id here. The id alone decides
+   *  identity: a row of this workspace at one of these ids IS that seed's row,
+   *  whatever its bag says. */
+  readonly seedsByFieldId: ReadonlyMap<string, AnyPropertySeedDeclaration>
+  readonly seedsByName: ReadonlyMap<string, AnyPropertySeedDeclaration>
 }
 
 /**
@@ -104,9 +108,8 @@ export const propertyDefinitionClaimantsForName = (
     claimants.push(fieldId)
   }
   for (const definition of snapshot.definitionsByName.get(name) ?? []) push(definition.fieldId)
-  for (const seed of snapshot.seedsByName.get(name) ?? []) {
-    push(propertyDefinitionBlockId(snapshot.workspaceId, seed.seedKey))
-  }
+  const seed = snapshot.seedsByName.get(name)
+  if (seed) push(propertyDefinitionBlockId(snapshot.workspaceId, seed.seedKey))
   return claimants
 }
 
@@ -124,7 +127,7 @@ const pushGrouped = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 
 const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
   const byKey = new Map<string, AnyPropertySeedDeclaration>()
-  const byName = new Map<string, AnyPropertySeedDeclaration[]>()
+  const byName = new Map<string, AnyPropertySeedDeclaration>()
   for (const seed of seeds) {
     if (byKey.has(seed.seedKey)) {
       throw new Error(`[property definitions] duplicate seed key ${JSON.stringify(seed.seedKey)}`)
@@ -141,13 +144,13 @@ const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
     if (existing) {
       console.error(
         `[property definitions] dropping seed ${JSON.stringify(seed.seedKey)}: its name ` +
-        `${JSON.stringify(seed.name)} collides with ${JSON.stringify(existing[0]!.seedKey)}; ` +
+        `${JSON.stringify(seed.name)} collides with ${JSON.stringify(existing.seedKey)}; ` +
         `property names must be unique — namespace plugin seeds, e.g. "myplugin:name"`,
       )
       continue
     }
     byKey.set(seed.seedKey, seed)
-    pushGrouped(byName, seed.name, seed)
+    byName.set(seed.name, seed)
   }
   return {byKey, byName}
 }
@@ -163,11 +166,7 @@ const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
 export const resolveSeedsByName = (
   seeds: readonly AnyPropertySeedDeclaration[],
 ): ReadonlyMap<string, AnyPropertySeedDeclaration> => {
-  const resolved = new Map<string, AnyPropertySeedDeclaration>()
-  for (const namedSeeds of indexSeeds(seeds).byName.values()) {
-    if (namedSeeds.length === 1) resolved.set(namedSeeds[0]!.name, namedSeeds[0]!)
-  }
-  return resolved
+  return indexSeeds(seeds).byName
 }
 
 /** Stage-0 behavioral registry used before a workspace is pinned. It exposes
@@ -179,13 +178,13 @@ export const buildUnboundPropertySchemas = (
 /**
  * The name a definition row answers to — the ONE spelling of this rule.
  *
- * A row whose `seedKey` is still DECLARED answers to the seed's declared name:
- * seeds are code-owned and non-renamable, so a stored name that has drifted (an
+ * The row at a DECLARED seed's id answers to the seed's declared name: seeds
+ * are code-owned and non-renamable, so a stored name that has drifted (an
  * older client, an import, a sync from such a device) must not be allowed to
  * desync the indexes built from it.
  *
  * Everyone else answers to their stored name — including a DROPPED duplicate
- * seed's row, whose `seedKey` is absent from `seedsByKey` because `indexSeeds`
+ * seed's row, whose id is absent from `seedsByFieldId` because `indexSeeds`
  * kept only the first of two same-name seeds. That row is not a current seed's
  * row, so it has no declared name to borrow; it keeps the one it stores.
  *
@@ -194,12 +193,9 @@ export const buildUnboundPropertySchemas = (
  * invisible to the check that exists to find rivals.
  */
 export const effectivePropertyDefinitionName = (
-  row: {readonly name: string; readonly seedKey?: string},
-  seedsByKey: ReadonlyMap<string, {readonly name: string}>,
-): string => {
-  const declared = row.seedKey !== undefined ? seedsByKey.get(row.seedKey) : undefined
-  return declared?.name ?? row.name
-}
+  row: {readonly fieldId: string; readonly name: string},
+  seedsByFieldId: ReadonlyMap<string, {readonly name: string}>,
+): string => seedsByFieldId.get(row.fieldId)?.name ?? row.name
 
 const sameKeys = (
   a: ReadonlyMap<string, unknown> | ReadonlySet<string>,
@@ -277,7 +273,9 @@ export const sameFieldRecognition = (
 export const buildPropertyDefinitionRegistry = (
   args: BuildPropertyDefinitionRegistryArgs,
 ): PropertyDefinitionRegistrySnapshot => {
-  const {byKey: seedsByKey, byName: seedsByDeclarationName} = indexSeeds(args.seeds)
+  const {byKey: seedsByKey, byName: seedsByName} = indexSeeds(args.seeds)
+  const seedsByFieldId = new Map([...seedsByKey.values()].map(seed =>
+    [propertyDefinitionBlockId(args.workspaceId, seed.seedKey), seed] as const))
   const definitionsByFieldId = new Map<string, PropertyDefinitionMetadata>()
   const unparseableDefinitionIds = new Set<string>()
   const definitionsByNameMutable = new Map<string, PropertyDefinitionMetadata[]>()
@@ -292,17 +290,20 @@ export const buildPropertyDefinitionRegistry = (
     const raw = projected.metadata
     if (raw.workspaceId !== args.workspaceId) continue
     // Seeds are code-owned and non-renamable (user renames are deferred to
-    // #288): a seed-provenanced row's effective name is always its declared
-    // name. Normalizing here means a stored property-schema:name divergence
-    // (an older client, an import, or a sync from such a device) cannot desync
-    // the structural type/alias membership index or drop the field from a
-    // static type's panel section.
-    const effective = effectivePropertyDefinitionName(raw, seedsByKey)
-    const definition = effective !== raw.name ? {...raw, name: effective} : raw
+    // #288): a declared seed's row always carries that seed's name and
+    // identity. Normalizing here means a stored divergence (an older client, an
+    // import, or a synced edit of the bag) cannot desync the structural
+    // type/alias membership index, drop the field from a static type's panel
+    // section, or take a built-in property away.
+    const seed = seedsByFieldId.get(raw.fieldId)
+    const name = effectivePropertyDefinitionName(raw, seedsByFieldId)
+    const definition = seed && (raw.name !== name || raw.seedKey !== seed.seedKey)
+      ? {...raw, name, seedKey: seed.seedKey, origin: propertySchemaOriginForSeedKey(seed.seedKey)}
+      : raw
     definitionsByFieldId.set(definition.fieldId, definition)
     if (projected.schema) schemasByFieldId.set(definition.fieldId, projected.schema)
     // v1: code-owned seeds are unshadowable. A row competes for its name only if
-    // it is a CURRENT seed's own row (its seedKey is still declared/kept) or a
+    // it is a CURRENT seed's own row (at a declared/kept seed's id) or a
     // non-seed row whose name doesn't collide with a kept seed's declared name.
     // Two exclusions fall out of this:
     //   - a non-seed (user/imported) collider: the seed always wins the name, so
@@ -310,16 +311,15 @@ export const buildPropertyDefinitionRegistry = (
     //     like `types` stay on the seed even when an older same-name block
     //     predates it;
     //   - a DROPPED duplicate seed's already-materialized row: `indexSeeds` keeps
-    //     only the first of two same-name seeds, so the loser's seedKey is absent
-    //     from `seedsByKey`. Gating on `seedsByKey.has` (not merely `seedKey`)
+    //     only the first of two same-name seeds, so the loser's id is absent
+    //     from `seedsByFieldId`. Gating on that (not merely on `seedKey`)
     //     stops that persisted row from out-sorting the kept seed by an earlier
     //     createdAt and publishing its behavior — otherwise the collider wouldn't
     //     actually be dropped.
     // Either way the excluded block still lives in `definitionsByFieldId`
     // (resolvable by field id, itself shadowed BY the seed); its stored values are
     // read under the seed's codec (a codec-incompatible leftover surfaces loudly).
-    const isCurrentSeedRow = definition.seedKey !== undefined && seedsByKey.has(definition.seedKey)
-    if (isCurrentSeedRow || !seedsByDeclarationName.has(definition.name)) {
+    if (seed || !seedsByName.has(definition.name)) {
       pushGrouped(definitionsByNameMutable, definition.name, definition)
     }
   }
@@ -328,16 +328,6 @@ export const buildPropertyDefinitionRegistry = (
       if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt
       return a.fieldId < b.fieldId ? -1 : a.fieldId > b.fieldId ? 1 : 0
     })
-  }
-
-  const seedsByNameMutable = new Map<string, AnyPropertySeedDeclaration[]>()
-  for (const seed of seedsByKey.values()) {
-    const fieldId = propertyDefinitionBlockId(args.workspaceId, seed.seedKey)
-    const definition = definitionsByFieldId.get(fieldId)
-    // A deterministic-id occupant with different provenance invalidates this
-    // declaration for the workspace; it must not participate in name fallback.
-    if (definition && definition.seedKey !== seed.seedKey) continue
-    pushGrouped(seedsByNameMutable, definition?.name ?? seed.name, seed)
   }
 
   // Built fresh from the selected winners: block-built definitions first, then
@@ -351,18 +341,7 @@ export const buildPropertyDefinitionRegistry = (
       ? winnerSchema
       : {...winnerSchema, name})
   }
-  for (const [name, namedSeeds] of seedsByNameMutable) {
-    const winner = definitionsByNameMutable.get(name)?.[0]
-    const seed = winner
-      ? namedSeeds.find(candidate =>
-        propertyDefinitionBlockId(args.workspaceId, candidate.seedKey) === winner.fieldId)
-      : namedSeeds.length === 1 ? namedSeeds[0] : undefined
-    // With synced state, publish only its selected deterministic declaration.
-    // With zero rows, a unique effective name is required; contribution order
-    // never selects between ambiguous declarations.
-    if (!seed) continue
-    schemas.set(name, name === seed.name ? seed : {...seed, name})
-  }
+  for (const [name, seed] of seedsByName) schemas.set(name, seed)
 
   return {
     workspaceId: args.workspaceId,
@@ -372,7 +351,8 @@ export const buildPropertyDefinitionRegistry = (
     definitionsByName: definitionsByNameMutable,
     schemasByFieldId,
     seedsByKey,
-    seedsByName: seedsByNameMutable,
+    seedsByFieldId,
+    seedsByName,
   }
 }
 
@@ -395,8 +375,8 @@ export const resolveDefinitionSource = (
     const winner = definitions.definitionsByName.get(name)?.[0]
     if (winner) return winner
     // No winner yet: only an unambiguous single seed declaration names it.
-    const seeds = definitions.seedsByName.get(name)
-    if (seeds !== undefined) return seeds.length === 1 ? seeds[0] : undefined
+    const seed = definitions.seedsByName.get(name)
+    if (seed) return seed
   }
   return schema !== undefined && isPropertySeedDeclaration(schema) ? schema : undefined
 }

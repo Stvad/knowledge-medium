@@ -1,3 +1,4 @@
+import { PostgrestError } from '@supabase/supabase-js'
 import { v5 as uuidv5 } from 'uuid'
 import { supabase } from '@/services/supabase'
 import type {
@@ -24,6 +25,9 @@ const assertSupabase = () => {
   }
   return supabase
 }
+
+// A failed request answers with a plain object, whose message no `instanceof
+// Error` check would show, so what this file throws is a PostgrestError.
 
 const toNumber = (value: number | string): number =>
   typeof value === 'number' ? value : Number(value)
@@ -78,7 +82,7 @@ const parseRpcWorkspaceMember = (row: RpcWorkspaceMemberRow): WorkspaceMembershi
   createTime: toNumber(row.create_time),
 })
 
-// @projects: workspace_invitations + workspace_name?
+// @projects: workspace_invitations + workspace_name?, invited_by_email?
 type RpcWorkspaceInvitationRow = {
   id: string
   workspace_id: string
@@ -87,6 +91,7 @@ type RpcWorkspaceInvitationRow = {
   role: string
   invited_by_user_id: string
   create_time: number | string
+  invited_by_email?: string | null
 }
 
 const parseRpcWorkspaceInvitation = (row: RpcWorkspaceInvitationRow): WorkspaceInvitation => ({
@@ -96,6 +101,7 @@ const parseRpcWorkspaceInvitation = (row: RpcWorkspaceInvitationRow): WorkspaceI
   email: row.email,
   role: row.role as Exclude<WorkspaceRole, 'owner'>,
   invitedByUserId: row.invited_by_user_id,
+  invitedByEmail: row.invited_by_email,
   createTime: toNumber(row.create_time),
 })
 
@@ -215,7 +221,7 @@ const parseCreatedWorkspace = (payload: WorkspaceCreationPayload): CreatedWorksp
 export const ensurePersonalWorkspace = async (): Promise<EnsuredPersonalWorkspace> => {
   const client = assertSupabase()
   const {data, error} = await client.rpc('ensure_personal_workspace')
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   if (!data) throw new Error('ensure_personal_workspace returned no payload')
   const payload = data as EnsurePersonalWorkspacePayload
   return {
@@ -244,7 +250,7 @@ export const createWorkspace = async (
   if (options.workspaceId) params.p_workspace_id = options.workspaceId
   if (options.wkCanary) params.p_wk_canary = options.wkCanary
   const {data, error} = await client.rpc('create_workspace', params)
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   if (!data) throw new Error('create_workspace returned no payload')
   return parseCreatedWorkspace(data as WorkspaceCreationPayload)
 }
@@ -252,7 +258,7 @@ export const createWorkspace = async (
 export const deleteWorkspace = async (workspaceId: string): Promise<void> => {
   const client = assertSupabase()
   const {error} = await client.rpc('delete_workspace', {p_workspace_id: workspaceId})
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
 }
 
 // Rename uses a direct UPDATE — workspaces_update RLS allows writers
@@ -265,7 +271,7 @@ export const renameWorkspace = async (workspaceId: string, name: string): Promis
     .from('workspaces')
     .update({name: trimmed, update_time: Date.now()})
     .eq('id', workspaceId)
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
 }
 
 // The marker a `flipWorkspaceToChildBackedProperties` rejection carries when
@@ -336,9 +342,9 @@ export const flipWorkspaceToChildBackedProperties = async (
     // history for it, the other knows it did not and must not charge the user
     // that. Marked rather than described, because both carry the same
     // underlying PostgREST error and nothing in its text distinguishes them.
-    if (reread === null) throw Object.assign(error, {flipLanded: UNKNOWN_FLIP})
+    if (reread === null) throw Object.assign(new PostgrestError(error), {flipLanded: UNKNOWN_FLIP})
     if (reread.properties_migration !== 'children') {
-      throw Object.assign(error, {flipLanded: false})
+      throw Object.assign(new PostgrestError(error), {flipLanded: false})
     }
     row = reread
   }
@@ -372,7 +378,7 @@ export const updateWorkspaceMemberRole = async (
     p_user_id: userId,
     p_role: role,
   })
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   if (!data) throw new Error('update_workspace_member_role returned no row')
   return parseRpcWorkspaceMember(data as RpcWorkspaceMemberRow)
 }
@@ -386,7 +392,7 @@ export const removeWorkspaceMember = async (
     p_workspace_id: workspaceId,
     p_user_id: userId,
   })
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
 }
 
 export const inviteMemberByEmail = async (
@@ -400,7 +406,7 @@ export const inviteMemberByEmail = async (
     p_email: email,
     p_role: role,
   })
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   if (!data) throw new Error('invite_member_by_email returned no row')
   return parseRpcWorkspaceInvitation(data as RpcWorkspaceInvitationRow)
 }
@@ -408,7 +414,7 @@ export const inviteMemberByEmail = async (
 export const acceptInvitation = async (invitationId: string): Promise<WorkspaceMembership> => {
   const client = assertSupabase()
   const {data, error} = await client.rpc('accept_invitation', {p_invitation_id: invitationId})
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   if (!data) throw new Error('accept_invitation returned no row')
   return parseRpcWorkspaceMember(data as RpcWorkspaceMemberRow)
 }
@@ -416,7 +422,7 @@ export const acceptInvitation = async (invitationId: string): Promise<WorkspaceM
 export const declineInvitation = async (invitationId: string): Promise<void> => {
   const client = assertSupabase()
   const {error} = await client.rpc('decline_invitation', {p_invitation_id: invitationId})
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
 }
 
 // ---------------------------------------------------------------------------
@@ -430,7 +436,7 @@ export const listMyPendingInvitations = async (): Promise<WorkspaceInvitation[]>
   // (the RLS owner-read policy would otherwise leak them), and (b) the
   // notification UI can render a friendly workspace name.
   const {data, error} = await client.rpc('list_my_pending_invitations')
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   return (data as RpcWorkspaceInvitationRow[]).map(parseRpcWorkspaceInvitation)
 }
 
@@ -441,7 +447,7 @@ export const listWorkspaceMembersWithEmails = async (
   const {data, error} = await client.rpc('list_workspace_members_with_emails', {
     p_workspace_id: workspaceId,
   })
-  if (error) throw error
+  if (error) throw new PostgrestError(error)
   return (data as RpcWorkspaceMemberWithEmailRow[]).map(parseRpcWorkspaceMemberWithEmail)
 }
 
@@ -477,7 +483,7 @@ const SELECT_LOCAL_MEMBERSHIPS_FOR_USER_SQL = `
   WHERE user_id = ?
 `
 
-export const listLocalWorkspaces = async (repo: Repo): Promise<Workspace[]> => {
+export const listLocalWorkspaces = async (repo: Pick<Repo, 'db'>): Promise<Workspace[]> => {
   const rows = await repo.db.getAll<WorkspaceRow>(SELECT_LOCAL_WORKSPACES_SQL)
   return rows.map(parseWorkspaceRow)
 }

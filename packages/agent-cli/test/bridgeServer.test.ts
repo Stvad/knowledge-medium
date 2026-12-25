@@ -93,21 +93,37 @@ const bridgeSpawnSpec = (port: number, env: Record<string, string>) => ({
 const spawnBridgeServer = async (
   env: Record<string, string>,
   nodeArgs: string[] = [],
-): Promise<{baseUrl: string, stop: () => Promise<void>}> => {
+): Promise<{baseUrl: string, stop: () => Promise<void>, stderr: () => string}> => {
   const port = await pickPort()
   const spec = bridgeSpawnSpec(port, env)
   const proc = spawn(process.execPath, [...nodeArgs, ...spec.args], {env: {...process.env, ...spec.env}, stdio: [...spec.stdio]})
+  let stderr = ''
+  proc.stderr!.on('data', chunk => { stderr += String(chunk) })
   await waitForReady(port)
   return {
     baseUrl: `http://127.0.0.1:${port}`,
+    // 'close', not 'exit': stderr() is complete once this resolves.
     stop: async () => {
       if (!proc.killed) {
         proc.kill('SIGKILL')
-        await new Promise(resolve => proc.once('exit', resolve))
+        await new Promise(resolve => proc.once('close', resolve))
       }
     },
+    stderr: () => stderr,
   }
 }
+
+/** A request `fetch` would refuse to send or would normalize. */
+const sendRaw = (serverUrl: string, head: string) => new Promise<string>((resolve, reject) => {
+  const url = new URL(serverUrl)
+  const socket = net.connect(Number(url.port), url.hostname, () => {
+    socket.write(`${head}\r\nConnection: close\r\n\r\n`)
+  })
+  let data = ''
+  socket.on('data', chunk => { data += chunk.toString() })
+  socket.on('end', () => resolve(data))
+  socket.on('error', reject)
+})
 
 describe('agent runtime bridge', () => {
   it('rejects browser requests from disallowed origins', async () => {
@@ -118,19 +134,20 @@ describe('agent runtime bridge', () => {
   })
 
   it('survives a request whose Host header is not a valid URL authority', async () => {
-    const url = new URL(baseUrl)
-    const reply = await new Promise<string>((resolve, reject) => {
-      const socket = net.connect(Number(url.port), url.hostname, () => {
-        socket.write('GET /health HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n')
-      })
-      let data = ''
-      socket.on('data', chunk => { data += chunk.toString() })
-      socket.on('end', () => resolve(data))
-      socket.on('error', reject)
-    })
+    const reply = await sendRaw(baseUrl, 'GET /health HTTP/1.1\r\nHost: [')
     expect(reply).toMatch(/^HTTP\/1\.1 200/)
     const health = await fetch(`${baseUrl}/health`)
     expect(health.ok).toBe(true)
+  })
+
+  it('answers an unparseable path with 400 and writes none of it to the log', async () => {
+    const server = await spawnBridgeServer({AGENT_RUNTIME_BRIDGE_SECRET: bridgeSecret})
+    try {
+      expect(await sendRaw(server.baseUrl, 'GET //[text-from-a-page HTTP/1.1\r\nHost: x')).toMatch(/^HTTP\/1\.1 400/)
+    } finally {
+      await server.stop()
+    }
+    expect(server.stderr()).toBe('')
   })
 
   it('keeps the bridge secret out of what it prints (its log)', async () => {

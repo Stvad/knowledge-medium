@@ -35,8 +35,8 @@ interface Star {
 const PAW_COUNT = 28
 const STAR_COUNT = 60
 
-/** A friendly first name for the banner. Users without a display name fall
- *  back to their email (`getUserName` in services/supabase), and
+/** A friendly first name for the banner. A signed-in user is named
+ *  by their email (`getUserName` in services/supabase), and
  *  "Happy Birthday you@example.com" reads badly — so derive a name from
  *  the email local-part (drop +tags, split on . _ -, title-case). A
  *  non-email name is used as-is. */

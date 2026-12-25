@@ -26,7 +26,7 @@ import {
   type TypeRegistrySnapshot,
   type Tx,
 } from '@/data/api'
-import { addBlockTypeToProperties, aliasesProp, hasBlockType, typesProp } from '@/data/properties'
+import { addBlockTypeToProperties, aliasesProp, getBlockTypes, typesProp } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
 import type { RoamTodoState } from './todo'
 import { dailyNoteBlockId, getOrCreateDailyNote } from '@/plugins/daily-notes/dailyNotes'
@@ -890,7 +890,9 @@ const lookupExistingPageByAliases = async (
 ): Promise<BlockData | null> => {
   for (const alias of aliases) {
     const existing = await repo.query.aliasLookup({workspaceId, alias}).load()
-    if (existing && hasBlockType(existing, PAGE_TYPE)) return existing
+    // The strict read: a page with a malformed types list stops the import
+    // here, not later when its name turns out to be taken.
+    if (existing && getBlockTypes(existing).includes(PAGE_TYPE)) return existing
   }
   return null
 }

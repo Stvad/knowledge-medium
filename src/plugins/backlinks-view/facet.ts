@@ -17,7 +17,7 @@ export type BacklinksViewRenderer = ComponentType<BacklinksViewRendererProps>
  * that switches between registered variants.
  *
  * Because only the *selected* variant ever mounts, the unselected
- * view's queries (`useBacklinks`, `useGroupedBacklinks`, …) never
+ * view's queries never
  * subscribe — switching genuinely stops the inactive view's work
  * without any `enabled` plumbing.
  */

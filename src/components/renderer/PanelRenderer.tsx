@@ -6,12 +6,15 @@ import { Button } from '@/components/ui/button.js'
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import {
   focusedBlockLocationProp,
-  isPanelRowMaximized,
+  panelMaximizedProp,
+  panelRowViewMode,
   panelViewModeProp,
   peekFocusedBlockLocation,
   scrollTopProp,
   topLevelBlockIdProp,
 } from '@/data/properties.js'
+import type { Block } from '@/data/block'
+import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { useIsActivePanel, useSelectionState } from '@/data/globalState'
 import { useRepo } from '@/context/repo'
 import { getActionKeyHint, shortcutTitle } from '@/shortcuts/actionKeyHints.js'
@@ -24,10 +27,10 @@ import { formatChord } from '@/shortcuts/formatChord.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
 import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
-import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
-import { useHandle, usePropertyValue } from '@/hooks/block.js'
+import { usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { panelMountsFacet } from '@/extensions/core.js'
 import { ExtensionRenderBoundary } from '@/extensions/ExtensionRenderBoundary.js'
@@ -47,9 +50,11 @@ import {
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope.js'
+import { prefersReducedMotion } from '@/utils/reducedMotion.js'
 import type { MouseEvent, PointerEvent } from 'react'
 
 const SCROLL_WRITE_DELAY_MS = 200
+const PAGE_FADE_MS = 150
 const PANEL_ACTION_BUTTON_CLASS =
   'pointer-events-auto h-6 w-6 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
 const PANEL_HISTORY_BUTTON_CLASS =
@@ -115,16 +120,17 @@ const panelActionHint = (actions: readonly ActionConfig[], id: string): string |
   return hint
 }
 
+/** Lenient, as the pane's other reads are: this one runs in an effect, where a
+ *  throw costs the pane. */
+const storedScrollTop = (panel: Block): number | undefined => {
+  const row = panel.peek()
+  return row ? safeDecodeRowProperty(row, scrollTopProp) : undefined
+}
+
 export function PanelRenderer({block}: BlockRendererProps) {
   const [topLevelBlockId] = usePropertyValue(block, topLevelBlockIdProp)
   const [panelViewMode] = usePropertyValue(block, panelViewModeProp)
-  // A narrow selector rather than `usePropertyValue`, which decodes STRICTLY:
-  // a malformed value from sync or a raw bridge write would throw this pane
-  // into its error boundary, while `LayoutRenderer` degrades the same value to
-  // `false` and renders on. Losing an invalid flag must not cost the pane.
-  const panelMaximized = useHandle(block, {
-    selector: doc => (doc ? isPanelRowMaximized(doc) : false),
-  })
+  const [panelMaximized] = usePropertyValue(block, panelMaximizedProp)
   const blockContext = useBlockContext()
   const {canClose, canMaximize} = useContext(PanelControlsContext)
   const stackedPanel = Boolean(blockContext.stackedPanel)
@@ -178,7 +184,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     const next = pendingScrollTopRef.current
     pendingScrollTopRef.current = undefined
     if (next === undefined) return
-    if (block.peekProperty(scrollTopProp) === next) return
+    if (storedScrollTop(block) === next) return
     void block.set(scrollTopProp, next)
   }, [block])
 
@@ -217,7 +223,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     return panelHistory.registerSnapshotter(block.id, () => ({
       focusedLocation: peekFocusedBlockLocation(block),
       scrollTop: scrollRef.current?.scrollTop,
-      viewMode: block.peekProperty(panelViewModeProp),
+      viewMode: panelRowViewMode(block.peek()),
     }))
   }, [block])
 
@@ -252,7 +258,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     // norm for anyone who scrolls without clicking, since scrolling alone never
     // creates a cursor.
     const location = restore ? restore.focusedLocation : peekFocusedBlockLocation(block)
-    const scrollTop = restore?.scrollTop ?? block.peekProperty(scrollTopProp)
+    const scrollTop = restore?.scrollTop ?? storedScrollTop(block)
     if (location) {
       // The offset rides along as the floor, not as the alternative: a cursor
       // whose row can never be re-resolved (see `fallbackScrollTop`) would
@@ -266,6 +272,15 @@ export function PanelRenderer({block}: BlockRendererProps) {
   }, [topLevelBlockId, block])
 
   useEffect(() => flushScrollTop, [flushScrollTop])
+
+  // Only a page that replaces another fades in, not the one a pane opens with.
+  const textFrameRef = useRef<HTMLDivElement | null>(null)
+  const shownBlockIdRef = useRef(topLevelBlockId)
+  useLayoutEffect(() => {
+    if (shownBlockIdRef.current === topLevelBlockId) return
+    shownBlockIdRef.current = topLevelBlockId
+    if (!prefersReducedMotion()) textFrameRef.current?.animate([{opacity: 0}, {opacity: 1}], {duration: PAGE_FADE_MS})
+  }, [topLevelBlockId])
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -418,7 +433,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           {/* The clearance is this box's padding, not the scrollport's: the clip
               is at the padding edge, and side content is drawn in the clearance. */}
           <div className={`grid min-h-full ${PANE_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
-            <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
+            <div ref={textFrameRef} data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>
             {/* Side content shares the outline's scroll origin and contributes its height. */}

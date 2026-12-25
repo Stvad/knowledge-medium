@@ -143,6 +143,16 @@ describe('parseConfig', () => {
     ]})).toThrow(/duplicate/i)
   })
 
+  it.each([['Write'], ['Edit(./docs/**)']])('rejects a claude watcher that names %s without Read, which its run would refuse', writer => {
+    const withTools = (allowedTools: string[], defaultAllowedTools: string[] = []) => () => parseConfig({
+      workspaceId: 'ws-test', defaultAllowedTools, watchers: [
+        {kind: 'backlinks', name: 'repo', target: 'claude', runner: {executor: 'claude', allowedTools}},
+      ]})
+    expect(withTools([writer])).toThrow(/needs Read beside it/)
+    expect(withTools([writer, 'Read'])).not.toThrow()
+    expect(withTools([writer], ['Read'])).not.toThrow()
+  })
+
   it('filters disabled watchers out of the active runtime config', () => {
     const config = parseConfig({workspaceId: 'ws-test', watchers: [
       {kind: 'backlinks', name: 'old-mentions', target: 'old', disabled: true, runner: {executor: 'codex'}},
