@@ -59,7 +59,7 @@ interface Line {
   /** The attribute's key; null for a line that is not `key:: value`. */
   key: string | null
   /** What the line says besides its key, each piece to be found again. */
-  pieces: string[]
+  pieces: readonly string[]
   text: string
 }
 
