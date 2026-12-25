@@ -702,14 +702,17 @@ const parseMarkdownToBlockDefinitions = (markdownText: string): BlockDef[] => {
 // message that happens to contain `timestamp::…` can never overwrite the
 // event's own timestamp.
 
+const MATRIX_PROPERTY_PREFIX = 'matrix'
+const promotedMatrixKey = (key: string): string => key.toLowerCase()
+
 const matrixEventUrl = (roomId: string, eventId: string) => `https://matrix.to/#/${roomId}/${eventId}`
 /** Ingest promotes SUBTRACTIVELY, so both declines have to happen here, before
  *  bubbling — see `PromotionOptions.acceptKey` / `acceptValue` for why. By
  *  NAME: `[[Page]]:: value`, whose name would contain `]]`. By VALUE:
  *  `count:: many` under an existing `number` definition (#594). */
 const matrixPromotionOptions = (repo: any): PromotionOptions => ({
-  namespacePrefix: 'matrix',
-  transformKey: (key: string) => key.toLowerCase(),
+  namespacePrefix: MATRIX_PROPERTY_PREFIX,
+  transformKey: promotedMatrixKey,
   acceptKey: isRegistrablePropertyName,
   acceptValue: promotedValueAcceptorFor(repo),
 })
@@ -751,8 +754,9 @@ const toRoamBlock = (block: BlockDef, path: number[]): any => ({
 
 interface PromotionWalk {
   options: PromotionOptions
-  /** Uids whose own text was hoisted — their bullets are subtracted. */
-  bubbled: Set<string>
+  /** Uids whose own text was hoisted, each with the promoted bag it fed. The
+   *  bullet is subtracted where that bag holds all of it (`bagHoldsBullet`). */
+  bubbled: Map<string, Record<string, unknown>>
   /** Every uid the walk has already decided about, bubbled or declined. This
    *  is what deeper passes are given, NOT `bubbled`: a declined bullet that
    *  stayed eligible would be re-judged one level down against fewer of its
@@ -760,6 +764,22 @@ interface PromotionWalk {
    *  already dropping. */
   settled: Set<string>
   diagnostics: string[]
+}
+
+const wordsOf = (text: string): string[] => text.match(/[^\s,;]+/g) ?? []
+
+/** Whether a promoted property says everything its source bullet does.
+ *  Promotion is made for the Roam importer, which keeps the bullet: it stores
+ *  a link as its URL, strips todo and review markers, and takes `key::` with
+ *  no value as nothing to store. Here the bullet is the only other copy, so
+ *  the stored value is compared with the text rather than each of those
+ *  rewrites being named. */
+const bagHoldsBullet = (bag: Record<string, unknown>, bullet: string): boolean => {
+  const [key, ...rest] = bullet.split('::')
+  const words = wordsOf(rest.join('::'))
+  const stored = bag[`${MATRIX_PROPERTY_PREFIX}:${promotedMatrixKey(key.trim())}`]
+  const held = new Set(propertyValues(stored ?? []).flatMap(value => wordsOf(String(value))))
+  return words.length > 0 && words.every(word => held.has(word))
 }
 
 const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, path: number[] = []): MessageNode[] =>
@@ -773,7 +793,7 @@ const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, p
     )
 
     for (const uid of promotion.bubbled) {
-      walk.bubbled.add(uid)
+      walk.bubbled.set(uid, promotion.promoted)
       walk.settled.add(uid)
     }
     for (const uid of promotion.declined) walk.settled.add(uid)
@@ -789,8 +809,8 @@ const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, p
     }
 
     // Subtractive promotion: drop a node whose own `key::value` was hoisted into
-    // its parent's props AND whose whole subtree was consumed — the value lives
-    // on as the derived prop. The anchor (root) is never bubbled, so it always
+    // its parent's props word for word AND whose whole subtree was consumed —
+    // the value lives on as the derived prop. The anchor (root) is never bubbled, so it always
     // survives; a consumed attr that still has non-attr children is kept so they
     // aren't orphaned, which is also what keeps a DECLINED bullet nested under a
     // bubbled one. (Diverges from the Roam importer, which preserves attr blocks
@@ -800,7 +820,8 @@ const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, p
     // `settled` already stops a deeper pass promoting anything onto a node this
     // one consumed. It is here because dropping a node discards its properties
     // silently, so the day that stops holding should not be a data-loss day.
-    if (walk.bubbled.has(blockPathUid(blockPath)) && !next.children && !next.properties) return []
+    const consumedInto = walk.bubbled.get(blockPathUid(blockPath))
+    if (consumedInto && bagHoldsBullet(consumedInto, block.content) && !next.children && !next.properties) return []
     return [next]
   })
 
@@ -827,7 +848,7 @@ const createBlocksFromEvent = (
   const text = getMessageText(event, baseUrl)
   const walk: PromotionWalk = {
     options: matrixPromotionOptions(repo),
-    bubbled: new Set<string>(),
+    bubbled: new Map(),
     settled: new Set<string>(),
     diagnostics: [],
   }
