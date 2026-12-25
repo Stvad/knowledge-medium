@@ -1,1 +1,0 @@
-export{nW as defaultPasteDecision,rW as pasteDecisionVerb}from"../../chunks/app-BvK9GZVr.js";

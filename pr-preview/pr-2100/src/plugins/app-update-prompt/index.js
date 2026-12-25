@@ -1,1 +1,0 @@
-export{$R as appUpdatePromptExtension}from"../../../chunks/app-B-rOZiau.js";

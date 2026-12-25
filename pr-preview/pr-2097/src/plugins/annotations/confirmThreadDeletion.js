@@ -1,1 +1,0 @@
-export{GP as confirmThreadDeletion}from"../../../chunks/app-BvK9GZVr.js";

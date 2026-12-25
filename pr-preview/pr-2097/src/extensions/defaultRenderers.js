@@ -1,1 +1,0 @@
-export{IB as defaultRegistry,LB as defaultRendererContributions,RB as defaultRenderersExtension}from"../../chunks/app-BvK9GZVr.js";

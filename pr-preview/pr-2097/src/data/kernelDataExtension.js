@@ -1,1 +1,0 @@
-export{Dit as kernelDataExtension}from"../../chunks/app-BvK9GZVr.js";

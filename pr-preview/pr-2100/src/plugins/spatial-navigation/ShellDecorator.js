@@ -1,1 +1,0 @@
-export{BE as SpatialNavigationShellDecorator}from"../../../chunks/app-B-rOZiau.js";

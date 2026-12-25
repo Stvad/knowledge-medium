@@ -1,1 +1,0 @@
-export{G5 as pluginPrefsExtension,K5 as pluginUIStateExtension}from"../../chunks/app-BvK9GZVr.js";

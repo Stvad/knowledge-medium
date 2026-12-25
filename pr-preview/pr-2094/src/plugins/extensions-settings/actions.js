@@ -1,1 +1,0 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-BWN59S4f.js";

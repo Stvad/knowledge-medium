@@ -1,1 +1,0 @@
-export{oQ as declarationOnlyDefinitionForName,sQ as declarationOnlyStatusText}from"../../../chunks/app-B-rOZiau.js";

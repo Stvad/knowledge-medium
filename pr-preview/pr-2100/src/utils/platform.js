@@ -1,1 +1,0 @@
-export{NX as isIOS,PX as isMacPlatform}from"../../chunks/app-B-rOZiau.js";

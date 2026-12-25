@@ -1,1 +1,0 @@
-export{vat as assertAliasClaimable,yat as claimedAliases}from"../../chunks/app-B-rOZiau.js";

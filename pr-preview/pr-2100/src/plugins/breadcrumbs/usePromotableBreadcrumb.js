@@ -1,1 +1,0 @@
-export{cO as usePromotableBreadcrumb}from"../../../chunks/app-B-rOZiau.js";

@@ -1,1 +1,0 @@
-export{IB as defaultRegistry,PB as refreshRendererRegistry,FB as useRenderer}from"../../chunks/app-BvK9GZVr.js";

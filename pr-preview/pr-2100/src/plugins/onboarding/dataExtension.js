@@ -1,1 +1,0 @@
-export{G1 as onboardingDataExtension}from"../../../chunks/app-B-rOZiau.js";

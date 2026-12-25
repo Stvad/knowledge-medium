@@ -1,1 +1,0 @@
-export{P_ as lintExtensionSource}from"../../../chunks/app-nR3fiOI2.js";

@@ -1,1 +1,0 @@
-export{w0 as htmlDocumentDataExtension}from"../../../chunks/app-Dgq3SIGh.js";

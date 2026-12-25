@@ -1,1 +1,0 @@
-export{pW as BlockEditor}from"../../chunks/app-BvK9GZVr.js";

@@ -1,1 +1,0 @@
-export{_p as BlockTagsConfigEditor}from"../../../chunks/app-BWN59S4f.js";

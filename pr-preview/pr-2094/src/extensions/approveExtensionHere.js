@@ -1,1 +1,0 @@
-export{fR as approveExtensionHere}from"../../chunks/app-BWN59S4f.js";

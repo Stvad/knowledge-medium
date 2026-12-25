@@ -1,1 +1,0 @@
-export{R5 as pluginPrefsExtension,z5 as pluginUIStateExtension}from"../../chunks/app-BWcVZMAg.js";

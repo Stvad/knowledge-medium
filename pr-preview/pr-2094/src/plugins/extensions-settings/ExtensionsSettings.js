@@ -1,1 +1,0 @@
-export{Yr as ExtensionsSettings}from"../../../chunks/app-BWN59S4f.js";

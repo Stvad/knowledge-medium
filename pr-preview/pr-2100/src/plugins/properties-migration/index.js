@@ -1,1 +1,0 @@
-export{Kc as migratePropertiesToBlocksAction,Hc as propertiesMigrationPlugin}from"../../../chunks/app-B-rOZiau.js";

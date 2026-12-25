@@ -1,1 +1,0 @@
-export{Xm as quotedInFooterContribution}from"../../../chunks/app-B-rOZiau.js";

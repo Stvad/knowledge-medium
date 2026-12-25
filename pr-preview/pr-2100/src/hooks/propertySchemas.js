@@ -1,1 +1,0 @@
-export{ZZ as usePropertySchemas}from"../../chunks/app-B-rOZiau.js";

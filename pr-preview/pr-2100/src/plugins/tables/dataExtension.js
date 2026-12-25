@@ -1,1 +1,0 @@
-export{o1 as tablesDataExtension}from"../../../chunks/app-B-rOZiau.js";

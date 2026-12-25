@@ -1,1 +1,0 @@
-export{Q_ as authorIdOf}from"../../../chunks/app-B-rOZiau.js";

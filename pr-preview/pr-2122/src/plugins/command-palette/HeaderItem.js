@@ -1,1 +1,0 @@
-export{XI as CommandPaletteHeaderItem}from"../../../chunks/app-nR3fiOI2.js";

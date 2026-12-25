@@ -1,1 +1,0 @@
-export{Lgt as deriveWorkspaceIdNamespace}from"../../../chunks/app-BWN59S4f.js";

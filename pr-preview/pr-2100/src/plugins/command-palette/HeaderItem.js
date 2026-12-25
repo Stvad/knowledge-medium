@@ -1,1 +1,0 @@
-export{XI as CommandPaletteHeaderItem}from"../../../chunks/app-B-rOZiau.js";

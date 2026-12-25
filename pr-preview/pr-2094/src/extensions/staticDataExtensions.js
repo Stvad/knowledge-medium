@@ -1,1 +1,0 @@
-export{S$ as staticDataExtensions}from"../../chunks/app-BWN59S4f.js";

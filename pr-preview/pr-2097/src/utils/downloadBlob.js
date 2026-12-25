@@ -1,1 +1,0 @@
-export{IG as downloadBlob}from"../../chunks/app-BvK9GZVr.js";

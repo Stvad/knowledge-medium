@@ -1,1 +1,0 @@
-export{qk as usePendingInvitations}from"../../chunks/app-B-rOZiau.js";

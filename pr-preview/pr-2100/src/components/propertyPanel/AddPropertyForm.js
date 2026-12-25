@@ -1,1 +1,0 @@
-export{Hq as AddPropertyForm}from"../../../chunks/app-B-rOZiau.js";

@@ -1,1 +1,0 @@
-export{nZ as prefersReducedMotion}from"../../chunks/app-B-rOZiau.js";

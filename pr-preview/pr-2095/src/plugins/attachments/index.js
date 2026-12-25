@@ -1,1 +1,0 @@
-export{cC as attachmentsPlugin}from"../../../chunks/app-BWcVZMAg.js";

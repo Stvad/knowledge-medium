@@ -1,1 +1,0 @@
-export{s_ as extensionApiCatalog,c_ as extensionApiRuntimeExports}from"../../chunks/app-Dgq3SIGh.js";

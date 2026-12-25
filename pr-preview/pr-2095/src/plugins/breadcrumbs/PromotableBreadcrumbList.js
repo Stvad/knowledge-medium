@@ -1,1 +1,0 @@
-export{cO as PromotableBreadcrumbList}from"../../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,0 @@
-export{Bq as buildPropertyPanelSections}from"../../chunks/app-B-rOZiau.js";

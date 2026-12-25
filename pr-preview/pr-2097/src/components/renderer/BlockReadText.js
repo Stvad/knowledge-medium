@@ -1,1 +1,0 @@
-export{cG as BlockReadText}from"../../../chunks/app-BvK9GZVr.js";

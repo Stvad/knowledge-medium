@@ -1,1 +1,0 @@
-export{Uc as MigrationGate}from"../../../chunks/app-BWN59S4f.js";

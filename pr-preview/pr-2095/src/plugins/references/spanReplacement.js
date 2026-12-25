@@ -1,1 +1,0 @@
-export{f0 as preferredSpanReplacement}from"../../../chunks/app-BWcVZMAg.js";

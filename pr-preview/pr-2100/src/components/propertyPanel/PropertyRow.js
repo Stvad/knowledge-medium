@@ -1,1 +1,0 @@
-export{Sq as PropertyRow,Cq as PropertyValueCell}from"../../../chunks/app-B-rOZiau.js";

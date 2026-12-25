@@ -1,1 +1,0 @@
-export{ER as ExtensionPromptSurface,DR as extensionPromptsExtension}from"../../../chunks/app-B-rOZiau.js";

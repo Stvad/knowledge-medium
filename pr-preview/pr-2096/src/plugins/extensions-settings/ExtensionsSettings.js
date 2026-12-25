@@ -1,1 +1,0 @@
-export{Yr as ExtensionsSettings}from"../../../chunks/app-Dgq3SIGh.js";

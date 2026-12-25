@@ -1,1 +1,0 @@
-export{att as cn}from"../../chunks/app-B-rOZiau.js";

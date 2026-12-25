@@ -1,1 +1,0 @@
-export{Gk as PendingInvitations}from"../../../chunks/app-BWcVZMAg.js";

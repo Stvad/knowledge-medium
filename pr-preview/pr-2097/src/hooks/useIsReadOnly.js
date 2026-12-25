@@ -1,1 +1,0 @@
-export{tE as useIsReadOnly}from"../../chunks/app-BvK9GZVr.js";

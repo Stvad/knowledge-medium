@@ -1,1 +1,0 @@
-export{lO as PromotableBreadcrumbList}from"../../../chunks/app-B-rOZiau.js";

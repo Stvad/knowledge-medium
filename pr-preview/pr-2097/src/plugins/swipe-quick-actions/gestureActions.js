@@ -1,1 +1,0 @@
-export{BI as swipeGestureActions,VI as swipeLeftOpenAction,HI as swipeLeftRevealAction,UI as swipeRightCloseAction}from"../../../chunks/app-BvK9GZVr.js";

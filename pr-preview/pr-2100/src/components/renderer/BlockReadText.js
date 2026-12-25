@@ -1,1 +1,0 @@
-export{wG as BlockReadText}from"../../../chunks/app-B-rOZiau.js";

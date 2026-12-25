@@ -1,1 +1,0 @@
-export{EZ as floatingAnchorFromRect,DZ as useAnchoredFloating}from"../../../chunks/app-BWcVZMAg.js";

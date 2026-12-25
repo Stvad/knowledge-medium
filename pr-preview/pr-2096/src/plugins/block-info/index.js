@@ -1,1 +1,0 @@
-export{mb as blockInfoPlugin}from"../../../chunks/app-Dgq3SIGh.js";

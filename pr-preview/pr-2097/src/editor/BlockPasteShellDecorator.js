@@ -1,1 +1,0 @@
-export{qL as BlockPasteShellDecorator,JL as blockPasteShellDecorator}from"../../chunks/app-BvK9GZVr.js";

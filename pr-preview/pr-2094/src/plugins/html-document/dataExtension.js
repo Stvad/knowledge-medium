@@ -1,1 +1,0 @@
-export{w0 as htmlDocumentDataExtension}from"../../../chunks/app-BWN59S4f.js";

@@ -1,1 +1,0 @@
-export{tg as contributorsPlugin}from"../../../chunks/app-B-rOZiau.js";

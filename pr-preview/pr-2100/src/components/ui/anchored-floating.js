@@ -1,1 +1,0 @@
-export{YZ as floatingAnchorFromRect,XZ as useAnchoredFloating}from"../../../chunks/app-B-rOZiau.js";

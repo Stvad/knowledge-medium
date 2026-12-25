@@ -1,1 +1,0 @@
-export{Vq as typePropertyGroups}from"../../chunks/app-B-rOZiau.js";

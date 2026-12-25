@@ -1,1 +1,0 @@
-export{Gx as Wikilink}from"../../../../../chunks/app-Dgq3SIGh.js";

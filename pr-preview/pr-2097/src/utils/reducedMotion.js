@@ -1,1 +1,0 @@
-export{BX as prefersReducedMotion}from"../../chunks/app-BvK9GZVr.js";

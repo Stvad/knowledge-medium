@@ -1,1 +1,0 @@
-export{tQ as propertyShapeLabel}from"../../../chunks/app-B-rOZiau.js";

@@ -1,1 +1,0 @@
-export{VR as appUpdate,HR as useAppUpdateAvailable}from"../chunks/app-Dgq3SIGh.js";

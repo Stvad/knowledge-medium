@@ -1,1 +1,0 @@
-export{nR as DEFAULT_TYPE_COLORS,rR as defaultTypeColor,iR as pickLeastUsedTypeColor}from"../../chunks/app-nR3fiOI2.js";

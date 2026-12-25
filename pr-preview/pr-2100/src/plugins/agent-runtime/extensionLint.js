@@ -1,1 +1,0 @@
-export{P_ as lintExtensionSource}from"../../../chunks/app-B-rOZiau.js";

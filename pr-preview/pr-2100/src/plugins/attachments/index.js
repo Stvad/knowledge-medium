@@ -1,1 +1,0 @@
-export{lC as attachmentsPlugin}from"../../../chunks/app-B-rOZiau.js";

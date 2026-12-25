@@ -1,1 +1,0 @@
-export{HZ as adoptOrCreatePropertySchema}from"../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,0 @@
-export{bat as assertAliasClaimable,xat as claimedAliases}from"../../chunks/app-BWN59S4f.js";

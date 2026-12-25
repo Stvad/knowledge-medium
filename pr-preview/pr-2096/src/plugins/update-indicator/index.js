@@ -1,1 +1,0 @@
-export{gb as updateIndicatorPlugin}from"../../../chunks/app-Dgq3SIGh.js";

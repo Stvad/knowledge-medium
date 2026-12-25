@@ -1,1 +1,0 @@
-export{S1 as onboardingDataExtension}from"../../../chunks/app-BWN59S4f.js";

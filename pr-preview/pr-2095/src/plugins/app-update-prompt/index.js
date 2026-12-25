@@ -1,1 +1,0 @@
-export{AR as appUpdatePromptExtension}from"../../../chunks/app-BWcVZMAg.js";

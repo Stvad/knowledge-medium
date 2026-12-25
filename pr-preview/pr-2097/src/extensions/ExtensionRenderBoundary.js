@@ -1,1 +1,0 @@
-export{_G as ExtensionRenderBoundary}from"../../chunks/app-BvK9GZVr.js";

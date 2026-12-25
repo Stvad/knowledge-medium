@@ -1,1 +1,0 @@
-export{BN as seedTutorial}from"../../../chunks/app-BvK9GZVr.js";

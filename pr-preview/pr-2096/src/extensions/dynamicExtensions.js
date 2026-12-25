@@ -1,1 +1,0 @@
-export{gz as dynamicExtensionsExtension,_z as isExtensionContribution}from"../../chunks/app-Dgq3SIGh.js";

@@ -1,1 +1,0 @@
-export{vT as videoPlayerMarkdownExtension}from"../../../chunks/app-BvK9GZVr.js";

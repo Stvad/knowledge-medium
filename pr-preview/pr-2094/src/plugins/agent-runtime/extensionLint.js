@@ -1,1 +1,0 @@
-export{N_ as lintExtensionSource}from"../../../chunks/app-BWN59S4f.js";

@@ -1,1 +1,0 @@
-export{MZ as propertyShapeLabel}from"../../../chunks/app-BWcVZMAg.js";

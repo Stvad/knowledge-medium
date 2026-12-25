@@ -1,1 +1,0 @@
-export{Wbt as SYSTEM_AUTHOR_PREFIX,Gbt as isSystemAuthor,Kbt as systemAuthor}from"../../../chunks/app-BWN59S4f.js";

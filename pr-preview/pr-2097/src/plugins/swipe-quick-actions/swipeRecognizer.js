@@ -1,1 +1,0 @@
-export{GI as SWIPE_QUICK_ACTIONS_GESTURE_ID,KI as SWIPE_TRIGGER_PX,qI as swipeRecognizer}from"../../../chunks/app-BvK9GZVr.js";

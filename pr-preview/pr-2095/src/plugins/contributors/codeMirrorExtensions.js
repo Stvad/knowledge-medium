@@ -1,1 +1,0 @@
-export{tg as contributorsCodeMirrorExtensions}from"../../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,0 @@
-export{Jn as characterCountItemContribution}from"../../../chunks/app-BWN59S4f.js";

@@ -1,1 +1,0 @@
-export{NG as ExtensionRenderBoundary}from"../../chunks/app-B-rOZiau.js";

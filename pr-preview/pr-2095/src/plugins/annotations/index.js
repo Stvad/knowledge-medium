@@ -1,1 +1,0 @@
-export{qm as annotationsPlugin}from"../../../chunks/app-BWcVZMAg.js";

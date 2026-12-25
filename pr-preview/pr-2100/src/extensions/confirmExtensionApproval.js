@@ -1,1 +1,0 @@
-export{zR as confirmExtensionApproval}from"../../chunks/app-B-rOZiau.js";

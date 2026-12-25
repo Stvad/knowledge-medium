@@ -1,1 +1,0 @@
-export{UL as BlockPasteShellDecorator,WL as blockPasteShellDecorator}from"../../chunks/app-Dgq3SIGh.js";

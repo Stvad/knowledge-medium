@@ -1,1 +1,0 @@
-export{Xat as agree,Zat as pluralize}from"../../chunks/app-BWN59S4f.js";

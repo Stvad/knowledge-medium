@@ -1,1 +1,0 @@
-export{VP as confirmThreadDeletion}from"../../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,0 @@
-export{HB as LazyBlockComponent}from"../../chunks/app-B-rOZiau.js";
