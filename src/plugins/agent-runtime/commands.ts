@@ -39,6 +39,7 @@ import { readMedia } from './readMedia.ts'
 import { blockIdField, blockPositionField, resolveAgentTarget, resolveBlockId } from './targets.ts'
 import { buildCommentsView, runAddComment } from './commentsCommands.ts'
 import { THREAD_IDS_FOR_BLOCK_QUERY } from '@/plugins/annotations/queries.js'
+import { assertActiveWorkspace } from './workspaceGuard.ts'
 import { appendMarkdown, contentEcho, createPage, editBlock, parseAgentMarkdown, renderAppendView } from './writeCommands.ts'
 import { blockHistory, recentChanges } from './changeHistory.ts'
 import { keyAtEnd, keyBetween } from '@/data/orderKey.js'
@@ -109,7 +110,7 @@ import {
   pingRuntime,
 } from './describeRuntime.ts'
 import type {KnownAgentCommand} from '@knowledge-medium/agent-cli/protocol'
-import {isReadOnlyAgentCommand} from '@knowledge-medium/agent-cli/protocol'
+import {isReadOnlyAgentCommand, namedWorkspaceId} from '@knowledge-medium/agent-cli/protocol'
 import {assertContributor, createContributor, listContributors} from '@/plugins/contributors/profiles'
 import {contributorAttributionProcessor} from '@/plugins/contributors/processor'
 import {viewWorkspace} from './agentViews/shared'
@@ -2313,12 +2314,23 @@ export const createAgentRuntimeContext = ({
   return context
 }
 
+/** The bridge falls back to the most recently focused tab when none has the
+ *  named workspace open, and a page, date or root target resolves in whichever
+ *  workspace this tab shows. `watch-events` is exempt: it writes no note, and a
+ *  pinned daemon registers and clears watchers whatever the tab shows. */
+const assertNamedWorkspaceOpen = (repo: Repo, command: KnownAgentCommand): void => {
+  if (command.type === 'watch-events') return
+  const named = assertedWorkspaceOverride(command.workspaceId) ?? namedWorkspaceId(command)
+  if (named !== null) assertActiveWorkspace(repo, named)
+}
+
 export const executeCommand = async (
   command: KnownAgentCommand,
   context: AgentRuntimeContext,
 ) => {
   const enabled = contributorsEnabled(context)
   const readOnly = isReadOnlyAgentCommand(command)
+  if (!readOnly) assertNamedWorkspaceOpen(context.repo, command)
   if (enabled && !readOnly && command.type !== 'create-contributor') {
     if (command.contributorId !== undefined && command.contributorId !== null) {
       const id = requireString(command.contributorId, 'contributorId')

@@ -1316,3 +1316,47 @@ describe('recent-changes net changes, append-markdown child reads, and create re
     expect((await liveChildren(NOTE))).toHaveLength(22)
   })
 })
+
+describe('a write that names a workspace the tab does not have open', () => {
+  const refusal = /registry for ws-other is not loaded/
+  const rowCount = async () => (await sharedDb.db.get<{n: number}>('SELECT count(*) AS n FROM blocks')).n
+
+  it.each([
+    ['append-markdown to a date', {type: 'append-markdown', target: 'today', markdown: '- x'}],
+    ['append-markdown to a page', {type: 'append-markdown', target: '[[Notes]]', markdown: '- x'}],
+    ['create-page', {type: 'create-page', name: 'Notes'}],
+    ['create-block under a date', {type: 'create-block', parentId: 'today', content: 'x'}],
+    ['create-block at the root', {type: 'create-block', content: 'x'}],
+  ])('refuses %s and writes nothing', async (_label, command) => {
+    const before = await rowCount()
+    await expect(run({...command, workspaceId: OTHER_WS})).rejects.toThrow(refusal)
+    expect(await rowCount()).toBe(before)
+  })
+
+  it('refuses without the Contributors plugin too', async () => {
+    context = createTestAgentContext(repo, WS, [])
+    await expect(run({type: 'create-block', content: 'x', workspaceId: OTHER_WS, contributorId: NOTE}))
+      .rejects.toThrow(refusal)
+  })
+
+  it('refuses a parented create-block that names it in data', async () => {
+    await expect(run({type: 'create-block', parentId: 'today', content: 'x', data: {workspaceId: OTHER_WS}}))
+      .rejects.toThrow(refusal)
+  })
+
+  it('refuses a blank name instead of writing to the open workspace', async () => {
+    await expect(run({type: 'create-page', name: 'Notes', workspaceId: '  '})).rejects.toThrow(/empty value/)
+  })
+
+  it('accepts the open workspace, padded or not', async () => {
+    await expect(run({type: 'create-page', name: 'Notes', workspaceId: WS})).resolves.toMatchObject({created: true})
+    await expect(run({type: 'create-page', name: 'More', workspaceId: ` ${WS} `})).resolves.toMatchObject({created: true})
+  })
+
+  // It writes no note, and a pinned daemon registers and clears its watchers
+  // whichever workspace the tab shows.
+  it('still registers watchers', async () => {
+    await expect(run({type: 'watch-events', consumer: 'test', watchers: [], workspaceId: OTHER_WS}))
+      .resolves.toBeDefined()
+  })
+})
