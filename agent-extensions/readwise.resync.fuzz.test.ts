@@ -323,7 +323,7 @@ const absentable = (text: fc.Arbitrary<string>): fc.Arbitrary<string | null | un
 
 const payloads = fc.record({
   ...settings,
-  books: fc.array(fc.constantFrom(1, 2).chain(book => fc.record({
+  books: fc.array(fc.constantFrom(1, 1, 1, 2).chain(book => fc.record({
     user_book_id: fc.constant(book),
     title: absentable(oddText),
     author: absentable(oddText),
@@ -335,17 +335,23 @@ const payloads = fc.record({
         note: absentable(oddText),
         tags: fc.array(fc.record({name: oddText}), {maxLength: 2}),
       }),
-      {selector: h => h.id, maxLength: 2},
+      {selector: h => h.id, minLength: 1, maxLength: 2},
     ),
-    titledAsAuthor: fc.constantFrom(true, false, false),
-  })).map(({titledAsAuthor, ...book}) => titledAsAuthor ? {...book, title: book.author} : book), {minLength: 1, maxLength: 3}),
+    titledAsAuthor: fc.boolean(),
+  })).map(({titledAsAuthor, ...book}) => titledAsAuthor ? {...book, title: book.author} : book), {minLength: 2, maxLength: 4}),
 })
 
 it('lands any payload word for word', async () => {
-  let titledAsAuthor = 0
+  const reached = {retitledAsAuthor: 0, changedNote: 0}
   await fc.assert(fc.asyncProperty(payloads, c => withLibrary(c, async library => {
     for (const book of c.books) {
-      if (book.title?.trim() && book.title.trim() === book.author?.trim()) titledAsAuthor++
+      const title = book.title?.trim()
+      const before = await library.row(documentId(book.user_book_id))
+      if (before && title && title === book.author?.trim() && title !== before.content) reached.retitledAsAuthor++
+      for (const h of book.highlights) {
+        const note = await library.row(noteId(h.id))
+        if (note && h.text.trim() && h.note?.trim() && note.content !== h.note.trim()) reached.changedNote++
+      }
       await library.sync(book)
       for (const h of book.highlights) {
         // The writer skips a highlight that is only whitespace.
@@ -355,9 +361,12 @@ it('lands any payload word for word', async () => {
       }
       expect(await library.row(documentId(book.user_book_id))).toMatchObject({
         deleted: 0,
-        content: book.title?.trim() || expect.stringMatching(/^Readwise: /),
+        content: title || expect.stringMatching(/^Readwise: /),
       })
     }
   })), fuzzParams(6))
-  if (isSmokeTier()) expect(titledAsAuthor).toBeGreaterThan(0)
+  if (isSmokeTier()) {
+    expect(reached.retitledAsAuthor).toBeGreaterThan(0)
+    expect(reached.changedNote).toBeGreaterThan(0)
+  }
 }, fuzzTestTimeout())
