@@ -1,1 +1,1 @@
-export{MX as withMoveTransition}from"../../chunks/app-BoFaH56-.js";
+export{MX as withMoveTransition}from"../../chunks/app-BWcVZMAg.js";

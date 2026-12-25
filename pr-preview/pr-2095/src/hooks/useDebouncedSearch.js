@@ -1,1 +1,1 @@
-export{wx as useDebouncedSearch}from"../../chunks/app-BoFaH56-.js";
+export{wx as useDebouncedSearch}from"../../chunks/app-BWcVZMAg.js";

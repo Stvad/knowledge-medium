@@ -1,1 +1,1 @@
-export{VB as Header}from"../../chunks/app-BoFaH56-.js";
+export{VB as Header}from"../../chunks/app-BWcVZMAg.js";

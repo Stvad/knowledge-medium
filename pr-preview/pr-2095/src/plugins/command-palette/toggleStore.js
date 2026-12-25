@@ -1,1 +1,1 @@
-export{OI as commandPaletteToggle}from"../../../chunks/app-BoFaH56-.js";
+export{OI as commandPaletteToggle}from"../../../chunks/app-BWcVZMAg.js";

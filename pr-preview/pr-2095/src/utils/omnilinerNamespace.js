@@ -1,1 +1,1 @@
-export{XQ as omnilinerNamespace}from"../../chunks/app-BoFaH56-.js";
+export{XQ as omnilinerNamespace}from"../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,1 @@
-export{vq as typePropertyGroups}from"../../chunks/app-BoFaH56-.js";
+export{vq as typePropertyGroups}from"../../chunks/app-BWcVZMAg.js";

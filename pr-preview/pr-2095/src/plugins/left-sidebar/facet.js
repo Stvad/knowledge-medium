@@ -1,1 +1,1 @@
-export{PO as isLeftSidebarSectionContribution,FO as leftSidebarSectionsFacet}from"../../../chunks/app-BoFaH56-.js";
+export{PO as isLeftSidebarSectionContribution,FO as leftSidebarSectionsFacet}from"../../../chunks/app-BWcVZMAg.js";

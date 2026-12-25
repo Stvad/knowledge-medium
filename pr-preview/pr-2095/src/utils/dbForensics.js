@@ -1,1 +1,1 @@
-export{t$ as DbForensics,n$ as dbForensics}from"../../chunks/app-BoFaH56-.js";
+export{t$ as DbForensics,n$ as dbForensics}from"../../chunks/app-BWcVZMAg.js";

@@ -1,1 +1,1 @@
-export{tO as MobileBottomNavButton}from"../../../chunks/app-BoFaH56-.js";
+export{tO as MobileBottomNavButton}from"../../../chunks/app-BWcVZMAg.js";
