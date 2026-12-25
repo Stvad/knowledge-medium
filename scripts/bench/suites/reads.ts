@@ -94,8 +94,13 @@ const mountTree = async ({repo, graph: {workspaceId}}: Target, root: string): Pr
 const backlinks = ({repo, graph}: Target, id: string) =>
   size(repo.query[BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: graph.workspaceId, id}).load())
 
-const grouped = async ({repo, graph}: Target, id: string) =>
-  (await repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY]({workspaceId: graph.workspaceId, id, groupingConfig: INITIAL_GROUPED_BACKLINKS_CONFIG}).load()).total
+/** Sources filed under a group of their own, once for each such group: zero
+ *  when grouping does nothing. */
+const grouped = async ({repo, graph}: Target, id: string) => {
+  const {groups} = await repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY](
+    {workspaceId: graph.workspaceId, id, groupingConfig: INITIAL_GROUPED_BACKLINKS_CONFIG}).load()
+  return sum(groups.filter(group => !group.fallback).map(group => group.sourceIds.length))
+}
 
 const sum = (numbers: number[]): number => numbers.reduce((total, n) => total + n, 0)
 
@@ -201,7 +206,10 @@ const CASES: ReadCase[] = [
     run: async ({repo, graph}) => (await repo.query[FIND_REPLACE_SEARCH_CONTENT_QUERY](
       {workspaceId: graph.workspaceId, query: 'Long page'}).load()).matches.length},
 
-  {id: 'complete/wikilink-common', what: 'Page completion after "[[top", which most page names match', run: t => wikilink(t, 'top')},
+  {id: 'complete/wikilink-common', what: 'Page completion after "[[top", which most page names match: an unusual worst case',
+    run: t => wikilink(t, 'top')},
+  {id: 'complete/wikilink-some', what: 'Page completion after "[[area", which a few percent of page names match',
+    run: t => wikilink(t, 'area')},
   {id: 'complete/wikilink-rare', what: 'Page completion after "[[hub"', run: t => wikilink(t, 'hub')},
   {id: 'complete/block', what: 'Block completion after "((draft"', reps: 5,
     run: ({repo, graph}) => size(searchBlocksAcrossSources(repo,
@@ -263,7 +271,9 @@ const runCases = ({run: measured}: Bench, cases: readonly ReadCase[], {suffix, b
           probes: [work, {start: () => { answer = 0 }, stop: () => ({answer})}],
           prepare: () => repo.handleStore.clear(),
           run: async () => { answer = await run(target) },
-          landed: () => expect === undefined ? answer > 0 : answer === expect,
+          // An expected answer of nothing is also what a query that never ran gives.
+          landed: () => sql.statements().some(({lane}) => lane === 'read')
+            && (expect === undefined ? answer > 0 : answer === expect),
         })
       }
     } finally {
