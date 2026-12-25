@@ -117,10 +117,14 @@ describe('posted text is what the block shows', () => {
 
   it('renders a referenced block the same way, images and nested refs included', async () => {
     const OTHER = '22222222-2222-4222-8222-222222222222'
-    const repo = repoWithRefs({
+    const refs = repoWithRefs({
       [ID]: `![a](https://e.com/a.png) *see* ((${OTHER}))`,
       [OTHER]: `\`__x__\` and back ((${ID}))`,
     })
+    // Following the cycle never yields to the test timeout, so it is cut off
+    // here to fail instead of hanging.
+    let loads = 0
+    const repo = {block: (id: string) => refs.block(++loads > 10 ? 'none' : id)}
 
     expect(await processBlockText(`((${ID}))`, repo)).toEqual({
       text: 'see __x__ and back',
