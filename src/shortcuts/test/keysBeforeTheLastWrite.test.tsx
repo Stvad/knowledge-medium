@@ -120,3 +120,14 @@ it('an editor that closes while a split is failing leaves the whole text stored'
 
   expect(await contents()).toEqual(['rs'])
 })
+
+it('Backspace leaves the caret at the join when the block above has just grown', async () => {
+  outline = await openOutline(db.db, ['pq', 'rs'], 'b')
+  outline.writeElsewhere('a', content => `${content}A`)
+  void outline.press('backspace')
+  await outline.settle()
+
+  expect(await contents()).toEqual(['pqArs'])
+  expect(outline.editor()).toMatchObject({id: 'a'})
+  expect(outline.editor()!.view.state.selection.main.head).toBe(3)
+})
