@@ -1,0 +1,1 @@
+export{H8 as characterCounterDataExtension}from"../../../chunks/app-nR3fiOI2.js";

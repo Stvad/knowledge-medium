@@ -1,0 +1,1 @@
+export{xat as ALIAS_CLAIM_REDERIVE_PROCESSOR,Sat as ALIAS_CLAIM_REDERIVE_PROCESSOR_NAME}from"../../../chunks/app-nR3fiOI2.js";

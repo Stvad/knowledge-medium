@@ -1,0 +1,1 @@
+export{lC as attachmentsPlugin}from"../../../chunks/app-nR3fiOI2.js";

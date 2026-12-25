@@ -1,0 +1,1 @@
+export{Yr as ExtensionsSettings}from"../../../chunks/app-nR3fiOI2.js";

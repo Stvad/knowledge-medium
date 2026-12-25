@@ -1,0 +1,1 @@
+export{UA as OPEN_RECENTS_ACTION_ID,WA as openRecentsPage}from"../../../chunks/app-nR3fiOI2.js";

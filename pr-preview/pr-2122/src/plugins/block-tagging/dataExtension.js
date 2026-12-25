@@ -1,0 +1,1 @@
+export{yp as blockTaggingDataExtension}from"../../../chunks/app-nR3fiOI2.js";

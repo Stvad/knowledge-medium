@@ -1,0 +1,1 @@
+export{G1 as onboardingDataExtension}from"../../../chunks/app-nR3fiOI2.js";

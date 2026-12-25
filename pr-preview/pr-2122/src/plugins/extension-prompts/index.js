@@ -1,0 +1,1 @@
+export{ER as ExtensionPromptSurface,DR as extensionPromptsExtension}from"../../../chunks/app-nR3fiOI2.js";

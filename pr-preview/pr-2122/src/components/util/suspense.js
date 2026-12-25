@@ -1,0 +1,1 @@
+export{qQ as SuspenseFallback}from"../../../chunks/app-nR3fiOI2.js";

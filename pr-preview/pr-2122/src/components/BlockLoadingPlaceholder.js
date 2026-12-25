@@ -1,0 +1,1 @@
+export{XB as BlockLoadingPlaceholder}from"../../chunks/app-nR3fiOI2.js";
