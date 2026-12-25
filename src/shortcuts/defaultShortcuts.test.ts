@@ -1693,7 +1693,7 @@ describe('default CodeMirror shortcuts', () => {
     })
   })
 
-  it.each(['anchor moves', 'caret moves', 'editor text changes'] as const)('keeps the editor whole if the %s while a split resolves', async change => {
+  it.each(['anchor moves', 'caret moves on', 'caret moves back', 'editor text changes'] as const)('keeps the editor whole if the %s while a split resolves', async change => {
     const {repo} = env
     await repo.tx(async tx => {
       await tx.create({id: 'root', workspaceId: WS, parentId: null, orderKey: 'a0'})
@@ -1722,13 +1722,14 @@ describe('default CodeMirror shortcuts', () => {
       {preventDefault: vi.fn()} as unknown as ActionTrigger)
     await ready
     if (change === 'anchor moves') await repo.mutate.move({id: 'source', parentId: 'other', position: {kind: 'first'}})
-    if (change === 'caret moves') view.dispatch({selection: {anchor: 7}})
+    const movedTo = {'caret moves on': 7, 'caret moves back': 3}[change as string]
+    if (movedTo !== undefined) view.dispatch({selection: {anchor: movedTo}})
     if (change === 'editor text changes') view.dispatch({changes: {from: 10, to: 10, insert: '!'}})
     release()
     await pending
 
     expect(view.state.doc.toString()).toBe(change === 'editor text changes' ? 'left right!' : 'left right')
-    expect(view.state.selection.main.head).toBe(change === 'caret moves' ? 7 : 5)
+    expect(view.state.selection.main.head).toBe(movedTo ?? 5)
     expect(await childIds('root')).toEqual(change === 'anchor moves' ? ['other'] : ['other', 'source'])
     expect(await childIds('other')).toEqual(change === 'anchor moves' ? ['source'] : [])
   })
