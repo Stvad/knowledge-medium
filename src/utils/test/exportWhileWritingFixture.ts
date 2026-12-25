@@ -1,32 +1,22 @@
+import {dbFilenameForUser} from '@/data/localDbStorage'
 import {exportRawSqliteDbToFile} from '@/utils/exportSqliteDb'
 
 const TABLE = 'export_probe'
 const COPY_NAME = 'export-probe-copy.db'
-/** Enough rows of a page each to fill both files of the write-ahead log, so the
- *  writer looks for a checkpoint to run several times over. */
-const ROWS_DURING_COPY = 4_000
 const ROWS_PER_WRITE = 100
-
 const activeRepo = () => {
   const repo = window.__omniliner?.repo
   if (!repo) throw new Error('The app has no repo')
   return repo
 }
 
-const writeRows = (phase: string, rows: number) => activeRepo().db.writeTransaction(async tx => {
+const writeRows = (phase: 'before' | 'during', rows: number) => activeRepo().db.writeTransaction(async tx => {
   await tx.execute(
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
      INSERT INTO ${TABLE} (phase, filler) SELECT ?, randomblob(3000) FROM n`, [rows, phase])
   // Rows from before the copy change too: pages the copy has yet to read.
   await tx.execute(`UPDATE ${TABLE} SET filler = randomblob(3000) WHERE id <= ? AND phase = 'before'`, [rows])
 })
-
-export interface ExportWhileWritingResult {
-  /** Rows committed, and read back, while the copy stood still. */
-  rowsDuringCopy: number
-  /** The copy's bytes, in base64. */
-  copy: string
-}
 
 /** A destination that takes one chunk and no more until `release` settles. */
 const stallingAfterFirstChunk = (
@@ -58,29 +48,47 @@ const toBase64 = async (blob: Blob): Promise<string> => {
   return url.slice(url.indexOf(',') + 1)
 }
 
-/** Exports the app's database into a file that stops accepting bytes after the
- *  first chunk, writes to the database meanwhile, then lets the copy finish. */
-export async function exportWhileWriting(): Promise<ExportWhileWritingResult> {
+let finish: (() => Promise<string>) | undefined
+
+/** Starts exporting the app's database into a file that stops accepting bytes
+ *  after the first chunk, and resolves once it has. */
+export async function startStalledExport(rowsBefore: number): Promise<void> {
   const repo = activeRepo()
   await repo.db.execute(`CREATE TABLE IF NOT EXISTS ${TABLE} (id INTEGER PRIMARY KEY, phase TEXT, filler BLOB)`)
-  await writeRows('before', 2_000)
+  await writeRows('before', rowsBefore)
 
   const root = await navigator.storage.getDirectory()
   const handle = await root.getFileHandle(COPY_NAME, {create: true})
   let release = () => {}
   const released = new Promise<void>(resolve => { release = resolve })
-  let exporting: Promise<unknown> | undefined
   await new Promise<void>((stalled, failed) => {
-    exporting = exportRawSqliteDbToFile(repo, stallingAfterFirstChunk(handle, stalled, released))
+    const exporting = exportRawSqliteDbToFile(repo, stallingAfterFirstChunk(handle, stalled, released))
     exporting.catch(failed)
+    finish = async () => {
+      release()
+      await exporting
+      return toBase64(await handle.getFile())
+    }
   })
-  try {
-    for (let rows = 0; rows < ROWS_DURING_COPY; rows += ROWS_PER_WRITE) await writeRows('during', ROWS_PER_WRITE)
-    const {n} = await repo.db.get<{n: number}>(`SELECT count(*) AS n FROM ${TABLE} WHERE phase = 'during'`)
-    release()
-    await exporting
-    return {rowsDuringCopy: n, copy: await toBase64(await handle.getFile())}
-  } finally {
-    release()
-  }
+}
+
+/** Commits rows in this tab and returns how many it then reads back, from
+ *  either tab. */
+export async function writeDuringCopy(rows: number): Promise<number> {
+  for (let written = 0; written < rows; written += ROWS_PER_WRITE) await writeRows('during', ROWS_PER_WRITE)
+  return (await activeRepo().db.get<{n: number}>(`SELECT count(*) AS n FROM ${TABLE} WHERE phase = 'during'`)).n
+}
+
+/** Lets the copy go on; its bytes, in base64. */
+export async function finishStalledExport(): Promise<string> {
+  if (!finish) throw new Error('No export was started in this tab')
+  return finish()
+}
+
+/** A digest of the main database file, without its write-ahead sidecars. */
+export async function mainFileDigest(): Promise<string> {
+  const root = await navigator.storage.getDirectory()
+  const file = await (await root.getFileHandle(dbFilenameForUser(activeRepo().user.id))).getFile()
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }

@@ -2,7 +2,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import type {Browser} from 'playwright'
+import type {Browser, Page} from 'playwright'
 import {afterAll, beforeAll, expect, it} from 'vitest'
 import {
   APP_BOOT_WAIT_MS,
@@ -29,10 +29,31 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close())
 
-it('takes writes while the database is being copied, and copies the database as it was when the copy began', async () => {
+/** Enough rows of a page each to fill both files of the write-ahead log, so a
+ *  tab's writer looks for a checkpoint to run several times over. */
+const ROWS_PER_TAB = 3_000
+
+/** A second tab of the same profile, booted. */
+const openSecondTab = async (page: Page): Promise<Page> => {
+  const [second] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => { window.open(location.href) })])
+  await second.waitForFunction(() => !!window.__omniliner?.repo?.activeWorkspaceId, null, {timeout: APP_BOOT_WAIT_MS})
+  return second
+}
+
+it('takes writes from every tab while the database is being copied, and copies it as it was when the copy began', async () => {
   const page = await open()
-  const {rowsDuringCopy, copy} = await fixtureCall(page, 'exportWhileWriting')
-  expect(rowsDuringCopy).toBe(4_000)
+  await fixtureCall(page, 'startStalledExport', 2_000)
+  const fileAtStart = await fixtureCall(page, 'mainFileDigest')
+  expect(await fixtureCall(page, 'writeDuringCopy', ROWS_PER_TAB)).toBe(ROWS_PER_TAB)
+  const second = await openSecondTab(page)
+  expect(await fixtureCall(second, 'writeDuringCopy', ROWS_PER_TAB)).toBe(2 * ROWS_PER_TAB)
+  // The copy alone would not show a file that changed under it: the browser
+  // reads ahead of what the destination has taken.
+  expect(await fixtureCall(page, 'mainFileDigest')).toBe(fileAtStart)
+  const copy = await fixtureCall(page, 'finishStalledExport')
+  // The same writes do reach the file once no copy holds them off.
+  await fixtureCall(page, 'writeDuringCopy', ROWS_PER_TAB)
+  await expect.poll(() => fixtureCall(page, 'mainFileDigest'), {timeout: 10_000}).not.toBe(fileAtStart)
 
   const dir = mkdtempSync(join(tmpdir(), 'km-export-'))
   try {
@@ -48,4 +69,4 @@ it('takes writes while the database is being copied, and copies the database as 
   } finally {
     rmSync(dir, {recursive: true, force: true})
   }
-}, APP_BOOT_WAIT_MS + 60_000)
+}, 2 * APP_BOOT_WAIT_MS + 60_000)

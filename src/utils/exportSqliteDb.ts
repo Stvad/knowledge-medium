@@ -947,7 +947,8 @@ const startUnderOpenRead = async <T,>(
   let onOpen = () => {}
   const open = new Promise<void>(resolve => { onOpen = resolve })
   const result = db.readTransaction(async tx => {
-    // `BEGIN` alone takes no snapshot; the first read of a table does.
+    // Defence in depth: PowerSync's `BEGIN IMMEDIATE` takes the snapshot already
+    // on a read-only connection, where a plain `BEGIN` would wait for a read.
     await tx.get('SELECT count(*) FROM sqlite_schema')
     onOpen()
     return work()
