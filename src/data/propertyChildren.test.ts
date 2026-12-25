@@ -5158,6 +5158,38 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
   })
 
   describe('a caller that did not observe intent may not reap a member', () => {
+    it('restoring a list brings its members back in their own rows', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'dropped', 'b', 'a']),
+        {scope: ChangeScope.BlockDefault})
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b', 'a']),
+        {scope: ChangeScope.BlockDefault})
+      const members = await memberRows('p', TAGS_FIELD_ID)
+
+      await repo.mutate.delete({id: 'p'})
+      await repo.tx(tx => tx.restore('p'), {scope: ChangeScope.BlockDefault})
+
+      expect((await memberRows('p', TAGS_FIELD_ID)).map(row => row.id)).toEqual(members.map(row => row.id))
+      expect((await bagOf('p')).tags).toEqual(['a', 'b', 'a'])
+    })
+
+    it('a list written while its owner is restored keeps the rows of the members it still has', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await repo.tx(tx => tx.setProperty('p', tagsSchema, ['a', 'b']), {scope: ChangeScope.BlockDefault})
+      const [, b] = await memberRows('p', TAGS_FIELD_ID)
+      await repo.mutate.delete({id: 'p'})
+
+      await repo.tx(async tx => {
+        await tx.restore('p')
+        await tx.setProperty('p', tagsSchema, ['new', 'b'])
+      }, {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', TAGS_FIELD_ID)).toEqual(['new', 'b'])
+      expect((await memberRows('p', TAGS_FIELD_ID))[1]!.id).toBe(b!.id)
+    })
+
     it('restoring an EMPTY list does not resurrect the member that emptied it', async () => {
       // An explicitly empty list leaves exactly one tombstoned value under a
       // live field row — the member the user deleted. That is the one count at

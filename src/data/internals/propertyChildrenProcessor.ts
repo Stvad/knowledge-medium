@@ -588,14 +588,15 @@ export interface MaterializeOptions {
  *  came back with its BAG, which makes it a revived row in its own right — see
  *  {@link materializeRevivedRow}.
  *
- *  A MULTI-VALUED property restores NO member row, by an explicit gate rather
- *  than by the count failing to match — see the gate for the case where it
- *  matches and must still not fire. What is lost is member row IDENTITY, never
- *  content: the caller's reconcile rebuilds every member from the cell, and the
- *  original rows keep their sub-children under a field row that is now LIVE,
- *  which is the stranding this helper exists to prevent.
+ *  A MULTI-VALUED property restores a row for each member `encoded` holds, so
+ *  nothing else that writes those rows by id (an undo entry, a peer) meets a
+ *  second row for the same member. A tombstone whose value the list lacks is a
+ *  member the user DELETED, and stays one: an empty list revives none. Of
+ *  several equal rows the first in sibling order comes back, since the cell
+ *  holds the value whichever row backs it.
  *
- *  ONE ambiguity rule, applied at both levels: revive only what is unambiguous.
+ *  For the field row and a single value there is ONE ambiguity rule: revive
+ *  only what is unambiguous.
  *  Several tombstones for one definition from before this tx (an unset/re-set
  *  cycle before the owner was deleted), or several tombstoned values under one
  *  field row (a divergent conflict peer the user resolved by deleting it), are
@@ -609,6 +610,7 @@ export interface MaterializeOptions {
 const reviveTombstonedFieldRow = async (
   tx: Tx,
   schema: AnyPropertySchema,
+  encoded: unknown,
   candidates: readonly BlockData[],
 ): Promise<string[]> => {
   if (candidates.length !== 1) return []
@@ -627,21 +629,18 @@ const reviveTombstonedFieldRow = async (
   if (liveValues.length > 0) return []
 
   await tx.restore(fieldRow.id)
-  // The tombstone half, SINGLE-VALUED ONLY: exactly one offers to fill the
-  // slot, and several are indistinguishable — see the one ambiguity rule above.
-  //
-  // A multi-valued property never takes it. At two or more members the count
-  // cannot match, and at ZERO members — an explicitly empty list, which is a
-  // first-class value — the one tombstone left under the field row is the
-  // member the user DELETED to empty it. Restoring that resurrects the
-  // deletion, and `additive` then forbids the reconciler from undoing the
-  // resurrection. So the branch is, for a list, only ever a way to bring a
-  // reaped member back.
-  if (memberCodecOf(schema.codec) !== undefined) return [fieldRow.id]
   const values = (await tx.deletedChildrenOf(fieldRow.id)).filter(isValue)
-  if (values.length !== 1) return [fieldRow.id]
-  await tx.restore(values[0]!.id)
-  return [fieldRow.id, values[0]!.id]
+  let revived: BlockData[]
+  if (memberCodecOf(schema.codec) === undefined) {
+    // Exactly one offers to fill the slot, and several are indistinguishable.
+    revived = values.length === 1 ? values : []
+  } else {
+    const members = await tx.propertyValueChildContents(schema, encoded, fieldRow.workspaceId)
+    const {kept} = matchMemberValueChildren(schema, values, members.map(member => member.content))
+    revived = kept.filter(row => row !== undefined)
+  }
+  for (const value of revived) await tx.restore(value.id)
+  return [fieldRow.id, ...revived.map(value => value.id)]
 }
 
 /** Which of `fieldId`'s tombstoned field rows a revival may bring back, by
@@ -795,7 +794,7 @@ export const materializePropertyChildrenForExistingRow = async (
       // as an empty live field row is: an untouched name is left for PROJECT to
       // unset. A written one has no candidate, so it mints a fresh row.
       if (deletedOnItsOwn && opts.additive) continue
-      const revived = await reviveTombstonedFieldRow(tx, schema, candidates)
+      const revived = await reviveTombstonedFieldRow(tx, schema, encoded, candidates)
       if (revived.length > 0) {
         children = await tx.childrenOf(row.id, undefined)
         fieldRows = fieldRowsForSchema(children, schema.fieldId)
