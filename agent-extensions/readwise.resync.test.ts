@@ -73,3 +73,15 @@ it('syncs a document re-titled to the name of an author it gives a page to', asy
   expect(author!.id).not.toBe(documentId(1))
   expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
 })
+
+it('syncs a document deleted here and re-titled to a taken name', async () => {
+  const {sync, row, remove} = await openLibrary(shared, {childBacked: false})
+  await sync({...book, title: 'Deep Work', author: 'Cal', highlights: []})
+  await remove(documentId(1))
+  await sync({...book, title: 'Cal', author: 'Cal', highlights: [{id: 11, text: 'one'}]})
+
+  const document = await row(documentId(1))
+  expect(document).toMatchObject({deleted: 0, content: 'Cal'})
+  expect((JSON.parse(document!.properties_json) as Record<string, unknown>)[aliasesProp.name]).toEqual(['Cal (Readwise)'])
+  expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
+})

@@ -2009,6 +2009,10 @@ export const syncBookToBlocks = async (
       )
       // 1. document page
       const existing = await tx.get(bookId)
+      // Restoring a deleted document under a new title is a rename too.
+      if (existing && existing.content !== title && !await aliasIsFree(tx, bookId, title, workspaceId)) {
+        await releaseSyncOwnedAlias(tx, bookId, existing.content)
+      }
       if (!existing || existing.deleted) {
         if (existing?.deleted) await pruneContestedAliases(tx, bookId, workspaceId)
         const siblings = await tx.childrenOf(rootId)
@@ -2021,9 +2025,6 @@ export const syncBookToBlocks = async (
           freshContent: title,
         })
       } else if (existing.content !== title) {
-        if (!await aliasIsFree(tx, bookId, title, workspaceId)) {
-          await releaseSyncOwnedAlias(tx, bookId, existing.content)
-        }
         await tx.update(bookId, { content: title })
       }
       // No alias in `initialValues`: naming the document is `ensureDocumentAlias`'s
