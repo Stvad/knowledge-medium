@@ -1,0 +1,1 @@
+export{tG as BlockReadText}from"../../../chunks/app-BoFaH56-.js";

@@ -1,0 +1,1 @@
+export{gp as blockTagsConfigUi}from"../../../chunks/app-BoFaH56-.js";

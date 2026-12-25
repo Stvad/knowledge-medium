@@ -1,0 +1,1 @@
+export{tg as contributorsCodeMirrorExtensions}from"../../../chunks/app-BoFaH56-.js";

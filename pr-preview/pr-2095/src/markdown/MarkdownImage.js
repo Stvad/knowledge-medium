@@ -1,0 +1,1 @@
+export{FB as MarkdownImage}from"../../chunks/app-BoFaH56-.js";

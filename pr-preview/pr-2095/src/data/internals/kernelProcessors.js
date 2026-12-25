@@ -1,0 +1,1 @@
+export{bat as KERNEL_PROCESSORS}from"../../../chunks/app-BoFaH56-.js";

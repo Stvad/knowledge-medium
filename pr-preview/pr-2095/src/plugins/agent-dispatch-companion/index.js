@@ -1,0 +1,1 @@
+export{dg as agentDispatchCompanionPlugin}from"../../../chunks/app-BoFaH56-.js";

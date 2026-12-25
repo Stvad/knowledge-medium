@@ -1,0 +1,1 @@
+export{fO as BreadcrumbList}from"../../../chunks/app-BoFaH56-.js";

@@ -1,0 +1,1 @@
+export{gR as confirmExtensionApproval}from"../../chunks/app-BoFaH56-.js";

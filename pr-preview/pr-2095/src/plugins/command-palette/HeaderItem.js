@@ -1,0 +1,1 @@
+export{DI as CommandPaletteHeaderItem}from"../../../chunks/app-BoFaH56-.js";

@@ -1,0 +1,1 @@
+export{F_ as findExtensionBlock}from"../../chunks/app-BoFaH56-.js";

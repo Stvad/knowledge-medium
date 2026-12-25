@@ -1,0 +1,1 @@
+export{QR as gestureBindingDescriptor,$R as matchesGestureEvent}from"../../chunks/app-BoFaH56-.js";

@@ -1,0 +1,1 @@
+export{Jat as agree,Yat as pluralize}from"../../chunks/app-BoFaH56-.js";

@@ -1,0 +1,1 @@
+export{uG as ExtensionRenderBoundary}from"../../chunks/app-BoFaH56-.js";

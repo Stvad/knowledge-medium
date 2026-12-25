@@ -1,0 +1,1 @@
+export{Kx as remarkWikilinks}from"../../../../../chunks/app-BoFaH56-.js";
