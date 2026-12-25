@@ -87,10 +87,15 @@ export class WorkProbe implements Probe {
     this.db.close()
   }
 
-  private replay({sql, params}: Read): void {
+  /** Takes the statement's counters every time: they add up otherwise, into the
+   *  next read with the same text. */
+  private replay({sql, params}: Read): Work {
     const statement = this.prepared.get(sql) ?? this.db.prepare(sql)
     this.prepared.set(sql, statement)
     statement.all(...params)
+    const {work} = this.db.prepare('SELECT km_stmt_work(?) AS work').get(sql) as {work: string}
+    const [steps, scanned, sorts, autoIndexed] = JSON.parse(work) as number[]
+    return {steps, scanned, sorts, autoIndexed}
   }
 
   /** Pages of the file these reads touch, a page two of them share once. */
@@ -111,10 +116,7 @@ export class WorkProbe implements Probe {
     const key = JSON.stringify([sql, params])
     const known = this.known.get(key)
     if (known) return known
-    this.replay({sql, params})
-    const {work} = this.db.prepare('SELECT km_stmt_work(?) AS work').get(sql) as {work: string}
-    const [steps, scanned, sorts, autoIndexed] = JSON.parse(work) as number[]
-    const result = {steps, scanned, sorts, autoIndexed}
+    const result = this.replay({sql, params})
     this.known.set(key, result)
     return result
   }
