@@ -190,7 +190,8 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
     run: id => session.navigate(id, {rows: PAGE_ROWS}),
   })
   await run({
-    steady: asked, probes: opening, id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped',
+    // The scroll position of the page left is stored on a timer, during this or not.
+    steady: count => asked(count) && !count.startsWith('tx'), probes: opening, id: 'open-daily-note', what: 'Open a journal day for the first time, with its backlinks grouped',
     // Days with notes of their own. The last ones are for the tour.
     prepare: rep => manifest.days.at(-1 - TOUR_DAYS - rep)![1],
     run: id => session.navigate(id, {rows: BACKLINK_ROWS}),

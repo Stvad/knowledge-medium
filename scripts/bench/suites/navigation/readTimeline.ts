@@ -149,7 +149,7 @@ export class ReadTimeline implements Probe {
     return this.lines
   }
 
-  private report({startedAt, paintMs}: PageWork, turns: readonly ReadTurn[], resolves: readonly Resolve[]): void {
+  private report({startedAt, paintMs, locks}: PageWork, turns: readonly ReadTurn[], resolves: readonly Resolve[]): void {
     const start = startedAt ?? turns[0]?.asked ?? 0
     const badges = resolves.filter(({name}) => BADGE_QUERIES.includes(name))
     const badgesAt = badges.reduce((last, {to}) => Math.max(last, to), start)
@@ -185,6 +185,9 @@ export class ReadTimeline implements Probe {
     this.lines = [
       `painted ${ms(paintMs ?? NaN)}, badges ${ms(badgesAt - start)}`,
       ...turns.map(line),
+      // Readers may use the writing connection too, once it is free.
+      'writes:', ...locks.filter(({lane}) => lane === 'tx').map(({from, granted, to, statements}) =>
+        `asked ${ms(from - start)} got ${ms((granted ?? NaN) - start)} back ${ms((to ?? NaN) - start)} | ${statements.length} statements`),
       'chain to the last badge:', ...toBadges.map(line),
       'per query: runs, mean ms, of it in the queue and in SQLite, last one done',
       ...names.map(name => {
