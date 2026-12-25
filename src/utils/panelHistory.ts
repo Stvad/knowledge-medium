@@ -500,6 +500,21 @@ const transactPanelContent = async (
   }, {scope: ChangeScope.UiState, description})
 }
 
+/** The latest press on each panel that has not settled. */
+const unsettledPresses = new Map<string, Promise<unknown>>()
+
+/** Runs a panel's presses one at a time, in the order they were made. A press
+ *  pairs the page on the panel row with the stacks, and only once it commits do
+ *  the two agree: a press that starts earlier files the wrong page. */
+const inPressOrder = <T>(panelId: string, press: () => Promise<T>): Promise<T> => {
+  const earlier = unsettledPresses.get(panelId)
+  const settled = (earlier ? earlier.then(press, press) : press()).finally(() => {
+    if (unsettledPresses.get(panelId) === settled) unsettledPresses.delete(panelId)
+  })
+  unsettledPresses.set(panelId, settled)
+  return settled
+}
+
 export interface NavigateInPanelOptions {
   /** Enter-with-navigation: land on `blockId` already in this view mode —
    *  one tx (one projection push) and one history entry, stamped
@@ -529,11 +544,11 @@ export interface NavigateInPanelOptions {
  *
  *  Every navigation path (zoom shortcuts, wikilink clicks, breadcrumb,
  *  programmatic) swaps the panel's content here. */
-export const navigateInPanel = async (
+export const navigateInPanel = (
   panelBlock: Block,
   blockId: string,
   options: NavigateInPanelOptions = {},
-): Promise<void> => {
+): Promise<void> => inPressOrder(panelBlock.id, async () => {
   const nextMaximized = options.maximized
   const prev = panelBlock.peekProperty(topLevelBlockIdProp)
   if (prev === blockId) {
@@ -568,7 +583,7 @@ export const navigateInPanel = async (
     viewMode: options.viewMode,
     ...(nextMaximized !== undefined ? {maximized: nextMaximized} : {}),
   })
-}
+})
 
 /**
  * Drop entries from the top of one of a panel's stacks while the destination is
@@ -619,16 +634,17 @@ const pruneDeadTop = async (
  *  `maximized` is for an exit gesture undoing an arrangement its own enter set
  *  — see `WritePanelContentOptions.maximized`, which this forwards to.
  *  `goForwardInPanel` deliberately has no equivalent. */
-export const goBackInPanel = async (
+export const goBackInPanel = (
   panelBlock: Block,
   options: Pick<WritePanelContentOptions, 'maximized'> = {},
-): Promise<boolean> => {
+): Promise<boolean> => inPressOrder(panelBlock.id, async () => {
   const current = panelBlock.peekProperty(topLevelBlockIdProp)
   if (!current) return false
   await pruneDeadTop(panelBlock, 'back')
-  // The prune awaits row loads. If the pane navigated in the meantime this
-  // chevron press is stale: consuming the stack now would pull the pane off the
-  // user's new destination and park the wrong page on Forward.
+  // The prune awaits row loads. If the pane moved in the meantime by something
+  // that is not a press (a URL reconcile, a recovery) this one is stale:
+  // consuming the stack now would pull the pane off its new destination and park
+  // the wrong page on Forward.
   if (panelBlock.peekProperty(topLevelBlockIdProp) !== current) return false
   const dest = panelHistory.back(panelBlock.id, {
     blockId: current,
@@ -642,13 +658,13 @@ export const goBackInPanel = async (
     ...(options.maximized !== undefined ? {maximized: options.maximized} : {}),
   })
   return true
-}
+})
 
 /** Mirror of `goBackInPanel` for the forward stack — including the dead-entry
  *  prune, which is what keeps Forward off a descendant of a page that was
  *  deleted while it sat on the forward stack (navigate P → C, Back to P, delete
  *  P: C is tombstoned with the rest of P's subtree). */
-export const goForwardInPanel = async (panelBlock: Block): Promise<boolean> => {
+export const goForwardInPanel = (panelBlock: Block): Promise<boolean> => inPressOrder(panelBlock.id, async () => {
   const current = panelBlock.peekProperty(topLevelBlockIdProp)
   if (!current) return false
   await pruneDeadTop(panelBlock, 'forward')
@@ -662,7 +678,7 @@ export const goForwardInPanel = async (panelBlock: Block): Promise<boolean> => {
   panelHistory.enqueueRestore(panelBlock.id, dest.state)
   await transactPanelContent(panelBlock, dest.blockId, dest.state, 'panel history forward', {viewMode: dest.state?.viewMode})
   return true
-}
+})
 
 /** Recover a panel that is currently showing a now-deleted block. Steps back
  *  through history to the nearest STILL-LIVE entry — skipping tombstones, which
