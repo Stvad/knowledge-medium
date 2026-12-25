@@ -9,9 +9,11 @@ export const PREFETCHED_ROWS = 64
 
 type ListOf = (parent: Block) => ReturnType<typeof renderedChildIds>
 
-/** Whether the page is on screen elsewhere or was a moment ago: its rows then
- *  hold their lists. The root's list alone does not say so, since the root may
- *  have been a collapsed row of the page being left. */
+/** Whether the page is on screen elsewhere or was a moment ago, judged by its
+ *  first row. The root's list alone does not say so, since the root may have
+ *  been a collapsed row of the page being left. Accepted: rows mount lazily, so
+ *  a page counts as held with only its first rows read, and one held only
+ *  further down is read again. */
 const isHeld = (root: Block, listOf: ListOf): boolean => {
   const firstRow = listOf(root).peek()?.[0]
   return firstRow !== undefined && listOf(root.repo.block(firstRow)).status() === 'ready'
@@ -38,10 +40,12 @@ const rowsWithoutList = (root: Block, lists: ReadonlyMap<string, readonly string
 
 /** Reads the child lists the first rows of `root`'s page will ask for, a level
  *  at a time, without waiting for each level to render. A level is one
- *  statement: requests made together share it (`blockReads.ts`).
+ *  statement for each display mode among its rows (`blockReads.ts`).
  *
  *  `scope` is the property display of the surface that will draw the page:
- *  under any other the rows ask for different lists than these.
+ *  under any other the rows ask for different lists than these. Accepted: a
+ *  layout that gives its rows a display of its own, as a table does, is read
+ *  under the page's, and its rows then read for themselves.
  *
  *  Nothing holds what is read here beyond the handles' own idle time, which
  *  outlasts the mounting of a page; a row that mounts later reads for itself. */

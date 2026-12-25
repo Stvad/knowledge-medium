@@ -256,9 +256,11 @@ describe('PanelRenderer', () => {
 
   // `BlockComponent` is mocked here, so no row reads a list for itself.
   it('reads the page it is sent to ahead of its rows, under its own property display', async () => {
-    childBacked.current = true
     await createPageWithRow('page-b')
-    renderPanel()
+    const {rerender} = renderPanel()
+    // The workspace's row can arrive after the panel has mounted.
+    childBacked.current = true
+    rerender(panelTree())
     await act(() => navigateInPanel(env.panel, 'page-b'))
     await vi.waitFor(() => { expect(listStatus('page-b-row', 'non-hidden')).toBe('ready') })
     expect(listStatus('page-b-row', 'none')).toBe('idle')

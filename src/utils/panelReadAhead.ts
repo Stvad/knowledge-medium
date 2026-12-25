@@ -1,7 +1,7 @@
 /* Reading a page's rows ahead of a navigation. The mounted panel says how, as
- *  it alone knows the property display it draws with; whoever changes its
- *  content says when: before the write that shows the page, since the main
- *  thread is too busy to take answers once the page renders. */
+ *  it alone knows the property display it draws with; a navigation
+ *  says when: before the write that shows the page, since the main thread is
+ *  too busy to take answers once the page renders. */
 
 /** Never returns a promise: on a single connection, a caller that awaited these
  *  reads inside its write transaction would wait for itself. */
