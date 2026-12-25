@@ -149,7 +149,8 @@ entirely once no pre-flip build is live.
 
 - **Backups.** `exportRawSqliteDb` copies the main file's bytes, so it now checkpoints
   first — otherwise the download is an intact-looking database missing its most recent
-  writes.
+  writes. The copy then runs under an open read, which holds off further checkpoints and so
+  keeps the main file still while writes go on into the log.
 - **Wipe / import-replace / preview sweep / forensic inventory.** Backup and the
   forensic inventory take the whole `DB_FILE_SIBLING_SUFFIXES` list
   (`src/data/dbFileSiblings.ts`), but the deleting paths split it, and the two halves

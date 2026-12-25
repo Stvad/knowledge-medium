@@ -159,7 +159,7 @@ The phase only moves forward, so a resume never falls back.
 **2. Flip.** `convert_workspace_to_e2ee(ws, canary)`. No row changes, and every earlier write has committed. A lock-not-available refusal is retried with backoff, while the flow shows that it's waiting for the database. This device keeps its plaintext pin, so #1293's gate closes the workspace here too: it shows the flow, and holds any write made for the workspace until the purge is done.
 
 **3. Recovery bundle.** One **folder**, taken right after the flip. The flip changes no row, so the bundle still holds the pre-conversion content. And since every earlier write committed before the flip, nothing but the re-seal can add history after its snapshot ([§6.1](#61-server)).
-- **Writing it** goes through the directory picker (`showDirectoryPicker`), one file per part, with the database copied under its lock. It isn't a zip:
+- **Writing it** goes through the directory picker (`showDirectoryPicker`), one file per part, with the database copied while its file holds still. It isn't a zip:
   - the repository's only zip writer, `fflate`, writes no ZIP64, so it can't address an archive past 4 GiB;
   - the existing verifier refuses one past 4 GiB (`src/utils/exportSqliteDb.ts`);
   - a large workspace's database plus its attachments can exceed that.
