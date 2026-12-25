@@ -77,6 +77,22 @@ describe('typed text that could not be saved', () => {
     expect((shown()[1] as unknown as Buttons).action).toMatchObject({label: 'Copy text'})
   })
 
+  it('is not saved over a write from elsewhere that was queued before trying again', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+    act(() => editor.unmount())
+
+    const held = await editor.hold()
+    const elsewhere = editor.writeElsewhere('newer')
+    expect(editor.stored()).toBe('first')
+    ;(shown()[1] as unknown as Buttons).action.onClick()
+    await act(async () => { await held.release(); await elsewhere; await editor.fence() })
+    expect(editor.stored()).toBe('newer')
+    await vi.waitFor(() => expect(shown()[0]).toContain('has changed since'))
+    expect((shown()[1] as unknown as Buttons).action).toMatchObject({label: 'Copy text'})
+  })
+
   it('is saved by trying again, after which the message goes', async () => {
     const editor = await mountEditor(sharedDb.db, 'first')
     failNextSave(editor, new Error('database or disk is full'))
@@ -102,6 +118,33 @@ describe('typed text that could not be saved', () => {
     ;(shown()[1] as unknown as Buttons).action.onClick()
     await act(async () => { await held.release(); await editor.fence() })
     expect(editor.stored()).toBe('first typed more')
+  })
+
+  it('is not saved ahead of typing in a later editor, which would drop it again', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+    act(() => editor.remount())
+    act(() => { editor.view.dispatch({changes: {from: 0, insert: 'newer '}}) })
+
+    ;(shown()[1] as unknown as Buttons).action.onClick()
+    await act(async () => { flushEditorContent(editor.view); await editor.fence() })
+    expect(editor.stored()).toBe('newer first')
+    expect(toast.dismiss).not.toHaveBeenCalled()
+    expect((shown()[1] as unknown as Buttons).action).toMatchObject({label: 'Copy text'})
+  })
+
+  it('is not written to a block deleted since', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+    act(() => editor.unmount())
+    await act(() => editor.repo.mutate.delete({id: BLOCK}))
+
+    ;(shown()[1] as unknown as Buttons).action.onClick()
+    await vi.waitFor(() => expect(shown()[0]).toContain('has changed since'))
+    const row = await sharedDb.db.get<{content: string}>('SELECT content FROM blocks WHERE id = ?', [BLOCK])
+    expect(row.content).toBe('first')
   })
 
   it('is saved with the next text typed', async () => {

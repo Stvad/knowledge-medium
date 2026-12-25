@@ -5,8 +5,10 @@
  *  Both the text and the caret are stored on a debounce, so the stored values
  *  lag the keys. */
 
+import { ChangeScope } from './api'
 import type { Block } from './block'
 import type { EditorSelectionState } from './properties'
+import { setContent } from './mutators'
 import { CallbackSet } from '@/utils/callbackSet'
 
 /** Text typed in an editor, from the keystroke until its own write is stored. */
@@ -32,11 +34,29 @@ export const typeEdit = (block: Block, text: string, previous: TypedEdit | null 
   return edit
 }
 
+export class ContentChangedError extends Error {
+  constructor() {
+    super('The block has changed since, so saving would replace the newer text.')
+    this.name = 'ContentChangedError'
+  }
+}
+
+/** Compared inside the write's own transaction: a write queued ahead of it is
+ *  not in the cache yet. */
+const setContentOver = (block: Block, text: string, over: string): Promise<void> =>
+  block.repo.tx(async tx => {
+    const stored = await tx.get(block.id)
+    if (!stored || stored.deleted || stored.content !== over) throw new ContentChangedError()
+    await tx.run(setContent, {id: block.id, content: text})
+  }, {scope: ChangeScope.BlockDefault, description: `save typed text again on ${block.id}`})
+
 /** Rejects when the write fails, and no later editor then starts from the edit:
- *  the stored content can have moved on, and one more key would save over it. */
-export const storeTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
+ *  the stored content can have moved on, and one more key would save over it.
+ *  With `over`, rejects with {@link ContentChangedError} unless that is the
+ *  stored content. */
+export const storeTypedEdit = async (block: Block, edit: TypedEdit, over?: string): Promise<void> => {
   try {
-    await block.setContent(edit.text)
+    await (over === undefined ? block.setContent(edit.text) : setContentOver(block, edit.text, over))
     edit.stored = true
   } finally {
     // Every editor of the block shares the entry: a newer edit in it, whoever
