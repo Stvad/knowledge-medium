@@ -12,8 +12,10 @@
  * Reads:
  *   - by id (`tx.get`, and every primitive's own read of its row) —
  *     `TxImpl.lookup`: the rows this tx has read or written, else SQL.
- *   - `tx.childrenOf` / `tx.parentOf` and the other queries — SQL via the
- *     writeTransaction (read-your-own-writes natively).
+ *   - `tx.childrenOf` — SQL the first time a parent is asked for, then the ids
+ *     that listing gave, kept current by this tx's writes.
+ *   - `tx.parentOf` and the other queries — SQL via the writeTransaction
+ *     (read-your-own-writes natively).
  *   - `tx.peek` — sync; snapshots map first (own writes), then the
  *     pre-tx cache; never reads SQL.
  *
@@ -50,6 +52,7 @@ import type {
   TxWriteOpts,
   User,
 } from '@/data/api'
+import { siblingPrecedes } from '@/data/orderKey'
 import {
   BlockNotFoundError,
   ChangeScope,
@@ -476,6 +479,13 @@ export class TxImpl implements Tx {
    *  answers. */
   private readonly rows = new Map<string, BlockRow | null>()
 
+  /** The ids of the live children of every parent this tx has listed. Writing a
+   *  block's properties lists the same few parents again and again. Each id's
+   *  row is in {@link rows}. */
+  private readonly listedChildren = new Map<string, Set<string>>()
+  /** Rows written so far. */
+  private writes = 0
+
   constructor(ctx: TxImplContext) {
     this.ctx = ctx
     this.meta = ctx.meta
@@ -729,10 +739,14 @@ export class TxImpl implements Tx {
    *  here, once its statement has succeeded. {@link lookup} answers from
    *  {@link rows} without asking the database, and callers write back what it
    *  answered, so a write that skips this — raw SQL on the tx connection, a
-   *  trigger that writes `blocks` — would be lost to the row's older state. */
+   *  trigger that writes `blocks` — would be lost to the row's older state.
+   *  {@link childrenOf} rests on it the same way. */
   private record(id: string, before: BlockData | null, after: BlockData | null): void {
     recordWrite(this.ctx.snapshots, id, before, after)
     this.rows.set(id, after === null ? null : blockToRow(after))
+    this.writes += 1
+    if (before?.parentId) this.listedChildren.get(before.parentId)?.delete(id)
+    if (after?.parentId && !after.deleted) this.listedChildren.get(after.parentId)?.add(id)
     this.ctx.onWrite?.(id, before, after)
   }
 
@@ -1387,8 +1401,7 @@ export class TxImpl implements Tx {
       const rows = await this.ctx.txDb.getAll<BlockRow>(SELECT_ROOT_SIBLINGS_SQL, [ws])
       data = rows.map(this.hydrate)
     } else {
-      const rows = await this.ctx.txDb.getAll<BlockRow>(SELECT_CHILDREN_SQL, [parentId])
-      data = rows.map(this.hydrate)
+      data = await this.liveChildrenOf(parentId)
     }
     // Default is the structural view (EVERY child); `propertyChildren: 'none'`
     // is the display view. Not flip-gated — it is the in-tx twin of
@@ -1409,6 +1422,20 @@ export class TxImpl implements Tx {
       isOutlineSkipped: fieldId => this.ctx.outlineSkippedFieldIdsFor(rowsWorkspaceId).has(fieldId),
     }
     return data.filter(row => !isLeftOutOfChildrenView(row, view, classifier))
+  }
+
+  /** The live children of a non-null parent, in order. */
+  private async liveChildrenOf(parentId: string): Promise<BlockData[]> {
+    const listed = this.listedChildren.get(parentId)
+    if (listed) {
+      return [...listed].map(id => parseBlockRow(this.rows.get(id)!))
+        .sort((a, b) => siblingPrecedes(a, b) ? -1 : 1)
+    }
+    const writes = this.writes
+    const rows = await this.ctx.txDb.getAll<BlockRow>(SELECT_CHILDREN_SQL, [parentId])
+    // A write recorded while this was read may be missing from it.
+    if (writes === this.writes) this.listedChildren.set(parentId, new Set(rows.map(row => row.id)))
+    return rows.map(this.hydrate)
   }
 
   async hasChildren(parentId: string, opts?: {includeDeleted?: boolean}): Promise<boolean> {

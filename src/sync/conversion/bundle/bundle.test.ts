@@ -200,7 +200,7 @@ describe('takeBundle', () => {
     expect(server.calls.some(call => call.method === 'readFullBlockPage' || call.method === 'readHistoryPage')).toBe(false)
   })
 
-  it('hands the run\'s signal to the database copy, so Stop releases the database lock', async () => {
+  it('hands the run\'s signal to the database copy, so Stop lets go of the database', async () => {
     const run = new AbortController()
     let seen: AbortSignal | undefined
     await take({signal: run.signal, writeLocalDb: async (into, signal) => ((seen = signal), writeFakeLocalDb(into))})

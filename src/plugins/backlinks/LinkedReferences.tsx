@@ -13,7 +13,9 @@ import {
   type BacklinksFilter,
 } from './query.ts'
 import { useBacklinkFilterState } from './useStoredBacklinkFilter.ts'
-import { LazyBlockEntry } from './BlockEntry.tsx'
+import { LazyBlockEntryList } from './LazyBlockEntryList.tsx'
+
+const flatScopeId = (source: Block): string => `flat:${source.id}`
 
 export function LinkedReferences({block, controls}: BacklinksViewRendererProps) {
   const repo = useRepo()
@@ -122,15 +124,7 @@ function LinkedReferencesInner({
                 No matching references.
               </div>
             ) : (
-              <div className="mt-3 flex flex-col gap-3">
-                {backlinks.map(backlinkBlock => (
-                  <LazyBlockEntry
-                    key={backlinkBlock.id}
-                    block={backlinkBlock}
-                    scopeId={`flat:${backlinkBlock.id}`}
-                  />
-                ))}
-              </div>
+              <LazyBlockEntryList blocks={backlinks} className="mt-3 flex flex-col gap-3" scopeIdOf={flatScopeId}/>
             )}
           </>
         )}

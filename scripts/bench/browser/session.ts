@@ -158,6 +158,18 @@ export const showsPage = (blockId: string, rows: number): GestureOptions => ({
   arg: JSON.stringify({id: blockId, rows}),
 })
 
+/** {@link showsPage} of a page whose backlinks are grouped, up to the first row
+ *  under a group. */
+export const showsGroupedBacklinks = (blockId: string): GestureOptions => ({
+  shown: id => {
+    const shown = document.querySelectorAll('[data-panel-active="true"] [data-block-shell][data-block-id]')
+    // The render scope of an entry in a group (`BacklinkGroup`).
+    return shown[0]?.getAttribute('data-block-id') === id
+      && document.querySelector('[data-panel-active="true"] [data-block-shell][data-render-scope-id^="backlink:group%3A"]')
+  },
+  arg: blockId,
+})
+
 /** The caret is in `id`'s own editor. For the page: see {@link GestureOptions}. */
 export const editingBlock = (id: string): unknown =>
   document.activeElement?.closest('.cm-editor')
@@ -201,18 +213,24 @@ export class BenchSession {
   }
 
   /** Opens `blockId` the way a followed link does; resolves once `rows` of its
-   *  rows have painted, the page's own among them. */
-  navigate(blockId: string, {rows = 1, target = 'active'}: {rows?: number; target?: 'active' | 'new-panel'} = {}): Promise<number> {
+   *  rows have painted, the page's own among them, or what `until` shows has. */
+  navigate(
+    blockId: string, {rows = 1, target = 'active', until}: {rows?: number; target?: 'active' | 'new-panel'; until?: GestureOptions} = {},
+  ): Promise<number> {
     return this.gesture(() => this.page.evaluate(async ([id, where]) => {
       const {navigate} = await window.__bench.module<typeof import('@/utils/navigation.js')>('utils/navigation')
       window.__bench.begin()
       await navigate(window.__omniliner!.repo!, {target: where, blockId: id})
-    }, [blockId, target] as const), showsPage(blockId, rows))
+    }, [blockId, target] as const), until ?? showsPage(blockId, rows))
   }
 
   /** Whether the active panel shows `blockId`, with at least `rows` rows. */
-  async shows(blockId: string, rows = 1): Promise<boolean> {
-    const {shown, arg} = showsPage(blockId, rows)
+  shows(blockId: string, rows = 1): Promise<boolean> {
+    return this.holds(showsPage(blockId, rows))
+  }
+
+  /** Whether what a gesture waits for is on screen now. */
+  async holds({shown, arg = ''}: GestureOptions): Promise<boolean> {
     return Boolean(await this.page.evaluate(`(${shown.toString()})(${JSON.stringify(arg)})`))
   }
 

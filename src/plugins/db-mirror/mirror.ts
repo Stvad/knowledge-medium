@@ -3,10 +3,10 @@
  * then prune the copies this install has written for the database in front of
  * it.
  *
- * The copy goes through `exportRawSqliteDbToFile`, which holds PowerSync's
- * write lock and checkpoints the write-ahead sidecars into the main file first,
- * so what lands on disk is a complete `.db` and no sidecars need to travel
- * with it.
+ * The copy goes through `exportRawSqliteDbToFile`, which checkpoints the
+ * write-ahead sidecars into the main file first and keeps that file still while
+ * it is read, so what lands on disk is a complete `.db` and no sidecars need to
+ * travel with it.
  *
  * WHY EACH RUN WRITES A NEW UNIQUELY NAMED FILE, rather than a temp file
  * renamed over a fixed one: an interrupted run must leave the previous copy
@@ -41,7 +41,8 @@ import {queryDirectoryPermission} from './fileSystemAccess.js'
  *  other tabs and reload, which is the wrong advice for the cause a scheduled
  *  copy actually hits: a destination too slow to finish inside the window a
  *  background job may hold the database. The deadline itself is deliberately
- *  not extended — a copy that freezes the app for longer is worse, not better. */
+ *  not extended: a copy takes this tab's one reader connection and holds up
+ *  every checkpoint for as long as it runs. */
 const COPY_TIMEOUT_MESSAGE =
   'Copying the database into the chosen folder did not finish within the time a background copy ' +
   'may hold the database, so nothing was written and earlier copies are untouched. A folder on a ' +

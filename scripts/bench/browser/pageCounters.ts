@@ -7,8 +7,10 @@ export interface PageLock {
   lane: 'tx' | 'read'
   /** Asked for the connection, and gave it back; null while it is held. */
   from: number
+  /** Got it; null while it waits. */
+  granted: number | null
   to: number | null
-  statements: {sql: string; rows: number; ms: number}[]
+  statements: {sql: string; rows: number; ms: number; at: number}[]
 }
 
 /** What the page did since `reset`. Times are `performance.now()`'s. */
@@ -25,6 +27,8 @@ export interface PageWork {
   /** From the gesture's start; null when nothing marked one. */
   paintMs: number | null
   quietMs: number | null
+  /** When the gesture started. */
+  startedAt: number | null
 }
 
 /** React's record of one component, as far as the counters read it. */
@@ -162,7 +166,7 @@ export const installPageCounters = ({userId, idleJobsMs}: {userId: string; idleJ
       return async (sql: string, ...rest: unknown[]) => {
         const at = performance.now()
         const result = await (value as (...args: unknown[]) => Promise<unknown>).call(inner, sql, ...rest)
-        if (!/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) statements.push({sql, rows: rowsOf(result), ms: performance.now() - at})
+        if (!/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) statements.push({sql, rows: rowsOf(result), ms: performance.now() - at, at})
         return result
       }
     },
@@ -175,11 +179,14 @@ export const installPageCounters = ({userId, idleJobsMs}: {userId: string; idleJ
     for (const [name, lane] of [['readLock', 'read'], ['writeLock', 'tx']] as const) {
       const take = (Object.getOwnPropertyDescriptor(adapter, name)?.value as Lock | undefined ?? target[name]).bind(adapter)
       const lock: Lock = async (fn, options) => {
-        const turn: PageLock = {lane, from: performance.now(), to: null, statements: []}
+        const turn: PageLock = {lane, from: performance.now(), granted: null, to: null, statements: []}
         locks.push(turn)
         inFlight++
         try {
-          return await take(context => fn(counted(context, turn)), options)
+          return await take(context => {
+            turn.granted = performance.now()
+            return fn(counted(context, turn))
+          }, options)
         } finally {
           turn.to = performance.now()
           inFlight--
@@ -269,6 +276,7 @@ export const installPageCounters = ({userId, idleJobsMs}: {userId: string; idleJ
         longFrames,
         paintMs: started !== null && paintedAt !== null ? paintedAt - started : null,
         quietMs: started !== null ? Math.max(0, lastActivity - started) : null,
+        startedAt: started,
       }
     },
     quiet: (gapMs, timeoutMs) => {
