@@ -7,11 +7,13 @@ import { basicSetup } from '@uiw/codemirror-extensions-basic-setup'
 import {
   BLOCK_EDITOR_BASIC_SETUP,
   acceptCompletionOnEnterCapture,
+  changeDocTo,
   clampSelectionToLength,
   createMinimalMarkdownConfig,
   toggleMarkdownBold,
   toggleMarkdownInlineCode,
   toggleMarkdownItalic,
+  storedTextInView,
   toggleMarkdownStrikethrough,
 } from '@/utils/codemirror.js'
 import { completionKeymapWithEscapeFallthrough } from '@/utils/codemirrorCompletion.js'
@@ -81,6 +83,34 @@ describe('clampSelectionToLength', () => {
     )
     expect(clamped.ranges.map(r => [r.anchor, r.head])).toEqual([[0, 0], [6, 4]])
     expect(clamped.mainIndex).toBe(1)
+  })
+})
+
+describe('changeDocTo', () => {
+  const selections = (doc: string, text: string, ranges: [number, number][]) => {
+    const state = EditorState.create({
+      doc,
+      selection: EditorSelection.create(ranges.map(([anchor, head]) => EditorSelection.range(anchor, head)), ranges.length - 1),
+      extensions: EditorState.allowMultipleSelections.of(true),
+    })
+    const {selection} = state.update(changeDocTo(state, text)).state
+    return {ranges: selection.ranges.map(range => [range.anchor, range.head]), mainIndex: selection.mainIndex}
+  }
+
+  it('leaves text put in at an end of the selection outside it', () => {
+    expect(selections('a bc d', 'a XbcY d', [[2, 4]]).ranges).toEqual([[3, 5]])
+    expect(selections('ab', 'aXb', [[1, 1]]).ranges).toEqual([[1, 1]])
+  })
+
+  it('maps every range, with its direction', () => {
+    expect(selections('one two', '1 one two', [[3, 0], [4, 7]])).toEqual({ranges: [[5, 2], [6, 9]], mainIndex: 1})
+  })
+})
+
+describe('storedTextInView', () => {
+  it('is the text a view gives back for it', () => {
+    const stored = 'a\r\nb\rc\n\r\r\nd\u2028e'
+    expect(storedTextInView(stored)).toBe(EditorState.create({doc: stored}).doc.toString())
   })
 })
 
