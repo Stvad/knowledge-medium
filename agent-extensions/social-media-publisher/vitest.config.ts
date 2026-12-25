@@ -11,7 +11,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': resolve(configDir, '../../agent-extensions/kernel-types/src'),
+      '@': resolve(configDir, '../../src'),
     },
   },
 })
