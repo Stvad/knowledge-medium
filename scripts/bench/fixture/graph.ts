@@ -40,7 +40,7 @@ import {writeShared, writeUnits, type Shared} from './content.js'
 import {fixJitter} from './fixJitter.js'
 
 /** Bump when the shape built below changes: a cached graph is keyed on it. */
-const SHAPE = 6
+const SHAPE = 7
 /** The sizes one run of every suite opens. */
 const KEPT_GRAPHS = 3
 
