@@ -1,0 +1,1 @@
+export{BX as withMoveTransition}from"../../chunks/app-DqhcwYqa.js";

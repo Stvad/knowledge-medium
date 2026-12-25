@@ -1,0 +1,1 @@
+export{OK as defineVariant,kK as defineVariantFacet}from"../../chunks/app-DqhcwYqa.js";

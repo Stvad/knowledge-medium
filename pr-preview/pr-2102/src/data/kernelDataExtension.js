@@ -1,0 +1,1 @@
+export{Oit as kernelDataExtension}from"../../chunks/app-DqhcwYqa.js";

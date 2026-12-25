@@ -1,0 +1,1 @@
+export{MQ as SuspenseFallback}from"../../../chunks/app-DqhcwYqa.js";

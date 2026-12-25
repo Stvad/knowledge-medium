@@ -1,0 +1,1 @@
+export{ugt as aliasSeatNamespacesInTx,dgt as resolveAliasSeatNamespaces}from"../../chunks/app-DqhcwYqa.js";

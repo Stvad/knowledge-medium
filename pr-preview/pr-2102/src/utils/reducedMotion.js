@@ -1,0 +1,1 @@
+export{VX as prefersReducedMotion}from"../../chunks/app-DqhcwYqa.js";

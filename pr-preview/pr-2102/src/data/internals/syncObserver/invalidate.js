@@ -1,0 +1,1 @@
+export{rnt as applySyncInvalidation}from"../../../../chunks/app-DqhcwYqa.js";

@@ -1,0 +1,1 @@
+export{VI as SwipeActionMenu}from"../../../chunks/app-DqhcwYqa.js";

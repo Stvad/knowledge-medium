@@ -1,0 +1,1 @@
+export{Qbt as SYSTEM_AUTHOR_PREFIX,$bt as isSystemAuthor,ext as systemAuthor}from"../../../chunks/app-DqhcwYqa.js";

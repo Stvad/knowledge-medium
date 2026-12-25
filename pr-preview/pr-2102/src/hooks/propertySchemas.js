@@ -1,0 +1,1 @@
+export{IZ as usePropertySchemas}from"../../chunks/app-DqhcwYqa.js";

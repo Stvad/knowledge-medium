@@ -1,0 +1,1 @@
+export{CL as BlockEmbed}from"../../../chunks/app-DqhcwYqa.js";

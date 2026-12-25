@@ -1,0 +1,1 @@
+export{iot as NAMES_IN_A_SENTENCE,aot as describeNames,oot as firstFew}from"../../chunks/app-DqhcwYqa.js";

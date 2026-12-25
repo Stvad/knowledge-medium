@@ -1,0 +1,1 @@
+export{IB as MarkdownImage}from"../../chunks/app-DqhcwYqa.js";
