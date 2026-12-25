@@ -16,6 +16,21 @@ expired preview back without a push. Fork **preview builds** do not run
 automatically; a maintainer can explicitly approve one current fork head for
 the same URL. Its sticky comment records the approved SHA and deployment run.
 
+## Checking out a fork PR
+
+A local checkout runs code from the tree before anyone decides to run it:
+
+- in the main checkout, git runs `.beads/hooks/*` from the work tree, so the
+  checkout itself runs the PR's `post-checkout`;
+- Claude Code and Codex hooks run `scripts/*.mjs` from the checked-out tree;
+- session start runs `scripts/ensure-deps.mjs`, which installs from the tree's
+  lockfile and runs its `compile:packages` script.
+
+So read the PR with `gh pr diff <n>` first, and check it out only once you have
+read its changes to `.beads/hooks/`, `.claude/`, `.codex/`, `scripts/`,
+`packages/` (its build scripts import what they build), `package.json`,
+`pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc` and `.pnpmfile.*`. To see one running without a checkout, use an approved preview.
+
 ## How it works
 
 Both production and previews are served from **one `gh-pages` branch**, because

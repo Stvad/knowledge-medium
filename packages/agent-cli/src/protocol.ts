@@ -435,6 +435,7 @@ export const enableExtensionCommandSchema = z.looseObject({
   type: z.literal('enable-extension'),
   id: z.string().optional(),
   label: z.string().optional(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -456,6 +457,7 @@ export const setExtensionEnabledCommandSchema = z.looseObject({
   id: z.string().optional(),
   label: z.string().optional(),
   enabled: z.boolean(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -1330,13 +1332,13 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
     readOnly: true,
   },
   'install-extension': {
-    usage: 'kmagent install-extension [--verify] [--allow-preset-change] [--description <text>] <file> [label]',
+    usage: 'kmagent install-extension [--verify] [--allow-preset-change] [--description <text>] [--id <block>] <file> [label]',
     description: 'Install a JS extension. Reload is automatic; `running` in the result is approved AND enabled on this device, not proof the source loaded — an install that makes the source live also executes it and reports load errors unasked, one onto a block that is not live runs nothing; --verify reports the contributed facets/actions; label defaults to the filename without ext. REFUSES when the install would change which codec a value preset id resolves to here — a core building a different codec than the one live under that id, or an update dropping an id it currently registers (the id then falls back to whatever was underneath) — that re-types every value stored under it with no row edit to migrate from, so nothing downstream repairs it; the refusal names what moved and the definitions and cell counts at stake. That check EXECUTES the source, so it runs only when this install makes the source live — the block passes BOTH gates here, approved AND enabled — or when --verify asks for it. An install onto a block that is new, not approved here, or DISABLED stores source nothing runs and is not checked: pass --verify to check one anyway, and note that enabling it later is not covered. --allow-preset-change installs anyway and reports what it changed.',
     readOnly: false,
   },
   'enable-extension': {
-    usage: 'kmagent enable-extension <id|label>',
-    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the current source on this device (pins its hash) so it runs here. Re-run after editing the source to re-pin the new version.',
+    usage: 'kmagent enable-extension [--hash <sha256>] <id|label>',
+    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the source on this device (pins its hash) so it runs here. --hash names the source you mean, as `sourceHash` in the install result; it is required for source this device has not approved, and the command refuses when the stored source is a different one, since other members can edit the block. Re-run with the new hash after editing the source.',
     readOnly: false,
   },
   'disable-extension': {

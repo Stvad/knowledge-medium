@@ -191,8 +191,9 @@ export type RematerializeScope = 'all' | 'unapplied'
  *  The point of reporting `deferred` and `quarantined` separately: when a pass
  *  does NOT close the gap, these are why. Deferred means the workspace was not
  *  materializable (locked e2ee, mode unresolved, a key-store read that failed);
- *  quarantined means the ciphertext did not decode. Neither is fixed by running
- *  the pass again. */
+ *  quarantined means the row's bytes are unreadable: the ciphertext did not
+ *  decode, or its JSON did not parse. Neither is fixed by running the pass
+ *  again. */
 export interface RematerializeReport {
   readonly scope: RematerializeScope
   /** Staged rows the pass fed to the drain. */

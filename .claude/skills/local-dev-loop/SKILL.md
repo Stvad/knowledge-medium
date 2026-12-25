@@ -242,7 +242,7 @@ against the code on 2026-08-14:
   live in an origin-scoped IndexedDB store
   (`src/extensions/compiledModuleCache.ts`), so an extension approved on the
   hosted origin is unapproved here and vice versa, and so is each local
-  port — expect to re-run `enable-extension` against `--profile localdev-<port>`.
+  port — expect to re-run `enable-extension … --hash <sourceHash>` against `--profile localdev-<port>`.
 
 React Compiler is *not* on this list: `vite.config.ts` applies
 `reactCompilerPreset()` unconditionally, so dev and prod agree.
