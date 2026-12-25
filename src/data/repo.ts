@@ -164,6 +164,7 @@ import { KERNEL_PROPERTY_SEEDS } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
 import { releaseUntouchedAliasSeats } from './targets'
+import { reapedSeatRows } from './internals/reapedSeatRows'
 import type { AliasCollisionOrigin } from './aliasClaim'
 import { propertiesPageBlockId } from './propertiesPage'
 import { typesPageBlockId } from './typesPage'
@@ -2558,8 +2559,8 @@ export class Repo {
       // eventually unblocks. A page created since can hold a name the entry
       // restores, and so can a row merged with a later write (field-level
       // replay). A full pass with zero progress first drops what
-      // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
-      // rather than forcing it.
+      // `releaseUntouchedAliasSeats` may and brings back what `reapedSeatRows`
+      // finds, else rethrows, failing the gesture rather than forcing it.
       const ordered = replayApplicationOrder(replaying.snapshots, direction)
       const fromOf = (id: string): BlockData | null => {
         const snap = replaying.snapshots.get(id)!
@@ -2575,31 +2576,51 @@ export class Repo {
         || await txImpl.isPropertyChildBackedWorkspace(workspaceId)
       const isDepartingFieldRow = ([id, target]: typeof ordered[number]): boolean =>
         (target === null || target.deleted) && fromOf(id)?.isFieldForm === true
-      let pending = ordered.filter(entry => !isDepartingFieldRow(entry))
+      type ReplayRow = {id: string; target: BlockData | null; from: BlockData | null}
+      // Asked once per page: one that cannot come back stays the refusal.
+      const askedToRestore = new Set<string>()
+      const restoreReaped = async (id: string): Promise<ReplayRow[]> => {
+        if (askedToRestore.has(id)) return []
+        askedToRestore.add(id)
+        return (await reapedSeatRows(txImpl, this, id)).map(from => ({id: from.id, target: {...from, deleted: false}, from}))
+      }
+      let pending: ReplayRow[] = []
+      for (const [id, target] of ordered.filter(entry => !isDepartingFieldRow(entry))) {
+        const from = fromOf(id)
+        // An edit of the page itself lands on the page, not on its tombstone.
+        if (target?.deleted === false && from?.deleted === false) pending.unshift(...await restoreReaped(id))
+        pending.push({id, target, from})
+      }
       while (pending.length > 0) {
-        const deferred: typeof pending = []
+        const deferred: ReplayRow[] = []
         const collisions: Array<{err: unknown; name: ParsedAliasCollision}> = []
+        const orphanedUnder = new Set<string>()
         let lastError: unknown = null
-        for (const [id, target] of pending) {
+        for (const row of pending) {
           try {
-            await txImpl.applyRaw(id, target, fromOf(id), merge)
+            await txImpl.applyRaw(row.id, row.target, row.from, merge)
           } catch (err) {
             const name = parseAliasCollisionError(err)
-            if (name === null && parseParentDeletedError(err) === null) throw err
-            deferred.push([id, target])
+            const missing = parseParentDeletedError(err)
+            if (name === null && missing === null) throw err
+            deferred.push(row)
             if (name !== null) collisions.push({err, name})
+            if (missing !== null) orphanedUnder.add(missing.parentId)
             lastError = err
           }
         }
-        // A redo's own re-parse mints a released page again.
+        // A redo's own re-parse mints a released page again, and the cleanup
+        // that follows a redo removes a restored one again.
+        const restored: ReplayRow[] = []
         if (deferred.length === pending.length) {
           const moved = await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))
+          for (const parentId of orphanedUnder) restored.push(...await restoreReaped(parentId))
           // A blocked page takes its descendants with it, so the collision is
           // the cause to report whenever there is one.
-          if (moved === null) throw collisions[0]?.err ?? lastError
-          relinked.push(...moved)
+          if (moved === null && restored.length === 0) throw collisions[0]?.err ?? lastError
+          relinked.push(...moved ?? [])
         }
-        pending = deferred
+        pending = [...restored, ...deferred]
       }
       // Every other row of the entry is in place, so a value still under a field
       // row is another writer's: the property is still set, and tombstoning its
