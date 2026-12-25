@@ -592,8 +592,9 @@ export interface MaterializeOptions {
  *  nothing else that writes those rows by id (an undo entry, a peer) meets a
  *  second row for the same member. A tombstone whose value the list lacks is a
  *  member the user DELETED, and stays one: an empty list revives none. Of
- *  several equal rows the first in sibling order comes back, since the cell
- *  holds the value whichever row backs it.
+ *  several equal rows the last written comes back: the one the owner's delete
+ *  took, not one an earlier edit removed. A clock that picks another costs row
+ *  identity only, since the cell holds the value whichever row backs it.
  *
  *  For the field row and a single value there is ONE ambiguity rule: revive
  *  only what is unambiguous.
@@ -636,7 +637,8 @@ const reviveTombstonedFieldRow = async (
     revived = values.length === 1 ? values : []
   } else {
     const members = await tx.propertyValueChildContents(schema, encoded, fieldRow.workspaceId)
-    const {kept} = matchMemberValueChildren(schema, values, members.map(member => member.content))
+    const latestFirst = values.toSorted((a, b) => b.updatedAt - a.updatedAt)
+    const {kept} = matchMemberValueChildren(schema, latestFirst, members.map(member => member.content))
     revived = kept.filter(row => row !== undefined)
   }
   for (const value of revived) await tx.restore(value.id)

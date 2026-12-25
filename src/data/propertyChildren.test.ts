@@ -5174,6 +5174,21 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
       expect((await bagOf('p')).tags).toEqual(['a', 'b', 'a'])
     })
 
+    it('a member removed and added again comes back in the row it had last', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      for (const tags of [['a'], [], ['a']]) {
+        await repo.tx(tx => tx.setProperty('p', tagsSchema, tags), {scope: ChangeScope.BlockDefault})
+      }
+      const members = await memberRows('p', TAGS_FIELD_ID)
+      const field = await fieldRowFor('p', TAGS_FIELD_ID)
+      expect((await childrenRows(field.id)).length, 'the removed row is still there, deleted').toBe(2)
+      await repo.mutate.delete({id: 'p'})
+      await repo.tx(tx => tx.restore('p'), {scope: ChangeScope.BlockDefault})
+
+      expect((await memberRows('p', TAGS_FIELD_ID)).map(row => row.id)).toEqual(members.map(row => row.id))
+    })
+
     it('a list written while its owner is restored keeps the rows of the members it still has', async () => {
       const repo = await setupWithLists()
       await createBlock(repo, 'p')
