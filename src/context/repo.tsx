@@ -20,9 +20,7 @@ import { markStartup } from '@/utils/startupTimeline.js'
 import { BootFallback } from '@/components/util/BootFallback.js'
 
 // Memoize on (userId, useRemoteSync) so toggling local-only doesn't reuse a
-// previously-connected repo. In practice the toggle is followed by a reload
-// (sign-out / "Use without sync" both reload the page), but keying the cache
-// correctly keeps the contract honest.
+// previously-connected repo.
 const repoKey = (user: User, useRemoteSync: boolean): string => `${user.id}:${useRemoteSync ? 'remote' : 'local'}`
 
 const initRepo = memoizeAsync(

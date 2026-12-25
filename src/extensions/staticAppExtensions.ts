@@ -48,6 +48,7 @@ import { geoPlugin } from '@/plugins/geo'
 import { backlinksPlugin } from '@/plugins/backlinks'
 import { groupedBacklinksPlugin } from '@/plugins/grouped-backlinks'
 import { backlinksViewPlugin } from '@/plugins/backlinks-view'
+import { overdueViewPlugin } from '@/plugins/overdue-view'
 import { updateIndicatorPlugin } from '@/plugins/update-indicator'
 import { blockInfoPlugin } from '@/plugins/block-info'
 import { agentRuntimePlugin } from '@/plugins/agent-runtime'
@@ -58,6 +59,7 @@ import { appIntentsPlugin } from '@/plugins/app-intents'
 import { roamImportPlugin } from '@/plugins/roam-import'
 import { blockTaggingPlugin } from '@/plugins/block-tagging'
 import { srsReschedulingPlugin } from '@/plugins/srs-rescheduling'
+import { recurringEventsPlugin } from '@/plugins/recurring-events'
 import { srsReviewPlugin } from '@/plugins/srs-review'
 import { todoPlugin } from '@/plugins/todo'
 import { systemStatusPlugin } from '@/plugins/system-status'
@@ -163,6 +165,8 @@ export const staticAppExtensions = ({repo}: {repo: Repo}): AppExtension[] => [
   moveBlocksPlugin,
   blockDragPlugin,
   touchSelectionPlugin,
+  // Before backlinks-view, so a view's list comes above its own references.
+  overdueViewPlugin,
   // The backlinks-view coordinator reads variants registered by
   // `backlinksPlugin` and `groupedBacklinksPlugin`. Order matters only
   // for the picker UI (variants render in registration order); the
@@ -176,6 +180,7 @@ export const staticAppExtensions = ({repo}: {repo: Repo}): AppExtension[] => [
   extractTypePlugin,
   srsReschedulingPlugin,
   srsReviewPlugin({repo}),
+  recurringEventsPlugin,
   systemStatusPlugin,
   storagePersistencePlugin,
   searchHealthExtension,

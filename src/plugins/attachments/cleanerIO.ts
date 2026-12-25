@@ -17,7 +17,7 @@ export const cleanerIOFor = (repo: Repo, workspaceId: string): AttachmentCleaner
     kind: 'ready',
     io: createAttachmentCleanerIO({
       client: supabase,
-      blobStore: buildBlobStore(),
+      blobStore: buildBlobStore(() => userId),
       byteStore: getByteStore(),
       uploadStore: getByteUploadStore(),
       repo,

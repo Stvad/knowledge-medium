@@ -3,6 +3,7 @@ import {getPluginPrefsBlock} from '@/data/stateBlocks.js'
 import {
   BLUESKY_APP_PASSWORD_KEY,
   BUFFER_TOKEN_KEY,
+  CORS_PROXY_URL_KEY,
   LESSWRONG_TOKEN_KEY,
 } from './constants'
 import {
@@ -15,6 +16,7 @@ import type {PlatformConfig, PlatformId, TargetPlatform} from './types'
 const credentialKeys = new Set([
   BLUESKY_APP_PASSWORD_KEY,
   BUFFER_TOKEN_KEY,
+  CORS_PROXY_URL_KEY,
   LESSWRONG_TOKEN_KEY,
 ])
 const credentialListeners = new Set<() => void>()
@@ -73,6 +75,11 @@ export const saveLessWrongToken = (value: string): void =>
   saveCredential(LESSWRONG_TOKEN_KEY, value)
 export const clearLessWrongToken = (): void => clearCredential(LESSWRONG_TOKEN_KEY)
 
+/** The proxy receives the tokens, so it is stored where they are and read from
+ *  nowhere else: every editor of the workspace can change a synced value. */
+const loadCorsProxyUrl = (): string => window.localStorage.getItem(CORS_PROXY_URL_KEY) ?? ''
+export const saveCorsProxyUrl = (value: string): void => saveCredential(CORS_PROXY_URL_KEY, value)
+
 export const prefsBlock = async (repo: any) => {
   const workspaceId = repo.activeWorkspaceId
   if (!workspaceId) return null
@@ -82,15 +89,18 @@ export const prefsBlock = async (repo: any) => {
 export const loadConfig = async (repo: any): Promise<PlatformConfig> => {
   const prefs = await prefsBlock(repo)
   const blueskyHandle = prefs?.peekProperty(blueskyHandleProp) ?? ''
-  const corsProxyUrl = prefs?.peekProperty(corsProxyUrlProp) ?? ''
   return {
     bufferToken: loadBufferToken(),
     blueskyHandle,
     blueskyAppPassword: loadBlueskyAppPassword(),
     lesswrongToken: loadLessWrongToken(),
-    corsProxyUrl,
+    corsProxyUrl: loadCorsProxyUrl(),
   }
 }
+
+/** For the credentials dialog to offer; never a destination by itself. */
+export const loadSyncedProxySuggestion = async (repo: any): Promise<string> =>
+  (await prefsBlock(repo))?.peekProperty(corsProxyUrlProp) ?? ''
 
 export const configuredPlatforms = (config: PlatformConfig): PlatformId[] => {
   const platforms: PlatformId[] = []

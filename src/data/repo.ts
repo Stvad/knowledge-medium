@@ -122,6 +122,7 @@ import { parseExactReferenceBlockContent } from './referenceBlock'
 import {referenceTargetLookupsVia} from './internals/referenceTargetLookups'
 import type { BlockIdPolicy } from './blockId'
 import {
+  reprojectOwnersAfterReplay,
   reprojectOwnersForRowStates,
   PROPERTY_VALUES_RESOLVED_EVENT,
   type ProjectableRow,
@@ -141,11 +142,12 @@ import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
 import type { TxDb, TxImpl } from './internals/txEngine'
-import { CHILDREN_SQL, SUBTREE_SQL } from './internals/treeQueries'
+import { SUBTREE_SQL } from './internals/treeQueries'
 import { ancestorWalk } from './internals/ancestorBatch'
+import { childRows, liveBlockRow } from './internals/blockReads'
 import {
   SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL,
-  SELECT_BLOCK_BY_ID_SQL,
+  ALL_CHILD_ROWS,
 } from './internals/kernelQueries'
 import {
   KERNEL_FIELD_RECOGNITION_CHANNEL,
@@ -159,6 +161,8 @@ import {
 import { KERNEL_PROPERTY_SEEDS } from './properties'
 import { KERNEL_TYPE_CONTRIBUTIONS } from './blockTypes'
 import { getOrCreateKernelPage } from './kernelPage'
+import { releaseUntouchedAliasSeats } from './targets'
+import type { AliasCollisionOrigin } from './aliasClaim'
 import { propertiesPageBlockId } from './propertiesPage'
 import { typesPageBlockId } from './typesPage'
 import { ProjectorRuntime } from './projectorRuntime'
@@ -291,8 +295,8 @@ type TransactionRuntime = Pick<RunTxParams<unknown>,
 
 /** What `repo.tx` and `_replay` pass `runTx` beyond the public tx options. */
 interface RunAndDispatchInternals {
-  /** An undo/redo replay — see `RunTxParams.isReplay`. */
-  isReplay?: boolean
+  /** Which replay this is, if it is one — see `RunTxParams.isReplay`. */
+  replay?: 'undo' | 'redo'
   lockHooks?: TxLockHooks
   runtime?: TransactionRuntime
 }
@@ -1673,7 +1677,8 @@ export class Repo {
    *  caller would see the plain promise resolve and miss the children.
    *  Load-dedup that matters for Suspense lives one layer up, at the
    *  `Block` facade (`block.load()`, keyed by Block identity). Inlining
-   *  here costs at most one extra row read per concurrent caller; the
+   *  here costs at most one extra row read per concurrent caller, and
+   *  loads that start in the same microtask share one statement; the
    *  cache's `setSnapshot` is fingerprint-deduplicated so listeners
    *  don't fire twice. */
   async load(
@@ -1682,9 +1687,7 @@ export class Repo {
   ): Promise<BlockData | null> {
     const fence = this.cache.openReadFence()
     try {
-      const row = await this.db.getOptional<BlockRow>(
-        'SELECT * FROM blocks WHERE id = ? AND deleted = 0', [id],
-      )
+      const row = await liveBlockRow(this.db, id)
       if (row === null) {
         fence.markMissing(id)
         return null
@@ -1693,8 +1696,7 @@ export class Repo {
       fence.hydrate(data)
 
       if (opts?.children) {
-        const rows = await this.db.getAll<BlockRow>(CHILDREN_SQL, [id])
-        this.hydrateRows(rows, fence)
+        this.hydrateRows(await childRows<BlockRow>(this.db, id, ALL_CHILD_ROWS), fence)
       }
 
       if (opts?.ancestors) {
@@ -1726,8 +1728,7 @@ export class Repo {
   async exists(id: string): Promise<boolean> {
     const cached = this.cache.getSnapshot(id)
     if (cached !== undefined) return !cached.deleted
-    const row = await this.db.getOptional<{id: string}>(SELECT_BLOCK_BY_ID_SQL, [id])
-    return row !== null
+    return await liveBlockRow(this.db, id) !== null
   }
 
   // ──── Acting-as delegation shims (state lives on `this._client`) ────
@@ -2374,7 +2375,7 @@ export class Repo {
   private async _runAndDispatchInner<R>(
     fn: (tx: Tx) => Promise<R>,
     opts: RepoTxOptions,
-    {isReplay = false, lockHooks, runtime: capturedRuntime}: RunAndDispatchInternals,
+    {replay, lockHooks, runtime: capturedRuntime}: RunAndDispatchInternals,
   ) {
     const txT0 = performance.now()
     let result
@@ -2400,13 +2401,13 @@ export class Repo {
         // Undo/redo replays skip the same-tx processor pass so a
         // value-deriving processor can't override `applyRaw`'s exact
         // restore (#187). Post-commit processors still dispatch below.
-        isReplay,
+        isReplay: replay !== undefined,
         lockHooks,
       })
     } catch (err) {
       const collision = parseAliasCollisionError(err)
       if (collision !== null) {
-        const rejection = await this.buildAliasCollisionRejection(collision)
+        const rejection = await this.buildAliasCollisionRejection(collision, replay)
         this.userErrorListeners.notify(rejection)
         throw rejection
       }
@@ -2552,35 +2553,46 @@ export class Repo {
       // deferring the aborted row and applying the rest is safe. When
       // nothing wrote the entry's rows since, the end state is a
       // previously-observed valid state, so every constraint-blocked row
-      // eventually unblocks; a row merged with a later write (field-level
-      // replay) can still collide with it. Either way a full pass with
-      // zero progress rethrows, failing the gesture rather than forcing it.
+      // eventually unblocks. A page created since can hold a name the entry
+      // restores, and so can a row merged with a later write (field-level
+      // replay). A full pass with zero progress first drops what
+      // `releaseUntouchedAliasSeats` may, else rethrows, failing the gesture
+      // rather than forcing it.
       let pending = replayApplicationOrder(replaying.snapshots, direction)
       const fromOf = (id: string): BlockData | null => {
         const snap = replaying.snapshots.get(id)!
         return direction === 'before' ? snap.after : snap.before
       }
+      const resolvedSince = await txImpl.replayRowsResolvedSince(pending.map(([id]) => [id, fromOf(id)] as const))
       const merge = !await txImpl.replayEntryConflicts(pending.map(([id, target]) => [id, target, fromOf(id)] as const))
       while (pending.length > 0) {
         const deferred: typeof pending = []
+        const collisions: Array<{err: unknown; name: ParsedAliasCollision}> = []
         let lastError: unknown = null
         for (const [id, target] of pending) {
           try {
             await txImpl.applyRaw(id, target, fromOf(id), merge)
           } catch (err) {
-            if (parseAliasCollisionError(err) !== null || parseParentDeletedError(err) !== null) {
-              deferred.push([id, target])
-              lastError = err
-            } else {
-              throw err
-            }
+            const name = parseAliasCollisionError(err)
+            if (name === null && parseParentDeletedError(err) === null) throw err
+            deferred.push([id, target])
+            if (name !== null) collisions.push({err, name})
+            lastError = err
           }
         }
-        if (deferred.length === pending.length) throw lastError
+        // A redo's own re-parse mints a released page again.
+        if (deferred.length === pending.length) {
+          const moved = await releaseUntouchedAliasSeats(txImpl, this, collisions.map(({name}) => name))
+          // A blocked page takes its descendants with it, so the collision is
+          // the cause to report whenever there is one.
+          if (moved === null) throw collisions[0]?.err ?? lastError
+          resolvedSince.push(...moved)
+        }
         pending = deferred
       }
+      await reprojectOwnersAfterReplay(tx, resolvedSince)
       await txImpl.assertReplayAcyclic()
-    }, {scope, description: action}, {isReplay: true, lockHooks: {
+    }, {scope, description: action}, {replay: action, lockHooks: {
       beforeCommit: () => {
         // The history was dropped while this replay held the lock — only a
         // LOCKLESS pass or a bare `clear()` can do that, since an in-lock pass
@@ -2873,6 +2885,7 @@ export class Repo {
    *  conflicting claimant is still indexed and one PK lookup away. */
   private async buildAliasCollisionRejection(
     collision: ParsedAliasCollision,
+    replay: 'undo' | 'redo' | undefined,
   ): Promise<ProcessorRejection> {
     const claimantRow = await this.db.getOptional<BlockRow>(
       SELECT_BLOCK_BY_ALIAS_IN_WORKSPACE_EXCLUDING_SQL,
@@ -2891,6 +2904,8 @@ export class Repo {
     const attemptedRow = await this.db.getOptional<{id: string}>(
       'SELECT id FROM blocks WHERE id = ?', [collision.attemptedBlockId],
     )
+    const collisionOrigin: AliasCollisionOrigin | undefined =
+      replay ?? (attemptedRow === null ? 'create' : undefined)
     return new ProcessorRejection(
       `Alias "${collision.alias}" is already used by another block`,
       'alias.collision',
@@ -2902,7 +2917,7 @@ export class Repo {
         conflictingBlockTitle: claimant?.content.slice(0, 80) ?? '',
         workspaceId: collision.workspaceId,
         attemptedOn: collision.attemptedBlockId,
-        ...(attemptedRow === null ? {collisionOrigin: 'create'} : {}),
+        ...(collisionOrigin === undefined ? {} : {collisionOrigin}),
       },
     )
   }

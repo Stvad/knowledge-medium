@@ -33,6 +33,7 @@ on:
       - 'supabase/config.toml'
       - 'scripts/attachments-rls-verify.ts'
       - 'scripts/properties-migration-trigger-verify.ts'
+      - 'scripts/verify-user.ts'
       - '.github/workflows/attachments-rls-contract.yml'
   push:
     branches: [master]
@@ -41,6 +42,7 @@ on:
       - 'supabase/config.toml'
       - 'scripts/attachments-rls-verify.ts'
       - 'scripts/properties-migration-trigger-verify.ts'
+      - 'scripts/verify-user.ts'
       - '.github/workflows/attachments-rls-contract.yml'
   workflow_dispatch:
 

@@ -28,13 +28,13 @@ import {
   isPanelRowMaximized,
   normalizeViewMode,
   panelMaximizedProp,
+  panelRowViewMode,
   panelViewModeProp,
   scrollTopProp,
   topLevelBlockIdProp,
 } from '@/data/properties'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import { CallbackSet } from '@/utils/callbackSet'
-import { withMoveTransition } from '@/utils/viewTransition'
 import { isBlockTombstoned } from '@/data/blockLiveness'
 import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 
@@ -432,7 +432,7 @@ export const writePanelContent = async (
   // engine's own write dedup compares ENCODED values, where absent ≠ null
   // (optionalString.encode(undefined) = null) — so an unguarded clear would
   // materialize panelViewMode:null on every never-moded pane.
-  const currentMode = normalizeViewMode(await tx.getProperty(panelId, panelViewModeProp))
+  const currentMode = panelRowViewMode(await tx.get(panelId))
   const nextMode = normalizeViewMode(options.viewMode)
   await tx.setProperty(panelId, topLevelBlockIdProp, blockId)
   if (currentMode !== nextMode) {
@@ -483,24 +483,23 @@ const setPanelMaximizedInTx = async (
   await tx.setProperty(panelId, panelMaximizedProp, maximized)
 }
 
-/** Swap a panel's content in its own UiState tx, wrapped in the crossfade —
- *  the interactive path (navigate / back / forward). Focus restores
+/** Swap a panel's content in its own UiState tx: the interactive path
+ *  (navigate / back / forward). `PanelRenderer` fades the new page in. Focus restores
  *  synchronously here so the first render of the new top-level already has the
  *  right cursor; scroll restore needs the new content rendered first and is
  *  handled by the renderer via `consumeRestore()` in a post-render effect. */
-const transactPanelContent = (
+const transactPanelContent = async (
   panelBlock: Block,
   blockId: string,
   state: VisitState | undefined,
   description: string,
   options?: WritePanelContentOptions,
-): Promise<void> =>
-  withMoveTransition(async () => {
-    flushPendingEditorContent()
-    await panelBlock.repo.tx(async tx => {
-      await writePanelContent(tx, panelBlock.id, blockId, state, options)
-    }, {scope: ChangeScope.UiState, description})
-  })
+): Promise<void> => {
+  flushPendingEditorContent()
+  await panelBlock.repo.tx(async tx => {
+    await writePanelContent(tx, panelBlock.id, blockId, state, options)
+  }, {scope: ChangeScope.UiState, description})
+}
 
 export interface NavigateInPanelOptions {
   /** Enter-with-navigation: land on `blockId` already in this view mode —
@@ -529,9 +528,8 @@ export interface NavigateInPanelOptions {
  *  that case: there is no pre-enter content to go back to, so a later close
  *  correctly clears the mode instead of navigating away.
  *
- *  The panel content fully swaps here — the highest-impact transition in the
- *  app — centralised so every navigation path (zoom shortcuts, wikilink clicks,
- *  breadcrumb, programmatic) gets the same crossfade without re-wrapping. */
+ *  Every navigation path (zoom shortcuts, wikilink clicks, breadcrumb,
+ *  programmatic) swaps the panel's content here. */
 export const navigateInPanel = async (
   panelBlock: Block,
   blockId: string,
@@ -544,13 +542,13 @@ export const navigateInPanel = async (
     // viewMode key (set OR undefined-to-clear) or an explicit `maximized`
     // touches them.
     const writesMode = 'viewMode' in options
-    const currentMode = normalizeViewMode(panelBlock.peekProperty(panelViewModeProp))
-    const nextMode = normalizeViewMode(options.viewMode)
-    const modeChanges = writesMode && currentMode !== nextMode
-    // Same reason as `setPanelMaximizedInTx`: `peekProperty` decodes strictly,
-    // so a malformed flag would throw here — before any state write — and the
+    // The row readers, not `peekProperty`, which decodes strictly: a malformed
+    // mode or flag would throw here — before any state write — and the
     // same-block enter/close would fail on a pane that renders fine.
     const panelRow = panelBlock.peek()
+    const currentMode = panelRowViewMode(panelRow)
+    const nextMode = normalizeViewMode(options.viewMode)
+    const modeChanges = writesMode && currentMode !== nextMode
     const maximizeChanges = nextMaximized !== undefined &&
       (panelRow ? isPanelRowMaximized(panelRow) : false) !== nextMaximized
     if (!modeChanges && !maximizeChanges) return

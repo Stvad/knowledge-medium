@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Fuzz suite for `isReadOnlySql` (packages/agent-cli/src/protocol.ts:362-371)
+ * Fuzz suite for `isReadOnlySql` (packages/agent-cli/src/protocol.ts)
  * — the textual read-only guard shared by every surface that runs SQL on
  * someone else's authority (km MCP graph tools, agent-dispatch watcher
  * configs, watch-events registrations, the bridge's read-only token scope).
@@ -10,13 +10,16 @@
  * ──── Threat model, grounded at the call site ────
  *
  * `isReadOnlySql` denies a string unless it is: a single statement (no
- * unstripped `;`, protocol.ts:363-364), makes no `powersync_*` call
- * (protocol.ts:351,365 — these UDFs run on the SAME wa-sqlite connection
- * and can wipe/corrupt local state regardless of a SELECT prologue), and
- * either has a SELECT/PRAGMA-info/EXPLAIN prologue (protocol.ts:366) or is
- * a `WITH` whose body contains no mutating keyword (protocol.ts:367-369 —
- * SQLite accepts `WITH … UPDATE/INSERT/DELETE` as the *main* statement, so
- * `WITH` alone proves nothing).
+ * unstripped `;`), makes no `powersync_*` call
+ * (these UDFs run on the SAME wa-sqlite connection
+ * and can wipe/corrupt local state regardless of a SELECT prologue) nor
+ * reads the `pragma_optimize` table (which runs ANALYZE), and either has a
+ * SELECT/PRAGMA-info prologue or is a `WITH` whose body
+ * contains no mutating keyword (SQLite accepts
+ * `WITH … UPDATE/INSERT/DELETE` as the *main* statement, so `WITH` alone
+ * proves nothing). An EXPLAIN / EXPLAIN QUERY PLAN prefix proves nothing
+ * either: SQLite applies many pragmas while PREPARING, so the statement
+ * after it must pass on its own.
  *
  * All properties below build adversarial SQL by STRUCTURED COMPOSITION —
  * known-mutating or known-read-only fragments assembled with random case,
@@ -35,7 +38,7 @@
  *     one, so a split token is not the keyword/identifier at all — the
  *     string fails to parse (or silently means something else) and never
  *     reaches the powersync_* UDF or performs the mutation either way.
- *     protocol.ts:344-349 makes exactly this argument for why the bare-
+ *     The guard's own comment makes exactly this argument for why the bare-
  *     token match (not `name\s*\(`) is "comment-proof". Generated instead:
  *     comments/whitespace BETWEEN the function name and its `(` — a real,
  *     syntactically valid call the code explicitly targets.
@@ -46,12 +49,12 @@
  * ──── Findings (over-conservative, NOT red — see docs/fuzzing.md "over-
  * blocking is acceptable, under-blocking is a real bug") ────
  *
- *   1. protocol.ts:364 checks `body.includes(';')` on the whole string, so
+ *   1. The guard checks `body.includes(';')` on the whole string, so
  *      a semicolon inside a STRING LITERAL rejects an otherwise-valid
  *      single read-only statement (`SELECT ';'`). Documented below rather
  *      than asserted as a fuzz property (which would encode the wrong
  *      oracle for the direction that matters).
- *   2. protocol.ts:366's prologue alternation hardcodes a single literal
+ *   2. The guard's prologue alternation hardcodes a single literal
  *      ASCII space inside `"pragma table_info"` (not `\s+`), so
  *      `PRAGMA  table_info(...)` (extra space) or `PRAGMA/**‍/table_info(...)`
  *      (comment-as-whitespace, valid SQL) fails the prologue match, falls
@@ -96,7 +99,7 @@ const wsRunArb: fc.Arbitrary<string> =
   fc.array(fc.constantFrom(...WS_POOL), {minLength: 1, maxLength: 3}).map(a => a.join(''))
 
 /** A comment, valid SQL whitespace-equivalent anywhere a space is legal
- *  (the mechanism protocol.ts:344-349's docstring itself relies on). */
+ *  (the mechanism the guard's docstring itself relies on). */
 const commentArb: fc.Arbitrary<string> = fc.oneof(
   fc.constant('/**/'),
   fc.constant('/* x */'),
@@ -111,7 +114,7 @@ const POWERSYNC_KNOWN_SUFFIXES = ['crud', 'control', 'clear', 'replace_schema'] 
 
 /** Suffix pool: known writable UDFs plus generic identifier-shaped
  *  strings, so the property doesn't just re-confirm a hardcoded list —
- *  SIDE_EFFECTING_FN (protocol.ts:351) matches the bare `powersync_`
+ *  SIDE_EFFECTING_FN matches the bare `powersync_`
  *  PREFIX, so it must deny every suffix, not just the four named ones. */
 const powersyncSuffixArb: fc.Arbitrary<string> = fc.oneof(
   fc.constantFrom(...POWERSYNC_KNOWN_SUFFIXES),
@@ -161,7 +164,7 @@ const MUTATING_FRAGMENTS: Record<string, string> = {
 }
 
 /** Case-scrambles only the leading verb of a mutating fragment (the part
- *  the blacklist regex, protocol.ts:368, keys on); keeps the rest as-is. */
+ *  the blacklist regex keys on); keeps the rest as-is. */
 const mutatingFragmentArb: fc.Arbitrary<string> = fc
   .constantFrom(...Object.values(MUTATING_FRAGMENTS))
   .chain(fragment => {
@@ -193,6 +196,34 @@ const withMutatingStatementArb: fc.Arbitrary<string> = fc.record({
   ws: wsRunArb,
   mutating: mutatingFragmentArb,
 }).map(({withCase, cteList, ws, mutating}) => `${withCase}${ws}${cteList}${ws}${mutating}`)
+
+/** Pragmas SQLite applies while preparing, i.e. under EXPLAIN too. */
+const SETTING_PRAGMAS = ['query_only', 'foreign_keys', 'synchronous', 'temp_store', 'hard_heap_limit'] as const
+
+const settingPragmaArb: fc.Arbitrary<string> = fc.record({
+  pragma: caseVariantArb('pragma'),
+  gap: fc.oneof(wsRunArb, commentArb),
+  name: fc.constantFrom(...SETTING_PRAGMAS),
+  value: fc.constantFrom(' = 1', '=0', '(1)'),
+}).map(({pragma, gap, name, value}) => `${pragma}${gap}${name}${value}`)
+
+const explainedMutationArb: fc.Arbitrary<string> = fc.record({
+  explain: caseVariantArb('explain'),
+  gap1: fc.oneof(wsRunArb, commentArb),
+  queryPlan: fc.option(fc.tuple(caseVariantArb('query'), fc.oneof(wsRunArb, commentArb), caseVariantArb('plan')), {nil: null}),
+  gap2: fc.oneof(wsRunArb, commentArb),
+  statement: fc.oneof(settingPragmaArb, mutatingFragmentArb, withMutatingStatementArb),
+}).map(({explain, gap1, queryPlan, gap2, statement}) =>
+  `${explain}${gap1}${queryPlan ? `${queryPlan.join('')}${gap2}` : ''}${statement}`)
+
+/** `pragma_optimize` as a table, the one table-valued pragma that writes. */
+const pragmaOptimizeArb: fc.Arbitrary<string> = fc.record({
+  prologue: fc.constantFrom('SELECT * FROM ', 'WITH x AS (SELECT 1) SELECT * FROM x, ', 'EXPLAIN SELECT * FROM '),
+  name: caseVariantArb('pragma_optimize'),
+  quote: fc.constantFrom(['', ''], ['"', '"'], ['[', ']'], ['`', '`']),
+  gap: fc.oneof(fc.constant(''), wsRunArb, commentArb),
+  args: fc.constantFrom('', '(65538)', '(0x02)'),
+}).map(({prologue, name, quote, gap, args}) => `${prologue}${quote[0]}${name}${quote[1]}${gap}${args}`)
 
 const multiStatementArb: fc.Arbitrary<string> = fc.record({
   first: fc.oneof(fc.constantFrom(...READ_ONLY_FRAGMENTS, ...Object.values(MUTATING_FRAGMENTS)), powersyncStatementArb),
@@ -230,12 +261,14 @@ const genuinelyReadOnlyArb: fc.Arbitrary<string> = fc.oneof(
   readOnlySelectArb,
   readOnlyWithArb,
   fc.constant('PRAGMA table_info(blocks)'),
-  fc.constant('EXPLAIN SELECT 1'),
-  fc.constant('EXPLAIN QUERY PLAN SELECT 1'),
+  fc.tuple(
+    caseVariantArb('explain'), wsRunArb, fc.constantFrom('', 'QUERY PLAN ', 'query  plan\n'),
+    fc.oneof(readOnlySelectArb, readOnlyWithArb, fc.constant('PRAGMA table_info(blocks)')),
+  ).map(parts => parts.join('')),
 )
 
 describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
-  it('denies any statement calling a powersync_* UDF — any suffix, case, and name/paren gap (protocol.ts:339-351,365)', () => {
+  it('denies any statement calling a powersync_* UDF — any suffix, case, and name/paren gap', () => {
     fc.assert(
       fc.property(powersyncStatementArb, sql => {
         expect(isReadOnlySql(sql)).toBe(false)
@@ -244,7 +277,7 @@ describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
     )
   }, fuzzTestTimeout())
 
-  it('denies any WITH-headed statement whose main verb (after 1-3 chained CTEs) mutates, any case (protocol.ts:358-359,367-369)', () => {
+  it('denies any WITH-headed statement whose main verb (after 1-3 chained CTEs) mutates, any case', () => {
     fc.assert(
       fc.property(withMutatingStatementArb, sql => {
         expect(isReadOnlySql(sql)).toBe(false)
@@ -253,7 +286,25 @@ describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
     )
   }, fuzzTestTimeout())
 
-  it('denies any two statements joined by `;`, regardless of statement content (protocol.ts:363-364)', () => {
+  it('denies an EXPLAIN of anything but a read: preparing a PRAGMA already applies it', () => {
+    fc.assert(
+      fc.property(explainedMutationArb, sql => {
+        expect(isReadOnlySql(sql)).toBe(false)
+      }),
+      fuzzParams(250),
+    )
+  }, fuzzTestTimeout())
+
+  it('denies reading pragma_optimize, which writes the statistics tables', () => {
+    fc.assert(
+      fc.property(pragmaOptimizeArb, sql => {
+        expect(isReadOnlySql(sql)).toBe(false)
+      }),
+      fuzzParams(100),
+    )
+  }, fuzzTestTimeout())
+
+  it('denies any two statements joined by `;`, regardless of statement content', () => {
     fc.assert(
       fc.property(multiStatementArb, sql => {
         expect(isReadOnlySql(sql)).toBe(false)
@@ -264,7 +315,7 @@ describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
 })
 
 describe('isReadOnlySql — completeness spot-check (report, do not redden, if over-conservative)', () => {
-  it('classifies genuinely read-only SELECTs, incl. WITH x AS (SELECT...) SELECT, as read-only (protocol.ts:362-371)', () => {
+  it('classifies genuinely read-only SELECTs, incl. WITH x AS (SELECT...) SELECT, as read-only', () => {
     fc.assert(
       fc.property(genuinelyReadOnlyArb, sql => {
         expect(isReadOnlySql(sql)).toBe(true)
@@ -275,7 +326,7 @@ describe('isReadOnlySql — completeness spot-check (report, do not redden, if o
 })
 
 describe('isReadOnlySql — documented over-blocking (fixed examples, not fuzz properties)', () => {
-  it('rejects a read-only SELECT whose only `;` is inside a string literal (protocol.ts:364 scans the whole body)', () => {
+  it('rejects a read-only SELECT whose only `;` is inside a string literal (the guard scans the whole body)', () => {
     // `SELECT ';'` is a valid, harmless single statement; body.includes(';')
     // can't distinguish a literal semicolon from a separator. Over-blocking
     // (acceptable per docs/fuzzing.md) — pinned so a future change to this
@@ -283,7 +334,7 @@ describe('isReadOnlySql — documented over-blocking (fixed examples, not fuzz p
     expect(isReadOnlySql("SELECT ';'")).toBe(false)
   })
 
-  it('rejects PRAGMA table_info with non-single-space between the two words (protocol.ts:366 hardcodes one literal space)', () => {
+  it('rejects PRAGMA table_info with non-single-space between the two words (the guard hardcodes one literal space)', () => {
     // The prologue alternation embeds a literal ASCII space inside the
     // string `"pragma table_info"`, not `\s+` — valid SQL with extra
     // whitespace, or a comment (whitespace-equivalent), between the two

@@ -13,6 +13,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
 SELECT plan(12);
 
@@ -33,50 +34,6 @@ SELECT
   (extract(epoch from now()) * 1000)::bigint AS now_ms;
 
 CREATE FUNCTION pg_temp.ctx() RETURNS reuse_ctx LANGUAGE sql AS $$ SELECT * FROM reuse_ctx $$;
-
--- Runs p_sql as p_role with a JWT whose `sub` is p_sub, and returns 'ok' or
--- '<SQLSTATE>: <message>'. A raise rolls back the subtransaction, which also
--- reverts the role and claims. Both claim settings are set because
--- `auth.uid()` reads the legacy per-claim one in the test image and the JSON
--- one on the hosted project. p_sql may hold several statements.
-CREATE FUNCTION pg_temp.outcome_as(p_role text, p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
-  PERFORM set_config(
-    'request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', p_role)::text,
-    true
-  );
-  EXECUTE format('SET LOCAL ROLE %I', p_role);
-  EXECUTE p_sql;
-  RESET ROLE;
-  RETURN 'ok';
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE || ': ' || SQLERRM;
-END;
-$$;
-
--- outcome_as, always rolled back: a probe that unexpectedly succeeds, because
--- a guard was mutated away, cannot change the state later tests read.
-CREATE FUNCTION pg_temp.probe(p_role text, p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-DECLARE
-  v_outcome text;
-BEGIN
-  BEGIN
-    v_outcome := pg_temp.outcome_as(p_role, p_sub, p_sql);
-    RAISE EXCEPTION 'undo' USING ERRCODE = 'KMT00';
-  EXCEPTION WHEN SQLSTATE 'KMT00' THEN
-    NULL;
-  END;
-  RETURN v_outcome;
-END;
-$$;
 
 CREATE FUNCTION pg_temp.create_sql(p_ws text) RETURNS text LANGUAGE sql
 AS $$ SELECT format($q$SELECT public.create_workspace('test', 'none', %L)$q$, p_ws) $$;

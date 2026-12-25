@@ -6,10 +6,13 @@ import {
   UpdateType,
   type CrudTransaction,
 } from '@powersync/common'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { chunk } from 'lodash-es'
 import type { SyncResolver } from '@/sync/keys/resolver.js'
 import { supabase, hasSupabaseAuthConfig, readPersistedSession } from '@/services/supabase.js'
 import { classifyUploadError } from '@/services/uploadErrorClassifier.js'
+import { sessionOfUser } from '@/services/accountSession.js'
+import { replaceNul } from '@/utils/string.js'
 import { holdTabWhile } from '@/utils/tabHold.js'
 import { withLock } from '@/utils/webLock.js'
 import { encryptUploadColumns, snapshotCekPerCall, type GetCek, type UploadMode } from '@/sync/transform.js'
@@ -189,7 +192,8 @@ export interface BlockUploadSink {
 // PATCHes from a DIFFERENT tx than the create stay in the separate `patch`
 // slot so they still emit as their own wire op: the CREATE may be a no-op
 // insert-or-skip (server already has the row), but the cross-tx PATCH is a
-// user-intentional edit that must land regardless.
+// user-intentional edit that must land regardless. Its references may be an
+// exception: see `splitCreatedReferences`.
 type PerBlockState = {
   id: string
   order: number
@@ -294,6 +298,31 @@ const mergePatchPayloads = (
   return merged
 }
 
+/** `references_json` is computed from `content` and `properties_json`, so it
+ *  ships with the operation that carries them. After a create, a patch holding
+ *  neither has references computed from the created row: they go into the
+ *  create, because the server ignores a create whose id exists and would apply
+ *  the patch to a row they do not describe.
+ *
+ *  The rest of the patch still ships, even when only its stamps are left: its
+ *  base is what tells the server this device has not seen the existing row, and
+ *  so makes the echo newer than the local copy.
+ *
+ *  Accepted: a merge or rename retarget can also write references alone. Made
+ *  in the same batch as an ignored create, it is ignored too, until the next
+ *  parse of the block. Not covered: a create uploaded in an earlier batch
+ *  than its references. */
+const splitCreatedReferences = (
+  create: BlockUploadPayload,
+  patch: Record<string, unknown>,
+): {create: BlockUploadPayload; patch: Record<string, unknown>} => {
+  if (!('references_json' in patch) || 'content' in patch || 'properties_json' in patch) {
+    return {create, patch}
+  }
+  const {references_json, ...rest} = patch
+  return {create: {...create, references_json}, patch: rest}
+}
+
 const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockOperation[] => {
   const byId = new Map<string, PerBlockState>()
 
@@ -380,12 +409,11 @@ const compactBlockCrudEntries = (entries: readonly CrudEntry[]): CompactedBlockO
       operations.push({kind: 'delete', id: state.id, order: state.order})
       continue
     }
-    if (state.create) {
-      operations.push({kind: 'create', id: state.id, payload: state.create, order: state.order})
-    }
-    if (state.patch) {
-      operations.push({kind: 'patch', id: state.id, payload: state.patch, order: state.order})
-    }
+    const {create, patch} = state.create && state.patch
+      ? splitCreatedReferences(state.create, state.patch)
+      : state
+    if (create) operations.push({kind: 'create', id: state.id, payload: create, order: state.order})
+    if (patch) operations.push({kind: 'patch', id: state.id, payload: patch, order: state.order})
   }
 
   return operations.sort((left, right) => left.order - right.order)
@@ -488,6 +516,21 @@ const chunkBlockUpserts = (
 const UPLOAD_REQUEST_TIMEOUT_MS = 30_000
 const uploadRequestDeadline = (): AbortSignal => AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS)
 
+/** Sends one upload request as `userId`. The session is read per request, not
+ *  per pass: another account can sign in while a pass runs. The error has no
+ *  code or status, so it classifies transient and the edits stay queued. */
+const sendUpload = async <R>(userId: string, request: (client: SupabaseClient) => UploadRequest<R>): Promise<R> => {
+  const client = assertSupabase()
+  const session = await sessionOfUser(client, userId)
+  if (!session) throw new Error('Not signed in to the account these changes belong to')
+  return request(client)
+    .setHeader('Authorization', `Bearer ${session.access_token}`)
+    .abortSignal(uploadRequestDeadline())
+}
+interface UploadRequest<R> {
+  setHeader(name: string, value: string): {abortSignal(signal: AbortSignal): PromiseLike<R>}
+}
+
 /** Ships every PATCH in the compacted batch as a single
  *  `apply_block_patches` RPC call. The server-side function loops the
  *  patches array and runs one column-narrow UPDATE per element, with the
@@ -503,19 +546,17 @@ const uploadRequestDeadline = (): AbortSignal => AbortSignal.timeout(UPLOAD_REQU
  *  orchestrator's per-tx fallback (`uploadTransactionsWithFallback`)
  *  quarantines that single tx. */
 const applyBlockPatchesRpc = async (
+  userId: string,
   patches: ReadonlyArray<{id: string; payload: Record<string, unknown>}>,
 ) => {
   if (patches.length === 0) return
-  const client = assertSupabase()
 
   // Chunk so one RPC never runs more than MAX_PATCHES_PER_SUPABASE_RPC
   // server-side UPDATEs in a single statement (see the constant for why).
   for (const batch of chunk(patches, MAX_PATCHES_PER_SUPABASE_RPC)) {
     console.debug('[powersync] PATCH batch', batch.length)
     const payload = batch.map(patch => ({id: patch.id, ...patch.payload}))
-    const {error, status} = await client
-      .rpc('apply_block_patches', {patches: payload})
-      .abortSignal(uploadRequestDeadline())
+    const {error, status} = await sendUpload(userId, client => client.rpc('apply_block_patches', {patches: payload}))
 
     if (error) {
       throwWithHttpStatus(error, status)
@@ -523,16 +564,10 @@ const applyBlockPatchesRpc = async (
   }
 }
 
-const applyBlockDelete = async (id: string) => {
-  const client = assertSupabase()
-
+const applyBlockDelete = async (userId: string, id: string) => {
   console.debug('[powersync] DELETE', id)
   // eslint-disable-next-line no-restricted-syntax -- programmatic delete: Supabase query builder, not a Block
-  const {error, status} = await client
-    .from('blocks')
-    .delete()
-    .eq('id', id)
-    .abortSignal(uploadRequestDeadline())
+  const {error, status} = await sendUpload(userId, client => client.from('blocks').delete().eq('id', id))
 
   if (error) {
     throwWithHttpStatus(error, status)
@@ -553,18 +588,15 @@ const applyBlockDelete = async (id: string) => {
 // so PowerSync re-sends the authoritative row down and the observer reconciles
 // the phantom via the normal sync path. This replaces the whole client-side
 // self-heal outbox. See the migration for the full rationale + trigger analysis.
-const applyBlockCreates = async (rows: readonly BlockUploadPayload[]) => {
+const applyBlockCreates = async (userId: string, rows: readonly BlockUploadPayload[]) => {
   if (rows.length === 0) return
-  const client = assertSupabase()
 
   // Chunk for the same reason apply_block_patches does (see
   // MAX_CREATES_PER_SUPABASE_RPC): keep each RPC's per-row INSERT count under the
   // statement timeout. How the chunks are cut is `chunkBlockUpserts`'s.
   for (const batch of chunkBlockUpserts(rows, MAX_CREATES_PER_SUPABASE_RPC)) {
     console.debug('[powersync] CREATE batch', batch.length)
-    const {error, status} = await client
-      .rpc('apply_block_creates', {creates: batch})
-      .abortSignal(uploadRequestDeadline())
+    const {error, status} = await sendUpload(userId, client => client.rpc('apply_block_creates', {creates: batch}))
 
     if (error) {
       throwWithHttpStatus(error, status)
@@ -575,7 +607,7 @@ const applyBlockCreates = async (rows: readonly BlockUploadPayload[]) => {
 const applyCompactedBlockOperations = async (
   _database: CommonPowerSyncDatabase,
   operations: readonly CompactedBlockOperation[],
-  sink: BlockUploadSink = defaultBlockUploadSink,
+  sink: BlockUploadSink,
 ) => {
   const creates: BlockUploadPayload[] = []
   const patches: Array<{id: string; payload: Record<string, unknown>}> = []
@@ -603,15 +635,14 @@ const applyCompactedBlockOperations = async (
   }
 }
 
-/** Production sink — Supabase under the hood. Tests pass a mock sink to
- *  `applyCompactedBlockOperations` so they can assert which path each
+/** Production sink: Supabase, under `userId`'s own session. Tests pass a mock
+ *  sink to `applyCompactedBlockOperations` so they can assert which path each
  *  operation took. */
-const defaultBlockUploadSink: BlockUploadSink = {
-  createRows: applyBlockCreates,
-  applyPatches: applyBlockPatchesRpc,
-  deleteRow: applyBlockDelete,
-}
-
+const supabaseUploadSink = (userId: string): BlockUploadSink => ({
+  createRows: rows => applyBlockCreates(userId, rows),
+  applyPatches: patches => applyBlockPatchesRpc(userId, patches),
+  deleteRow: id => applyBlockDelete(userId, id),
+})
 
 const collectUploadBatch = async (
   database: CommonPowerSyncDatabase,
@@ -654,12 +685,19 @@ const recordRejectionToTable = async (
   //
   // Atomic + idempotent: the whole set runs in one writeTransaction, so a
   // mid-loop INSERT failure rolls back cleanly (never a partial record), and
-  // the leading DELETE-by-tx_id makes a re-run a no-op replace. Without that,
-  // a failure between recording and the caller's complete() — which is a
-  // separate step — would re-insert duplicate rows for this tx on the next
-  // upload pass (the tx isn't drained, so it's quarantined again).
+  // each entry replaces its own earlier record, so a re-run changes nothing.
+  // Without that, a failure between recording and the caller's complete() —
+  // which is a separate step — would re-insert duplicate rows for this tx on the
+  // next upload pass (the tx isn't drained, so it's quarantined again). Its own
+  // only: `retryRejectedUpload` can leave other records of this transaction
+  // behind, and they are the only copy of what they hold.
   await database.writeTransaction(async tx => {
-    await tx.execute(`DELETE FROM ps_crud_rejected WHERE tx_id = ?`, [txId])
+    // One statement: only `tx_id` is indexed, so a delete per entry would walk
+    // the transaction's records once for each of them.
+    await tx.execute(
+      `DELETE FROM ps_crud_rejected WHERE tx_id = ? AND original_id IN (SELECT value FROM json_each(?))`,
+      [txId, JSON.stringify(transaction.crud.map(entry => entry.clientId))],
+    )
     for (const entry of transaction.crud) {
       await tx.execute(
         `INSERT INTO ps_crud_rejected
@@ -715,20 +753,32 @@ const crudEntryEnvelope = (entry: CrudEntry): Record<string, unknown> => {
     : {op: opName, type: entry.table, id: entry.id, data}
 }
 
+/** Writes store no U+0000 in `content`, but a row stored or queued before they
+ *  were made to can carry one. */
+const withSendableContent = (op: CompactedBlockOperation): CompactedBlockOperation => {
+  if (op.kind === 'delete' || typeof op.payload.content !== 'string') return op
+  const content = replaceNul(op.payload.content)
+  return op.kind === 'create'
+    ? {...op, payload: {...op.payload, content}}
+    : {...op, payload: {...op.payload, content}}
+}
+
 const prepareBlockUpload = async (entries: readonly CrudEntry[], mode: GetWorkspaceMode, cek: GetCek) => {
   // Compaction merges payloads. A later patch must never supply a missing
   // workspace ID for the earlier transaction that actually needs quarantine.
   for (const entry of entries) {
     if (entry.op !== UpdateType.DELETE) uploadWorkspaceId(entry.opData?.workspace_id)
   }
-  return encryptUploadOps(compactBlockCrudEntries(entries), mode, cek)
+  return encryptUploadOps(compactBlockCrudEntries(entries).map(withSendableContent), mode, cek)
 }
 
 const makeUploadDeps = (
+  userId: string,
   getWorkspaceMode: GetWorkspaceMode,
   getCek: GetCek,
 ): UploadDeps => ({
-  applyOperations: applyCompactedBlockOperations,
+  applyOperations: (database, operations) =>
+    applyCompactedBlockOperations(database, operations, supabaseUploadSink(userId)),
   recordRejection: recordRejectionToTable,
   prepareOperations: entries => prepareBlockUpload(entries, getWorkspaceMode, getCek),
 })
@@ -910,7 +960,7 @@ const runUploadLoop = async (
   }
 }
 
-const fetchCredentials = async () => {
+const fetchCredentials = async (userId: string) => {
   const client = assertSupabase()
 
   // getSession() refreshes an expired token before resolving; offline
@@ -931,7 +981,8 @@ const fetchCredentials = async () => {
     }
   }
 
-  if (!session?.access_token || !powerSyncUrl) {
+  // Another account's token would stream that account's rows into this database.
+  if (session?.user.id !== userId || !session.access_token || !powerSyncUrl) {
     return null
   }
 
@@ -974,6 +1025,9 @@ const serializedUploadData = (
 }
 
 export interface PowerSyncConnectorOptions {
+  /** The account whose database this is. The connector uploads and downloads
+   *  under that account's session or not at all. */
+  readonly userId: string
   readonly beforeUploadBatch?: UploadDeps['beforeUploadBatch']
   /** The local database file this connector uploads from. */
   readonly dbFilename: string
@@ -987,9 +1041,9 @@ export interface PowerSyncConnectorOptions {
 export const createPowerSyncConnector = (
   options: PowerSyncConnectorOptions,
 ): PowerSyncBackendConnector => ({
-  fetchCredentials,
+  fetchCredentials: () => fetchCredentials(options.userId),
   uploadData: serializedUploadData(options.dbFilename, {
-    ...makeUploadDeps(options.encryption.getWorkspaceMode, options.encryption.getCek),
+    ...makeUploadDeps(options.userId, options.encryption.getWorkspaceMode, options.encryption.getCek),
     beforeUploadBatch: options.beforeUploadBatch,
   }),
 })
@@ -998,18 +1052,21 @@ export const createPowerSyncConnector = (
 const workspaceTransport = {connectionMethod: SyncStreamConnectionMethod.WEB_SOCKET}
 
 export const createWorkspaceConnector = (
-  dbFilename: string, resolver: SyncResolver, beforeUploadBatch?: UploadDeps['beforeUploadBatch'],
+  userId: string, dbFilename: string, resolver: SyncResolver, beforeUploadBatch?: UploadDeps['beforeUploadBatch'],
 ) =>
-  createPowerSyncConnector({dbFilename, beforeUploadBatch, encryption: {getWorkspaceMode: resolver.getUploadMode, getCek: resolver.getCek}})
+  createPowerSyncConnector({userId, dbFilename, beforeUploadBatch, encryption: {getWorkspaceMode: resolver.getUploadMode, getCek: resolver.getCek}})
 
-export const connectWorkspaceSync = (db: CommonPowerSyncDatabase, connector?: PowerSyncBackendConnector): Promise<void> => {
+/** Without a `connector`, downloads only, under `userId`'s session. */
+export const connectWorkspaceSync = (
+  db: CommonPowerSyncDatabase, userId: string, connector?: PowerSyncBackendConnector,
+): Promise<void> => {
   if (connector) return db.connect(connector, workspaceTransport)
   if (!powerSyncUrl) throw new Error('Set VITE_POWERSYNC_URL to connect for downloads')
   return db.connect({
     ...workspaceTransport,
     powerSyncEndpoint: powerSyncUrl,
     authenticator: {async resolveCredentials() {
-      const credentials = await fetchCredentials()
+      const credentials = await fetchCredentials(userId)
       if (!credentials) throw new Error('PowerSync session unavailable')
       return credentials.token
     }},
@@ -1023,6 +1080,5 @@ export const __chunkBlockUpsertsForTest = chunkBlockUpserts
 export const __uploadTransactionsWithFallbackForTest = uploadTransactionsWithFallback
 export const __runUploadLoopForTest = runUploadLoop
 export const __applyCompactedBlockOperationsForTest = applyCompactedBlockOperations
-export const __applyBlockPatchesRpcForTest = applyBlockPatchesRpc
-export const __applyBlockCreatesForTest = applyBlockCreates
+export const __supabaseUploadSinkForTest = supabaseUploadSink
 export const __recordRejectionToTableForTest = recordRejectionToTable

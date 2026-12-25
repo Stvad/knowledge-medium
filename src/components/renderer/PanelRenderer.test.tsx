@@ -18,6 +18,7 @@ import {
   topLevelBlockIdProp,
 } from '@/data/properties'
 import { BlockContextProvider } from '@/context/block'
+import { PanelControlsContext, type PanelControls } from '@/context/panelControls'
 import { resolveFacetRuntimeSync, type FacetRuntime } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
 import { PanelRenderer } from './PanelRenderer'
@@ -26,7 +27,7 @@ import { useActionContext } from '@/shortcuts/useActionContext'
 import { ActionContextTypes } from '@/shortcuts/types'
 import { defaultActionsExtension } from '@/shortcuts/defaultShortcuts'
 import { keybindingOverridesFacet, type KeybindingOverride } from '@/shortcuts/keybindingOverrides'
-import { panelHistory } from '@/utils/panelHistory'
+import { navigateInPanel, panelHistory } from '@/utils/panelHistory'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope'
 
 const repoRef = vi.hoisted(() => ({
@@ -210,7 +211,7 @@ describe('PanelRenderer', () => {
 
   const renderPanelInLayoutSession = async (
     activePanelId: string,
-    options: {canClosePanel?: boolean; canMaximizePanel?: boolean; trackPanelFocus?: boolean} = {},
+    {canClose = false, canMaximize = false, trackPanelFocus}: Partial<PanelControls> & {trackPanelFocus?: boolean} = {},
   ) => {
     await env.repo.block('layout-session').set(activePanelIdProp, activePanelId)
 
@@ -221,12 +222,12 @@ describe('PanelRenderer', () => {
             layoutBoundary: true,
             layoutSessionBlockId: 'layout-session',
             panelId: env.panel.id,
-            canClosePanel: options.canClosePanel,
-            canMaximizePanel: options.canMaximizePanel,
-            trackPanelFocus: options.trackPanelFocus,
+            trackPanelFocus,
           }}
         >
-          <PanelRenderer block={env.panel}/>
+          <PanelControlsContext value={{canClose, canMaximize}}>
+            <PanelRenderer block={env.panel}/>
+          </PanelControlsContext>
         </BlockContextProvider>
       </AppRuntimeContextProvider>,
     )
@@ -286,20 +287,20 @@ describe('PanelRenderer', () => {
     })
   })
 
-  // `canMaximizePanel` goes false the moment maximizing would be pointless —
+  // `canMaximize` goes false the moment maximizing would be pointless —
   // mobile, or the siblings closed down to one. A pane already carrying the
   // flag must keep its restore affordance across that transition, or the state
   // is unclearable from the pane that has it.
   it('keeps the restore affordance on a flagged pane after maximizing stops being offered', async () => {
     await env.panel.set(panelMaximizedProp, true)
 
-    await renderPanelInLayoutSession('panel-b', {canMaximizePanel: false})
+    await renderPanelInLayoutSession('panel-b', {canMaximize: false})
 
     expect(await screen.findByLabelText('Restore panel')).toBeTruthy()
   })
 
   it('offers no maximize affordance on an unflagged pane when maximizing is not available', async () => {
-    await renderPanelInLayoutSession('panel-b', {canMaximizePanel: false})
+    await renderPanelInLayoutSession('panel-b', {canMaximize: false})
 
     await screen.findByLabelText('Back') // chrome is mounted
     expect(screen.queryByLabelText('Maximize panel')).toBeNull()
@@ -322,7 +323,7 @@ describe('PanelRenderer', () => {
       {actionId: 'edit.cm.close_current_panel', binding: {keys: 'F10'}},
     ])
 
-    await renderPanelInLayoutSession(env.panel.id, {canMaximizePanel: true, canClosePanel: true})
+    await renderPanelInLayoutSession(env.panel.id, {canMaximize: true, canClose: true})
     const maximize = await screen.findByRole('button', {name: 'Maximize panel'})
     expect(maximize).toHaveAttribute('title', 'Maximize panel (F8 in edit mode or Vim normal mode)')
     const close = screen.getByRole('button', {name: 'Close panel'})
@@ -361,7 +362,7 @@ describe('PanelRenderer', () => {
   })
 
   it('does not activate the panel from close pointer events', async () => {
-    await renderPanelInLayoutSession('panel-b', {canClosePanel: true})
+    await renderPanelInLayoutSession('panel-b', {canClose: true})
     const txSpy = vi.spyOn(env.repo, 'tx')
 
     fireEvent.pointerDown(await screen.findByLabelText('Close panel'))
@@ -370,7 +371,7 @@ describe('PanelRenderer', () => {
   })
 
   it('does not activate the panel from close focus events', async () => {
-    await renderPanelInLayoutSession('panel-b', {canClosePanel: true, trackPanelFocus: true})
+    await renderPanelInLayoutSession('panel-b', {canClose: true, trackPanelFocus: true})
     const sessionBlock = env.repo.block('layout-session')
 
     fireEvent.focus(await screen.findByLabelText('Close panel'))
@@ -478,6 +479,17 @@ describe('PanelRenderer', () => {
     renderPanel(false)
     const el = await screen.findByTestId('panel-top-level-block')
     expect(el.getAttribute('data-context-view-mode')).toBe('video-notes')
+  })
+
+  it('renders the pane without the mode when the stored view mode is malformed', async () => {
+    await env.h.db.writeTransaction(tx => tx.execute(
+      'UPDATE blocks SET properties_json = ? WHERE id = ?',
+      [JSON.stringify({[topLevelBlockIdProp.name]: 'page-a', [panelViewModeProp.name]: 5}), env.panel.id]))
+    env.repo.cache.deleteSnapshot(env.panel.id)
+    await env.panel.load()
+
+    await renderPanel()
+    expect(screen.getByTestId('panel-top-level-block').getAttribute('data-context-view-mode')).toBe('')
   })
 
   it('panelViewMode is absent from the context when the prop is unset', async () => {
@@ -629,6 +641,49 @@ describe('PanelRenderer', () => {
 
     expect(alignScrollportToRow).not.toHaveBeenCalled()
     expect(topLevel.closest('[data-panel-scrollport]')?.scrollTop).toBe(640)
+  })
+
+  describe('the fade of a page that replaces another', () => {
+    const animate = vi.fn()
+    beforeEach(() => { Object.assign(Element.prototype, {animate}) })
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate')
+      animate.mockClear()
+    })
+    const open = (blockId: string) => act(() => navigateInPanel(env.panel, blockId))
+
+    it('runs on the page alone, and not when the panel opens', async () => {
+      renderPanel(false)
+      await screen.findByTestId('panel-top-level-block')
+      expect(animate).not.toHaveBeenCalled()
+
+      await open('page-b')
+      await vi.waitFor(() => expect(animate).toHaveBeenCalledOnce())
+      expect((animate.mock.contexts[0] as Element).hasAttribute('data-panel-text-frame')).toBe(true)
+    })
+
+    it('replaces the document-wide transition, which takes every click while it plays', async () => {
+      const startViewTransition = vi.fn()
+      Object.assign(document, {startViewTransition})
+      try {
+        renderPanel(false)
+        await screen.findByTestId('panel-top-level-block')
+        await open('page-b')
+        expect(startViewTransition).not.toHaveBeenCalled()
+        expect(env.panel.peekProperty(topLevelBlockIdProp)).toBe('page-b')
+      } finally {
+        Reflect.deleteProperty(document, 'startViewTransition')
+      }
+    })
+
+    it('does not run for a reader who asked for less motion', async () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(query => ({matches: query.includes('reduced-motion')}) as MediaQueryList)
+      renderPanel(false)
+      await screen.findByTestId('panel-top-level-block')
+      await open('page-b')
+      await act(async () => {})
+      expect(animate).not.toHaveBeenCalled()
+    })
   })
 
   it('captures the panel view mode in history snapshots', async () => {

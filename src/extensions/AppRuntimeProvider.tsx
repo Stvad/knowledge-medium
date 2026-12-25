@@ -78,7 +78,7 @@ export function AppRuntimeProvider({
 
   useEffect(() => {
     const resolution = new AbortController()
-    const utilitiesCss = ensureExtensionUtilitiesCss()
+    let utilitiesCss: Promise<void> | undefined
     void controller.resolve({
       baseExtensions,
       context: runtimeContext,
@@ -86,6 +86,7 @@ export function AppRuntimeProvider({
       errorStore,
       approvalStore,
       signal: resolution.signal,
+      onBlockLoaded: () => { utilitiesCss = ensureExtensionUtilitiesCss() },
       beforePublish: () => waitForExtensionUtilitiesCss(utilitiesCss),
       onRuntime: setRuntime,
       onLoadError: (blockId, error) => {
@@ -119,7 +120,8 @@ export function AppRuntimeProvider({
 
 // Wait for the deferred safelist before the first dynamic-extension paint.
 // Bound the wait so a stalled stylesheet cannot block runtime publication.
-async function waitForExtensionUtilitiesCss(utilitiesCss: Promise<void>): Promise<void> {
+// `undefined`: no extension loaded, so the safelist was not asked for.
+async function waitForExtensionUtilitiesCss(utilitiesCss: Promise<void> | undefined): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     utilitiesCss,

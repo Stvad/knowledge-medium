@@ -1,14 +1,15 @@
 // @vitest-environment node
 /**
- * Join-order guard for the scope walk's anchor step (`COVERED_CTE` in
- * scope.ts): covered → edge by `idx_block_references_target`, never an
- * automatic index, under a large graph's planner stats.
+ * Plan guards for the statements that find threads through the target edges:
+ * `idx_block_references_target` per target, never an automatic index, nor every
+ * edge of the workspace.
  */
-import {afterAll, beforeAll, it} from 'vitest'
-import {createLargeGraphPlanner, type LargeGraphPlanner} from '@/data/test/largeGraphPlanner'
+import {afterAll, beforeAll, expect, it} from 'vitest'
+import {createLargeGraphPlanner, createUnanalyzedPlanner, type TestPlanner} from '@/data/test/largeGraphPlanner'
+import {THREAD_BLOCK_LINKS_SQL} from './queries'
 import {COMMENTS_RECIPE_SQL, THREAD_IDS_IN_SCOPE_SQL} from './scope'
 
-let planner: LargeGraphPlanner
+let planner: TestPlanner
 beforeAll(async () => { planner = await createLargeGraphPlanner() }, 30_000)
 afterAll(async () => { await planner.cleanup() })
 
@@ -28,3 +29,17 @@ it.each([
     check: probesTargetEdges,
   })
 })
+
+it('the walk down from the threads seeks children by parent and edges by source, with and without stats', async () => {
+  const unanalyzed = await createUnanalyzedPlanner()
+  try {
+    for (const each of [planner, unanalyzed]) {
+      const plan = await each.plan(THREAD_BLOCK_LINKS_SQL, ['thread', 'ws', 'thread', 'ws', 'ws'])
+      expect(plan).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^SEARCH child USING .*\(parent_id=\?/),
+        expect.stringMatching(/^SEARCH edge USING .*\(source_id=\?/),
+      ]))
+      expect(plan.filter(detail => /AUTOMATIC|^SCAN (edge|child|block_types)/.test(detail))).toEqual([])
+    }
+  } finally { await unanalyzed.cleanup() }
+}, 30_000)

@@ -7,7 +7,8 @@ import * as structuralEdits from '@/data/structuralEditPolicy'
 import { ChangeScope, seedProperty, type User } from '@/data/api'
 import { definitionSeedsFacet, queryableFieldsFacet, refTargetValuePropertiesFacet } from '@/data/facets'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
-import { aliasesProp, editorFocusRequestProp, editorSelection, focusBlock, isCollapsedProp, isEditingProp, typesProp, peekFocusedBlockLocation, selectionStateProp } from '@/data/properties'
+import { aliasesProp, editorSelection, focusBlock, isCollapsedProp, isEditingProp, typesProp, peekFocusedBlockLocation, selectionStateProp } from '@/data/properties'
+import { editorFocusRequests } from '@/data/openEditorState'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -218,10 +219,10 @@ const press = (view: EditorView, key: string, options: {shiftKey?: boolean} = {}
 }
 
 const pressTabAndWaitForEditorFocus = async (view: EditorView) => {
-  const focusRequest = ui().peekProperty(editorFocusRequestProp) ?? 0
+  const requests = editorFocusRequests(ui())
   press(view, 'Tab')
-  // The panel focus request follows the indent. Let it commit before resetting the shared DB.
-  await waitFor(() => expect(ui().peekProperty(editorFocusRequestProp)).toBeGreaterThan(focusRequest))
+  // Requested once the indent has settled, so nothing of it outlasts a reset of the shared DB.
+  await waitFor(() => expect(editorFocusRequests(ui())).toBeGreaterThan(requests))
 }
 
 const focused = () => peekFocusedBlockLocation(ui())

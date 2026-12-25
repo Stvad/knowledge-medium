@@ -5,8 +5,8 @@
  * With OPFSCoopSyncVFS the database is a real file at OPFS root. Export
  * must not hand that live file directly to the browser download stack:
  * on large databases the app/sync writer can change the file while
- * Chrome is still reading it. The reliable path is to hold PowerSync's
- * adapter lock while streaming the current .db image to either a user
+ * Chrome is still reading it. The reliable path is to keep the file still
+ * (`withStillDbFile`) while streaming the current .db image to either a user
  * chosen file (Chrome File System Access API) or an OPFS temp snapshot.
  *
  * Import validates a tiny header first, streams the selection into OPFS
@@ -21,7 +21,7 @@ import { v4 as uuidv4 } from 'uuid'
 import type { Repo } from '../data/repo'
 import { dbFilenameForUser } from '@/data/localDbStorage'
 import { supportsWriteAheadVfs } from '@/data/localDbVfs.js'
-import { checkpointResultPages } from '@/data/writeAheadLog.js'
+import { checkpointResultPages, hasWriteAheadLog, withMainFileTurn } from '@/data/writeAheadLog.js'
 import { untilStopped } from '@/utils/untilStopped.js'
 import { crc32 } from '@/utils/crc32.js'
 import {
@@ -130,7 +130,7 @@ export async function exportRawSqliteDbToFile(
     minBytesPerSecond?: number
     /** Each chunk as it is copied, e.g. to hash it in the same pass. */
     onChunk?: (chunk: Uint8Array) => void
-    /** Stops the copy, and so releases the database lock, as soon as it aborts. */
+    /** Stops the copy, and lets go of the database, as soon as it aborts. */
     signal?: AbortSignal
   } = {},
 ): Promise<RawSqliteDbFileExport> {
@@ -144,7 +144,7 @@ export async function exportRawSqliteDbToFile(
   const copyMs = options.minBytesPerSecond ? ((await localDbFileBytes(userId)) / options.minBytesPerSecond) * 1000 : 0
   options.signal?.throwIfAborted()
   // The callback's signal aborts on the deadline or on `options.signal`.
-  const size = await withCheckpointedDbLock(repo, async signal => {
+  const size = await withStillDbFile(repo, async signal => {
     const sourceFile = await fileHandle.getFile()
     await pipeBlobToFileHandle(sourceFile, destinationHandle, signal, options.onChunk)
     return sourceFile.size
@@ -176,7 +176,7 @@ export async function exportRawSqliteDb(repo: Repo): Promise<RawSqliteDbBlobExpo
 
   const snapshotHandle = await root.getFileHandle(snapshotName, {create: true})
   try {
-    await withCheckpointedDbLock(repo, async signal => {
+    await withStillDbFile(repo, async signal => {
       // A FRESH handle: `sourceFile` above predates the checkpoint, so piping it
       // would copy the file as it stood before the sidecars were folded in.
       await pipeBlobToFileHandle(await sourceHandle.getFile(), snapshotHandle, signal)
@@ -202,7 +202,7 @@ export async function exportRawSqliteDb(repo: Repo): Promise<RawSqliteDbBlobExpo
  * Build the recovery backup (the corrupt bytes included), WITHOUT a PowerSync
  * read lock — use only on the corruption path, where the caller already released
  * the connection (`closePowerSyncDbIfOpen`) so nothing holds the OPFS handle. For
- * a live DB use `exportRawSqliteDb`, which snapshots under the adapter lock.
+ * a live DB use `exportRawSqliteDb`, which keeps the file still while it snapshots.
  *
  * Includes the raw `.db` PLUS any crash-recovery siblings that have bytes
  * (`-journal` hot rollback journal / `-wal` / `-shm`). The reset path deletes
@@ -777,8 +777,8 @@ export async function importRawSqliteDb(
 const EXPORT_LOCK_TIMEOUT_MS = 180_000
 
 const DEFAULT_LOCK_TIMEOUT_MESSAGE =
-  'Timed out preparing this device\'s database for backup. Another tab of the app is probably ' +
-  'holding it — close the other tabs, reload, and try again.'
+  'Timed out preparing this device\'s database for backup. Another backup or another tab of the app ' +
+  'is probably holding it — close the other tabs, reload, and try again.'
 
 /**
  * On expiry: abort, WAIT for the abort to settle, then reject.
@@ -862,26 +862,30 @@ const withDeadline = async <T,>(
 const checkpointDrained = (result: unknown): boolean => checkpointResultPages(result) === 0
 
 /**
- * Run `callback` with NO other writer able to touch the database, having first
- * flushed everything into the main `.db` file.
+ * Run `callback` while the main `.db` file holds every committed write and does
+ * not change, for a caller that copies its raw bytes.
  *
- * Both are required because the export copies the main file's raw bytes. Under
- * OPFSWriteAheadVFS committed transactions sit in the `-wa*` sidecars until
- * checkpointed, so an un-checkpointed export is an intact-looking database
- * missing its most recent writes (the checkpoint is a no-op under
- * OPFSCoopSyncVFS). And the two steps have to share ONE exclusion: a writer
- * admitted between them commits straight back into a sidecar, putting the
- * staleness back. It is a WRITE lock rather than a read lock because with a
- * reader pool a read lock no longer excludes the writer at all.
+ * A checkpoint folds the `-wa*` sidecars into the file first; without it the
+ * copy opens cleanly and is missing the most recent writes. What keeps the file
+ * still afterwards depends on the VFS:
+ *
+ * - `OPFSWriteAheadVFS` writes the file only in a checkpoint, which stops at the
+ *   oldest snapshot being read. So a read of the drained log stays open around
+ *   `callback` while writers go on, into the log. It must open before the write
+ *   lock is let go: once a write is in, its snapshot is no longer the one the
+ *   file holds. That also keeps the read off the writer connection, where it
+ *   would block writes.
+ * - `OPFSCoopSyncVFS` writes the file in every commit, so the write lock is held
+ *   throughout.
  */
-const withCheckpointedDbLock = async <T,>(
+const withStillDbFile = async <T,>(
   repo: Repo,
   callback: (signal: AbortSignal) => Promise<T>,
   /** What to tell the user when the deadline wins. The default is written for
    *  someone who just clicked Export and is waiting; a caller copying in the
    *  BACKGROUND needs different advice, because "close the other tabs and
    *  reload" is wrong for the cause it actually hits — a destination too slow
-   *  to finish inside the window a background copy may hold the database. */
+   *  to finish inside the window a background copy may take. */
   timeoutMessage: string = DEFAULT_LOCK_TIMEOUT_MESSAGE,
   deadlineMs: number = EXPORT_LOCK_TIMEOUT_MS,
   /** Ends the wait for the lock, the checkpoint and the callback alike. */
@@ -898,31 +902,64 @@ const withCheckpointedDbLock = async <T,>(
   // Generous, because it also covers copying the database — this exists to
   // break a hang, not to bound a legitimate export. A very large database on
   // slow storage could in principle trip it.
-  return withDeadline(signal => db.writeLock(async tx => {
-    // The lock REQUEST is not abortable, so this callback can start long after
-    // the deadline gave up — the abort only reaches work already running. Bail
-    // before the checkpoint, which is the expensive half and holds the writer
-    // for everyone else.
-    if (signal.aborted) throw new Error('Export abandoned before the database lock was granted.')
-    // Through `tx`, not `repo.db.execute` — the latter would queue for the
-    // write lock this callback is already holding.
-    await tx.execute('PRAGMA wal_checkpoint=truncate')
-    // A partial checkpoint does not fail the statement, and the copy below
-    // takes only the main file — so an unverified flush yields a backup that
-    // opens cleanly and is missing its most recent writes. Same confirmation
-    // the VFS handoff makes before it discards a log.
-    if (!checkpointDrained(await tx.execute('PRAGMA wal_checkpoint=noop'))) {
-      throw new Error(
-        'Could not flush this device\'s pending changes into the database file, so a backup taken now ' +
-        'would be missing them. Another tab of the app is probably still holding the database — close ' +
-        'the other tabs and try again.',
-      )
+  return withDeadline(async signal => {
+    let running: Promise<T> | undefined
+    // Raced against the stop: a destination that never answers never settles
+    // the callback, and must not keep the database with it.
+    const runCallback = async (): Promise<T> => {
+      // Neither a lock REQUEST nor a checkpoint is abortable, so each can bring
+      // this here long after the deadline gave up.
+      if (signal.aborted) throw new Error('Export abandoned before the copy began.')
+      running = callback(signal)
+      return untilStopped(running, signal)
     }
-    // Again before the copy: the checkpoint above can itself outlast the
-    // deadline, and the copy writes to the caller's chosen destination.
-    if (signal.aborted) throw new Error('Export abandoned before the copy began.')
-    return callback(signal)
-  }), deadlineMs, timeoutMessage, stop)
+    try {
+      return await withMainFileTurn(async () => {
+        const {result} = await db.writeLock(async tx => {
+          // Bail before the checkpoint, which is the expensive half and holds
+          // the writer for everyone else.
+          if (signal.aborted) throw new Error('Export abandoned before the database lock was granted.')
+          // Through `tx`, not `repo.db.execute` — the latter would queue for the
+          // write lock this callback is already holding.
+          await tx.execute('PRAGMA wal_checkpoint=truncate')
+          // A partial checkpoint does not fail the statement. Same confirmation
+          // the VFS handoff makes before it discards a log.
+          if (!checkpointDrained(await tx.execute('PRAGMA wal_checkpoint=noop'))) {
+            throw new Error(
+              'Could not flush this device\'s pending changes into the database file, so a backup taken now ' +
+              'would be missing them. Another tab of the app is probably still holding the database — close ' +
+              'the other tabs and try again.',
+            )
+          }
+          if (!await hasWriteAheadLog(tx)) return {result: await runCallback()}
+          return startUnderOpenRead(db, runCallback, signal)
+        })
+        return result
+      }, signal)
+    } finally {
+      // With the database already let go: the caller's cleanup must not meet a
+      // writable that is still closing. The deadline bounds this wait.
+      await running?.catch(() => {})
+    }
+  }, deadlineMs, timeoutMessage, stop)
+}
+
+/** Starts `work` inside a read transaction and resolves once that has its
+ *  snapshot. `result` is boxed so that awaiting this does not await the work. */
+const startUnderOpenRead = async <T,>(
+  db: Repo['db'], work: () => Promise<T>, signal: AbortSignal,
+): Promise<{result: Promise<T>}> => {
+  let onOpen = () => {}
+  const open = new Promise<void>(resolve => { onOpen = resolve })
+  const result = db.readTransaction(async tx => {
+    // Defence in depth: PowerSync's `BEGIN IMMEDIATE` takes the snapshot already
+    // on a read-only connection, where a plain `BEGIN` would wait for a read.
+    await tx.get('SELECT count(*) FROM sqlite_schema')
+    onOpen()
+    return work()
+  })
+  await untilStopped(Promise.race([open, result]), signal)
+  return {result}
 }
 
 const pipeBlobToFileHandle = async (
@@ -931,7 +968,7 @@ const pipeBlobToFileHandle = async (
   signal?: AbortSignal,
   onChunk?: (chunk: Uint8Array) => void,
 ): Promise<void> => {
-  // Raced, so a destination that stops answering can't hold the database lock
+  // Raced, so a destination that stops answering can't hold on to the database
   // past an abort; a writable that opens after it is discarded.
   const writable = await untilStopped(fileHandle.createWritable({keepExistingData: false}), signal, late => void late.abort().catch(() => {}))
   const source = onChunk

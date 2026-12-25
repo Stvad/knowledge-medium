@@ -4,6 +4,7 @@ import type { Repo } from '../data/repo'
 import { isCollapsedProp } from '@/data/properties.js'
 import { decodeRowProperty } from '@/data/rowProperty'
 import { captureOccurrenceEdge, deleteBlock, moveBlocksInTx, revealChildren, type MoveTarget, type OccurrenceEdge } from '@/data/mutators'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { listingSurfaceOf, type ListingSurface } from '@/data/childrenView'
 import { drawnChildrenOf, visibleChildrenOf } from '@/data/visibleChildren'
 import { pluralize } from '@/utils/pluralize.js'
@@ -352,6 +353,22 @@ const planPastePlacement = async (
   return {blocksToCreate, finalParentId, orderKeysByParsedId}
 }
 
+/** Create a plan's blocks as one batch. A parsed block follows its parent in
+ *  the list, the order `createMany` requires. */
+const createPlannedBlocks = (
+  tx: Tx,
+  target: BlockData,
+  {blocksToCreate, finalParentId, orderKeysByParsedId}: PastePlacementPlan,
+  contentOf: (block: ParsedBlock) => string,
+): Promise<string[]> =>
+  tx.createMany(blocksToCreate.map(block => ({
+    id: block.id,
+    workspaceId: target.workspaceId,
+    parentId: finalParentId(block),
+    orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
+    content: contentOf(block),
+  })))
+
 /** `pasted` is clipboard text to parse as markdown, or a block tree a paste
  *  decision already built. */
 export const planEditModeMultilinePaste = (
@@ -478,20 +495,10 @@ async function pasteParsedBlocks(
       blockByRootId.set(absorbedRoot.id, repo.block(target.id))
     }
 
-    const {blocksToCreate, finalParentId, orderKeysByParsedId} = await planPastePlacement(
-      tx, target, parsed, absorbedRoot?.id, destination,
-    )
-
-    for (const block of blocksToCreate) {
-      const parentId = finalParentId(block)
-      const id = await tx.create({
-        id: block.id,
-        workspaceId: target.workspaceId,
-        parentId,
-        orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
-        content: block.content,
-      })
-      if (!block.parentId) blockByRootId.set(block.id, repo.block(id))
+    const plan = await planPastePlacement(tx, target, parsed, absorbedRoot?.id, destination)
+    await createPlannedBlocks(tx, target, plan, block => block.content)
+    for (const block of plan.blocksToCreate) {
+      if (!block.parentId) blockByRootId.set(block.id, repo.block(block.id))
     }
 
     rootBlocks.push(...parsedRoots.flatMap(root => blockByRootId.get(root.id) ?? []))
@@ -537,26 +544,19 @@ export async function pasteEditModeMultilineText(
     await tx.update(target.id, {content: plan.targetContent})
     rootBlocks.push(repo.block(target.id))
 
-    const {blocksToCreate, finalParentId, orderKeysByParsedId} = await planPastePlacement(
+    const placement = await planPastePlacement(
       tx, target, plan.parsed, plan.absorbedRoot.id, destination,
     )
 
-    const lastCreatedBlock = blocksToCreate.at(-1)
-    for (const block of blocksToCreate) {
-      const parentId = finalParentId(block)
-      const isFocusBlock = block.id === lastCreatedBlock?.id
-      const id = await tx.create({
-        id: block.id,
-        workspaceId: target.workspaceId,
-        parentId,
-        orderKey: orderKeysByParsedId.get(block.id) ?? block.orderKey,
-        content: isFocusBlock ? `${block.content}${plan.suffix}` : block.content,
-      })
-      if (!block.parentId) rootBlocks.push(repo.block(id))
-      if (isFocusBlock) {
-        focusBlock = repo.block(id)
-        focusOffset = block.content.length
-      }
+    const lastCreatedBlock = placement.blocksToCreate.at(-1)
+    await createPlannedBlocks(tx, target, placement, block =>
+      block === lastCreatedBlock ? `${block.content}${plan.suffix}` : block.content)
+    for (const block of placement.blocksToCreate) {
+      if (!block.parentId) rootBlocks.push(repo.block(block.id))
+    }
+    if (lastCreatedBlock) {
+      focusBlock = repo.block(lastCreatedBlock.id)
+      focusOffset = lastCreatedBlock.content.length
     }
   }, {scope: ChangeScope.BlockDefault, description: 'paste multiline text at editor selection'})
 
@@ -693,10 +693,6 @@ export async function pasteArmedCut(
       if (liveSet.has(target.id) || await isInsideAny(tx, target.id, liveSet)) {
         return {kind: 'refused', message: "Can't paste cut blocks inside themselves"}
       }
-      const roots: string[] = []
-      for (const id of live) {
-        if (!await isInsideAny(tx, id, liveSet)) roots.push(id)
-      }
 
       const destination = await cutDestination(tx, target, {position, placement, surface})
       for (const boundaryId of new Set([cut.foreignRootId, surface.occurrence?.foreignRootId])) {
@@ -705,14 +701,14 @@ export async function pasteArmedCut(
         if (parentId === null || !await tx.isDescendantOf(parentId, boundaryId)) {
           return CUT_OUTSIDE_RESULT
         }
-        for (const id of roots) {
+        for (const id of live) {
           if (!await tx.isDescendantOf(id, boundaryId)) return CUT_OUTSIDE_RESULT
         }
       }
-      await moveBlocksInTx(tx, roots, destination.move)
+      const rootIds = await moveBlocksInTx(tx, live, destination.move)
       if (destination.move.parentId === target.id) await revealChildren(tx, target.id)
       if (destination.replacesTarget) await tx.run(deleteBlock, {id: target.id})
-      return {kind: 'moved', rootIds: roots, missing: cut.rootIds.length - live.length}
+      return {kind: 'moved', rootIds, missing: cut.rootIds.length - live.length}
     }, {scope: ChangeScope.BlockDefault, description: 'paste cut blocks'})
   } catch (error) {
     // DOM paste handlers `void` this after `preventDefault`, so a throw would
@@ -757,13 +753,13 @@ export interface ResolvedTextPaste {
  *  Returns `null` when there's nothing to paste — a capture that yielded no references
  *  AND no accompanying text, or a plugin that returned `media` with no files. A
  *  capture THROW is swallowed (a buggy plugin must not break the paste; the text
- *  half still pastes). The capture awaits, so a caller with a DETACHABLE surface (an
+ *  half still pastes) and reported. The capture awaits, so a caller with a DETACHABLE surface (an
  *  editor view that can unmount mid-await) must re-check liveness AFTER this resolves
  *  and before applying. */
 export async function resolvePasteWithMediaCapture(
   runtime: FacetRuntime,
   request: PasteRequest,
-  capture: { repo: Repo; workspaceId: string },
+  capture: { repo: Repo; workspaceId: string | null },
 ): Promise<ResolvedTextPaste | null> {
   const decided = pasteDecisionVerb.runSync(runtime, request)
   if (decided.kind !== 'media') return { decision: decided, text: decided.text ?? request.text }
@@ -777,9 +773,10 @@ export async function resolvePasteWithMediaCapture(
     } catch (err) {
       // A buggy capture plugin must not break the paste — the text half still pastes.
       console.warn('[media] paste capture failed', err)
+      showError(gestureFailureMessage(err, 'Could not attach the pasted file.'))
     }
   } else if (files.length > 0) {
-    console.warn('[media] could not capture pasted file(s): no workspace')
+    showError('Could not attach the pasted file: the block it was pasted into was deleted.')
   }
 
   // Clipboard text first, then one reference per captured file — each on its own line.

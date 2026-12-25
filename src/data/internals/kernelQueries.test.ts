@@ -19,6 +19,7 @@ import {
   defineQuery,
   type BlockData,
   type BlockReference,
+  type QueryCtx,
 } from '@/data/api'
 import { aliasesProp, seedKeyProp, typesProp } from '@/data/properties'
 import { stateChildBlockId } from '@/data/derivedIds'
@@ -29,7 +30,7 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import { kernelDataExtension } from '../kernelDataExtension'
 import { queriesFacet } from '../facets'
 import { Repo } from '../repo'
-import { SELECT_BLOCKS_BY_CONTENT_SQL, compileBlocksContentSearchQuery, type RecentActivityEntry } from './kernelQueries'
+import { SELECT_BLOCKS_BY_CONTENT_SQL, aliasMatchesFuzzyQuery, compileBlocksContentSearchQuery, type RecentActivityEntry } from './kernelQueries'
 
 const WS = 'ws-1'
 const OTHER_WS = 'ws-2'
@@ -217,6 +218,15 @@ describe('repo.query.ancestors', () => {
     expect(out.stoppedAtParentId).toBeNull()
   })
 
+  it('returns an empty walk for an id that is deleted or missing', async () => {
+    await create({id: 'r'})
+    await create({id: 'c', parentId: 'r'})
+    await env.repo.tx(tx => tx.delete('c'), {scope: ChangeScope.BlockDefault})
+    for (const id of ['c', 'no-such']) {
+      expect(await env.repo.query.ancestors({id}).load()).toEqual({ancestors: [], stoppedAtParentId: null})
+    }
+  })
+
   it('re-resolves when the parent that TRUNCATED the chain comes back', async () => {
     // The walk filters `deleted = 0`, so a soft-deleted parent ends the
     // chain and is absent from the result — and being absent it could not
@@ -260,56 +270,6 @@ describe('repo.query.ancestors', () => {
     await env.repo.tx(tx => tx.restore('top'), {scope: ChangeScope.BlockDefault})
 
     await waitFor(() => expect(seen.at(-1)).toEqual(['top']))
-  })
-})
-
-describe('repo.query.manyAncestors', () => {
-  it('returns one entry per input id with each chain in leaf-to-root order', async () => {
-    await create({id: 'r'})
-    await create({id: 'c1', parentId: 'r'})
-    await create({id: 'c2', parentId: 'r'})
-    await create({id: 'gc', parentId: 'c1'})
-    const out = await env.repo.query.manyAncestors({ids: ['gc', 'c2', 'r']}).load()
-    expect(out).toHaveLength(3)
-    const byStart = new Map(out.map(e => [e.startId, e.ancestors.map(a => a.id)]))
-    // Each chain matches the single-id `core.ancestors` shape exactly.
-    expect(byStart.get('gc')).toEqual(['c1', 'r'])
-    expect(byStart.get('c2')).toEqual(['r'])
-    expect(byStart.get('r')).toEqual([])
-  })
-
-  it('returns empty entries for missing or soft-deleted ids', async () => {
-    await create({id: 'r'})
-    await create({id: 'c', parentId: 'r'})
-    await env.repo.tx(tx => tx.delete('c'), {scope: ChangeScope.BlockDefault})
-    const out = await env.repo.query.manyAncestors({ids: ['c', 'no-such']}).load()
-    expect(out).toHaveLength(2)
-    expect(out.find(e => e.startId === 'c')!.ancestors).toEqual([])
-    expect(out.find(e => e.startId === 'no-such')!.ancestors).toEqual([])
-  })
-
-  it('returns [] when the input list is empty', async () => {
-    expect(await env.repo.query.manyAncestors({ids: []}).load()).toEqual([])
-  })
-
-  it('re-resolves when a parent that truncated ONE of the chains comes back', async () => {
-    // The batched path declares the unreachable-parent dep per entry, and
-    // only its own tests can pin that — the single-id query's tests reach
-    // a different call site.
-    await create({id: 'r'})
-    await create({id: 'cut', parentId: 'r'})
-    await create({id: 'intact'})
-    await env.repo.tx(tx => tx.delete('r'), {scope: ChangeScope.BlockDefault})
-
-    const handle = env.repo.query.manyAncestors({ids: ['cut', 'intact']})
-    const seen: string[][] = []
-    handle.subscribe(entries => seen.push(entries.map(e => e.ancestors.map(a => a.id).join('>'))))
-    await waitFor(() => expect(handle.status()).toBe('ready'))
-    expect(handle.peek()!.find(e => e.startId === 'cut')!.ancestors).toEqual([])
-
-    await env.repo.tx(tx => tx.restore('r'), {scope: ChangeScope.BlockDefault})
-
-    await waitFor(() => expect(seen.at(-1)).toEqual(['r', '']))
   })
 })
 
@@ -2120,7 +2080,7 @@ describe('kernelDataExtension queriesFacet wiring', () => {
     const runtime = resolveFacetRuntimeSync(kernelDataExtension)
     const queries = runtime.read(queriesFacet)
     const expected = [
-      'core.subtree', 'core.ancestors', 'core.manyAncestors',
+      'core.subtree', 'core.ancestors',
       'core.children', 'core.childIds', 'core.byType',
       'core.searchByContent', 'core.recentBlocks',
       'core.firstChildByContent', 'core.aliasesInWorkspace',
@@ -2185,5 +2145,15 @@ describe('plugin queries via setFacetRuntime', () => {
     } finally {
       unsub()
     }
+  })
+})
+
+describe('core.aliasMatchesFuzzy on a stamp the driver returns as a BigInt', () => {
+  it('returns it as the number its schema promises', async () => {
+    const row = {alias: 'A', blockId: 'b1', content: 'A', updatedAt: -(2n ** 63n)}
+    // The Node driver rounds such a value itself, so the row is given.
+    const ctx = {db: {getAll: async () => [row]}, depend: () => {}} as unknown as QueryCtx
+    const matches = await aliasMatchesFuzzyQuery.resolve({workspaceId: 'ws-1', prefixes: []}, ctx)
+    expect(aliasMatchesFuzzyQuery.resultSchema.parse(matches)).toEqual([{...row, updatedAt: -(2 ** 63)}])
   })
 })

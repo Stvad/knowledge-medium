@@ -15,6 +15,7 @@ import {annotationsPlugin} from './index'
 import {annotationsDataExtension} from './dataExtension'
 import {
   annotationQuotePrefixProp,
+  annotationQuoteSuffixProp,
   annotationStatusProp,
   annotationTargetProp,
   THREAD_TYPE,
@@ -67,6 +68,18 @@ const threadsOf = (targetId: string) =>
 
 const childContents = async (id: string) =>
   (await childrenOf(repo, id)).map(child => child.content)
+
+describe('threadAnchorOf', () => {
+  it('reads no more stored context than an anchor keeps', () => {
+    expect(threadAnchorOf({
+      content: 'quote',
+      properties: {
+        [annotationQuotePrefixProp.name]: `${'x'.repeat(50)}0123456789abcdef`,
+        [annotationQuoteSuffixProp.name]: `0123456789abcdef${'x'.repeat(50)}`,
+      },
+    })).toEqual({kind: 'range', quote: 'quote', quoteStart: undefined, prefix: '0123456789abcdef', suffix: '0123456789abcdef'})
+  })
+})
 
 describe('createThread', () => {
   beforeEach(() => setUp())

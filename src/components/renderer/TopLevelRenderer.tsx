@@ -25,16 +25,13 @@ export function TopLevelRenderer({block}: BlockRendererProps) {
   useActionContext(ActionContextTypes.GLOBAL)
 
   // TopLevelRenderer is the DEFAULT layout-root renderer: it owns the
-  // URL⇄layout projection for the root block. There are two ways an
-  // extension can take over the root instead of TopLevelRenderer — both
-  // BYPASS this component, so whichever one is used MUST call
-  // usePanelLayoutProjection itself, or the URL⇄layout sync silently dies:
-  //   1. Register a higher-priority renderer for `layoutBoundary && !panelId`
-  //      (useRenderer's canRender/priority resolution, @/hooks/useRendererRegistry).
-  //   2. Set a `renderer` property (rendererProp) directly on the
-  //      layout-session block — useRenderer checks that BEFORE canRender/
-  //      priority, so it wins over TopLevelRenderer even without a
-  //      higher-priority registration.
+  // URL⇄layout projection for the root block. An extension takes over the
+  // root by registering a higher-priority renderer for
+  // `layoutBoundary && !panelId` (useRenderer's canRender/priority resolution,
+  // @/hooks/useRendererRegistry). That BYPASSES this component, so it MUST
+  // call usePanelLayoutProjection itself, or the URL⇄layout sync silently
+  // dies. A `renderer` property on the layout-session block does nothing: that
+  // row syncs, and any member of the workspace can write it.
   usePanelLayoutProjection(block)
 
   return (

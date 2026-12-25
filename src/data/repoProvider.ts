@@ -182,7 +182,9 @@ const assertOpfsAvailable = (): Promise<void> => {
 // `additionalReaders` opens read-only connections in their own workers, so a
 // read no longer queues behind an in-flight write on PowerSync's single
 // connection. Only OPFSWriteAheadVFS supports it; PowerSync ignores it for the
-// others.
+// others. The database export needs at least one (`withStillDbFile`): it holds
+// the writer while it waits for a read to start. With exactly one, a tab's other
+// reads share the writer for as long as its copy runs.
 const ADDITIONAL_READERS = 1
 
 // SQLite's default 2000 pages (~8 MB) leaves every cold page a synchronous OPFS
@@ -375,33 +377,27 @@ const openLocalDb = async (userId: string, useRemoteSync: boolean): Promise<void
   // Record the session's mode for the asset lane (set in BOTH modes, like activeUserId).
   activeRemoteSync = useRemoteSync
 
-  if (!useRemoteSync) {
-    return
-  }
-
   if (alreadyActive) {
     return
   }
 
-  trackInitialDownload(db)
+  if (useRemoteSync) trackInitialDownload(db)
 
   // Run disconnect+connect serially so we don't race two connect
   // attempts. Don't await the chain — connect can take a while and
   // we want render to proceed against the local cache.
   connectChain = connectChain
     .then(async () => {
-      if (previousUserId && previousUserId !== userId) {
-        const previousDb = dbsByUser.get(previousUserId)
-        if (previousDb) {
-          await previousDb.disconnect()
-        }
-      }
+      // Whatever the new session's mode: nothing later in this tab would stop
+      // the previous account's sync.
+      if (previousUserId) await dbsByUser.get(previousUserId)?.disconnect()
+      if (!useRemoteSync) return
       // Encrypt-on-upload (§9.2): bind the connector's mode/key lookups to this
       // user's mode pins + shared workspace-key store. Plaintext workspaces
       // resolve mode 'none' (no-op); e2ee workspaces seal content columns; a
       // workspace the server calls e2ee but this device can't seal yet holds.
       // Same per-user resolver the observer deps draw from (`syncObserverDepsFor`).
-      await connectWorkspaceSync(db, createWorkspaceConnector(dbFilenameForUser(userId), resolverForUser(userId)))
+      await connectWorkspaceSync(db, userId, createWorkspaceConnector(userId, dbFilenameForUser(userId), resolverForUser(userId)))
     })
     .catch((error) => {
       console.error(`PowerSync background connect failed for ${userId}:`, error)

@@ -93,8 +93,9 @@ export type CommandPayload = z.infer<typeof commandPayloadSchema>
  *  pinned client leaves alone. */
 export const namedWorkspaceId = (payload: object): string | null => {
   const named = (value: unknown) => typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  const {workspaceId, data} = payload as {workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
-  return named(workspaceId) ?? named(data?.workspaceId)
+  const {type, workspaceId, data} = payload as {type?: unknown, workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
+  // `data` on another verb is the caller's own: an eval's, say.
+  return named(workspaceId) ?? (type === 'create-block' ? named(data?.workspaceId) : null)
 }
 
 // ---------- Known command discriminated union ----------
@@ -435,6 +436,7 @@ export const enableExtensionCommandSchema = z.looseObject({
   type: z.literal('enable-extension'),
   id: z.string().optional(),
   label: z.string().optional(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -456,6 +458,7 @@ export const setExtensionEnabledCommandSchema = z.looseObject({
   id: z.string().optional(),
   label: z.string().optional(),
   enabled: z.boolean(),
+  sourceHash: z.string().optional(),
   ...contributorField,
   ...commandIdField,
 })
@@ -916,24 +919,30 @@ export interface CommentsView {
  *  name and its paren makes a valid call that a `\s*\(` guard would miss
  *  — but the function name itself must appear as one contiguous
  *  identifier to be callable (a comment can't split it), so the bare
- *  token match is comment-proof. The app registers no other writable UDFs,
- *  so this family is the whole vector. */
-const SIDE_EFFECTING_FN = /\bpowersync_/i
+ *  token match is comment-proof. The app registers no other writable UDFs.
+ *  `pragma_optimize` is the one SQLite pragma that writes when read as a
+ *  table: `SELECT * FROM pragma_optimize(…)` runs ANALYZE. */
+const SIDE_EFFECTING_FN = /\b(?:powersync_|pragma_optimize)/i
+
+/** SQLite applies many pragmas while preparing the statement, so EXPLAIN of
+ *  one is not a read: only the explained statement decides. */
+const EXPLAIN_PREFIX = /^explain\b(?:\s+query\s+plan\b)?\s*/i
 
 /** Textual read-only enforcement, shared by every surface that accepts
  *  SQL it will run repeatedly or on someone else's authority (the km MCP
  *  graph tools, agent-dispatch watcher configs, watch-events registrations,
  *  the bridge's read-only token scope): single statement, no
- *  side-effecting function call, and either a SELECT/PRAGMA-info/EXPLAIN
- *  prologue or a WITH containing no mutating keyword — CTEs can head
- *  `WITH … UPDATE/INSERT/DELETE`, so `with` alone proves nothing. The
+ *  side-effecting function call, and either a SELECT/PRAGMA-info prologue
+ *  or a WITH containing no mutating keyword — CTEs can head
+ *  `WITH … UPDATE/INSERT/DELETE`, so `with` alone proves nothing. EXPLAIN
+ *  is allowed in front of a statement that passes by itself. The
  *  keyword/function scan can false-positive on string literals; rewrite
  *  the query (or use the write tools) in that case. */
 export const isReadOnlySql = (sql: string): boolean => {
-  const body = sql.trim().replace(/;\s*$/, '')
+  const body = sql.trim().replace(EXPLAIN_PREFIX, '').replace(/;\s*$/, '')
   if (body.includes(';')) return false
   if (SIDE_EFFECTING_FN.test(body)) return false
-  if (/^(select|pragma table_info|explain)\b/i.test(body)) return true
+  if (/^(select|pragma table_info)\b/i.test(body)) return true
   if (/^with\b/i.test(body)) {
     return !/\b(insert|update|delete|replace|drop|alter|create|vacuum|attach|detach|reindex)\b/i.test(body)
   }
@@ -977,7 +986,7 @@ export const watchEventsSqlWatcherSchema = z.looseObject({
   kind: z.literal('sql'),
   name: z.string().min(1),
   sql: z.string().refine(isReadOnlySql, {
-    message: 'watcher sql must be a single read-only statement (SELECT / PRAGMA table_info / EXPLAIN, or a non-mutating WITH)',
+    message: 'watcher sql must be a single read-only statement (SELECT / PRAGMA table_info, or a non-mutating WITH, optionally after EXPLAIN)',
   }),
   params: z.array(z.unknown()).optional(),
   /** Tables whose changes re-run the query (default: blocks). */
@@ -1330,13 +1339,13 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
     readOnly: true,
   },
   'install-extension': {
-    usage: 'kmagent install-extension [--verify] [--allow-preset-change] [--description <text>] <file> [label]',
+    usage: 'kmagent install-extension [--verify] [--allow-preset-change] [--description <text>] [--id <block>] <file> [label]',
     description: 'Install a JS extension. Reload is automatic; `running` in the result is approved AND enabled on this device, not proof the source loaded — an install that makes the source live also executes it and reports load errors unasked, one onto a block that is not live runs nothing; --verify reports the contributed facets/actions; label defaults to the filename without ext. REFUSES when the install would change which codec a value preset id resolves to here — a core building a different codec than the one live under that id, or an update dropping an id it currently registers (the id then falls back to whatever was underneath) — that re-types every value stored under it with no row edit to migrate from, so nothing downstream repairs it; the refusal names what moved and the definitions and cell counts at stake. That check EXECUTES the source, so it runs only when this install makes the source live — the block passes BOTH gates here, approved AND enabled — or when --verify asks for it. An install onto a block that is new, not approved here, or DISABLED stores source nothing runs and is not checked: pass --verify to check one anyway, and note that enabling it later is not covered. --allow-preset-change installs anyway and reports what it changed.',
     readOnly: false,
   },
   'enable-extension': {
-    usage: 'kmagent enable-extension <id|label>',
-    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the current source on this device (pins its hash) so it runs here. Re-run after editing the source to re-pin the new version.',
+    usage: 'kmagent enable-extension [--hash <sha256>] <id|label>',
+    description: 'Enable an installed extension by id or label. Sets the synced enabled intent AND approves the source on this device (pins its hash) so it runs here. --hash names the source you mean, as `sourceHash` in the install result; it is required for source this device has not approved, and the command refuses when the stored source is a different one, since other members can edit the block. Re-run with the new hash after editing the source.',
     readOnly: false,
   },
   'disable-extension': {
@@ -1377,7 +1386,7 @@ export const knownCommandRegistry: Record<KnownCommandType, KnownCommandMeta> = 
   },
   'retry-rejected-upload': {
     usage: 'kmagent retry-rejected-upload <txId>',
-    description: 'Requeue one rejected transaction whole. Its quarantine records go in the same write. Fix the cause first (restore the role, recreate the parent); a transaction the server refuses again goes back into quarantine. Retry oldest first, since a later edit can depend on an earlier create. Refuses, leaving the quarantine as it is, when a column it wrote has changed on this device since (a later edit here, or a download): sending either value would lose the other, so re-apply the edit by hand if it is still wanted. Also refuses while the upload queue holds a write to one of its rows (retry once it drains), and when a row is no longer in this device\'s blocks. The headless host serves it only while it can upload: open, configured writable, its member role editor or owner, and no stale-queue hold. A tab serves it without those checks.',
+    description: 'Requeue one rejected transaction. The writes that can still be sent go back to the queue and leave quarantine; the rest stay, listed in `kept` with the reason for each block. Fix the cause first (restore the role, recreate the parent); a transaction the server refuses again goes back into quarantine. Retry oldest first, since a later edit can depend on an earlier create. Keeps a block\'s writes when a column they set has changed on this device since (a later edit here, or a download): sending either value would lose the other, so re-apply the edit by hand if it is still wanted. Also keeps them while the upload queue holds a write to the block (retry once it drains), and when the block is no longer in this device\'s blocks. Refuses when it would keep them all. The headless host serves it only while it can upload: open, configured writable, its member role editor or owner, and no stale-queue hold. A tab serves it without those checks.',
     readOnly: false,
   },
   'run-action': {

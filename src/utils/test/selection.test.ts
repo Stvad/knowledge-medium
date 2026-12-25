@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
-import { isCollapsedProp } from '@/data/properties'
+import { focusBlock, isCollapsedProp, selectionStateProp } from '@/data/properties'
 import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -8,9 +8,11 @@ import { createTestRepo } from '@/data/test/createTestRepo'
 import {
   blockAfterSubtreeRemoval,
   blockIdsInOrderedSelectionRange,
+  extendSelection,
   findBestSelectionAnchorIndex,
   getLastVisibleDescendant,
   insertInDocumentOrder,
+  validateSelectionHierarchy,
 } from '@/utils/selection.js'
 
 const surface = (scopeRootId: string, scopeRootForcesOpen = true) =>
@@ -291,5 +293,61 @@ describe('insertInDocumentOrder', () => {
 
   it('steps over a selected id that no longer resolves', async () => {
     expect(await insertInDocumentOrder(['gone', 'q'], 'p', env.repo)).toEqual(['gone', 'p', 'q'])
+  })
+})
+
+describe('selecting reads only what is not cached', () => {
+  const kid = (n: number) => `kid-${String(n).padStart(2, '0')}`
+
+  beforeEach(async () => {
+    await seedOutline(env.repo, [
+      {id: 'ui', parentId: null, orderKey: 'z0'},
+      {id: 'page', parentId: null, orderKey: 'a0'},
+      ...Array.from({length: 40}, (_, n) => ({id: kid(n), parentId: 'page', orderKey: `a${String(n).padStart(2, '0')}`})),
+    ])
+  })
+
+  /** Statements `run` sends to the database outside its write transactions. */
+  const readsOf = async (run: () => Promise<unknown>): Promise<number> => {
+    const spies = [
+      vi.spyOn(env.repo.db, 'getAll'), vi.spyOn(env.repo.db, 'getOptional'), vi.spyOn(env.repo.db, 'get'),
+    ]
+    try {
+      await run()
+      return spies.reduce((total, spy) => total + spy.mock.calls.length, 0)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
+
+  it('extending a selection by one costs the same however many blocks are selected', async () => {
+    const ui = env.repo.block('ui')
+    const extendPast = async (selected: number) => {
+      const ids = Array.from({length: selected}, (_, n) => kid(n))
+      await focusBlock(ui, ids.at(-1)!)
+      await ui.set(selectionStateProp, {selectedBlockIds: ids, anchorBlockId: ids[0]})
+      const reads = await readsOf(() => extendSelection(kid(selected), ui, env.repo, surface('page')))
+      expect(ui.peekProperty(selectionStateProp)?.selectedBlockIds).toEqual([...ids, kid(selected)])
+      return reads
+    }
+    await extendPast(1)
+    expect(await extendPast(30)).toBe(await extendPast(5))
+  })
+
+  it('a selection whose ancestors are cached is validated and ordered without a read', async () => {
+    const ids = Array.from({length: 10}, (_, n) => kid(n))
+    expect(await readsOf(async () => {
+      expect(await validateSelectionHierarchy([...ids, 'page'], env.repo)).toEqual(['page'])
+      expect(await insertInDocumentOrder(ids, kid(20), env.repo)).toEqual([...ids, kid(20)])
+    })).toBe(0)
+  })
+
+  it('loads the ancestors that are not cached', async () => {
+    const cold = createTestRepo({db: sharedDb.db, user: USER}).repo
+    await cold.load(kid(1))
+    expect(await validateSelectionHierarchy([kid(1), 'page', kid(2)], cold)).toEqual(['page'])
+    const colder = createTestRepo({db: sharedDb.db, user: USER}).repo
+    await colder.load(kid(1))
+    expect(await insertInDocumentOrder([kid(1)], kid(0), colder)).toEqual([kid(0), kid(1)])
   })
 })

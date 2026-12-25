@@ -479,6 +479,10 @@ const safeJsonParse = <T>(value: string | null | undefined, fallback: T): T => {
   }
 }
 
+/** The stamps go through `Number`: the server bounds them only from above, and
+ *  the browser's SQLite driver returns an integer outside the safe range as a
+ *  BigInt, which throws in the arithmetic every reader does on them. SQL that
+ *  selects a stamp without this parser has to convert it too. */
 export const parseBlockRow = (row: BlockRow): BlockData => ({
   id: row.id,
   workspaceId: row.workspace_id,
@@ -489,9 +493,9 @@ export const parseBlockRow = (row: BlockRow): BlockData => ({
   content: row.content,
   properties: safeJsonParse<Record<string, unknown>>(row.properties_json, {}),
   references: safeJsonParse<BlockReference[]>(row.references_json, []),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  userUpdatedAt: row.user_updated_at ?? row.updated_at,
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+  userUpdatedAt: Number(row.user_updated_at ?? row.updated_at),
   createdBy: row.created_by,
   updatedBy: row.updated_by,
   deleted: Boolean(row.deleted),
@@ -538,6 +542,14 @@ export const blockToRowParams = (blockData: BlockData): BlockRowParams => [
   // value-set predicates (`is_field_form IS NOT 1`) match underived rows too.
   blockData.isFieldForm ? 1 : null,
 ]
+
+/** The live `blocks` row that stores `block`, by column name. */
+export const blockToRow = (block: BlockData): BlockRow => {
+  const params = blockToRowParams(block)
+  return Object.fromEntries(
+    BLOCKS_TABLE_COLUMN_NAMES.map((name, index) => [name, params[index]]),
+  ) as unknown as BlockRow
+}
 
 /** Positional params for the `blocks_synced` staging put (and any other
  *  storage-columns-only bind): `blockToRowParams` minus the trailing

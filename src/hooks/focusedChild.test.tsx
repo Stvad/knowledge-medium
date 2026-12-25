@@ -22,7 +22,7 @@ beforeEach(async () => {
   repo = createTestRepo({db: db.db, user: {id: 'test-user'}}).repo
   repo.setActiveWorkspaceId('test-workspace')
   await repo.tx(async tx => {
-    for (const [id, parentId] of [['ui', null], ['owner', null], ['other', null], ['field', 'owner'], ['value', 'field']] as const) {
+    for (const [id, parentId] of [['ui', null], ['page', null], ['owner', null], ['other', null], ['field', 'owner'], ['value', 'field']] as const) {
       await tx.create({id, parentId, workspaceId: 'test-workspace', orderKey: 'a0', content: id})
     }
   }, {scope: ChangeScope.BlockDefault})
@@ -63,11 +63,64 @@ describe('useFocusWithin', () => {
     expect(observed).not.toContain(false)
   })
 
-  it('publishes an outside answer when an empty ancestor chain finishes loading', async () => {
-    setFocus('other')
+  it('holds back "outside" from the listings focus is leaving until the new chain has loaded', async () => {
+    await repo.query.ancestors({id: 'value'}).load()
     const {result} = renderHook(() => useFocusWithin(repo.block('owner'), 'outline'))
+    await waitFor(() => expect(result.current).toBe(true))
+    // A second cold move before the first chain loads still counts from the listing's own.
+    act(() => setFocus('other'))
+    expect(result.current).toBeUndefined()
+    act(() => setFocus('page'))
     expect(result.current).toBeUndefined()
     await waitFor(() => expect(result.current).toBe(false))
+  })
+
+  it('holds back "outside" from a listing that was only ever in a chain still loading', async () => {
+    setFocus('page')
+    const {result} = renderHook(() => useFocusWithin(repo.block('owner'), 'outline'))
+    await waitFor(() => expect(repo.query.ancestors({id: 'page'}).status()).toBe('ready'))
+    act(() => setFocus('field'))
+    expect(repo.query.ancestors({id: 'field'}).status()).not.toBe('ready')
+    expect(result.current).toBe(true)
+    act(() => setFocus('other'))
+    expect(result.current).toBeUndefined()
+    await waitFor(() => expect(result.current).toBe(false))
+  })
+
+  it('does not rerender a listing outside both chains when focus moves to a row whose chain is not loaded', async () => {
+    let renders = 0
+    const {result} = renderHook(() => {
+      renders++
+      return useFocusWithin(repo.block('page'), 'outline')
+    })
+    const cold = ['value', 'other', 'field']
+    for (const id of cold) {
+      expect(repo.query.ancestors({id}).status()).not.toBe('ready')
+      act(() => setFocus(id))
+      await act(async () => { await vi.waitFor(() => expect(repo.query.ancestors({id}).status()).toBe('ready')) })
+    }
+    expect(result.current).toBe(false)
+    expect(renders).toBe(1)
+  })
+
+  it('does not rerender a listing focus left before the last complete chain', async () => {
+    const settleOn = async (id: string) => {
+      act(() => setFocus(id))
+      await act(async () => { await vi.waitFor(() => expect(repo.query.ancestors({id}).status()).toBe('ready')) })
+    }
+    let renders = 0
+    const {result} = renderHook(() => {
+      renders++
+      return useFocusWithin(repo.block('other'), 'outline')
+    })
+    await settleOn('other')
+    expect(result.current).toBe(true)
+    await settleOn('page')
+    expect(result.current).toBe(false)
+    const before = renders
+    expect(repo.query.ancestors({id: 'field'}).status()).not.toBe('ready')
+    await settleOn('field')
+    expect(renders).toBe(before)
   })
 })
 

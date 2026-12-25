@@ -13,9 +13,9 @@ import {STALE_QUEUE_REASON} from './uploadHold'
 import {startHost} from './test/startHost'
 
 const {rpc} = vi.hoisted(() => ({
-  rpc: vi.fn(() => ({abortSignal: async () => ({error: null, status: 200})})),
+  rpc: vi.fn(() => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})})),
 }))
-vi.mock('@/services/supabase', () => ({hasSupabaseAuthConfig: true, supabase: {rpc}}))
+vi.mock('@/services/supabase', () => ({hasSupabaseAuthConfig: true, supabase: {rpc, auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})}}}))
 
 const day = 86_400_000
 const workspaceId = 'workspace'
@@ -244,7 +244,7 @@ it('advances an acknowledged head with a backlog and does not carry the release 
   try {
     await expect(host.health()).resolves.toMatchObject({host: {uploadHold: null, queuedEntries: 26}})
     let acknowledgeAt: number | undefined
-    rpc.mockImplementationOnce(() => ({abortSignal: async () => {
+    rpc.mockImplementationOnce(() => ({setHeader() { return this }, abortSignal: async () => {
       acknowledgeAt = realNow()
       // SQLite records the new head at acknowledgement. Age it for the next check.
       vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 8 * day)

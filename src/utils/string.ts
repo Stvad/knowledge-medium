@@ -12,6 +12,10 @@ export const hasLoneSurrogate = (value: string): boolean =>
 const LONE_SURROGATE_RE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
+/** U+0000 replaced by U+FFFD. Postgres text cannot hold the character, so a row
+ *  carrying it raw is refused, along with every row uploaded beside it. */
+export const replaceNul = (value: string): string => value.replaceAll('\u0000', '\uFFFD')
+
 /** Truncate `value` to at most `max` characters, replacing the overflow with a
  *  single ellipsis (`…`). Strings already within `max` are returned unchanged.
  *  The result is always ≤ `max` chars — the ellipsis occupies the last slot. */

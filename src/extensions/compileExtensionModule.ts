@@ -253,8 +253,9 @@ async function upgradeApproval(
  * source and DURABLY persist the approval row. This is the ONLY path that
  * loads Babel and writes an approval row — the only place trust is
  * established (#67). Callers are the settings "enable/update" control and
- * the agent `enable-extension` command; both pass the CURRENT live
- * `block.content` as the approved source.
+ * the agent `enable-extension` command. Both read `block.content` and refuse
+ * unless it is the source their caller reviewed: the block is synced, so its
+ * content can change under them.
  *
  * Deliberately DECOUPLED from running the module (#67 review):
  *   - It does NOT instantiate. Approving a block vouches the SOURCE, not its

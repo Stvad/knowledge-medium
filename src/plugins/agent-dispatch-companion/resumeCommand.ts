@@ -1,6 +1,9 @@
 /**
  * Copy Agent resume command — bridges the daemon's persisted `agent:session`
  * protocol to a terminal command a user can paste into an interactive CLI.
+ *
+ * The command forks the session. Any later mention in the thread, whoever
+ * writes it, resumes the stored id, so terminal work must not land there.
  */
 import { writeTextToClipboard } from '@/utils/copy.js'
 import type { Block } from '@/data/block'
@@ -20,8 +23,12 @@ const CODEX_SESSION_PREFIX = 'codex:'
 
 /** Keep in sync with packages/agent-dispatch/src/engine.ts. The session is
  * copied into a shell command as an argv token, so reject anything that could
- * become an option or shell syntax. */
-const SESSION_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/
+ * become an option, shell syntax, or the name of another session. */
+const SESSION_ID_SHAPE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+/** The command is pasted into a terminal, where a control character acts before
+ * the shell sees the quotes around it. */
+const MODEL_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,199}$/
 
 type Properties = Record<string, unknown> | undefined
 type ResumeExecutor = 'claude' | 'codex'
@@ -53,19 +60,16 @@ const parseSession = (stored: unknown): ParsedResumeSession | null => {
   return SESSION_ID_SHAPE.test(stored) ? {executor: 'claude', id: stored} : null
 }
 
-const stringValue = (value: unknown): string | undefined =>
-  typeof value === 'string' && value.length > 0 ? value : undefined
-
 const parseResumeOptions = (raw: unknown, executor: ResumeExecutor): ResumeOptions | null => {
   if (typeof raw !== 'object' || raw === null) return null
   const record = raw as Record<string, unknown>
   if (record.version !== 1 || record.executor !== executor) return null
-  const model = stringValue(record.model)
+  const model = typeof record.model === 'string' && MODEL_SHAPE.test(record.model) ? record.model : undefined
   return {executor, ...(model ? {model} : {})}
 }
 
 const buildCodexResumeCommand = (threadId: string, options: ResumeOptions | null): string => {
-  const lines = ['codex resume --include-non-interactive']
+  const lines = ['codex fork']
   if (options?.model) lines.push(`  -m ${shellQuote(options.model)}`)
   lines.push(`  ${shellQuote(threadId)}`)
   return formatCodexCommand(lines)
@@ -78,7 +82,7 @@ export const agentResumeCommandForProperties = (properties: Properties): string 
   const options = parseResumeOptions(properties?.[AGENT_PROPS.resumeOptions], session.executor)
   if (session.executor === 'codex') return buildCodexResumeCommand(session.id, options)
 
-  const parts = ['claude', '--resume', shellQuote(session.id)]
+  const parts = ['claude', '--resume', shellQuote(session.id), '--fork-session']
   if (options?.model) parts.push('--model', shellQuote(options.model))
   return parts.join(' ')
 }

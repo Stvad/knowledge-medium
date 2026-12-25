@@ -327,9 +327,9 @@ export class DbContention {
    *  record its full wall-clock, which is one observation reported N times.
    *
    *  UNCONDITIONAL, and that costs something deliberately. A resolver batching
-   *  many ids for its own single resolve (`core.manyAncestors`,
-   *  `core.recentActivity`) is one observation whose batch is its own work, and
-   *  it is disqualified anyway — so those queries keep no clean samples.
+   *  many ids for its own single resolve (`core.recentActivity`) is one
+   *  observation whose batch is its own work, and it is disqualified anyway — so
+   *  that query keeps no clean samples.
    *
    *  The alternative was to skip this when only one observation window is open,
    *  which reads window COUNT as window PARTICIPATION. That is not sound: a
@@ -763,9 +763,8 @@ export const wrapDbWithMetrics = (rawDb: unknown, metrics: DbMetrics): unknown =
     timed(metrics.execute, () => db.execute(sql, params))
 
   // `writeLock` / `readLock` pass straight through. A held lock occupies a
-  // connection for as long as its callback runs — the SQLite export holds one
-  // across a checkpoint and a copy of the whole database — and that occupancy
-  // is now recorded where the lock is actually taken, for every caller rather
+  // connection for as long as its callback runs, and that occupancy is
+  // recorded where the lock is actually taken, for every caller rather
   // than only the ones holding this proxy.
   const overrides: Record<string, unknown> = {
     writeTransaction: timedWriteTransaction,

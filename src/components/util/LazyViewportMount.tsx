@@ -1,14 +1,14 @@
 import { BLOCK_SHELL_ATTRIBUTE } from '@/extensions/blockInteraction.js'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { nearestScrollableAncestor } from '@/utils/dom.js'
+import { measuredHeights, onScreenWhenLeft } from './lazyMountMemory.js'
 import { registerPendingLazyMount } from './lazyMountRegistry.js'
 
-/** Session-scoped cache of measured lazy-rendered heights, keyed by the
- *  caller's stable cache key. It lets remounted placeholders reserve the
- *  last known size for the same item, reducing layout shuffle. */
-const measuredHeights = new Map<string, number>()
-const mountedCacheKeys = new Set<string>()
+const isOnScreen = (el: HTMLElement): boolean => {
+  const {top, bottom} = el.getBoundingClientRect()
+  return bottom > 0 && top < window.innerHeight
+}
 
 /**
  * Cap on how far ABOVE the scrollport we pre-mount, regardless of the
@@ -17,10 +17,10 @@ const mountedCacheKeys = new Set<string>()
  * Overscan exists so scrolling (and keyboard navigation) doesn't run into
  * placeholders, and both of those overwhelmingly move DOWN — upward rows are
  * usually mounted already, since mounting is sticky. (Not after a scroll
- * restore, where nothing above the landing point has ever mounted — and the
+ * restore, where nothing above the landing point has mounted yet — and the
  * boundary fall-through does NOT rescue that direction, because the panel's
  * top-level row is always mounted, so the upward walker always finds *a*
- * neighbour. Moving up across a never-mounted region jumps to that row.
+ * neighbour. Moving up across an unmounted region jumps to that row.
  * Pre-existing, and the reason to keep some upward overscan rather than
  * none.) Pre-mounting far above
  * costs on both sides: it roughly doubles the mounted set at rest, and each
@@ -80,12 +80,21 @@ export function LazyViewportMount({
   renderScopeId,
 }: LazyViewportMountProps) {
   const [mounted, setMounted] = useState(
-    () => typeof IntersectionObserver === 'undefined' || mountedCacheKeys.has(cacheKey),
+    () => typeof IntersectionObserver === 'undefined' || onScreenWhenLeft.has(cacheKey),
   )
   const containerRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    if (mounted) mountedCacheKeys.add(cacheKey)
+  // A layout effect: its cleanup still finds the element in the document. Only
+  // for mounted content: the same page in another panel leaves placeholders,
+  // which say nothing of what this one showed.
+  useLayoutEffect(() => {
+    if (!mounted) return
+    const el = containerRef.current
+    if (!el) return
+    return () => {
+      if (isOnScreen(el)) onScreenWhenLeft.add(cacheKey)
+      else onScreenWhenLeft.delete(cacheKey)
+    }
   }, [mounted, cacheKey])
 
   useEffect(() => {
@@ -147,6 +156,7 @@ export function LazyViewportMount({
     )
   }
 
+  const measuredHeight = measuredHeights.get(cacheKey)
   return (
     // These mark WHERE this row is reserved while it waits. Same reason the
     // `blockId` prop is required at all: a deferred row must stay findable.
@@ -162,6 +172,9 @@ export function LazyViewportMount({
     // consumer must then ignore the slot rather than guess from its neighbours.
     <div
       ref={containerRef}
+      // Fixed here, because a placeholder's own parts (a skeleton line, padding)
+      // may add up to more than the row did. An estimate is not worth enforcing.
+      style={{height: measuredHeight}}
       data-lazy-block-id={blockId}
       data-lazy-render-scope-id={renderScopeId}
       // …and that a pointer landing anywhere in the reserved area belongs to
@@ -172,15 +185,15 @@ export function LazyViewportMount({
       {...{[BLOCK_SHELL_ATTRIBUTE]: 'true'}}
     >
       {renderPlaceholder({
-        reservedHeight: measuredHeights.get(cacheKey) ?? estimatedHeightPx,
+        reservedHeight: measuredHeight ?? estimatedHeightPx,
       })}
     </div>
   )
 }
 
-/** Test-only: drop the session caches. Without this, a cache key that mounted
+/** Test-only: drop the session caches. Without this, an item that was on screen
  *  in an earlier test starts the next one already mounted. */
 export const __resetLazyMountCachesForTesting = (): void => {
-  mountedCacheKeys.clear()
+  onScreenWhenLeft.clear()
   measuredHeights.clear()
 }

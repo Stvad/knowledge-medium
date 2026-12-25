@@ -6,12 +6,15 @@ import { Button } from '@/components/ui/button.js'
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react'
 import {
   focusedBlockLocationProp,
-  isPanelRowMaximized,
+  panelMaximizedProp,
+  panelRowViewMode,
   panelViewModeProp,
   peekFocusedBlockLocation,
   scrollTopProp,
   topLevelBlockIdProp,
 } from '@/data/properties.js'
+import type { Block } from '@/data/block'
+import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { useIsActivePanel, useSelectionState } from '@/data/globalState'
 import { useRepo } from '@/context/repo'
 import { getActionKeyHint, shortcutTitle } from '@/shortcuts/actionKeyHints.js'
@@ -24,9 +27,10 @@ import { formatChord } from '@/shortcuts/formatChord.js'
 import { useActionContext } from '@/shortcuts/useActionContext'
 import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
-import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
-import { useHandle, usePropertyValue } from '@/hooks/block.js'
+import { usePropertyValue } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { panelMountsFacet } from '@/extensions/core.js'
 import { ExtensionRenderBoundary } from '@/extensions/ExtensionRenderBoundary.js'
@@ -46,9 +50,11 @@ import {
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope.js'
+import { prefersReducedMotion } from '@/utils/reducedMotion.js'
 import type { MouseEvent, PointerEvent } from 'react'
 
 const SCROLL_WRITE_DELAY_MS = 200
+const PAGE_FADE_MS = 150
 const PANEL_ACTION_BUTTON_CLASS =
   'pointer-events-auto h-6 w-6 bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
 const PANEL_HISTORY_BUTTON_CLASS =
@@ -86,6 +92,21 @@ function PanelMultiSelectActionContext({scopeRootId}: {scopeRootId: string}) {
  *  `max-w-3xl` frame, capped at PANEL_TEXT_MIN_WIDTH_PX. */
 const FRAME_RIGHT_CLEARANCE_CLASS = 'pr-[min(var(--panel-right-clearance,0px),max(0px,calc(100%-480px)))]'
 
+/** The pane's horizontal clip, on the wrapper between the scrollport and the
+ *  rows, and the only one there is. A one-axis clip on a row or inside one
+ *  makes WebKit before the fix for its bug 295662 give every row that is a
+ *  compositing layer a viewport-sized backing store, which kills a long page
+ *  on iOS. So a box inside a row (a table cell, the video-notes column) does
+ *  not cut a row wider than itself; clipping both axes there instead would
+ *  make the box a bound on what counts as visible for its rows
+ *  (`getElementScrollportBounds`).
+ *
+ *  Not on the scrollport, where a clip beside a scrolling axis computes to
+ *  `hidden`. Not `overflow-x: hidden` on the wrapper, which would make it a
+ *  second scroll container. Not on the text frame, which would cut whatever is
+ *  drawn beside the reading column. */
+const PANE_X_CLIP_CLASS = 'overflow-x-clip'
+
 const panelActionHint = (actions: readonly ActionConfig[], id: string): string | undefined => {
   const normal = getActionKeyHint(actions, ActionContextTypes.NORMAL_MODE, id)
   const edit = getActionKeyHint(actions, ActionContextTypes.EDIT_MODE_CM, `${EDIT_MODE_CM_ACTION_PREFIX}.${id}`)
@@ -99,19 +120,19 @@ const panelActionHint = (actions: readonly ActionConfig[], id: string): string |
   return hint
 }
 
+/** Lenient, as the pane's other reads are: this one runs in an effect, where a
+ *  throw costs the pane. */
+const storedScrollTop = (panel: Block): number | undefined => {
+  const row = panel.peek()
+  return row ? safeDecodeRowProperty(row, scrollTopProp) : undefined
+}
+
 export function PanelRenderer({block}: BlockRendererProps) {
   const [topLevelBlockId] = usePropertyValue(block, topLevelBlockIdProp)
   const [panelViewMode] = usePropertyValue(block, panelViewModeProp)
-  // A narrow selector rather than `usePropertyValue`, which decodes STRICTLY:
-  // a malformed value from sync or a raw bridge write would throw this pane
-  // into its error boundary, while `LayoutRenderer` degrades the same value to
-  // `false` and renders on. Losing an invalid flag must not cost the pane.
-  const panelMaximized = useHandle(block, {
-    selector: doc => (doc ? isPanelRowMaximized(doc) : false),
-  })
+  const [panelMaximized] = usePropertyValue(block, panelMaximizedProp)
   const blockContext = useBlockContext()
-  const canClosePanel = Boolean(blockContext.canClosePanel)
-  const canMaximizePanel = Boolean(blockContext.canMaximizePanel)
+  const {canClose, canMaximize} = useContext(PanelControlsContext)
   const stackedPanel = Boolean(blockContext.stackedPanel)
   const layoutSessionBlockId = typeof blockContext.layoutSessionBlockId === 'string'
     ? blockContext.layoutSessionBlockId
@@ -163,7 +184,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     const next = pendingScrollTopRef.current
     pendingScrollTopRef.current = undefined
     if (next === undefined) return
-    if (block.peekProperty(scrollTopProp) === next) return
+    if (storedScrollTop(block) === next) return
     void block.set(scrollTopProp, next)
   }, [block])
 
@@ -202,7 +223,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     return panelHistory.registerSnapshotter(block.id, () => ({
       focusedLocation: peekFocusedBlockLocation(block),
       scrollTop: scrollRef.current?.scrollTop,
-      viewMode: block.peekProperty(panelViewModeProp),
+      viewMode: panelRowViewMode(block.peek()),
     }))
   }, [block])
 
@@ -237,7 +258,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
     // norm for anyone who scrolls without clicking, since scrolling alone never
     // creates a cursor.
     const location = restore ? restore.focusedLocation : peekFocusedBlockLocation(block)
-    const scrollTop = restore?.scrollTop ?? block.peekProperty(scrollTopProp)
+    const scrollTop = restore?.scrollTop ?? storedScrollTop(block)
     if (location) {
       // The offset rides along as the floor, not as the alternative: a cursor
       // whose row can never be re-resolved (see `fallbackScrollTop`) would
@@ -251,6 +272,15 @@ export function PanelRenderer({block}: BlockRendererProps) {
   }, [topLevelBlockId, block])
 
   useEffect(() => flushScrollTop, [flushScrollTop])
+
+  // Only a page that replaces another fades in, not the one a pane opens with.
+  const textFrameRef = useRef<HTMLDivElement | null>(null)
+  const shownBlockIdRef = useRef(topLevelBlockId)
+  useLayoutEffect(() => {
+    if (shownBlockIdRef.current === topLevelBlockId) return
+    shownBlockIdRef.current = topLevelBlockId
+    if (!prefersReducedMotion()) textFrameRef.current?.animate([{opacity: 0}, {opacity: 1}], {duration: PAGE_FADE_MS})
+  }, [topLevelBlockId])
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -313,11 +343,11 @@ export function PanelRenderer({block}: BlockRendererProps) {
         <ChevronRight className="h-4 w-4" />
       </Button>
       {/* `|| panelMaximized`: a flag must never be unclearable from the pane
-          that carries it. `canMaximizePanel` goes false whenever maximizing
+          that carries it. `canMaximize` goes false whenever maximizing
           would be pointless — mobile, or the siblings closed down to one —
           and a pane that got flagged BEFORE that would otherwise keep its
           state with no way to drop it. */}
-      {(canMaximizePanel || panelMaximized) && (
+      {(canMaximize || panelMaximized) && (
         <Button
           variant="ghost"
           size="icon"
@@ -332,7 +362,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
           {panelMaximized ? <Minimize2 className="h-4 w-4"/> : <Maximize2 className="h-4 w-4"/>}
         </Button>
       )}
-      {canClosePanel && (
+      {canClose && (
         <Button
           variant="ghost"
           size="icon"
@@ -395,13 +425,15 @@ export function PanelRenderer({block}: BlockRendererProps) {
           // Bottom clearance: below md the bottom nav's; from md up, whatever
           // fixed bar floats over the pane declares in PANEL_BOTTOM_CLEARANCE
           // (`@/utils/panelClearance`), named literally here for Tailwind.
-          className={`${FRAME_RIGHT_CLEARANCE_CLASS} ${stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}`}
+          className={stackedPanel ? 'overflow-visible' : 'flex-grow overflow-y-auto scrollbar-none pb-[calc(env(safe-area-inset-bottom)+4rem)] md:pb-[var(--panel-bottom-clearance,0px)]'}
           onPointerDownCapture={activatePanel}
           onFocusCapture={trackPanelFocus ? activatePanel : undefined}
           onScroll={scheduleScrollTopWrite}
         >
-          <div className="grid min-h-full">
-            <div data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
+          {/* The clearance is this box's padding, not the scrollport's: the clip
+              is at the padding edge, and side content is drawn in the clearance. */}
+          <div className={`grid min-h-full ${PANE_X_CLIP_CLASS} ${FRAME_RIGHT_CLEARANCE_CLASS}`}>
+            <div ref={textFrameRef} data-panel-text-frame="" className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl self-start">
               {panelBody}
             </div>
             {/* Side content shares the outline's scroll origin and contributes its height. */}

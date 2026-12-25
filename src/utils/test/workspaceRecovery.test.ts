@@ -60,7 +60,7 @@ describe('rematerializeWorkspaceWithFeedback', () => {
     expect(outcome).toContain('Rows awaiting local verification: 7 → 3')
     expect(outcome).toContain('2 downloaded rows could not be applied')
     expect(outcome).toContain('workspace information or encryption keys were unavailable')
-    expect(outcome).toContain('1 downloaded row could not be applied because decryption failed')
+    expect(outcome).toContain('1 downloaded row could not be applied because of what they contain')
     expect(outcome).toContain('retrying alone will not fix this')
     expect(outcome).toContain('Some downloaded rows remain unverified locally')
     expect(outcome).not.toContain('No rows remain awaiting local verification')

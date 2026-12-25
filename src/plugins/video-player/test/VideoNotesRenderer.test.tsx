@@ -33,7 +33,6 @@ vi.mock('react-player', () => {
     playerPropsRef.current = props
     return <div data-testid="react-player"/>
   }
-  MockPlayer.canPlay = (url: string) => url.endsWith('.mp4')
   return {default: MockPlayer}
 })
 
@@ -400,6 +399,16 @@ describe('playing-state sync with native playback', () => {
       <VideoPlayerContentRenderer block={repo.block(VIDEO)}/>
     </BlockContextProvider>,
   )
+
+  it('stops playing when the content becomes a URL it may not play', async () => {
+    renderContent()
+    expect(playerPropsRef.current?.src).toBe('https://example.com/video.mp4')
+    await act(() => repo.tx(
+      tx => tx.update(VIDEO, {content: 'https://someone.wistia.com/medias/abcde12345'}),
+      {scope: ChangeScope.BlockDefault},
+    ))
+    await vi.waitFor(() => expect(playerPropsRef.current?.src).toBeUndefined())
+  })
 
   it('mirrors onPlay/onPause into the controlled playing prop', () => {
     renderContent()

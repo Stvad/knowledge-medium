@@ -66,7 +66,7 @@ export interface SealingDeps {
   readonly attachments: ConversionAttachmentsIO
   /** Whether the folder can be read now, without asking the user. */
   readonly canReadFolder: (folder: BundleFolder) => Promise<boolean>
-  /** Write this device's database, copied under its lock, into the folder,
+  /** Write this device's database, copied while it holds still, into the folder,
    *  and return its digest. */
   readonly writeLocalDb: (folder: BundleFolder, signal?: AbortSignal) => Promise<PartDigest>
   /** Keep the screen awake for a long pass; resolves to the release. */

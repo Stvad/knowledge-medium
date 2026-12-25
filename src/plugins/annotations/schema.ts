@@ -1,6 +1,6 @@
 import {ChangeScope, propertyValue, seedProperty, seedType, type BlockData, type BlockReference} from '@/data/api'
 import {decodeRowProperty, safeDecodeRowProperty} from '@/data/rowProperty'
-import type {RangeAnchor} from './anchor.ts'
+import {ANCHOR_CONTEXT_LENGTH, type RangeAnchor} from './anchor.ts'
 
 /** A comment thread's root. Its content is the quoted text of the target (empty
  *  for a whole-block thread), and its visible children are the comments. */
@@ -146,13 +146,15 @@ const readAnchor = (root: RootRow): ThreadAnchor =>
       kind: 'range',
       quote: root.content,
       quoteStart: decodeRowProperty(root, annotationQuoteStartProp),
-      prefix: decodeRowProperty(root, annotationQuotePrefixProp) ?? '',
-      suffix: decodeRowProperty(root, annotationQuoteSuffixProp) ?? '',
+      prefix: (decodeRowProperty(root, annotationQuotePrefixProp) ?? '').slice(-ANCHOR_CONTEXT_LENGTH),
+      suffix: (decodeRowProperty(root, annotationQuoteSuffixProp) ?? '').slice(0, ANCHOR_CONTEXT_LENGTH),
     }
 
-/** A thread root's anchor, read from its content and anchor properties. A
- *  hand-edited property that no longer decodes leaves the quote with no
- *  position, which resolves as moved or stale rather than failing the read. */
+/** A thread root's anchor, read from its content and anchor properties. Stored
+ *  context past {@link ANCHOR_CONTEXT_LENGTH} is not read: resolving compares
+ *  the context at every occurrence of the quote. A hand-edited property that no
+ *  longer decodes leaves the quote with no position, which resolves as moved or
+ *  stale rather than failing the read. */
 export const threadAnchorOf = (root: RootRow): ThreadAnchor => {
   try {
     return readAnchor(root)

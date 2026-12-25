@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BlockData } from '@/data/api'
 import { typesProp } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
-import { DEFAULT_SESSION_GAP_MS, groupRecentActivity } from './grouping'
+import { DEFAULT_SESSION_GAP_MS, groupRecentActivity, recentGroupKey } from './grouping'
 
 const MINUTE = 60 * 1000
 const T0 = 1_700_000_000_000
@@ -18,7 +18,7 @@ interface Spec {
 /** Build a tiny block world: `specs` in creation order, with edit times
  *  derived from `ago`. Returns the pieces `groupRecentActivity` takes —
  *  rows newest-first, and each row's leaf-to-root chain (self excluded),
- *  which is exactly the shape `core.manyAncestors` returns. */
+ *  which is exactly the shape `core.recentActivity` returns. */
 const world = (specs: readonly Spec[]) => {
   const byId = new Map<string, {spec: Spec; data: BlockData}>()
   for (const spec of specs) {
@@ -68,6 +68,12 @@ const world = (specs: readonly Spec[]) => {
 }
 
 describe('groupRecentActivity', () => {
+  it('lists every edit when one row has a malformed types list', () => {
+    const {rows, ancestorsById} = world([{id: 'good', ago: 1}, {id: 'bad', ago: 2}])
+    rows[1]!.properties[typesProp.name] = 'x'
+    expect(groupRecentActivity(rows, ancestorsById).map(group => group.anchorId)).toEqual(['good', 'bad'])
+  })
+
   it('folds an imported tree into its root, at any depth', () => {
     // The shape an ingest writes: root + descendants, same second.
     const {rows, ancestorsById} = world([
@@ -204,7 +210,7 @@ describe('groupRecentActivity', () => {
       {id: 'edit', parentId: 'foreign-page', ago: 1},
     ])
     // The shape sync can apply: a parent edge across workspaces, which
-    // `manyAncestors` follows because it has no workspace predicate.
+    // the ancestor walk follows because it has no workspace predicate.
     const foreign = ancestorsById.get('edit')!.map(a => ({...a, workspaceId: 'other-ws'}))
 
     const groups = groupRecentActivity(rows, new Map([['edit', foreign]]))
@@ -249,5 +255,21 @@ describe('groupRecentActivity', () => {
     expect(groupRecentActivity(rows, ancestorsById)).toHaveLength(1)
     expect(groupRecentActivity(rows, ancestorsById, {sessionGapMs: 5 * MINUTE})).toHaveLength(2)
     expect(DEFAULT_SESSION_GAP_MS).toBeGreaterThan(20 * MINUTE)
+  })
+
+  it('gives two entries under one page distinct keys when they were edited at the same instant', () => {
+    // `deep` cannot fold into `page` past `middle`, whose edit is another
+    // session, so it heads a second entry under the same page.
+    const {rows, ancestorsById} = world([
+      {id: 'page', page: true, ago: 1},
+      {id: 'child', parentId: 'page', ago: 1},
+      {id: 'middle', parentId: 'page', ago: 120},
+      {id: 'deep', parentId: 'middle', ago: 1},
+    ])
+
+    const groups = groupRecentActivity(rows, ancestorsById)
+
+    expect(groups.filter(g => g.anchorId === 'page' && g.lastEditedAt === T0 - MINUTE)).toHaveLength(2)
+    expect(new Set(groups.map(recentGroupKey)).size).toBe(groups.length)
   })
 })

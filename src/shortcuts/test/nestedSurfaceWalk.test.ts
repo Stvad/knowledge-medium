@@ -327,8 +327,8 @@ describe('ranges across drawn scopes', () => {
   it('passes over a foreign result and refuses it as an endpoint', async () => {
     const page = SURFACE_OF_PAGE()
     await repo.tx(tx => tx.move('projected-child', {parentId: null, orderKey: 'd0'}), {scope: ChangeScope.BlockDefault})
-    expect(await getBlocksInRange('tail', 'empty', page, repo)).toEqual(['tail', 'projection'])
-    expect(await getBlocksInRange('empty', 'tail', page, repo)).toEqual(['tail', 'projection'])
+    expect(await getBlocksInRange('tail', 'empty', page, repo)).toEqual(['tail', 'projection', 'survivor', 'empty'])
+    expect(await getBlocksInRange('empty', 'tail', page, repo)).toEqual(['tail', 'projection', 'survivor', 'empty'])
     const ui = repo.block('ui')
     await focusBlock(ui, 'projection', {renderScopeId: OUTLINE_SCOPE})
     const inner = {...page, renderScopeId: PROJECTION_SCOPE}

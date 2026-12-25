@@ -1,0 +1,106 @@
+/** Says which queries a write re-ran, which dependency woke each, what the
+ *  reruns read, and whether the answer changed. The counters in
+ *  `repo.metrics()` give totals only. */
+
+import {AsyncLocalStorage} from 'node:async_hooks'
+import {isEqual} from 'lodash-es'
+import {LoaderHandle, type ChangeNotification, type Loader} from '@/data/internals/handleStore.js'
+import type {Repo} from '@/data/repo.js'
+import type {Probe} from '../../core/measure.js'
+import type {SqlProbe} from '../../core/sqlProbe.js'
+
+type Counts = Record<string, number>
+
+const queryName = (key: string): string => key.replace(/^query:/, '').replace(/@.*$/s, '')
+
+/** One narrower change per kind of dependency, so `matches` itself says which
+ *  kind of dependency a handle was woken through. */
+const byKind = (change: ChangeNotification): [string, ChangeNotification][] => [
+  ['row', {rowIds: change.rowIds}],
+  ['parent-edge', {parentIds: change.parentIds}],
+  ['workspace', {workspaceIds: change.workspaceIds}],
+  ['table', {tables: change.tables}],
+  ...[...change.plugin ?? []].map(([channel, keys]): [string, ChangeNotification] =>
+    [channel, {plugin: new Map([[channel, keys]])}]),
+]
+
+export class RerunProbe implements Probe {
+  private readonly loading = new AsyncLocalStorage<{statements: number; rows: number}>()
+  private readonly handles = new Map<string, LoaderHandle<unknown>>()
+  private readonly ours = new WeakSet<Loader<unknown>>()
+  private readonly causes = new Map<string, string>()
+  private counts: Counts = {}
+  private inflight = 0
+
+  /** `sql` watches the Repo's database. A handle the Repo already has is seen
+   *  from its next run on. */
+  constructor({handleStore: store}: Repo, sql: SqlProbe) {
+    sql.onRead = ({rows}) => {
+      const load = this.loading.getStore()
+      if (!load) return
+      load.statements++
+      load.rows += rows
+    }
+    const getOrCreate = store.getOrCreate.bind(store)
+    store.getOrCreate = (key, factory) => {
+      const handle = getOrCreate(key, factory)
+      if (handle instanceof LoaderHandle) this.observe(handle as LoaderHandle<unknown>)
+      return handle
+    }
+    // Private to the store.
+    for (const handle of (store as unknown as {handles: Map<string, unknown>}).handles.values()) {
+      if (handle instanceof LoaderHandle) this.observe(handle as LoaderHandle<unknown>)
+    }
+    const invalidate = store.invalidate.bind(store)
+    store.invalidate = change => {
+      for (const [key, handle] of this.handles) {
+        if (store.peekHandle(key) !== handle) this.handles.delete(key)
+        else if (handle.matches(change)) {
+          this.causes.set(key, byKind(change).filter(([, part]) => handle.matches(part)).map(([kind]) => kind).join('+'))
+        }
+      }
+      invalidate(change)
+    }
+  }
+
+  private observe(handle: LoaderHandle<unknown>): void {
+    // Private to the class, and the only place that knows a run from its result.
+    const inside = handle as unknown as {loader: Loader<unknown>}
+    this.handles.set(handle.key, handle)
+    if (this.ours.has(inside.loader)) return
+    const load = inside.loader
+    inside.loader = async ctx => {
+      const before = handle.peek()
+      const work = {statements: 0, rows: 0}
+      this.inflight++
+      try {
+        const value = await this.loading.run(work, () => load(ctx))
+        this.record(handle.key, work, before === undefined ? 'mounted' : isEqual(before, value) ? 'unchanged' : 'changed')
+        return value
+      } finally {
+        this.inflight--
+      }
+    }
+    this.ours.add(inside.loader)
+  }
+
+  private record(key: string, work: {statements: number; rows: number}, outcome: 'mounted' | 'unchanged' | 'changed'): void {
+    const name = queryName(key)
+    const add = (metric: string, by = 1) => { this.counts[metric] = (this.counts[metric] ?? 0) + by }
+    if (outcome === 'mounted') {
+      add('mounted')
+      return
+    }
+    add('reruns')
+    add(`reruns.${outcome}`)
+    add('reruns.statements', work.statements)
+    add('reruns.rows', work.rows)
+    add(`${outcome}[${name} < ${this.causes.get(key) ?? 'not invalidated'}]`)
+  }
+
+  busy(): boolean { return this.inflight > 0 }
+
+  start(): void { this.counts = {} }
+
+  stop(): Counts { return this.counts }
+}

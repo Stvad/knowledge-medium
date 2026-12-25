@@ -16,5 +16,5 @@ To install the bundled version into a live agent profile:
 
 ```sh
 pnpm agent --profile <profile> install-extension --verify "agent-extensions/social-media-publisher/dist/Social Media Publisher.js"
-pnpm agent --profile <profile> enable-extension "Social Media Publisher"
+pnpm agent --profile <profile> enable-extension "Social Media Publisher" --hash <sourceHash from the install>
 ```

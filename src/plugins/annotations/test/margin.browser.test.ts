@@ -162,6 +162,15 @@ it.each(['button', 'shortcut'])('opens the retarget picker with the %s', async g
   await destination.getByText(commentText, {exact: true}).waitFor(commentActionWait)
 }, 90_000)
 
+it('does not scroll the outline sideways for a row wider than the pane', async () => {
+  const content = row(fixture.first).locator('.block-content').first()
+  // min-width, since a row caps its width at its container's.
+  await content.evaluate(element => { element.style.minWidth = '3000px' })
+  await renderFrames()
+  expect((await box(content)).width).toBe(3000)
+  expect(await outline().evaluate(port => port.scrollWidth - port.clientWidth)).toBe(0)
+})
+
 const box = async (locator: Locator) => {
   const bounds = await locator.boundingBox({timeout: 5_000})
   if (!bounds) throw new Error('The element has no bounding box')

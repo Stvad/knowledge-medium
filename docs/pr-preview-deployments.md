@@ -1,6 +1,6 @@
 # PR preview deployments
 
-> **Status:** current — last verified against code 2026-10-21 (`.github/workflows/deploy-pages.yml`, `.github/workflows/pr-preview.yml`, `.github/workflows/approved-pr-preview.yml`, `.github/workflows/remove-pr-previews.yml`, `scripts/sweep-pr-previews.ts`, `scripts/ensure-pages-published.sh`).
+> **Status:** current — last verified against code 2026-12-24 (`.github/workflows/deploy-pages.yml`, `.github/workflows/pr-preview.yml`, `.github/workflows/approved-pr-preview.yml`, `.github/workflows/remove-pr-previews.yml`, `scripts/sweep-pr-previews.ts`, `scripts/ensure-pages-published.sh`).
 
 Every same-repository pull request gets its own live, clickable build of the app
 so you can open it and click around before merging:
@@ -16,6 +16,21 @@ expired preview back without a push. Fork **preview builds** do not run
 automatically; a maintainer can explicitly approve one current fork head for
 the same URL. Its sticky comment records the approved SHA and deployment run.
 
+## Checking out a fork PR
+
+A local checkout runs code from the tree before anyone decides to run it:
+
+- in the main checkout, git runs `.beads/hooks/*` from the work tree, so the
+  checkout itself runs the PR's `post-checkout`;
+- Claude Code and Codex hooks run `scripts/*.mjs` from the checked-out tree;
+- session start runs `scripts/ensure-deps.mjs`, which installs from the tree's
+  lockfile and runs its `compile:packages` script.
+
+So read the PR with `gh pr diff <n>` first, and check it out only once you have
+read its changes to `.beads/hooks/`, `.claude/`, `.codex/`, `scripts/`,
+`packages/` (its build scripts import what they build), `package.json`,
+`pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc` and `.pnpmfile.*`. To see one running without a checkout, use an approved preview.
+
 ## How it works
 
 Both production and previews are served from **one `gh-pages` branch**, because
@@ -29,6 +44,13 @@ GitHub Pages serves a single site per repo:
   ([Redeploying an expired preview](#redeploying-an-expired-preview)), use
   `.github/workflows/approved-pr-preview.yml`.
   Both build with `APP_BASE_PATH=/knowledge-medium/pr-preview/pr-<n>/`.
+
+Every deploying workflow has two kinds of job. The build job installs
+dependencies and runs their code, with a read-only token and
+`persist-credentials: false`, and hands over `dist/` as an artifact. The
+publishing job holds the write tokens (production's signing token too), installs
+and builds nothing, and checks the artifact with `validateSiteArtifact`
+(`scripts/approved-pr-preview.ts`) before it pushes.
 
 The build is already base-path aware: Vite's `base` comes from `APP_BASE_PATH`
 (`vite.config.ts`), the service worker registers at `${BASE_URL}sw.js` scoped to

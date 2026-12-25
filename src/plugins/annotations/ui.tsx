@@ -167,13 +167,11 @@ const CommentSurface = ({block, Inner}: {block: Block; Inner: BlockRenderer}) =>
   const surface = useAnnotationSurfaceFor(block, highlights)
   return (
     <ReadSelectionMenu block={block}>
-      <div>
-        <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
-          <AnnotationSurfaceContext value={surface}>
-            <Inner block={block}/>
-          </AnnotationSurfaceContext>
-        </MarkdownInputProvider>
-      </div>
+      <MarkdownInputProvider name={THREAD_HIGHLIGHTS_INPUT} value={highlights}>
+        <AnnotationSurfaceContext value={surface}>
+          <Inner block={block}/>
+        </AnnotationSurfaceContext>
+      </MarkdownInputProvider>
     </ReadSelectionMenu>
   )
 }
@@ -487,13 +485,6 @@ const ActionButton = ({onClick, children, title, bordered = false}: {
   </button>
 )
 
-const TargetLink = ({targetId}: {targetId: string}) => {
-  const repo = useRepo()
-  const target = repo.block(targetId)
-  const excerpt = useHandle(target, {selector: data => truncate(firstLine(data?.content ?? ''), 80)})
-  return <ReferenceLink block={target}>{excerpt || 'a block'}</ReferenceLink>
-}
-
 const ThreadRootContent: BlockRenderer = ({block}) => {
   const root = useHandle(block, {selector: data => data && {
     id: data.id, workspaceId: data.workspaceId, content: data.content, properties: data.properties,
@@ -630,11 +621,12 @@ const ThreadHeader = ({block, root, onReply}: {block: Block; root: RootFields; o
  *  outside a card: which block it is on, and what it quotes. */
 const ThreadElsewhere = ({block, root}: {block: Block; root: RootFields}) => {
   const targetId = threadTargetIdOf(root)
-  const {state} = useAnchorState(root)
+  const repo = useRepo()
+  const {state, targetContent} = useAnchorState(root)
   return (
     <div className="line-clamp-3 text-sm text-muted-foreground">
       <span>on </span>
-      {targetId ? <TargetLink targetId={targetId}/> : <span>a missing block</span>}
+      {targetId ? <ReferenceLink block={repo.block(targetId)}>{truncate(firstLine(targetContent ?? ''), 80) || 'a block'}</ReferenceLink> : <span>a missing block</span>}
       <span> · </span>
       <ThreadQuote block={block} root={root}/>
       {showsAnchorState(root) && state !== 'exact' && <span className="ml-1 rounded bg-muted px-1 text-xs">{ANCHOR_BADGES[state]}</span>}

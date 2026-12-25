@@ -10,8 +10,11 @@ ALTER TABLE public.workspaces ALTER COLUMN properties_migration SET DEFAULT 'cel
 SELECT set_config('request.jwt.claim.sub', extensions.gen_random_uuid()::text, true);
 CREATE TEMP TABLE existing_workspace AS
 SELECT public.create_workspace('existing') AS payload;
+GRANT SELECT ON existing_workspace TO postgres;
+SET LOCAL ROLE postgres; -- create_time is not client-writable
 UPDATE public.workspaces SET create_time = 0
 WHERE id = (SELECT payload #>> '{workspace,id}' FROM existing_workspace);
+RESET ROLE;
 
 \ir ../migrations/20261030064840_default_new_workspaces_to_child_properties.sql
 

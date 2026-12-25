@@ -28,7 +28,7 @@ export const describeWorkspaceRematerialization = (
   }
   if (report.quarantined > 0) {
     details.push(
-      `${rowCount(report.quarantined, 'downloaded row')} could not be applied because decryption failed; retrying alone will not fix this.`,
+      `${rowCount(report.quarantined, 'downloaded row')} could not be applied because of what they contain (for example, decryption failed); retrying alone will not fix this.`,
     )
   }
   if (report.remainingGap) {

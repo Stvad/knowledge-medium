@@ -21,9 +21,10 @@ import remarkGfm from 'remark-gfm'
 import { SKIP, visit } from 'unist-util-visit'
 import type { Text } from 'mdast'
 import {
+  EMBED_MARKER,
   MAX_ALIAS_LENGTH,
   UUID_RE_SOURCE,
-  aliasedBlockRefSpanSource,
+  aliasedBlockRefTailSource,
   blockRefSpanSource,
   endsInUnmatchedBracket,
 } from '@/data/referenceBlock'
@@ -53,9 +54,8 @@ export interface ParsedBlockRef {
 //
 // UUID-only ids, narrower than the whole-block reading, so accidental
 // double-parens in prose ("((not an id))") don't become backlinks.
-const ALIASED_BLOCK_REF_RE = new RegExp(aliasedBlockRefSpanSource(UUID_RE_SOURCE), 'gi')
-const BLOCK_REF_RE = new RegExp(blockRefSpanSource(UUID_RE_SOURCE), 'gi')
-const BLOCK_EMBED_RE = new RegExp(`!${blockRefSpanSource(UUID_RE_SOURCE)}`, 'gi')
+const ALIASED_BLOCK_REF_TAIL_RE = new RegExp(aliasedBlockRefTailSource(UUID_RE_SOURCE), 'gi')
+const BLOCK_REF_RE = new RegExp(`${EMBED_MARKER}?${blockRefSpanSource(UUID_RE_SOURCE)}`, 'gi')
 const BLOCK_REF_TARGET_RE = new RegExp(`^${blockRefSpanSource(UUID_RE_SOURCE)}$`, 'i')
 
 export const isBlockRefId = (s: string) => new RegExp(`^${UUID_RE_SOURCE}$`, 'i').test(s)
@@ -81,9 +81,8 @@ export const parseBlockRefTarget = (target: string): string | null => {
  *  Applied in the parser rather than the reference processor:
  *  both the index and the renderer reach the cap through this function,
  *  so a processor-only cap would render a live-looking link the reference
- *  index knows nothing about. `remark-wikilinks` passes 3 and 4 inherit
- *  the cap by calling `parseOutermostReferences`; passes 1 and 2 match
- *  their own regexes and so re-check it explicitly.
+ *  index knows nothing about. `remark-wikilinks` inherits the cap by
+ *  finding every span through `parseOutermostReferences`.
  *
  *  One rule, but NOT one string, and the difference is worth stating
  *  plainly. The index parses RAW `blocks.content`; the renderer parses
@@ -341,64 +340,55 @@ export function hasReferences(content: string): boolean {
   return parseReferences(content).length > 0
 }
 
-/**
- * Parse `((uuid))` block-refs, `!((uuid))` block-embeds, and Roam-style
- * `[label](((uuid)))` aliased block refs out of text. More specific forms are
- * matched first so their inner `((uuid))` spans are not double-counted.
- */
-export function parseBlockRefs(content: string): ParsedBlockRef[] {
+/** The `[label](((uuid)))` spans of `content`, in order. Matching the whole
+ *  span with one regex rescans the line from every `[` that closes nothing,
+ *  which is quadratic; finding the fixed-length tail first and walking back
+ *  over its label reads each character at most twice. */
+const parseAliasedBlockRefs = (content: string): ParsedBlockRef[] => {
   const found: ParsedBlockRef[] = []
-  const consumed: Array<[number, number]> = []
-  const overlapsConsumed = (start: number, end: number) =>
-    consumed.some(([s, e]) => start < e && end > s)
-
-  ALIASED_BLOCK_REF_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = ALIASED_BLOCK_REF_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
+  for (const match of content.matchAll(ALIASED_BLOCK_REF_TAIL_RE)) {
+    let startIndex = -1
+    for (let i = match.index - 1; i >= 0 && content[i] !== ']' && content[i] !== '\n'; i--) {
+      if (content[i] === '[') startIndex = i
+    }
+    if (startIndex < 0) continue
     found.push({
-      blockId: match[2].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
+      blockId: match[1].toLowerCase(),
+      startIndex,
+      endIndex: match.index + match[0].length,
       embed: false,
       // Always present for the aliased form, even when '' — a truthy
       // gate here made `[](((id)))` indistinguishable from `((id))`,
       // so rewriteBlockRefs silently degraded the aliased form to a
       // plain ref (changing display semantics from id-fallback to
       // target content). Found by referenceParser.fuzz.
-      label: match[1].trim(),
+      label: content.slice(startIndex + 1, match.index).trim(),
     })
-    consumed.push([start, end])
   }
+  return found
+}
 
-  BLOCK_EMBED_RE.lastIndex = 0
-  while ((match = BLOCK_EMBED_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
-    if (overlapsConsumed(start, end)) continue
+/**
+ * Parse `((uuid))` block-refs, `!((uuid))` block-embeds, and Roam-style
+ * `[label](((uuid)))` aliased block refs out of text. More specific forms are
+ * matched first so their inner `((uuid))` spans are not double-counted.
+ */
+export function parseBlockRefs(content: string): ParsedBlockRef[] {
+  const aliased = parseAliasedBlockRefs(content)
+  const found = [...aliased]
+  let nextAliased = 0
+  for (const match of content.matchAll(BLOCK_REF_RE)) {
+    const startIndex = match.index
+    const endIndex = startIndex + match[0].length
+    while (nextAliased < aliased.length && aliased[nextAliased].endIndex <= startIndex) nextAliased++
+    if (nextAliased < aliased.length && aliased[nextAliased].startIndex < endIndex) continue
     found.push({
       blockId: match[1].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
-      embed: true,
-    })
-    consumed.push([start, end])
-  }
-
-  BLOCK_REF_RE.lastIndex = 0
-  while ((match = BLOCK_REF_RE.exec(content)) !== null) {
-    const start = match.index
-    const end = start + match[0].length
-    if (overlapsConsumed(start, end)) continue
-    found.push({
-      blockId: match[1].toLowerCase(),
-      startIndex: start,
-      endIndex: end,
-      embed: false,
+      startIndex,
+      endIndex,
+      embed: match[0].startsWith(EMBED_MARKER),
     })
   }
-
   return found.sort((a, b) => a.startIndex - b.startIndex)
 }
 
@@ -519,7 +509,7 @@ export const canRenderAsWikilink = (alias: string): boolean =>
 
 /** Render an aliased blockref `[label](((id)))`. Strips `]` and
  *  newlines from `label` because the parser's regex rejects them in
- *  the label segment (see `ALIASED_BLOCK_REF_RE`). `id` is assumed
+ *  the label segment (see `aliasedBlockRefSpanSource`). `id` is assumed
  *  to be a UUID — already safe. An empty label (also after stripping)
  *  is allowed — the parser matches `[]` (zero-length label) and the
  *  live renderer then displays the target's content, exactly like a
@@ -614,7 +604,7 @@ const MARKDOWN_UNSAFE_LABEL_RE = /[\\[]/
  *
  *  Returns `null` when the rendered span does not parse back to
  *  `targetId`. The aliased form's id segment is UUID-only
- *  (`ALIASED_BLOCK_REF_RE`), so a non-UUID-shaped target fails here —
+ *  (`aliasedBlockRefTailSource`), so a non-UUID-shaped target fails here —
  *  and that failure MUST NOT be papered over: emitting the text anyway
  *  turns the span into prose and destroys the reference outright.
  *  Callers leave the span alone and report instead.
@@ -728,8 +718,8 @@ export const canonicalIdSpanReplacement = (targetId: string): SpanReplacement | 
  *  `parseReferences` doesn't: it reports only the inner `[[alias]]`, while
  *  `remark-wikilinks` treats the whole wrapper as one wikilink whose
  *  rendered children are `display` (its first pass matches a `link` node
- *  with url `[[alias]]`; its `LINK_FORM_RE` pass catches the same shape
- *  when the alias has spaces and remark therefore never made a link).
+ *  with url `[[alias]]`; its second catches the same shape through this
+ *  function when the alias has spaces and remark therefore never made a link).
  *
  *  Splicing a PINNED replacement into the inner span alone yields
  *  `[display]([label](((uuid))))`, which the real pipeline renders as an
@@ -758,10 +748,9 @@ export const linkFormWrapperAround = (
   const open = content.lastIndexOf('[', close - 1)
   if (open === -1) return null
   const display = content.slice(open + 1, close)
-  // Same character class as the renderer's `LINK_FORM_RE` display group.
-  // `lastIndexOf` already guarantees no `[`; this rejects `]` and newlines,
-  // which would make remark parse something other than one link.
-  if (/[[\]\n]/.test(display)) return null
+  // `lastIndexOf` guarantees no `[`. A `]` or line break can still be part of
+  // one markdown link, but not of the label a pinned replacement would put here.
+  if (/[\]\n]/.test(display)) return null
   return {
     start: open,
     end: mark.endIndex + 1,
@@ -780,49 +769,51 @@ export interface WikilinkRewrite {
   text: string
   skipEmbeds?: boolean
   pinnedTargetId?: string
+  /** For a `text` in the wikilink form: what to pin a span to where that text
+   *  would read as another name, because brackets around the span pair with
+   *  brackets in it (`[see [[Old]]]` with `[0, 1)` for the new name).
+   *  Accepted: inside another link's text a pinned link breaks that link, as
+   *  links do not nest. */
+  pinIfMisread?: {label: string; targetId: string}
 }
+
+/** The rewrite of an alias to `text`, which `pinned` says is the pinned form.
+ *  `pin` is what the pinned form binds to and, for the wikilink form, the label
+ *  to pin with where it misreads. */
+export const wikilinkRewriteTo = (
+  text: string, pinned: boolean, pin: {label: string; targetId: string},
+): WikilinkRewrite => pinned
+  ? {text, skipEmbeds: true, pinnedTargetId: pin.targetId}
+  : {text, pinIfMisread: pin}
+
+/** Whether `alias`'s stored edge has no span left to stand for in rewritten
+ *  content whose links name `remaining`: the old name still has a span, or the
+ *  new one, a wikilink, has none because every span of it was pinned instead.
+ *  `newName` is null for a replacement that is not a wikilink. */
+export const isStrandedAlias = (
+  remaining: ReadonlySet<string>, alias: string, newName: string | null,
+): boolean => remaining.has(alias) || (newName !== null && !remaining.has(newName))
 
 /** The splice range and text for one mark, or `null` to leave it alone.
  *  Shared by both rewriters so the wrapper and embed rules cannot drift
  *  between the rename path and the merge path. */
 const spliceFor = (
   content: string,
-  mark: {startIndex: number; endIndex: number},
+  mark: {startIndex: number; endIndex: number; alias: string},
   rewrite: WikilinkRewrite,
 ): {start: number; end: number; text: string} | null => {
   const pinned = rewrite.pinnedTargetId
-  if (pinned !== undefined) {
-    const wrapper = linkFormWrapperAround(content, mark)
-    if (wrapper !== null) {
-      // An image carries no reference to preserve; leave the text as-is.
-      if (wrapper.image) return null
-      // Re-render with the AUTHOR's display text rather than the ladder's
-      // `pinLabel` — in this shape the author's text is `display`, and the
-      // pinned form's whole purpose is to keep it. Verified the same way
-      // every other spliced span is.
-      //
-      // The `null` branch is DEFENCE IN DEPTH, not a reachable path. It
-      // needs `pinnedSpanReplacement` to refuse, and for a display this
-      // detection accepts that means only a non-UUID target — which
-      // already made the LADDER refuse upstream, so no pinned replacement
-      // would exist to splice here. (`[` can't appear: the opener scan
-      // takes the innermost bracket. `]`/newline can't: rejected above.)
-      // Kept anyway, because the two calls verify DIFFERENT labels — the
-      // ladder's invented one, this one's authored one — and a splice that
-      // emits unverified text is wrong on its own terms. Degrades like an
-      // embed: a working late-binding link, whose now-stale edge the caller
-      // invalidates for the re-parse.
-      //
-      // `lossyLabel` is deliberately NOT reported here, unlike in
-      // `preferredSpanReplacement`. That warning exists because the ladder
-      // INVENTS a label and may sanitize it; here the label is text the
-      // author already had in a label position, so the rendered display
-      // does not change. Its `]`/newline half cannot fire either — the
-      // wrapper detection already rejects both.
-      const replacement = pinnedSpanReplacement(wrapper.display, pinned)
-      if (replacement === null) return null
-      return {start: wrapper.start, end: wrapper.end, text: replacement.text}
-    }
+  const wrapper = linkFormWrapperAround(content, mark)
+  // An image carries no reference to preserve; leave the text as-is.
+  if (pinned !== undefined && wrapper?.image) return null
+  // Pinning only the inner span would make a plain link to that text, so the
+  // whole wrapper goes, with the AUTHOR's display text for its label. Not with
+  // a block ref in it: a label hides one from the index.
+  if (pinned !== undefined && wrapper !== null && !wrapper.display.includes('((')) {
+    // Defence in depth: `null` takes a non-UUID target, which the ladder already
+    // refused; but the label checked here is another one.
+    const replacement = pinnedSpanReplacement(wrapper.display, pinned)
+    return replacement && {start: wrapper.start, end: wrapper.end, text: replacement.text}
   }
   // `![[alias]]` is the PAGE EMBED form, and markdown is a third grammar
   // sharing this text. Splicing the pinned form under a leading `!` yields
@@ -835,7 +826,28 @@ const spliceFor = (
   // is safe under `!` — still a page embed — so this is opt-in, not
   // automatic.)
   if (rewrite.skipEmbeds && isPageEmbed(content, mark)) return null
-  return {start: mark.startIndex, end: mark.endIndex, text: rewrite.text}
+  // `[…](SPAN)` with a display that cannot be a label. Markdown makes one link
+  // of it unless SPAN has a space, so a replacement without one takes a space
+  // before the `(` instead: both halves keep their text and their references.
+  const joinsDisplay = content[mark.endIndex] === ')'
+    && content.startsWith('](', mark.startIndex - 2)
+    && (pinned !== undefined
+      || (wrapper === null && /\s/.test(mark.alias) && !/\s/.test(rewrite.text)))
+  return joinsDisplay
+    ? {start: mark.startIndex - 1, end: mark.endIndex, text: ` (${rewrite.text}`}
+    : {start: mark.startIndex, end: mark.endIndex, text: rewrite.text}
+}
+
+/** The splice pinning one mark, or `null` to leave it alone. */
+const pinnedSpliceFor = (
+  content: string,
+  mark: {startIndex: number; endIndex: number; alias: string},
+  {label, targetId}: {label: string; targetId: string},
+): {start: number; end: number; text: string} | null => {
+  const pinned = pinnedSpanReplacement(label, targetId)
+  return pinned === null
+    ? null
+    : spliceFor(content, mark, wikilinkRewriteTo(pinned.text, true, {label, targetId}))
 }
 
 /** Replace every wikilink whose alias exactly matches `alias` with
@@ -849,7 +861,7 @@ export const rewriteWikilinks = (
   content: string,
   alias: string,
   replacement: string,
-  opts?: {skipEmbeds?: boolean; pinnedTargetId?: string},
+  opts?: Omit<WikilinkRewrite, 'text'>,
 ): string => rewriteWikilinksMulti(content, new Map([[alias, {text: replacement, ...opts}]]))
 
 /** Apply SEVERAL alias rewrites in ONE pass over the original spans.
@@ -872,53 +884,62 @@ export const rewriteWikilinksMulti = (
 ): string => {
   if (replacements.size === 0) return content
   const marks = parseReferences(content)
-  if (marks.length === 0) return content
-  let result = ''
-  let cursor = 0
-  for (const mark of marks) {
-    const replacement = replacements.get(mark.alias)
-    if (replacement === undefined) continue
-    const splice = spliceFor(content, mark, replacement)
-    if (splice === null) continue
-    // A splice never starts after its mark, so this one check also skips a
-    // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
-    if (splice.start < cursor) continue
-    result += content.slice(cursor, splice.start)
-    result += splice.text
-    cursor = splice.end
+  const misread = new Set<number>()
+  // Each round pins at least one more span, so this ends.
+  for (;;) {
+    let result = ''
+    let cursor = 0
+    const wikilinks: Array<{mark: number; start: number; end: number}> = []
+    marks.forEach((mark, i) => {
+      const rewrite = replacements.get(mark.alias)
+      if (rewrite === undefined) return
+      const splice = misread.has(i)
+        ? pinnedSpliceFor(content, mark, rewrite.pinIfMisread!)
+        : spliceFor(content, mark, rewrite)
+      // A splice never starts after its mark, so the second check also skips a
+      // mark nested inside a span already rewritten (`[[o [[inner]] t]]`).
+      if (splice === null || splice.start < cursor) return
+      result += content.slice(cursor, splice.start)
+      result += splice.text
+      cursor = splice.end
+      if (rewrite.pinIfMisread && !misread.has(i)) {
+        wikilinks.push({mark: i, start: result.length - rewrite.text.length, end: result.length})
+      }
+    })
+    if (cursor === 0) return content
+    result += content.slice(cursor)
+    if (wikilinks.length === 0) return result
+    const read = new Set(parseReferences(result).map(ref => `${ref.startIndex}:${ref.endIndex}`))
+    const wrong = wikilinks.filter(({start, end}) => !read.has(`${start}:${end}`))
+    if (wrong.length === 0) return result
+    for (const {mark} of wrong) misread.add(mark)
   }
-  return cursor === 0 ? content : result + content.slice(cursor)
 }
 
-/** Replace block-ref marks targeting `blockId` with inline text — used
- *  when the target block is deleted so its references degrade gracefully
- *  to the text they displayed rather than dangling. Plain `((id))` and
- *  embed `!((id))` marks (which display the target's content) become
- *  `inlineContent`; aliased `[label](((id)))` marks (which display the
- *  label) keep their `label`. Marks targeting other ids are untouched.
- *  Mirrors `rewriteBlockRefs`'s parse-spans-and-slice approach so
- *  `inlineContent` is inserted literally (no `String.replace` `$&`
- *  pitfall) and overlapping/nested marks don't corrupt the slicing. */
+/** Replace block-ref marks with the text they displayed — used when their
+ *  targets are deleted, so the references degrade gracefully rather than
+ *  dangling. `textOf` gives a target's text, or `undefined` to leave marks to
+ *  it untouched. Plain `((id))` and embed `!((id))` marks (which display the
+ *  target's content) become that text; aliased `[label](((id)))` marks (which
+ *  display the label) keep their label, itself inlined the same way.
+ *
+ *  One pass over `content`: what `textOf` returns is inserted literally and
+ *  never searched for marks, so it cannot be replaced again. */
 export const inlineBlockRefs = (
   content: string,
-  blockId: string,
-  inlineContent: string,
+  textOf: (blockId: string) => string | undefined,
 ): string => {
-  const normalizedId = blockId.toLowerCase()
-  const marks = parseBlockRefs(content)
-  if (marks.length === 0) return content
   let result = ''
   let cursor = 0
-  for (const mark of marks) {
+  for (const mark of parseBlockRefs(content)) {
     if (mark.startIndex < cursor) continue
-    if (mark.blockId !== normalizedId) continue
+    const text = textOf(mark.blockId)
+    if (text === undefined) continue
     result += content.slice(cursor, mark.startIndex)
-    // Degrade to what the mark DISPLAYED: the label for labeled marks;
-    // the target's content otherwise. An EMPTY-label aliased mark
-    // renders like a plain ref (remark-blockrefs emits no display
-    // children for it, so BlockRef falls back to target content) —
-    // it takes the inlineContent path too.
-    result += mark.label ? mark.label : inlineContent
+    // An EMPTY-label aliased mark renders like a plain ref (remark-blockrefs
+    // emits no display children for it, so BlockRef falls back to target
+    // content) — it takes the target's text too.
+    result += mark.label ? inlineBlockRefs(mark.label, textOf) : text
     cursor = mark.endIndex
   }
   return cursor === 0 ? content : result + content.slice(cursor)

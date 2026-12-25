@@ -2,6 +2,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorView } from '@codemirror/view'
+import { toast } from 'sonner'
 import { ChangeScope } from '@/data/api'
 import type { Block } from '@/data/block'
 import { Repo } from '@/data/repo'
@@ -78,13 +79,16 @@ describe('insertReferences — editor-unmounted fallback (appends)', () => {
     expect((await block.load())?.content).toBe('((a))\n((b))')
   })
 
-  it('does NOT write to a deleted block', async () => {
+  it('does NOT write to a deleted block, and says so', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
     const block = await makeBlock('b3', 'keep')
     await block.delete()
 
     await insertReferences(disconnectedEditor, block, ['((a))'])
     expect(await block.load()).toBeNull()
     expect(await rawContent('b3')).toBe('keep')
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 
   it.each(['html-document', 'extension'])('leaves %s source as written', async type => {

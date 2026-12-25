@@ -83,6 +83,7 @@ import {
   TYPED_BLOCKS_REFS_OF_CHANNEL,
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
   TYPED_BLOCKS_TYPE_CHANNEL,
+  TYPED_BLOCKS_TYPES_OF_CHANNEL,
   kernelAliasesKey,
   kernelContentKey,
   typedBlocksLabelKey,
@@ -93,6 +94,7 @@ import {
   typedBlocksRefsOfKey,
   typedBlocksStructureKey,
   typedBlocksTypeKey,
+  typedBlocksTypesOfKey,
 } from '@/data/invalidation'
 import { emitKernelInvalidations } from './kernelInvalidation'
 
@@ -292,6 +294,7 @@ const requiredInvalidations = (snapshot: Snap, fallbackBlockId: string | undefin
       add(TYPED_BLOCKS_STRUCTURE_CHANNEL, typedBlocksStructureKey(ws, blockId))
       add(TYPED_BLOCKS_REFS_OF_CHANNEL, typedBlocksRefsOfKey(ws, blockId))
       add(TYPED_BLOCKS_LABEL_CHANNEL, typedBlocksLabelKey(ws, blockId))
+      add(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(ws, blockId))
     }
     if (modelHasAlias(side.properties)) add(KERNEL_ALIASES_CHANNEL, kernelAliasesKey(ws))
   }
@@ -326,6 +329,9 @@ const requiredInvalidations = (snapshot: Snap, fallbackBlockId: string | undefin
   const afterTypes = new Set(modelTypes(after.properties))
   for (const t of beforeTypes) if (!afterTypes.has(t)) add(TYPED_BLOCKS_TYPE_CHANNEL, typedBlocksTypeKey(ws, t))
   for (const t of afterTypes) if (!beforeTypes.has(t)) add(TYPED_BLOCKS_TYPE_CHANNEL, typedBlocksTypeKey(ws, t))
+
+  // typesOf — "a known block's type set changed".
+  if (blockId && !setsEqual(beforeTypes, afterTypes)) add(TYPED_BLOCKS_TYPES_OF_CHANNEL, typedBlocksTypesOfKey(ws, blockId))
 
   // property + alias/label side effects — kernelInvalidation.ts:15
   // ("a property value changed"), :26-31 ("alias property differs"),

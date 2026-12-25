@@ -46,6 +46,7 @@
     "agent-dispatch": "node packages/agent-dispatch/dist/daemon.js",
     "headless": "node scripts/headless/launch.ts",
     "agent-eval": "vite-node --config vitest.config.ts scripts/agent-eval/cli.ts --",
+    "bench": "vite-node --config scripts/bench/vite.config.ts scripts/bench/index.ts --",
     "bench:agent": "pnpm run compile:packages && vite-node --config vitest.config.ts scripts/agent-eval/benchmark.ts"
   },
   "dependencies": {
@@ -95,6 +96,7 @@
     "mdast-util-to-markdown": "^2.2.6",
     "micromark-extension-gfm-table": "^2.1.2",
     "parse5": "^8.1.1",
+    "re2js": "2.11.0",
     "react-error-boundary": "^6.1.7",
     "react-markdown": "^10.1.0",
     "react-player": "^3.4.0",
