@@ -11,7 +11,7 @@ import {contributorsDataExtension} from './dataExtension'
 import {assertContributor, createContributor, ensureHumanContributor, listContributors} from './profiles'
 import {
   CONTRIBUTOR_TYPE, attributionCreatorsProp, attributionEditorsProp,
-  contributorKindProp, contributorRoleProp,
+  contributorKindForDisplay, contributorKindOf, contributorKindProp, contributorRoleProp,
 } from './schema'
 
 const WS = 'workspace'
@@ -43,6 +43,12 @@ const createAutomaticUserContributor = async (kind?: 'human' | 'agent' | 'automa
 }
 
 describe('contributor profiles', () => {
+  it('refuses to tell the kind of a profile whose types list is malformed, which could be a user', () => {
+    const properties = {[typesProp.name]: USER_TYPE, [contributorKindProp.name]: 'agent'}
+    expect(() => contributorKindOf({properties})).toThrow('expected array')
+    expect(contributorKindForDisplay({properties})).toBe('agent')
+  })
+
   it('repairs the user marker before a profile kind can be edited to agent', async () => {
     await repo.withTxContext({contributorId: null}).tx(async tx => {
       await tx.create({id: USER_PAGE_ID, workspaceId: WS, parentId: null, orderKey: 'a0', content: 'Vlad',

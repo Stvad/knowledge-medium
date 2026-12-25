@@ -3,6 +3,7 @@ import {
   normalizeGroupedBacklinksConfig,
   type GroupedBacklinksConfig,
 } from './config.ts'
+import { compileExcludedPatterns } from './excludedPatterns.ts'
 
 export interface GroupedBacklinkCandidate {
   sourceId: string
@@ -62,31 +63,18 @@ interface GroupingMatcher {
   highPriorityTags: ReadonlySet<string>
   lowPriorityTags: ReadonlySet<string>
   excludedTags: ReadonlySet<string>
-  excludedPatterns: readonly RegExp[]
+  excludedPatterns: ReturnType<typeof compileExcludedPatterns>
 }
 
 const toSet = (values: readonly string[]): ReadonlySet<string> =>
   new Set(values.map(value => value.trim()).filter(Boolean))
 
-const toRegExp = (pattern: string): RegExp | null => {
-  try {
-    return new RegExp(pattern)
-  } catch {
-    return null
-  }
-}
-
 const buildMatcher = (config: GroupedBacklinksConfig): GroupingMatcher => ({
   highPriorityTags: toSet(config.highPriorityTags),
   lowPriorityTags: toSet(config.lowPriorityTags),
   excludedTags: toSet(config.excludedTags),
-  excludedPatterns: config.excludedPatterns
-    .map(toRegExp)
-    .filter((pattern): pattern is RegExp => pattern !== null),
+  excludedPatterns: compileExcludedPatterns(config.excludedPatterns),
 })
-
-const matchesAnyPattern = (label: string, patterns: readonly RegExp[]): boolean =>
-  patterns.some(pattern => pattern.test(label))
 
 const classify = (
   candidate: GroupedBacklinkCandidate,
@@ -102,7 +90,7 @@ const classify = (
 const labelExcluded = (label: string, matcher: GroupingMatcher): boolean =>
   !label.trim() ||
   matcher.excludedTags.has(label) ||
-  matchesAnyPattern(label, matcher.excludedPatterns)
+  matcher.excludedPatterns.some(pattern => pattern.test(label))
 
 const priorityRank = (priority: GroupPriority): number => {
   switch (priority) {

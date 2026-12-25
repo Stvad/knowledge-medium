@@ -4,7 +4,7 @@
 import { ChangeScope, propertyValue, type BlockData, type Tx } from '@/data/api'
 import { loadTypeIdsByBlock } from '@/data/blockTypeLookup'
 import { BLOCK_TYPE_TYPE, PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes'
-import { isValidSeededDefinition } from '@/data/definitionSeeds'
+import { seedKeyOfRow } from '@/data/definitionSeeds'
 import { blockTypeLabelProp, blockTypePropertiesProp, hasBlockType } from '@/data/properties'
 import { adoptOrCreatePropertySchema, type PropertySchemaChoice } from '@/data/propertySchemaCreation'
 import type { Repo } from '@/data/repo'
@@ -105,15 +105,15 @@ export const addColumnForChoice = async (repo: Repo, viewId: string, choice: Pro
 
 /** A type a user can declare properties on: a block-type block of their own.
  *  A code-owned type's block is a mirror of its seed and stays read-only. */
-const isEditableTypeBlock = (data: BlockData) =>
-  !data.deleted && hasBlockType(data, BLOCK_TYPE_TYPE) && !isValidSeededDefinition(data)
+const isEditableTypeBlock = (repo: Repo, data: BlockData) =>
+  !data.deleted && hasBlockType(data, BLOCK_TYPE_TYPE) && seedKeyOfRow(data, repo) === undefined
 
 /** Add `fieldId` to the properties `typeBlockId` declares. Returns false, writing
  *  nothing, when it is declared already or the type is not the user's own. */
 export const addPropertyToType = (repo: Repo, typeBlockId: string, fieldId: string): Promise<boolean> => repo.tx(async tx => {
   const type = await tx.get(typeBlockId)
   const field = await tx.get(fieldId)
-  if (!type || !isEditableTypeBlock(type) || !field || field.deleted || !hasBlockType(field, PROPERTY_SCHEMA_TYPE)) return false
+  if (!type || !isEditableTypeBlock(repo, type) || !field || field.deleted || !hasBlockType(field, PROPERTY_SCHEMA_TYPE)) return false
   const declared = decodeRowProperty(type, blockTypePropertiesProp)
   if (declared.includes(fieldId)) return false
   await tx.setProperty(typeBlockId, blockTypePropertiesProp, [...declared, fieldId])
@@ -145,7 +145,7 @@ export const typeTargetsFor = async (
     const typeBlockId = repo.userTypes.getTypeBlockId(typeId)
     if (!typeBlockId) continue
     const type = repo.block(typeBlockId).peek() ?? await repo.block(typeBlockId).load()
-    if (!type || !isEditableTypeBlock(type) || decodeRowProperty(type, blockTypePropertiesProp).includes(fieldId)) continue
+    if (!type || !isEditableTypeBlock(repo, type) || decodeRowProperty(type, blockTypePropertiesProp).includes(fieldId)) continue
     targets.push({typeId, typeBlockId, label: decodeRowProperty(type, blockTypeLabelProp) || typeId})
   }
   return targets

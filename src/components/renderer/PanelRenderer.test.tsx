@@ -481,6 +481,17 @@ describe('PanelRenderer', () => {
     expect(el.getAttribute('data-context-view-mode')).toBe('video-notes')
   })
 
+  it('renders the pane without the mode when the stored view mode is malformed', async () => {
+    await env.h.db.writeTransaction(tx => tx.execute(
+      'UPDATE blocks SET properties_json = ? WHERE id = ?',
+      [JSON.stringify({[topLevelBlockIdProp.name]: 'page-a', [panelViewModeProp.name]: 5}), env.panel.id]))
+    env.repo.cache.deleteSnapshot(env.panel.id)
+    await env.panel.load()
+
+    await renderPanel()
+    expect(screen.getByTestId('panel-top-level-block').getAttribute('data-context-view-mode')).toBe('')
+  })
+
   it('panelViewMode is absent from the context when the prop is unset', async () => {
     renderPanel(false)
     const el = await screen.findByTestId('panel-top-level-block')

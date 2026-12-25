@@ -839,7 +839,9 @@ describe('block-history', () => {
   })
 
   it('marks a content cut at a NUL character, which SQLite text functions stop at', async () => {
-    await seed([{id: NOTE, content: 'before\u0000after'}])
+    await seed([{id: NOTE, content: 'before'}])
+    // Written raw: the data layer stores no such character, but older rows can hold one.
+    await sharedDb.db.execute('UPDATE blocks SET content = ? WHERE id = ?', ['before\u0000after', NOTE])
     await run({type: 'update-block', id: NOTE, content: 'plain'})
     const out = await run({type: 'block-history', id: NOTE}) as {events: Array<{content?: {before?: string, after?: string}}>}
     expect(out.events[0].content).toEqual({before: 'before…[cut at a NUL character]', after: 'plain'})

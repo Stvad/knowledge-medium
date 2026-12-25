@@ -3,7 +3,7 @@ import { addBlockTypeToProperties, aliasesProp } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
 import { srsNextReviewDateProp } from '@/plugins/srs-rescheduling/schema'
 import { applyHeading, collectContentRefUids, rewriteRoamContent } from './content'
-import { roamBlockId } from './blockIds'
+import { roamBlockId, roamPageUidBlockId } from './blockIds'
 import { resolveDailyPage } from './ids'
 import { getExtraRoamProps, type RoamBlock, type RoamExport, type RoamPage, type RoamUidRef } from './types'
 import {
@@ -210,6 +210,8 @@ const collectRoamProps = (block: RoamBlock | RoamPage): Record<string, unknown> 
 interface BuildContext {
   options: PlanOptions
   uidMap: Map<string, string>
+  /** Uids of the export's pages: in `uidMap` these name the page. */
+  pageUids: ReadonlySet<string>
   roamMemoByTargetUid: Map<string, PreparedRoamMemoEntry>
   aliasesUsed: Set<string>
   unresolvedBlockUids: Set<string>
@@ -232,7 +234,9 @@ const buildBlock = (
   siblingIndex: number,
   pushDescendant: (b: PreparedBlock) => void,
 ): string => {
-  const id = ctx.uidMap.get(block.uid)
+  const id = ctx.pageUids.has(block.uid)
+    ? roamPageUidBlockId(ctx.options.workspaceId, block.uid)
+    : ctx.uidMap.get(block.uid)
   if (!id) throw new Error(`Roam uid not in uidMap: ${block.uid}`)
 
   const children = block.children ?? []
@@ -702,7 +706,7 @@ const collectDuplicateUidDiagnostics = (pages: RoamExport): string[] => {
     `Duplicate Roam uid weirdness: ${duplicates.length} uid(s) appeared across ` +
     `${duplicateInstances} export node instances (${blockDuplicates.length} block uid(s), ` +
     `${pageDuplicates.length} page uid(s)); importer emits the first block occurrence per uid ` +
-    `and skips later duplicate block rows. Conflicts: ${contentConflicts} content, ` +
+    `and skips later duplicate block rows; a block with a page's uid gets its own row. Conflicts: ${contentConflicts} content, ` +
     `${parentConflicts} parent/page, ${childrenConflicts} child-list.`,
   ]
 
@@ -721,6 +725,18 @@ const collectDuplicateUidDiagnostics = (pages: RoamExport): string[] => {
       d.parentConflict ? 'parent/page' : '',
       d.childrenConflict ? 'child-list' : '',
     ].filter(Boolean).join(', ') || 'repeated identical node'
+    const page = d.list.find(occ => occ.kind === 'page')
+    const [block, ...skipped] = d.list.filter(occ => occ.kind === 'block')
+    if (page && block) {
+      diagnostics.push(
+        `Duplicate Roam uid ${d.uid} (${d.list.length} occurrences, ${conflictKinds}); ` +
+        `[[${pageTitleForDiagnostic(page.pageTitle)}]] keeps the uid and its references; the block on ` +
+        `[[${pageTitleForDiagnostic(block.pageTitle)}]] at sibling ${block.siblingIndex} with content ` +
+        `${quotedSample(block.content)} was imported as a separate block` +
+        `${skipped.length > 0 ? `, and ${skipped.length} later block(s) with it were skipped` : ''}.`,
+      )
+      continue
+    }
     diagnostics.push(
       `Duplicate Roam uid ${d.uid} (${d.list.length} occurrences, ${conflictKinds}); ` +
       `kept first on [[${pageTitleForDiagnostic(first.pageTitle)}]] ` +
@@ -994,6 +1010,7 @@ export const planImport = (pages: RoamExport, options: PlanOptions): RoamImportP
   const ctx: BuildContext = {
     options,
     uidMap,
+    pageUids: new Set(pages.map(page => page.uid)),
     roamMemoByTargetUid: roamMemo.byTargetUid,
     aliasesUsed: new Set(),
     unresolvedBlockUids: new Set(),

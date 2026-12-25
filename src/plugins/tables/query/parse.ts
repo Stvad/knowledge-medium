@@ -169,6 +169,8 @@ const unquote = (inner: string) => inner.replace(/\\(["\\])/g, '$1')
  *  span it was reading; the caller recovers at the next term. */
 class Reader {
   i = 0
+  /** The first quote found not to close. No quote after it closes either. */
+  private unclosedQuote = Infinity
   constructor(readonly text: string, readonly resolver: QueryResolver, readonly options: ParseOptions) {}
   get done() { return this.i >= this.text.length }
   peek(n = 0) { return this.text[this.i + n] ?? '' }
@@ -188,10 +190,18 @@ class Reader {
     return this.text.slice(start, this.i)
   }
 
+  /** Where the quote at the cursor closes, or -1 (also with no quote there). */
+  quoteEnd(): number {
+    if (this.peek() !== '"' || this.i >= this.unclosedQuote) return -1
+    const close = closingQuote(this.text, this.i)
+    if (close < 0) this.unclosedQuote = this.i
+    return close
+  }
+
   /** `"…"` with `\"` and `\\` escapes. */
   quoted(): string {
     const start = this.i
-    const close = closingQuote(this.text, start)
+    const close = this.quoteEnd()
     if (close < 0) this.fail(start, 'Unclosed quote', start + 1)
     this.i = close + 1
     return unquote(this.text.slice(start + 1, close))
@@ -275,7 +285,7 @@ class Reader {
   recover(termStart: number, resumeAt = termStart) {
     this.i = resumeAt
     while (!this.done && !TERM_END.test(this.peek())) {
-      const close = this.peek() === '"' ? closingQuote(this.text, this.i) : -1
+      const close = this.quoteEnd()
       this.i = close < 0 ? this.i + 1 : close + 1
     }
     // A term that failed on its first character (a stray `(` inside a group) must still move on.
@@ -552,8 +562,7 @@ const readKeyed = (reader: Reader, negated: boolean, start: number): QueryTerm =
 
 /** A quoted string with no key after it is a text search. */
 const isTextSearch = (reader: Reader): boolean => {
-  if (reader.peek() !== '"') return false
-  const close = closingQuote(reader.text, reader.i)
+  const close = reader.quoteEnd()
   return close >= 0 && !/[\^=!<>]/.test(reader.text[close + 1] ?? '')
 }
 
