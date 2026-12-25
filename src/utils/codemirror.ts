@@ -11,6 +11,11 @@ import type { BasicSetupOptions } from '@uiw/react-codemirror'
 import { holdEnterForCompletion } from '@/editor/heldCompletionEnter.js'
 import { isIOS } from '@/utils/platform.js'
 
+/** `stored` as a view holds it. CodeMirror takes CR and CRLF for line breaks and
+ *  gives every line break back as LF, so stored text goes through here before it
+ *  is compared with a view's text or measured for an offset in one. */
+export const storedTextInView = (stored: string): string => stored.replace(/\r\n?/g, '\n')
+
 /** Clamp every range of a selection into `[0, docLength]`. For
  *  dispatching a REMEMBERED selection against a doc that may have
  *  shrunk since it was captured — a debounce-persisted selection

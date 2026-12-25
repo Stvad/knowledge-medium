@@ -20,7 +20,7 @@ import {
 import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, useSyncExternalStore, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
-import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords } from '@/utils/codemirror.js'
+import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords, storedTextInView } from '@/utils/codemirror.js'
 import { useContentRevision } from '@/hooks/block.js'
 import { shouldExitEditModeAfterBlur } from '@/utils/dom.js'
 import { EditorView, tooltips } from '@codemirror/view'
@@ -59,9 +59,11 @@ export const BlockEditor = ({
   // still be saving what was typed in it: this one carries that edit on.
   const [inheritedEdit] = useState(() => unstoredEdit(block))
   const [initialContent] = useState(inheritedEdit?.text ?? blockEditData?.content ?? '')
-  // The stored text this editor last showed as its own: what it saved, or
-  // adopted. While the view matches it, the view holds nothing the store lacks.
-  const lastCommittedContent = useRef(blockEditData?.content ?? '')
+  // The stored text this editor last showed as its own, as the view holds it:
+  // what it saved, or adopted. While the view matches it, the view holds
+  // nothing the store lacks. The adoption check on mount sets it again, so the
+  // first value is defence in depth for a write that lands before that.
+  const lastCommittedContent = useRef(storedTextInView(blockEditData?.content ?? ''))
   // The latest typed text, from the keystroke until its own write is stored.
   // Meanwhile a stored change can be an echo of an older write of this editor,
   // and comparing texts can't tell: typing back to the last committed text
@@ -80,31 +82,32 @@ export const BlockEditor = ({
    *  leave this editor on old text, to be saved over that row. */
   const adoptStoredContent = useCallback(() => {
     const view = cm.current?.view
-    const stored = block.peek()
-    if (!view || !stored) return
+    const row = block.peek()
+    if (!view || !row) return
     if (unsavedEdit.current) {
       if (!unsavedEdit.current.stored) return
       lastCommittedContent.current = unsavedEdit.current.text
       unsavedEdit.current = null
     }
     const live = view.state.doc.toString()
-    if (live === stored.content) {
-      lastCommittedContent.current = stored.content
+    const stored = storedTextInView(row.content)
+    if (live === stored) {
+      lastCommittedContent.current = stored
       return
     }
     // The view differs from what was saved without the user having typed: a
     // paste shows its text ahead of its own transaction.
     if (live !== lastCommittedContent.current) return
     view.dispatch({
-      changes: {from: 0, to: live.length, insert: stored.content},
+      changes: {from: 0, to: live.length, insert: stored},
       // Clamped because the new text can end before the cursor. Leaving the
       // selection out would collapse it to 0, as it sits inside the replaced
       // range.
-      selection: clampSelectionToLength(view.state.selection, stored.content.length),
+      selection: clampSelectionToLength(view.state.selection, stored.length),
       // Not typing: saving it back would commit a no-op, which clears redo.
       annotations: ExternalChange.of(true),
     })
-    lastCommittedContent.current = stored.content
+    lastCommittedContent.current = stored
   }, [block])
 
   // A write from elsewhere may have been skipped while this view's edit was in

@@ -96,4 +96,37 @@ describe('what a mounted editor adopts from the store', () => {
     expect(stored()).toBe('synced')
     expect(view.state.doc.toString()).toBe('synced')
   })
+
+  describe('text stored with carriage returns', () => {
+    it('is shown without storing it again', async () => {
+      const {view, fence, stored} = await mountEditor(sharedDb.db, 'a\r\nb\rc')
+      act(() => flushEditorContent(view))
+      await act(fence)
+      expect(view.state.doc.toString()).toBe('a\nb\nc')
+      expect(stored()).toBe('a\r\nb\rc')
+    })
+
+    it('gives way to a newer write, and typing adds to that', async () => {
+      const {view, fence, stored, writeElsewhere} = await mountEditor(sharedDb.db, 'a\r\nb')
+      await act(() => writeElsewhere('newer'))
+      expect(view.state.doc.toString()).toBe('newer')
+      act(() => {
+        view.dispatch({changes: {from: 5, insert: '!'}})
+        flushEditorContent(view)
+      })
+      await act(fence)
+      expect(stored()).toBe('newer!')
+    })
+
+    it('is adopted with the caret at the end', async () => {
+      const {view, writeElsewhere} = await mountEditor(sharedDb.db, 'long enough')
+      act(() => view.dispatch({selection: {anchor: 11}}))
+      await act(() => writeElsewhere('a\r\nb'))
+      expect(view.state.doc.toString()).toBe('a\nb')
+      expect(view.state.selection.main.head).toBe(3)
+
+      await act(() => writeElsewhere('newest'))
+      expect(view.state.doc.toString()).toBe('newest')
+    })
+  })
 })
