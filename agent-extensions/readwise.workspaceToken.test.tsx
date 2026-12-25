@@ -18,6 +18,7 @@ import type { AppExtension } from '@/facets/facet.js'
 import { aliasDataExtension } from '@/plugins/alias/dataExtension.js'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension.js'
 import { referencesDataExtension } from '@/plugins/references/dataExtension.js'
+import { showInfo } from '@/utils/toast.js'
 
 import readwiseContributions, { readwisePrefsType } from './readwise.tsx'
 
@@ -113,6 +114,23 @@ it.each([
   await landSyncedInterval(SHARED)
   await autoSyncTick()
   expect(exportsWith).toEqual([])
+})
+
+it('says why background sync stopped only when a token from the old version is waiting', async () => {
+  vi.mocked(showInfo).mockClear()
+  await landSyncedInterval(SHARED)
+  window.localStorage.setItem(tokenKey(HOME), 'home-secret')
+  await autoSyncTick()
+  expect(showInfo).not.toHaveBeenCalled()
+
+  window.localStorage.setItem(OLD_TOKEN_KEY, 'secret')
+  await autoSyncTick()
+  expect(showInfo).toHaveBeenCalledOnce()
+
+  vi.mocked(showInfo).mockClear()
+  window.localStorage.setItem(tokenKey(SHARED), 'secret')
+  await autoSyncTick()
+  expect(showInfo).not.toHaveBeenCalled()
 })
 
 it('auto-sync runs where the user connected', async () => {

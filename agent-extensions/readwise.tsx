@@ -2562,6 +2562,14 @@ const connectAction = {
   handler: () => setSetupOpen(true),
 }
 
+/** Why background sync stopped. No button to connect here: another member can
+ *  turn the interval on, so this can appear in a workspace the user never meant
+ *  to import into. */
+const noteUnboundToken = () => showInfo(
+  'Readwise background sync is off until you choose a workspace for it. Open the one it belongs in and press “Use saved token here” in its Readwise settings.',
+  { id: 'readwise-unbound-token', duration: Infinity },
+)
+
 // ---------------------------------------------------------------------------
 // background sync effect — runs while interval > 0; `runSync` needs the open
 // workspace's token
@@ -2571,6 +2579,7 @@ const autoSyncEffect = {
   start: ({ repo }: { repo: any }) => {
     let timer: ReturnType<typeof setTimeout> | null = null
     let cancelled = false
+    let noted = false
 
     const schedule = async () => {
       if (cancelled) return
@@ -2583,6 +2592,10 @@ const autoSyncEffect = {
         const prefs = await getPluginPrefsBlock(repo, workspaceId, repo.user, readwisePrefsType)
         const minutes = prefs.peekProperty(autoSyncIntervalProp) ?? 0
         if (minutes > 0) {
+          if (!noted && loadToken(workspaceId) === null && loadUnboundToken() !== null) {
+            noted = true
+            noteUnboundToken()
+          }
           await runSync(repo, { silent: true })
         }
         const nextMs = minutes > 0 ? minutes * 60_000 : 5 * 60_000
