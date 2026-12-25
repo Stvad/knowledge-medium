@@ -52,6 +52,35 @@ begin
   return v_create_result || jsonb_build_object('inserted', true);
 end $$;
 
+-- The order above, and every workspace list, trusts create_time, so it joins
+-- owner_user_id as a column only the server sets.
+create or replace function public.workspaces_prevent_owner_change()
+    returns trigger
+    language plpgsql
+    set search_path = ''
+    as $$
+begin
+    if current_user in ('postgres', 'service_role') then
+        return new;
+    end if;
+
+    -- errcode 23514 (check_violation) is PERMANENT, so a stale or buggy client
+    -- PATCH quarantines instead of retrying forever. Same convention as
+    -- workspaces_prevent_e2ee_field_change.
+    if old.owner_user_id is distinct from new.owner_user_id then
+        raise exception 'workspaces.owner_user_id is not client-writable (% -> %)',
+            old.owner_user_id, new.owner_user_id
+            using errcode = 'check_violation';
+    end if;
+    if old.create_time is distinct from new.create_time then
+        raise exception 'workspaces.create_time is not client-writable'
+            using errcode = 'check_violation';
+    end if;
+
+    return new;
+end;
+$$;
+
 -- ── Server history is the owner's ───────────────────────────────────────────
 -- It holds every earlier version of a block and the content of hard-deleted
 -- ones, from before a member joined too. Its only reader is the owner's
@@ -143,6 +172,13 @@ begin
 
   return v_member;
 end $$;
+
+-- The same for the ones already open to a current member.
+delete from public.workspace_invitations i
+using public.workspace_members m, auth.users u
+where m.workspace_id = i.workspace_id
+  and u.id::text = m.user_id
+  and lower(u.email) = lower(i.email);
 
 -- ── Who can invite whom ─────────────────────────────────────────────────────
 -- An inviter needs an email address, so the invitee can be told who is asking.

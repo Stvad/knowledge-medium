@@ -10,7 +10,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 
-SELECT plan(19);
+SELECT plan(21);
 
 CREATE TEMP TABLE ctx AS
 SELECT
@@ -79,6 +79,14 @@ SELECT is(
   pg_temp.as_user(newcomer_id, 'SELECT r ->> ''inserted'' || '' '' || (r -> ''workspace'' ->> ''owner_user_id'') FROM public.ensure_personal_workspace() r'),
   'true ' || newcomer_id, 'a member who owns no workspace gets one of their own') FROM ctx;
 DELETE FROM public.workspace_members m USING ctx WHERE m.workspace_id = shared_ws AND m.user_id = newcomer_id::text;
+
+SELECT matches(
+  pg_temp.as_user(member_id, format('UPDATE public.workspaces SET create_time = 1 WHERE id = %L RETURNING ''ok''', shared_ws)),
+  '^23514', 'a writer cannot backdate a workspace') FROM ctx;
+SELECT is(
+  pg_temp.as_user(member_id, format('UPDATE public.workspaces SET name = ''renamed'' WHERE id = %L RETURNING name', shared_ws)),
+  'renamed', 'but can still rename it') FROM ctx;
+UPDATE public.workspaces w SET name = 'shared' FROM ctx WHERE w.id = shared_ws;
 
 -- ── History ──────────────────────────────────────────────────────────────────
 SELECT is(pg_temp.as_user(member_id, format('SELECT count(*) FROM public.blocks_history WHERE workspace_id = %L', shared_ws)),

@@ -21,7 +21,6 @@ end $$;
 alter function private.clear_account_password() owner to postgres;
 revoke execute on function private.clear_account_password() from public;
 
-drop trigger if exists clear_account_password_trg on auth.users;
 create trigger clear_account_password_trg
   before insert or update on auth.users
   for each row
@@ -31,3 +30,22 @@ create trigger clear_account_password_trg
 -- A planted hash can't be told from the random one GoTrue sets for a code
 -- sign-up, so every stored one goes.
 update auth.users set encrypted_password = null where encrypted_password is not null;
+
+-- A session opened with a password outlives it. The app opens none, so any that
+-- exist end here; the count is the only sign one was ever used. The tables are
+-- GoTrue's own, and absent where these migrations run before it starts.
+do $$
+declare
+  v_ended bigint;
+begin
+  if to_regclass('auth.sessions') is null or to_regclass('auth.mfa_amr_claims') is null then
+    return;
+  end if;
+  execute $sql$
+    delete from auth.sessions s
+    using auth.mfa_amr_claims c
+    where c.session_id = s.id and c.authentication_method = 'password'
+  $sql$;
+  get diagnostics v_ended = row_count;
+  raise notice 'ended % session(s) opened with a password', v_ended;
+end $$;
