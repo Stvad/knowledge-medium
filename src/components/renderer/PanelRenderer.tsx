@@ -7,10 +7,9 @@ import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from 'lucide-react
 import {
   focusedBlockLocationProp,
   isPanelRowMaximized,
-  panelViewModeProp,
+  panelRowViewMode,
   peekFocusedBlockLocation,
   scrollTopProp,
-  topLevelBlockIdProp,
 } from '@/data/properties.js'
 import { useIsActivePanel, useSelectionState } from '@/data/globalState'
 import { useRepo } from '@/context/repo'
@@ -27,7 +26,7 @@ import { ActionContextTypes, type ActionConfig } from '@/shortcuts/types'
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { PanelControlsContext } from '@/context/panelControls'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
-import { useHandle, usePropertyValue } from '@/hooks/block.js'
+import { useHandle } from '@/hooks/block.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { panelMountsFacet } from '@/extensions/core.js'
 import { ExtensionRenderBoundary } from '@/extensions/ExtensionRenderBoundary.js'
@@ -44,6 +43,7 @@ import { isMobileViewport } from '@/utils/viewport.js'
 import {
   activatePanelRow,
   deletePanelRow,
+  panelBlockId,
   togglePanelMaximized,
 } from '@/utils/panelLayoutProjection.js'
 import { outlineRenderScopeId, panelRenderScopeId } from '@/utils/renderScope.js'
@@ -118,12 +118,16 @@ const panelActionHint = (actions: readonly ActionConfig[], id: string): string |
 }
 
 export function PanelRenderer({block}: BlockRendererProps) {
-  const [topLevelBlockId] = usePropertyValue(block, topLevelBlockIdProp)
-  const [panelViewMode] = usePropertyValue(block, panelViewModeProp)
-  // A narrow selector rather than `usePropertyValue`, which decodes STRICTLY:
-  // a malformed value from sync or a raw bridge write would throw this pane
-  // into its error boundary, while `LayoutRenderer` degrades the same value to
-  // `false` and renders on. Losing an invalid flag must not cost the pane.
+  // The layout's own readers rather than `usePropertyValue`, which decodes
+  // STRICTLY: a malformed value from sync or a raw bridge write would throw this
+  // pane into its error boundary, while `LayoutRenderer` reads the same value as
+  // absent and renders on. Losing an invalid flag must not cost the pane.
+  const topLevelBlockId = useHandle(block, {
+    selector: doc => (doc ? panelBlockId(doc) : undefined),
+  })
+  const panelViewMode = useHandle(block, {
+    selector: doc => (doc ? panelRowViewMode(doc) : undefined),
+  })
   const panelMaximized = useHandle(block, {
     selector: doc => (doc ? isPanelRowMaximized(doc) : false),
   })
@@ -216,11 +220,14 @@ export function PanelRenderer({block}: BlockRendererProps) {
   // top-level. The panel block holds focusedBlockLocationProp and
   // panelViewModeProp; scroll lives in the DOM and we read it from the ref.
   useEffect(() => {
-    return panelHistory.registerSnapshotter(block.id, () => ({
-      focusedLocation: peekFocusedBlockLocation(block),
-      scrollTop: scrollRef.current?.scrollTop,
-      viewMode: block.peekProperty(panelViewModeProp),
-    }))
+    return panelHistory.registerSnapshotter(block.id, () => {
+      const row = block.peek()
+      return {
+        focusedLocation: peekFocusedBlockLocation(block),
+        scrollTop: scrollRef.current?.scrollTop,
+        viewMode: row ? panelRowViewMode(row) : undefined,
+      }
+    })
   }, [block])
 
   // Consume any pending restore queued by goBackInPanel /

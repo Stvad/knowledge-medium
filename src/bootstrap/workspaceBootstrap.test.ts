@@ -9,6 +9,7 @@
  */
 
 import * as kernelPage from '@/data/kernelPage'
+import * as panelLayoutProjection from '@/utils/panelLayoutProjection'
 import {migrationsPageBlockId} from '@/data/migrationsPage'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { propertiesPageBlockId } from '@/data/propertiesPage'
@@ -27,7 +28,7 @@ import { getWorkspaceKeyStore } from '@/sync/keys/keyStore'
 import { setModePin } from '@/sync/keys/modePin'
 import { propertyChildNamespaceInTx } from '@/data/internals/propertyChildMint'
 import {
-  getPluginPrefsBlock, layoutSessionsContainerBlockId, pluginPrefsBlockId,
+  getPluginPrefsBlock, layoutSessionBlockIdForKey, layoutSessionsContainerBlockId, pluginPrefsBlockId,
   stateChildBlockId, userPageBlockId,
 } from '@/data/stateBlocks'
 import { keybindingsPrefsType } from '@/plugins/keybindings-settings/config'
@@ -197,6 +198,11 @@ describe('bootstrapWorkspace', () => {
 /** A co-member's raw write reaches this device with only its JSON syntax
  *  checked, so every row the boot reads can hold a value of the wrong shape. */
 describe('bootstrapWorkspace over malformed synced rows', () => {
+  const sessionId = () => layoutSessionBlockIdForKey(WS, 'user-1', repo.client.baseLayoutSessionId)
+  const EXTRA_ROW = 'extra-panel-row'
+  /** What the boot logs when it opens the workspace without its layout. */
+  const layoutFailure = () => [expect.stringContaining('applying the layout failed'), expect.any(Error)] as const
+
   const storedProperties = async (id: string): Promise<string> =>
     (await sharedDb.db.get<{properties_json: string}>('SELECT properties_json FROM blocks WHERE id = ?', [id])).properties_json
 
@@ -209,7 +215,11 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
     startRepo()
   }
 
-  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  let logged: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
   afterEach(() => { vi.restoreAllMocks() })
 
   it.each([
@@ -259,6 +269,39 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
     await open()
     await plantAndReload(idOf(), 'null')
     expect((await open()).id).toBeTruthy()
+  })
+
+  it.each([
+    ['a string types list', '{"types":"x"}'],
+    ['a numeric target', '{"topLevelBlockId":5}'],
+    ['a numeric view mode', '{"topLevelBlockId":"kept-target","panelViewMode":5}'],
+    ['no property bag', 'null'],
+  ])('opens when a row under the layout session holds %s', async (_, propertiesJson) => {
+    await open()
+    await repo.tx(tx => tx.create({
+      id: EXTRA_ROW, workspaceId: WS, parentId: sessionId(), orderKey: 'z0', content: '',
+    }), {scope: ChangeScope.UiState})
+    await plantAndReload(EXTRA_ROW, propertiesJson)
+
+    expect((await open()).id).toBe(sessionId())
+    expect(await storedProperties(EXTRA_ROW)).toBe(propertiesJson)
+    expect(logged).not.toHaveBeenCalledWith(...layoutFailure())
+  })
+
+  it.each([
+    ['a numeric active pane', '{"activePanelId":5}'],
+    ['no property bag', 'null'],
+  ])('opens when the layout session row holds %s', async (_, propertiesJson) => {
+    await open()
+    await plantAndReload(sessionId(), propertiesJson)
+    expect((await open()).id).toBe(sessionId())
+    expect(logged).not.toHaveBeenCalledWith(...layoutFailure())
+  })
+
+  it('opens when the saved layout cannot be applied', async () => {
+    vi.spyOn(panelLayoutProjection, 'applyCurrentLayoutUrl').mockRejectedValue(new Error('bad arrangement'))
+    expect((await open()).id).toBe(sessionId())
+    expect(logged).toHaveBeenCalledWith(...layoutFailure())
   })
 
   it.each([['live', 0], ['deleted', 1]])('resolves a %s preferences row whose types list is malformed', async (_, deleted) => {

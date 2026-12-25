@@ -21,7 +21,8 @@ vi.mock('@/data/blockLiveness', async importOriginal => {
     },
   }
 })
-import { ChangeScope, type BlockData, type User } from '@/data/api'
+import { ChangeScope, codecs, type BlockData, type User } from '@/data/api'
+import type { PanelUrlFlag } from '@/utils/panelUrlFlags'
 import type { Block } from '@/data/block'
 import { getLayoutSessionBlock, getUIStateBlock } from '@/data/stateBlocks'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -1013,6 +1014,23 @@ describe('panel history clears run after the tx commits', () => {
 })
 
 describe('layoutSlotsFromRows normalization', () => {
+  it('skips a row with no usable target, and reads any other malformed value as absent', async () => {
+    const flag = {key: 'graph', property: {
+      name: 'panelGraph', codec: codecs.boolean, defaultValue: false, changeScope: ChangeScope.UiState,
+    }} as unknown as PanelUrlFlag
+    await createPanelRows(['page-a', 'page-b', 'page-c', 'page-d', 'page-e'])
+    const rows = await layoutSessionRows(layoutSessionBlock()).load()
+    const malformed: Record<string, Record<string, unknown>> = {
+      'page-a': {types: 'panel'}, 'page-b': {topLevelBlockId: 5}, 'page-c': {panelViewMode: 5}, 'page-d': {panelGraph: 'yes'},
+    }
+    const hostile = rows.map(row => row.id === env.layoutSessionBlockId
+      ? {...row, properties: {...row.properties, activePanelId: 5}}
+      : {...row, properties: {...row.properties, ...malformed[panelBlockId(row)!]}})
+
+    expect(layoutSlotsFromRows(env.layoutSessionBlockId, hostile, [flag]))
+      .toEqual(['page-a', 'page-c', 'page-d', 'page-e'].map(blockId => ({kind: 'leaf', blockId})))
+  })
+
   const seedStack = async (childBlockIds: readonly string[]): Promise<string> => {
     const parent = layoutSessionBlock()
     let stackId = ''
@@ -1549,6 +1567,21 @@ describe('view-mode navigation semantics', () => {
       viewMode: env.repo.block(rowId).peekProperty(panelViewModeProp),
       scrollTop: 7,
     }))
+
+  it('navigates a pane whose stored view mode is malformed', async () => {
+    await seedBlocks(['a', 'b'])
+    await applyUrl('#ws-1/a')
+    const rowA = await rowFor('a')
+    await env.h.db.writeTransaction(tx => tx.execute(
+      'UPDATE blocks SET properties_json = json_set(properties_json, ?, 5) WHERE id = ?',
+      ['$.panelViewMode', rowA]))
+    env.repo.cache.deleteSnapshot(rowA)
+    await panelBlock(rowA).load()
+
+    await navigateInPanel(panelBlock(rowA), 'b')
+    expect(panelBlock(rowA).peekProperty(topLevelBlockIdProp)).toBe('b')
+    panelHistory.clear(rowA)
+  })
 
   // Pushing a replacement on top of a dead entry traps the user: browser Back
   // lands on the dead page, the watcher retargets and pushes again, and the

@@ -28,6 +28,7 @@ import {
   isPanelRowMaximized,
   normalizeViewMode,
   panelMaximizedProp,
+  panelRowViewMode,
   panelViewModeProp,
   scrollTopProp,
   topLevelBlockIdProp,
@@ -431,7 +432,8 @@ export const writePanelContent = async (
   // engine's own write dedup compares ENCODED values, where absent ≠ null
   // (optionalString.encode(undefined) = null) — so an unguarded clear would
   // materialize panelViewMode:null on every never-moded pane.
-  const currentMode = normalizeViewMode(await tx.getProperty(panelId, panelViewModeProp))
+  const row = await tx.get(panelId)
+  const currentMode = row ? panelRowViewMode(row) : undefined
   const nextMode = normalizeViewMode(options.viewMode)
   await tx.setProperty(panelId, topLevelBlockIdProp, blockId)
   if (currentMode !== nextMode) {
@@ -541,13 +543,13 @@ export const navigateInPanel = async (
     // viewMode key (set OR undefined-to-clear) or an explicit `maximized`
     // touches them.
     const writesMode = 'viewMode' in options
-    const currentMode = normalizeViewMode(panelBlock.peekProperty(panelViewModeProp))
-    const nextMode = normalizeViewMode(options.viewMode)
-    const modeChanges = writesMode && currentMode !== nextMode
-    // Same reason as `setPanelMaximizedInTx`: `peekProperty` decodes strictly,
-    // so a malformed flag would throw here — before any state write — and the
+    // The row readers, not `peekProperty`, which decodes strictly: a malformed
+    // mode or flag would throw here — before any state write — and the
     // same-block enter/close would fail on a pane that renders fine.
     const panelRow = panelBlock.peek()
+    const currentMode = panelRow ? panelRowViewMode(panelRow) : undefined
+    const nextMode = normalizeViewMode(options.viewMode)
+    const modeChanges = writesMode && currentMode !== nextMode
     const maximizeChanges = nextMaximized !== undefined &&
       (panelRow ? isPanelRowMaximized(panelRow) : false) !== nextMaximized
     if (!modeChanges && !maximizeChanges) return

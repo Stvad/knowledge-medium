@@ -171,6 +171,11 @@ export const layoutColumnWeight = (row: Pick<BlockData, 'properties'>): number |
 export const normalizeViewMode = (value: string | undefined): string | undefined =>
   value || undefined
 
+/** The view mode stored on a panel row. Lenient, like `isPanelRowMaximized`:
+ *  a malformed one costs the pane its mode, not its render or its navigation. */
+export const panelRowViewMode = (row: Pick<BlockData, 'properties'>): string | undefined =>
+  normalizeViewMode(safeDecodeRowProperty(row, panelViewModeProp))
+
 /** Editor-selection state for the active block. Object-typed; the
  *  `unsafeIdentity` codec is appropriate because the shape is engine-
  *  controlled and not exposed for plugin extension. The optional
