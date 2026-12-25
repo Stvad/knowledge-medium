@@ -345,7 +345,8 @@ describe('convertClipboardHtml: content', () => {
       expect(outline(`<h1>T</h1><b>a${empty}b</b>`), empty).toEqual(['# T', '  **a**', '  **b**'])
     }
     expect(outline('<h3><b>a<h3></h3>b</b></h3>')).toEqual(['### **a**', '### **b**'])
-    expect(outline('<h1>T</h1><ul><li><div></div>a</li></ul>')).toEqual(['# T', '  a'])
+    // It is no item text of its own, which would cost the item its number.
+    expect(outline('<ol><li><div></div>a</li></ol>')).toEqual(['1. a'])
     // Beside a block it separates nothing.
     expect(convert('<p>a</p><div></div><p>b</p>')).toEqual(plain)
   })

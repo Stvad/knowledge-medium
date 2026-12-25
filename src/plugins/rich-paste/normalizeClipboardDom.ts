@@ -121,7 +121,6 @@ const CELL_BLOCKS = [
 const normalizeTables = (body: HTMLElement): void => {
   const doc = body.ownerDocument
   for (const table of body.querySelectorAll('table')) {
-    if (!body.contains(table)) continue // flattened into the cell that held it
     for (const caption of table.querySelectorAll('caption')) {
       const paragraph = doc.createElement('p')
       paragraph.append(...caption.childNodes)
