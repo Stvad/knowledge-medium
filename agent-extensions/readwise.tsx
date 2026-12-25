@@ -38,6 +38,7 @@ import { dueByDailyNoteRef } from '@/plugins/daily-notes/dueQuery.js'
 import { useStartOfToday } from '@/plugins/daily-notes/today.js'
 import { BLOCK_TYPE_TYPE, PAGE_TYPE } from '@/data/blockTypes.js'
 import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp } from '@/data/properties.js'
+import { deleteSubtreeAnnouncedInTx } from '@/data/subtreeDelete.js'
 import { createOrRestoreTargetBlock, ensureAliasTarget, partitionClaimableAliases } from '@/data/targets.js'
 import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
@@ -1280,59 +1281,59 @@ const readAliasBag = async (
   }
 }
 
-/** Drop the name the document holds, so the transaction that RENAMES it can
- *  commit. Splitting the alias write out (below) is not enough on its own: A3
- *  reacts to the bag the row ALREADY has, and appends the new title to it. An
- *  empty bag is the one shape the rule skips.
+/** Whether a rename to `title` has to drop the name the document holds in
+ *  order to commit. Splitting the alias write out (below) is not enough on its
+ *  own: A3 reacts to the bag the row ALREADY has, and appends the new title to
+ *  it. An empty bag is the one shape the rule skips.
  *
- *  Called only when the new title is contested — releasing on every rename
- *  would route around alias.sync rule 1, and with it
- *  `references.renameBacklinks`, leaving every `[[Old Title]]` in the graph
- *  pointing nowhere.
+ *  Only when the new title is contested — releasing on every rename would
+ *  route around alias.sync rule 1, and with it `references.renameBacklinks`,
+ *  leaving every `[[Old Title]]` in the graph pointing nowhere.
  *
  *  A bag the USER wrote is left alone, and a rename into a contested name then
  *  still fails for that one book — `runSync` reports it and carries on with the
  *  rest. Emptying someone's alias to get a title through is the worse trade. */
-const releaseSyncOwnedAlias = async (
+const renameNeedsNameReleased = async (
   tx: any,
-  blockId: string,
-  previousContent: string,
-): Promise<void> => {
-  const current = await readAliasBag(tx, blockId)
-  if (current === null || current.length === 0) return
-  const claim: string | undefined = await tx.getProperty(blockId, aliasClaimProp)
-  if (!isSyncOwnedAliasBag(current, claim, previousContent)) return
-  await tx.setProperty(blockId, aliasesProp, [])
+  doc: { id: string; content: string },
+  title: string,
+  workspaceId: string,
+): Promise<boolean> => {
+  if (await aliasIsFree(tx, doc.id, title, workspaceId)) return false
+  const current = await readAliasBag(tx, doc.id)
+  if (current === null) return false
+  const claim: string | undefined = await tx.getProperty(doc.id, aliasClaimProp)
+  return isSyncOwnedAliasBag(current, claim, doc.content)
 }
 
-/** Free a TOMBSTONE of the names another row has taken since it died, and only
- *  those.
+/** `createOrRestoreTargetBlock` for a row that is reached by name: a TOMBSTONE
+ *  comes back without the names another row has taken since it died, and only
+ *  those — or without any, when `releaseNames` says so.
  *
  *  Restoring re-inserts the stored bag under the uniqueness trigger, so a claim
  *  someone else now holds refuses the restore itself — before any naming can
  *  pick something free, and the book then fails on every retry.
  *
- *  The kernel's `stripAliasesOnRestore` drops the WHOLE bag, which fixes that by
+ *  `stripAliasesOnRestore` alone drops the WHOLE bag, which fixes that by
  *  destroying whatever the user added: an emptied bag reads as the sync's to
  *  fill, so the next naming pass writes only the Readwise name and their aliases
- *  are gone for good. Contested entries could not have been kept anyway;
- *  everything else survives.
- *
- *  Safe to write here because a soft delete drops the row's index entries, so
- *  rewriting a tombstone's bag claims nothing. */
-const pruneContestedAliases = async (
+ *  are gone for good. So what survives is written back once the row is live —
+ *  not before, on the tombstone: a child-backed workspace stores the bag as
+ *  rows under it, and refuses those under a deleted parent. */
+const createOrRestoreNamedBlock = async (
   tx: any,
-  blockId: string,
-  workspaceId: string,
+  args: Parameters<typeof createOrRestoreTargetBlock>[1],
+  releaseNames = false,
 ): Promise<void> => {
-  const bag = await readAliasBag(tx, blockId)
-  if (bag === null || bag.length === 0) return
-  const kept: string[] = []
-  for (const alias of bag) {
-    const claimants: readonly {id: string}[] = await tx.aliasClaimants(alias, workspaceId)
-    if (claimants.every(row => row.id === blockId)) kept.push(alias)
+  // A bag that cannot be read is not ours to replace: it comes back as stored.
+  const stored = await readAliasBag(tx, args.id) ?? []
+  const kept = releaseNames ? [] : await partitionClaimableAliases(tx, args.id, stored, args.workspaceId)
+  if (kept.length === stored.length) {
+    await createOrRestoreTargetBlock(tx, args)
+    return
   }
-  if (kept.length !== bag.length) await tx.setProperty(blockId, aliasesProp, kept)
+  await createOrRestoreTargetBlock(tx, { ...args, stripAliasesOnRestore: true })
+  if (kept.length) await tx.setProperty(args.id, aliasesProp, kept)
 }
 
 /** Give up a fallback another row has come to co-hold, BEFORE the book's
@@ -1885,10 +1886,9 @@ const createRoot = async (repo: any, rootId: string, workspaceId: string): Promi
   await repo.tx(async (tx: any) => {
     const existing = await tx.get(rootId)
     if (!existing || existing.deleted) {
-      if (existing?.deleted) await pruneContestedAliases(tx, rootId, workspaceId)
       const roots = await tx.childrenOf(null, workspaceId)
       const lastKey = roots.length ? roots[roots.length - 1].orderKey : null
-      await createOrRestoreTargetBlock(tx, {
+      await createOrRestoreNamedBlock(tx, {
         id: rootId,
         workspaceId,
         parentId: null,
@@ -1950,6 +1950,19 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
+/** Whether anything sits under a synced block besides its own property rows,
+ *  which are all the sync puts there. A property value is a block too, so the
+ *  user can write under one. */
+const hasBlocksWrittenUnder = async (tx: any, blockId: string): Promise<boolean> => {
+  if ((await tx.childrenOf(blockId, undefined, { propertyChildren: 'none' })).length) return true
+  for (const field of await tx.childrenOf(blockId)) {
+    for (const value of await tx.childrenOf(field.id)) {
+      if (await tx.hasChildren(value.id)) return true
+    }
+  }
+  return false
+}
+
 /** Exported for `readwise.aliasConflict.test.tsx`, which drives one book through
  *  the real writer against a real repo — the alias fallback only means anything
  *  as the state it leaves in the DB. */
@@ -1983,30 +1996,8 @@ export const syncBookToBlocks = async (
   await repo.undoGroup(async (repo: any) => {
     await repo.tx(async (tx: any) => {
       await releaseCoClaimedFallback(tx, bookId, workspaceId)
-      // 1. document page
-      const existing = await tx.get(bookId)
-      if (!existing || existing.deleted) {
-        if (existing?.deleted) await pruneContestedAliases(tx, bookId, workspaceId)
-        const siblings = await tx.childrenOf(rootId)
-        const firstKey = siblings.length ? siblings[0].orderKey : null
-        await createOrRestoreTargetBlock(tx, {
-          id: bookId,
-          workspaceId,
-          parentId: rootId,
-          orderKey: keyBetween(null, firstKey),
-          freshContent: title,
-        })
-      } else if (existing.content !== title) {
-        if (!await aliasIsFree(tx, bookId, title, workspaceId)) {
-          await releaseSyncOwnedAlias(tx, bookId, existing.content)
-        }
-        await tx.update(bookId, { content: title })
-      }
-      // No alias in `initialValues`: naming the document is `ensureDocumentAlias`'s
-      // job, in a transaction this one must not share.
-      await repo.addTypeInTx(tx, bookId, PAGE_TYPE, {}, typeSnapshot)
-      await repo.addTypeInTx(tx, bookId, READWISE_DOCUMENT_TYPE, {}, typeSnapshot)
-      await addConfiguredTypes(tx, repo, bookId, documentPageTypeIds, typeSnapshot)
+      // Before the title: a page this mints claims the author's name, and the
+      // document has to see that name taken when its title is the same.
       const authorPageId = await lookupOrCreateAuthorPage(
         tx,
         repo,
@@ -2015,6 +2006,29 @@ export const syncBookToBlocks = async (
         authorPageTypeIds,
         typeSnapshot,
       )
+      // 1. document page
+      const existing = await tx.get(bookId)
+      // Restoring a deleted document under a new title is a rename too.
+      const releaseNames = existing !== null && await renameNeedsNameReleased(tx, existing, title, workspaceId)
+      if (!existing || existing.deleted) {
+        const siblings = await tx.childrenOf(rootId)
+        const firstKey = siblings.length ? siblings[0].orderKey : null
+        await createOrRestoreNamedBlock(tx, {
+          id: bookId,
+          workspaceId,
+          parentId: rootId,
+          orderKey: keyBetween(null, firstKey),
+          freshContent: title,
+        }, releaseNames)
+      } else if (existing.content !== title) {
+        if (releaseNames) await tx.setProperty(bookId, aliasesProp, [])
+        await tx.update(bookId, { content: title })
+      }
+      // No alias in `initialValues`: naming the document is `ensureDocumentAlias`'s
+      // job, in a transaction this one must not share.
+      await repo.addTypeInTx(tx, bookId, PAGE_TYPE, {}, typeSnapshot)
+      await repo.addTypeInTx(tx, bookId, READWISE_DOCUMENT_TYPE, {}, typeSnapshot)
+      await addConfiguredTypes(tx, repo, bookId, documentPageTypeIds, typeSnapshot)
       await applyManagedProperties(tx, bookId, DOCUMENT_PROPERTY_SCHEMAS, documentPropertyEntries(book, authorPageId))
 
       // 2. supplemental template children. Property-backed template lines are
@@ -2093,7 +2107,9 @@ export const syncBookToBlocks = async (
         const extraLines = [noteText, ...noteLines].filter(s => s && s.trim().length)
         const noteBlock = await tx.get(noteId)
         if (extraLines.length === 0) {
-          if (noteBlock) await tx.delete(noteId)
+          if (noteBlock && !await hasBlocksWrittenUnder(tx, noteId)) {
+            await deleteSubtreeAnnouncedInTx(tx, noteId)
+          }
         } else {
           const noteContent = extraLines.join('\n')
           if (!noteBlock || noteBlock.deleted) {
