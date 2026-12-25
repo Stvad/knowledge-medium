@@ -954,6 +954,30 @@ describe('reconcilePanelRows: no-op guard', () => {
   })
 })
 
+describe('reconcilePanelRows: order keys', () => {
+  const orderKeyOf = async (blockId: string) =>
+    (await layoutRows()).find(row => panelBlockId(row) === blockId)?.orderKey
+
+  it('leaves the panels that keep their places where they are', async () => {
+    await applyUrl('#ws-1/a/(b,c)/d')
+    const before = await layoutRows()
+
+    await applyUrl('#ws-1/a/(b,x)/d')
+
+    const after = new Map((await layoutRows()).map(row => [row.id, row.orderKey]))
+    expect(before.length).toBeGreaterThan(5)
+    for (const row of before) expect(after.get(row.id)).toBe(row.orderKey)
+  })
+
+  it('still puts panels in the order of the URL when they change places', async () => {
+    await applyUrl('#ws-1/a/b/c')
+    await applyUrl('#ws-1/c/a/b')
+    const keys = await Promise.all(['c', 'a', 'b'].map(orderKeyOf))
+    expect(keys).toEqual([...keys].sort())
+    expect(new Set(keys).size).toBe(3)
+  })
+})
+
 describe('reconcilePanelRows failure safety', () => {
   it('keeps panel history for rows whose delete is rolled back by a mid-tx throw', async () => {
     await createPanelRows(['a', 'b'])
@@ -2094,6 +2118,32 @@ describe('deletePanelRow', () => {
 })
 
 describe('activatePanelRow', () => {
+  it('writes nothing for the panel that is active already', async () => {
+    await applyUrl('#ws-1/a/b')
+    const [rowA, rowB] = [await rowFor('a'), await rowFor('b')]
+    await activatePanelRow(env.repo, env.layoutSessionBlockId, rowA)
+    const txSpy = vi.spyOn(env.repo, 'tx')
+    try {
+      await expect(activatePanelRow(env.repo, env.layoutSessionBlockId, rowA)).resolves.toBe(true)
+      expect(txSpy).not.toHaveBeenCalled()
+      await expect(activatePanelRow(env.repo, env.layoutSessionBlockId, rowB)).resolves.toBe(true)
+      expect(txSpy).toHaveBeenCalledOnce()
+    } finally {
+      txSpy.mockRestore()
+    }
+  })
+
+  it('takes the last press while an earlier one is still being written', async () => {
+    await applyUrl('#ws-1/a/b')
+    const [rowA, rowB] = [await rowFor('a'), await rowFor('b')]
+    await activatePanelRow(env.repo, env.layoutSessionBlockId, rowA)
+
+    // The cache still shows A active when it is pressed again.
+    await Promise.all([rowB, rowA].map(row => activatePanelRow(env.repo, env.layoutSessionBlockId, row)))
+
+    expect(layoutSessionBlock().peekProperty(activePanelIdProp)).toBe(rowA)
+  })
+
   it('ignores activation for deleted panel rows', async () => {
     await applyUrl('#ws-1/a/b')
     const byBlock = await rowIdsByBlock()

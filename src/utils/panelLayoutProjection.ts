@@ -692,31 +692,35 @@ export const insertSidebarStackedPanel = async (
     return panelId
   }, {scope: ChangeScope.UiState, description: 'insert sidebar stack panel'})
 
+/** Whether `get`'s rows show `panelId` live in the layout session, directly or
+ *  through its stacks, and whether it is the active panel there. */
+const panelRowStanding = async (
+  get: (id: string) => Promise<BlockData | null> | BlockData | null | undefined,
+  layoutSessionBlockId: string,
+  panelId: string,
+): Promise<'absent' | 'inactive' | 'active'> => {
+  const layoutSession = await get(layoutSessionBlockId)
+  const row = await get(panelId)
+  if (!layoutSession || layoutSession.deleted || !row || row.deleted) return 'absent'
+
+  let parentId = row.parentId
+  while (parentId && parentId !== layoutSessionBlockId) {
+    const parent = await get(parentId)
+    if (!parent || parent.deleted || !isPanelStackRow(parent)) return 'absent'
+    parentId = parent.parentId
+  }
+  if (!parentId) return 'absent'
+  return layoutSession.properties[activePanelIdProp.name] === panelId ? 'active' : 'inactive'
+}
+
 export const activatePanelRowInTx = async (
   tx: Tx,
   layoutSessionBlockId: string,
   panelId: string,
 ): Promise<boolean> => {
-  const layoutSession = await tx.get(layoutSessionBlockId)
-  const row = await tx.get(panelId)
-  if (!layoutSession || layoutSession.deleted || !row || row.deleted) return false
-  const alreadyActive = layoutSession.properties[activePanelIdProp.name] === panelId
-
-  let parentId = row.parentId
-  while (parentId) {
-    if (parentId === layoutSessionBlockId) {
-      if (!alreadyActive) {
-        await tx.setProperty(layoutSessionBlockId, activePanelIdProp, panelId)
-      }
-      return true
-    }
-
-    const parent = await tx.get(parentId)
-    if (!parent || parent.deleted || !isPanelStackRow(parent)) return false
-    parentId = parent.parentId
-  }
-
-  return false
+  const standing = await panelRowStanding(id => tx.get(id), layoutSessionBlockId, panelId)
+  if (standing === 'inactive') await tx.setProperty(layoutSessionBlockId, activePanelIdProp, panelId)
+  return standing !== 'absent'
 }
 
 export const activatePanelRow = async (
@@ -724,6 +728,10 @@ export const activatePanelRow = async (
   layoutSessionBlockId: string,
   panelId: string,
 ): Promise<boolean> => {
+  // Every press inside a panel asks, and most find it active. The cache answers
+  // only while no write is in flight: one may be activating another panel.
+  const standing = await panelRowStanding(id => repo.block(id).peek(), layoutSessionBlockId, panelId)
+  if (standing === 'active' && !repo.hasWriteInFlight) return true
   let activated = false
   await repo.tx(async tx => {
     activated = await activatePanelRowInTx(tx, layoutSessionBlockId, panelId)
@@ -1135,8 +1143,29 @@ export const reconcilePanelRows = async (
     let targetLeafIndex = 0
     // Inbound `;active`: the first leaf carrying the flag wins (URL order).
     let urlActiveRowId: string | undefined
+    /** The keys this level's rows already have, where every slot reuses a row
+     *  and they are in order: minted keys differ every time, and would move and
+     *  upload rows whose place did not change. */
+    const orderKeysForSlots = (slots: readonly LayoutSlot[]): readonly string[] => {
+      let leafIndex = targetLeafIndex
+      const kept: string[] = []
+      for (const slot of slots) {
+        const leafCount = slot.kind === 'stack' ? collectLeafSlots(slot.children).length : 1
+        const row = slot.kind === 'stack'
+          ? reusableStackRow(leafIndex, leafCount)
+          : rowsByTargetIndex.get(leafIndex)?.row
+        leafIndex += leafCount
+        const previous = kept.at(-1)
+        if (!row || (previous !== undefined && row.orderKey <= previous)) {
+          return keysBetween(null, null, slots.length)
+        }
+        kept.push(row.orderKey)
+      }
+      return kept
+    }
+
     const materializeSlots = async (slots: readonly LayoutSlot[], parentId: string): Promise<void> => {
-      const orderKeys = keysBetween(null, null, slots.length)
+      const orderKeys = orderKeysForSlots(slots)
       for (let index = 0; index < slots.length; index++) {
         const target = slots[index]
         const orderKey = orderKeys[index]
