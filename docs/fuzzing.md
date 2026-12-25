@@ -147,7 +147,13 @@ one.
   permutation + parents-first + exactly-one-reversed-edge-per-cycle.
 - `src/paste/test/operations.fuzz.test.ts` — paste planners: selection
   clamping, branch-exact prefix/suffix reconstruction, parsed-content
-  conservation, fenced-code body preservation, chord-intent totality.
+  conservation, fenced-code body preservation, the first pasted line and
+  every pasted word against the generator's own record, chord-intent totality.
+- `src/plugins/rich-paste/test/renderedText.fuzz.test.ts` — what a rich
+  paste shows, read back with the app's renderer: word boundaries against
+  the tree a spec parser builds, and exact characters for text that looks
+  like markdown. It hands the converter parse5's tree, because happy-dom's
+  parser builds trees no browser does.
 - `src/data/orderKeyPlacement.fuzz.test.ts` — tie-breaking placement
   via a fake-Tx harness: strictly-ascending keys, minimal re-key with
   no id dropped/duplicated, new ids contiguously adjacent to the anchor
@@ -885,6 +891,15 @@ pinned test:
   loss beside strikethrough (`\A<del>!</del>`, issue #1454): the
   serializer encodes beside every attention marker, GFM's `~` included,
   and the escape listed only `*` and `_`.
+
+A second suite, `renderedText.fuzz.test.ts`, compares what the paste
+shows with what a browser would: letters-in-order cannot see two words run
+together, nor syntax showing as text. It found, each fixed with a pinned
+test: markup left touching its own kind once a nested one is unwrapped
+(`~~a~~~~b~~`); a backslash before a pipe in a table cell's code, which GFM
+drops; and, inside a quote, a list item in no list, blocks of an item
+joined without the blank line between them, and an empty list taking the
+place of an item's text.
 
 The oracle reads each block's markdown back rather than matching the raw
 string, because the serializer spells a letter beside such emphasis as a
