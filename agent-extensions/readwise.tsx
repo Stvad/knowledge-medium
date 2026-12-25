@@ -1994,9 +1994,8 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
-/** Well-formed, because the hash throws on half an emoji, which an edit can leave. */
 const textFingerprint = (row: any): string =>
-  pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content.toWellFormed()}`)
+  pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content}`)
 
 /** Record that the text `blockId` holds now is the service's. */
 const recordImportedText = async (tx: any, blockId: string): Promise<void> => {
