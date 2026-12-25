@@ -31,7 +31,7 @@
 // Malformed input follows two rules: OUTSIDE parens, salvage what you can
 // (invalid cells/columns are dropped individually, the rest of the layout
 // survives); a PAREN GROUP is atomic — any invalid content inside it drops
-// the whole group.
+// the whole group. A layout past MAX_LAYOUT_PANES is dropped whole.
 //
 // Ids are UUIDs (text). An empty hash means "use the user's last-active
 // workspace from localStorage, falling back to the first synced workspace".
@@ -342,6 +342,11 @@ const parseSlotCell = (raw: string): LayoutSlot | null => {
   return {kind: 'leaf', blockId, ...parseContextEntries(contextSegments)}
 }
 
+/** The most panes a hash may open. Applying a hash writes a synced row per pane,
+ *  and anyone can write a link. A hash past the limit gives no layout at all,
+ *  not a shortened one: applying a hash closes the panes it doesn't name. */
+const MAX_LAYOUT_PANES = 100
+
 export const parseLayout = (hash: string | undefined | null): AppLayoutRoute => {
   if (!hash) return {slots: [], blockIds: []}
   const trimmed = splitHashRouteAndParams(hash).route
@@ -353,11 +358,14 @@ export const parseLayout = (hash: string | undefined | null): AppLayoutRoute => 
   const slots = columnTokens
     .map(token => parseColumn(token, false))
     .filter((slot): slot is LayoutSlot => Boolean(slot))
+  const blockIds = flattenSlots(slots)
+  const tooMany = blockIds.length > MAX_LAYOUT_PANES
+  if (tooMany) console.warn(`[routing] ignoring a layout of ${blockIds.length} panes; at most ${MAX_LAYOUT_PANES} open`)
   return {
     workspaceId: workspaceId || undefined,
     ...(wsContext !== undefined ? {wsContext} : {}),
-    slots,
-    blockIds: flattenSlots(slots),
+    slots: tooMany ? [] : slots,
+    blockIds: tooMany ? [] : blockIds,
   }
 }
 

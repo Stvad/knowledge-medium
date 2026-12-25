@@ -31,6 +31,7 @@ beforeAll(async () => {
       orderKey: 'a0',
       content: 'Block',
     })
+    await tx.create({id: 'block-2', workspaceId: WS, parentId: null, orderKey: 'a1', content: 'Block'})
   }, {scope: ChangeScope.BlockDefault, description: 'seed renderer probe block'})
   await repo.load('block-1')
 })
@@ -46,16 +47,56 @@ const Probe = () => null
 Probe.canRender = ({context}: BlockRendererProps) => context?.panelViewMode === 'video-notes'
 Probe.priority = () => 100
 
-describe('useRenderer × panelViewMode context', () => {
-  const run = (context: BlockRendererProps['context']) => {
-    const runtime = resolveFacetRuntimeSync([
-      blockRenderersFacet.of({id: 'probe', renderer: Probe}, {source: 'test'}),
-    ])
-    const wrapper = ({children}: {children: ReactNode}) => (
-      <AppRuntimeContextProvider value={runtime}>{children}</AppRuntimeContextProvider>
-    )
-    return renderHook(() => useRenderer({block: repo.block('block-1'), context}), {wrapper})
+const Chosen = () => null
+const TopLevel = () => null
+const Default = () => null
+
+const run = (context: BlockRendererProps['context'], blockId = 'block-1') => {
+  const runtime = resolveFacetRuntimeSync([
+    blockRenderersFacet.of({id: 'probe', renderer: Probe}, {source: 'test'}),
+    blockRenderersFacet.of({id: 'chosen', renderer: Chosen}, {source: 'test'}),
+    blockRenderersFacet.of({id: 'topLevel', renderer: TopLevel}, {source: 'test'}),
+    blockRenderersFacet.of({id: 'default', renderer: Default}, {source: 'test'}),
+  ])
+  const wrapper = ({children}: {children: ReactNode}) => (
+    <AppRuntimeContextProvider value={runtime}>{children}</AppRuntimeContextProvider>
+  )
+  return renderHook(() => useRenderer({block: repo.block(blockId), context}), {wrapper})
+}
+
+describe('useRenderer × a block\'s own `renderer` property', () => {
+  const drawn = async (renderer: unknown, context: BlockRendererProps['context']) => {
+    await db.db.writeTransaction(tx =>
+      tx.execute('UPDATE blocks SET properties_json = ? WHERE id = ?', [JSON.stringify({renderer}), 'block-2']))
+    repo.cache.deleteSnapshot('block-2')
+    await repo.load('block-2')
+    return run(context, 'block-2').result.current
   }
+  const inPane = {panelId: 'panel-1'}
+
+  it('lets a block in a pane choose a registered renderer', async () => {
+    expect(await drawn('chosen', inPane)).toBe(Chosen)
+  })
+
+  it.each([
+    ['a number', 5],
+    ['no registered id', 'unknown'],
+    ['a key every object inherits', 'constructor'],
+    ['a renderer that is picked by position', 'topLevel'],
+  ])('ignores %s', async (_, renderer) => {
+    expect(await drawn(renderer, inPane)).toBe(Default)
+  })
+
+  it.each([
+    ['the root', {layoutBoundary: true}],
+    ['the layout inside it', {layoutBoundary: false}],
+    ['a pane', {layoutBoundary: true, panelId: 'panel-1'}],
+  ])('never asks the row that draws %s', async (_, context) => {
+    expect(await drawn('chosen', context)).toBe(Default)
+  })
+})
+
+describe('useRenderer × panelViewMode context', () => {
 
   it('selects a canRender(panelViewMode) contribution when the context carries the mode', () => {
     expect(run({panelViewMode: 'video-notes'}).result.current).toBe(Probe)

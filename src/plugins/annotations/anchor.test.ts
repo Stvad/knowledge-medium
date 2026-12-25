@@ -159,6 +159,30 @@ describe('resolveAnchor', () => {
     expect(resolveAnchor('abc', {quote: '', quoteStart: 9, prefix: 'zz', suffix: ''})).toEqual({state: 'stale'})
   })
 
+  it('finds every occurrence, and nothing else, in every short text of two letters', () => {
+    const texts = (longest: number): string[] => longest === 0 ? [''] : texts(longest - 1).flatMap(text =>
+      text.length === longest - 1 ? [text, `${text}a`, `${text}b`] : [text])
+    for (const quote of texts(4).filter(text => text !== '')) for (const content of texts(7)) {
+      // With no context to agree on, the occurrence nearest quoteStart wins, so one there is always the answer.
+      const found = [...content].flatMap((_, at) => {
+        const resolved = resolveAnchor(content, {quote, quoteStart: at, prefix: '', suffix: ''})
+        return resolved.state !== 'stale' && resolved.from === at ? [at] : []
+      })
+      expect(found, `${quote} in ${content}`).toEqual([...content].flatMap((_, at) => content.startsWith(quote, at) ? [at] : []))
+    }
+  })
+
+  // Comparing the quote afresh at each position measures over 3s at this length; a linear search, under 100ms.
+  it.each([
+    ['occurs at every position', 'a'.repeat(100_000)],
+    ['almost occurs at every position', `${'a'.repeat(50_000)}b${'a'.repeat(49_999)}`],
+  ])('searches in linear time for a long quote that %s', (_case, quote) => {
+    const anchor = {quote, quoteStart: undefined, prefix: 'zzzz', suffix: 'zzzz'}
+    const started = performance.now()
+    expect(resolveAnchor('a'.repeat(200_000), anchor)).toEqual({state: 'stale'})
+    expect(performance.now() - started).toBeLessThan(2000)
+  }, 60_000)
+
   it('is never exact at a start that is not a position in the text', () => {
     // Hand-made: `startsWith` reads -1 as 0 while the window slices from the
     // end, so a crafted prefix could otherwise match.

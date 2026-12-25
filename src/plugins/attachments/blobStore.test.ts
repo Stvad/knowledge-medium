@@ -1,6 +1,19 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { ATTACHMENTS_BUCKET, BlobPutError, createSupabaseBlobStore } from './blobStore.js'
+import { ATTACHMENTS_BUCKET, BlobPutError, createSupabaseBlobStore, sessionAccessToken } from './blobStore.js'
+
+/** A bucket API over `api`, whose `setHeader` applies to later calls as storage-js's does. */
+const bucketOf = <T extends object>(api: T) => {
+  const bucket = {
+    ...api,
+    headers: {'X-Client-Info': 't'} as Record<string, string>,
+    setHeader(name: string, value: string) {
+      bucket.headers = {...bucket.headers, [name.toLowerCase()]: value}
+      return bucket
+    },
+  }
+  return bucket
+}
 
 /** A StorageApiError-shaped result error, as supabase-js surfaces it. */
 type UploadResult = { error: { status?: number; statusCode?: string; message?: string } | null }
@@ -9,7 +22,7 @@ type UploadFn = (path: string, body: unknown, opts: unknown) => Promise<UploadRe
 /** Minimal client exposing just `storage.from(bucket).upload(...)` — put() never
  *  touches anything else. Returns the captured upload spy for assertions. */
 const makeStore = (upload: UploadFn, token: string | null = 'tok-123') => {
-  const from = vi.fn(() => ({ upload }))
+  const from = vi.fn(() => bucketOf({ upload }))
   const client = { storage: { from } } as unknown as SupabaseClient
   const store = createSupabaseBlobStore({ client, getAccessToken: async () => token })
   return { store, from }
@@ -144,13 +157,12 @@ describe('SupabaseBlobStore.put', () => {
 })
 
 type DownloadResult = { data: { arrayBuffer(): Promise<ArrayBuffer> } | null; error: unknown }
-/** A client exposing `storage.from(bucket).download` — get()/probe() ride the
- *  client session directly (no token probe), so getAccessToken is moot. */
+/** A client exposing `storage.from(bucket).download`, for get() and probe(). */
 const makeRwStore = (impl: {
   download?: (path: string) => Promise<DownloadResult>
 }) => {
   const download = vi.fn(impl.download ?? (async () => ({ data: null, error: null })))
-  const from = vi.fn(() => ({ download }))
+  const from = vi.fn(() => bucketOf({ download }))
   const client = { storage: { from } } as unknown as SupabaseClient
   const store = createSupabaseBlobStore({ client, getAccessToken: async () => 'tok' })
   return { store, from, download }
@@ -224,7 +236,7 @@ describe('SupabaseBlobStore.delete', () => {
   const makeDeleteStore = (status: number, body: string | null = null) => {
     const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response(body, {status}))
     const remove = vi.fn()
-    const from = vi.fn(() => ({url: 'https://x.supabase.co/storage/v1', headers: {'X-Client-Info': 't'}, fetch, remove}))
+    const from = vi.fn(() => bucketOf({url: 'https://x.supabase.co/storage/v1', fetch, remove}))
     const client = {storage: {from}} as unknown as SupabaseClient
     return {store: createSupabaseBlobStore({client, getAccessToken: async () => 'tok'}), fetch, remove}
   }
@@ -234,7 +246,7 @@ describe('SupabaseBlobStore.delete', () => {
     await expect(store.delete('ws-A', 'dir/dead beef', undefined)).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith('https://x.supabase.co/storage/v1/object/attachments/ws-A/dir/dead%20beef', {
       method: 'DELETE',
-      headers: {'X-Client-Info': 't'},
+      headers: {'X-Client-Info': 't', authorization: 'Bearer tok'},
     })
     expect(remove).not.toHaveBeenCalled()
   })
@@ -242,7 +254,9 @@ describe('SupabaseBlobStore.delete', () => {
   it('aborts the request itself with the signal, so a stopped delete is never sent late', async () => {
     const {store, fetch} = makeDeleteStore(200)
     fetch.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
-      init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      const abort = () => reject(init.signal?.reason)
+      if (init.signal?.aborted) abort()
+      else init.signal?.addEventListener('abort', abort)
     }))
     const stop = new AbortController()
 
@@ -264,5 +278,44 @@ describe('SupabaseBlobStore.delete', () => {
     // Storage's shape for an absent object; a denial differs only in the code.
     const {store} = makeDeleteStore(400, JSON.stringify({statusCode: '404', error: 'not_found', code: 'NoSuchKey'}))
     await expect(store.delete('ws', 'k', undefined)).rejects.toThrow('blob delete failed (400 NoSuchKey) for ws/k')
+  })
+})
+
+describe('a store bound to one account', () => {
+  const requests: [string, (store: ReturnType<typeof createSupabaseBlobStore>) => Promise<unknown>][] = [
+    ['put', store => store.put('ws', 'k', new Uint8Array())],
+    ['get', store => store.get('ws', 'k')],
+    ['probe', store => store.probe('ws', 'k')],
+    ['delete', store => store.delete('ws', 'k', undefined)],
+  ]
+  /** A browser signed in as `signedIn`; records the token each request carried. */
+  const setup = (signedIn: string) => {
+    const sent: (string | undefined)[] = []
+    const from = () => {
+      const send = <T,>(result: T) => async () => { sent.push(bucket.headers.authorization); return result }
+      const bucket = bucketOf({
+        url: 'https://x.supabase.co/storage/v1',
+        upload: send({error: null}),
+        download: send({data: new Blob([]), error: null}),
+        fetch: send(new Response(null, {status: 200})),
+      })
+      return bucket
+    }
+    const client = {
+      auth: {getSession: async () => ({data: {session: {user: {id: signedIn}, access_token: `token-${signedIn}`}}})},
+      storage: {from},
+    } as unknown as SupabaseClient
+    return {store: createSupabaseBlobStore({client, getAccessToken: () => sessionAccessToken(client, 'user-a')}), sent}
+  }
+
+  it.each(requests)('sends %s under that account, and nothing once another is signed in', async (_name, run) => {
+    const own = setup('user-a')
+    await run(own.store)
+    expect(own.sent).toEqual(['Bearer token-user-a'])
+
+    const switched = setup('user-b')
+    // Transient: a permanent error would give the upload up for good.
+    await expect(run(switched.store)).rejects.toMatchObject({code: 'no_session', permanent: false})
+    expect(switched.sent).toEqual([])
   })
 })

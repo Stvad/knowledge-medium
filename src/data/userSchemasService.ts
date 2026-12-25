@@ -316,7 +316,7 @@ const promotionHolders = async (repo: Repo, workspaceId: string, names: readonly
     const metadata = parsePropertyDefinitionMetadata(row)
     // A seed only claims its declared name. An unreadable claimant reserves its stored name.
     const name = metadata
-      ? effectivePropertyDefinitionName(metadata, requirePropertyRegistryFor(repo, workspaceId).seedsByKey)
+      ? effectivePropertyDefinitionName(metadata, requirePropertyRegistryFor(repo, workspaceId).seedsByFieldId)
       : definitionNameOf(row.properties)
     const group = holders.get(name) ?? []
     group.push(row)
@@ -501,7 +501,7 @@ export class UserSchemasService {
           throw new Error('[addSchema] property definitions unavailable for active workspace')
         }
         const definition = registry.definitionsByName.get(name)?.[0]
-        const declaration = registry.seedsByName.get(name)?.[0]
+        const declaration = registry.seedsByName.get(name)
         if (definition || declaration) {
           const claimant = declaration
             ? `seed ${JSON.stringify(declaration.seedKey)}`

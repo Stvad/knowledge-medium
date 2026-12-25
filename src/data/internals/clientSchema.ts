@@ -147,9 +147,9 @@ export const CREATE_COMMAND_EVENTS_WORKSPACE_INDEX_SQL = `
  *  here. Restoring a tombstone (`UPDATE deleted = 1 → 0`) re-fires the
  *  UPDATE trigger and re-populates from `properties_json`.
  *
- *  PRIMARY KEY (block_id, alias) makes the per-(block, alias) write
- *  idempotent under `INSERT OR IGNORE` (e.g. duplicate aliases on the
- *  same block, or backfill running over already-populated rows).
+ *  PRIMARY KEY (block_id, alias): a value the block's list repeats is one
+ *  row, so every writer deduplicates (the triggers with `SELECT DISTINCT`,
+ *  the backfill with `INSERT OR IGNORE`).
  *  `alias` is stored verbatim (case preserved); `alias_lower` is the
  *  pre-computed `LOWER(alias)` so case-insensitive autocomplete doesn't
  *  re-evaluate `LOWER()` per row.
@@ -755,10 +755,12 @@ export const CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL = `
 `
 
 // ============================================================================
-// Workspace-invariant triggers (2) — gate on `source IS NOT NULL`, so they
-// fire ONLY for writes made through repo.tx. Sync-applied writes leave
-// source = NULL and bypass these checks (the server FK + composite-FK shape
-// already validated those). Raw out-of-band writes (forbidden by §4.2's
+// Workspace-invariant triggers (3) — `blocks` never holds a parent edge
+// between two workspaces. They gate on `source IS NOT NULL`, so they fire ONLY
+// for writes made through repo.tx. Sync-applied writes leave source = NULL; for
+// those the materializer enforces the rule and sets the row aside
+// (`crossWorkspaceRowIds`). It does not rest on the server's foreign key: an
+// encrypted workspace does not trust its server. Raw out-of-band writes (forbidden by §4.2's
 // discipline rule) also leave source = NULL and would bypass — that's why
 // the rule is "no third write path"; this trigger is not a safety net for
 // raw writes.
@@ -797,6 +799,24 @@ export const CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL = `
       SELECT 1 FROM blocks
       WHERE id = NEW.parent_id
         AND workspace_id = NEW.workspace_id
+    );
+  END
+`
+
+/** The other end of the edge: a synced child can precede its parent, so the id
+ *  being created may already have one. */
+export const CREATE_BLOCKS_CHILD_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS blocks_child_workspace_check_insert
+  BEFORE INSERT ON blocks
+  WHEN (SELECT source FROM tx_context WHERE id = 1) IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'a child in another workspace points at this id')
+    WHERE EXISTS (
+      SELECT 1 FROM blocks
+      WHERE parent_id = NEW.id AND deleted = 0 AND workspace_id <> NEW.workspace_id
+    ) OR EXISTS (
+      SELECT 1 FROM blocks
+      WHERE parent_id = NEW.id AND deleted = 1 AND workspace_id <> NEW.workspace_id
     );
   END
 `
@@ -885,19 +905,20 @@ export const CREATE_BLOCKS_PARENT_NOT_DELETED_UPDATE_TRIGGER_SQL = `
 //                     | blocks row deleted = 0
 //                     ∧ alias ∈ properties_json $.alias }
 //
-// `INSERT OR IGNORE` covers re-entrant cases (duplicate alias values on
-// the same block, backfill against already-populated rows). The
-// `typeof(je.value) = 'text'` guard rejects malformed array elements
+// `SELECT DISTINCT`, not `OR IGNORE`, is what makes a value repeated in the
+// list index once: the conflict policy of the statement that fires a trigger
+// overrides the trigger's own, and the sync materializer's upsert aborts on
+// conflict. The `typeof(je.value) = 'text'` guard rejects malformed array elements
 // (numbers, nulls, nested objects) defensively — the codec only writes
 // strings, but stale data from earlier shapes shouldn't crash the
 // trigger.
 // ============================================================================
 
-const aliasInsertSelectSql = (rowRef: 'NEW') => `
-      INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
-      SELECT ${rowRef}.id, ${rowRef}.workspace_id, je.value, LOWER(je.value)
-      FROM json_each(${rowRef}.properties_json, '$.alias') AS je
-      WHERE typeof(je.value) = 'text';
+const INDEX_NEW_ALIASES_SQL = `
+    INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
+    SELECT DISTINCT NEW.id, NEW.workspace_id, je.value, LOWER(je.value)
+    FROM json_each(NEW.properties_json, '$.alias') AS je
+    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
 `.trim()
 
 export const CREATE_BLOCKS_ALIAS_INSERT_TRIGGER_SQL = `
@@ -905,7 +926,7 @@ export const CREATE_BLOCKS_ALIAS_INSERT_TRIGGER_SQL = `
   AFTER INSERT ON blocks
   WHEN NEW.deleted = 0
   BEGIN
-    ${aliasInsertSelectSql('NEW')}
+    ${INDEX_NEW_ALIASES_SQL}
   END
 `
 
@@ -919,10 +940,7 @@ export const CREATE_BLOCKS_ALIAS_UPDATE_TRIGGER_SQL = `
   AFTER UPDATE OF properties_json, deleted, workspace_id ON blocks
   BEGIN
     DELETE FROM block_aliases WHERE block_id = NEW.id;
-    INSERT OR IGNORE INTO block_aliases (block_id, workspace_id, alias, alias_lower)
-    SELECT NEW.id, NEW.workspace_id, je.value, LOWER(je.value)
-    FROM json_each(NEW.properties_json, '$.alias') AS je
-    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
+    ${INDEX_NEW_ALIASES_SQL}
   END
 `
 
@@ -999,11 +1017,11 @@ export const CREATE_BLOCK_ALIASES_WORKSPACE_UNIQUE_TRIGGER_SQL = `
 // indexing every string in properties_json $.types.
 // ============================================================================
 
-const typeInsertSelectSql = (rowRef: 'NEW') => `
-      INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
-      SELECT ${rowRef}.id, ${rowRef}.workspace_id, je.value
-      FROM json_each(${rowRef}.properties_json, '$.types') AS je
-      WHERE typeof(je.value) = 'text';
+const INDEX_NEW_TYPES_SQL = `
+    INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
+    SELECT DISTINCT NEW.id, NEW.workspace_id, je.value
+    FROM json_each(NEW.properties_json, '$.types') AS je
+    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
 `.trim()
 
 export const CREATE_BLOCKS_TYPE_INSERT_TRIGGER_SQL = `
@@ -1011,7 +1029,7 @@ export const CREATE_BLOCKS_TYPE_INSERT_TRIGGER_SQL = `
   AFTER INSERT ON blocks
   WHEN NEW.deleted = 0
   BEGIN
-    ${typeInsertSelectSql('NEW')}
+    ${INDEX_NEW_TYPES_SQL}
   END
 `
 
@@ -1020,10 +1038,7 @@ export const CREATE_BLOCKS_TYPE_UPDATE_TRIGGER_SQL = `
   AFTER UPDATE OF properties_json, deleted, workspace_id ON blocks
   BEGIN
     DELETE FROM block_types WHERE block_id = NEW.id;
-    INSERT OR IGNORE INTO block_types (block_id, workspace_id, type)
-    SELECT NEW.id, NEW.workspace_id, je.value
-    FROM json_each(NEW.properties_json, '$.types') AS je
-    WHERE NEW.deleted = 0 AND typeof(je.value) = 'text';
+    ${INDEX_NEW_TYPES_SQL}
   END
 `
 
@@ -1550,8 +1565,8 @@ const GRANDFATHER_WORKSPACE_FIRST_SYNC_SQL = `
 //
 // So triggers are re-applied from current source: `CLIENT_SCHEMA_STATEMENTS`
 // prepends `DROP TRIGGER IF EXISTS <name>` to every CREATE TRIGGER (the
-// fresh-database and test path), and the boot path drops + recreates only the
-// triggers whose `sqlite_master` text differs (`triggerRecreateStatements`).
+// test path), and the boot path drops + recreates only the triggers, core and
+// plugin alike, whose `sqlite_master` text differs (`triggerRecreateStatements`).
 // Either way a body change installs on next startup with no per-change
 // migration. Only triggers are recreated — tables and indexes keep
 // `IF NOT EXISTS` (dropping a table would destroy data). The bootstrap runs
@@ -1625,9 +1640,10 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCKS_UPLOAD_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL,
   CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL,
-  // 2 workspace-invariant triggers
+  // 3 workspace-invariant triggers
   CREATE_BLOCKS_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL,
+  CREATE_BLOCKS_CHILD_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   // 2 parent-not-deleted triggers
   CREATE_BLOCKS_PARENT_NOT_DELETED_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_PARENT_NOT_DELETED_UPDATE_TRIGGER_SQL,
@@ -1656,12 +1672,13 @@ export const CLIENT_SCHEMA_STATEMENTS: readonly string[] = withTriggerRecreate(C
  *  and the trigger CREATE statements by name. */
 export const CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS: readonly string[] =
   CLIENT_SCHEMA_BASE_STATEMENTS.filter(stmt => !CREATE_TRIGGER_NAME_RE.test(stmt))
-export const CLIENT_SCHEMA_TRIGGER_CREATE_SQL: ReadonlyMap<string, string> = new Map(
-  CLIENT_SCHEMA_BASE_STATEMENTS.flatMap(stmt => {
+export const triggerCreateSqlByName = (statements: readonly string[]): ReadonlyMap<string, string> => new Map(
+  statements.flatMap(stmt => {
     const name = stmt.match(CREATE_TRIGGER_NAME_RE)?.[1]
     return name ? [[name, stmt] as const] : []
   }),
 )
+export const CLIENT_SCHEMA_TRIGGER_CREATE_SQL = triggerCreateSqlByName(CLIENT_SCHEMA_BASE_STATEMENTS)
 
 /** SQLite stores a CREATE statement's text as written, except that it drops
  *  `IF NOT EXISTS`; whitespace outside string literals is ours. Compare after
@@ -1678,24 +1695,36 @@ const normalizeTriggerSql = (sql: string): string =>
 export const triggerSqlMatches = (stored: string | null | undefined, createSql: string): boolean =>
   typeof stored === 'string' && normalizeTriggerSql(stored) === normalizeTriggerSql(createSql)
 
-/** Triggers an earlier build installed and this one does not. */
-const RETIRED_TRIGGER_NAMES: readonly string[] = [
-  // The download hold on `ps_crud`, from before the SDK raised its own. Its
-  // body writes `ps_buckets.target_op`, which core schema 14 drops, so while it
-  // exists every enqueue fails.
-  'ps_crud_hold_downloads',
-]
+/** The SQL a database carries that runs by itself, read back from the file. */
+export interface StoredSchemaObject {
+  readonly type: 'trigger' | 'view'
+  readonly name: string
+}
+export const SELECT_TRIGGERS_AND_VIEWS_SQL =
+  `SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')`
 
-/** A DROP for each retired trigger still installed, and DROP + CREATE pairs for
- *  every client-schema trigger whose stored definition is missing or differs
- *  from the code's. Read `stored` from `sqlite_master`, not from a version
- *  marker: a marker cannot see a trigger a crashed `withTriggerSuspended` left
- *  dropped. */
-export const triggerRecreateStatements = (stored: ReadonlyMap<string, string>): string[] => [
-  ...RETIRED_TRIGGER_NAMES.filter(name => stored.has(name)).map(name => `DROP TRIGGER IF EXISTS ${name}`),
-  ...[...CLIENT_SCHEMA_TRIGGER_CREATE_SQL].flatMap(([name, createSql]) =>
-    triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql]),
-]
+/** A DROP for every stored trigger or view the code does not declare. The app
+ *  declares no view, and PowerSync's core creates its own only for schema
+ *  tables, of which the client schema has none (it uses raw tables). This
+ *  retires an earlier build's triggers and tidies an imported file. It is not a
+ *  defence against a crafted file, which can run SQL of its own before this and
+ *  carry queued uploads: the import prompt says to use only your own backup. */
+export const undeclaredSchemaDropStatements = (
+  stored: readonly StoredSchemaObject[],
+  declared: ReadonlyMap<string, string>,
+): string[] => stored
+  .filter(({name}) => !declared.has(name))
+  .map(({type, name}) => `DROP ${type.toUpperCase()} IF EXISTS main."${name.replaceAll('"', '""')}"`)
+
+/** DROP + CREATE pairs for every declared trigger whose stored definition is
+ *  missing or differs from the code's. Read `stored` from `sqlite_master`, not
+ *  from a version marker: a marker cannot see a trigger a crashed
+ *  `withTriggerSuspended` left dropped. */
+export const triggerRecreateStatements = (
+  stored: ReadonlyMap<string, string>,
+  declared: ReadonlyMap<string, string>,
+): string[] => [...declared].flatMap(([name, createSql]) =>
+  triggerSqlMatches(stored.get(name), createSql) ? [] : [`DROP TRIGGER IF EXISTS ${name}`, createSql])
 
 export const SELECT_CLIENT_SCHEMA_TRIGGERS_SQL = `SELECT name, sql FROM sqlite_master WHERE type = 'trigger'`
 

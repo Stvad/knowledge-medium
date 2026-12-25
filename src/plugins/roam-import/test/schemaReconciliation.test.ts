@@ -260,7 +260,10 @@ describe('automatic promotion identity', () => {
   // Raw sync-shaped writes leave the projector behind the durable row.
   const placeDefinition = async (id: string, storedName: string, deleted = false) => {
     await env.repo.projectors.whenPrimed(env.repo.activeWorkspaceId!)
-    await env.repo.mutate.createChild({id, parentId: env.repo.propertiesPageId!})
+    // Automation: a user transaction may not create a declared seed's row.
+    await env.repo.tx(tx => tx.create({
+      id, workspaceId: env.repo.activeWorkspaceId!, parentId: env.repo.propertiesPageId!, orderKey: 'a0', content: '',
+    }), {scope: ChangeScope.Automation})
     await env.repo.db.writeTransaction(tx => tx.execute(
       'UPDATE blocks SET properties_json = ?, deleted = ? WHERE id = ?',
       [JSON.stringify({types: ['property-schema'], 'property-schema:name': storedName,
@@ -301,10 +304,13 @@ describe('automatic promotion identity', () => {
     expect(env.repo.propertySchemas.get(name)?.codec.type).toBe('string')
   })
 
-  it('promotes a free name that a declared seed stores but does not claim', async () => {
+  it.each([
+    {label: 'with', marked: true},
+    {label: 'without', marked: false},
+  ])('promotes a free name that a declared seed\'s row, $label its seed marker, stores but does not claim', async ({marked}) => {
     const seedId = propertyDefinitionBlockId(WS, showPropertiesProp.seedKey)
     await placeDefinition(seedId, name)
-    await env.repo.db.execute(
+    if (marked) await env.repo.db.execute(
       'UPDATE blocks SET properties_json = json_set(properties_json, ?, ?) WHERE id = ?',
       ['$.' + JSON.stringify(seedKeyProp.name), showPropertiesProp.seedKey, seedId],
     )

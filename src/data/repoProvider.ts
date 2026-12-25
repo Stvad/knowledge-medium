@@ -377,33 +377,27 @@ const openLocalDb = async (userId: string, useRemoteSync: boolean): Promise<void
   // Record the session's mode for the asset lane (set in BOTH modes, like activeUserId).
   activeRemoteSync = useRemoteSync
 
-  if (!useRemoteSync) {
-    return
-  }
-
   if (alreadyActive) {
     return
   }
 
-  trackInitialDownload(db)
+  if (useRemoteSync) trackInitialDownload(db)
 
   // Run disconnect+connect serially so we don't race two connect
   // attempts. Don't await the chain — connect can take a while and
   // we want render to proceed against the local cache.
   connectChain = connectChain
     .then(async () => {
-      if (previousUserId && previousUserId !== userId) {
-        const previousDb = dbsByUser.get(previousUserId)
-        if (previousDb) {
-          await previousDb.disconnect()
-        }
-      }
+      // Whatever the new session's mode: nothing later in this tab would stop
+      // the previous account's sync.
+      if (previousUserId) await dbsByUser.get(previousUserId)?.disconnect()
+      if (!useRemoteSync) return
       // Encrypt-on-upload (§9.2): bind the connector's mode/key lookups to this
       // user's mode pins + shared workspace-key store. Plaintext workspaces
       // resolve mode 'none' (no-op); e2ee workspaces seal content columns; a
       // workspace the server calls e2ee but this device can't seal yet holds.
       // Same per-user resolver the observer deps draw from (`syncObserverDepsFor`).
-      await connectWorkspaceSync(db, createWorkspaceConnector(dbFilenameForUser(userId), resolverForUser(userId)))
+      await connectWorkspaceSync(db, userId, createWorkspaceConnector(userId, dbFilenameForUser(userId), resolverForUser(userId)))
     })
     .catch((error) => {
       console.error(`PowerSync background connect failed for ${userId}:`, error)

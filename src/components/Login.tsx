@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode, FormEvent } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, ReactNode, FormEvent } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import useLocalStorage from 'react-use/esm/useLocalStorage'
@@ -184,6 +184,9 @@ function SupabaseLogin({children, onContinueLocally}: SupabaseLoginProps) {
   // first auth event. Derived from the seed once via the lazy initializer so
   // it can't diverge from `session`.
   const [initializing, setInitializing] = useState(() => session === null)
+  // The account this page has opened. Its database, sync and memoized repo are
+  // set up once per page, so another account starts a new page.
+  const openedUserId = useRef(session?.user.id)
   const [stage, setStage] = useState<Stage>('enter-email')
   const [submitting, setSubmitting] = useState(false)
   const [email, setEmail] = useState('')
@@ -201,6 +204,11 @@ function SupabaseLogin({children, onContinueLocally}: SupabaseLoginProps) {
       setInitializing(false)
 
       if (next) {
+        openedUserId.current ??= next.user.id
+        if (openedUserId.current !== next.user.id) {
+          window.location.reload()
+          return
+        }
         setSession(next)
         setError(null)
         setCode('')

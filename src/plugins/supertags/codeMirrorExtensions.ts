@@ -40,6 +40,7 @@ import { ChangeScope, ProcessorRejection } from '@/data/api'
 import { getBlockTypes } from '@/data/properties'
 import { createTypeBlock } from '@/data/typeExtraction'
 import { UnwritableLabelError } from '@/data/referenceBlock'
+import { gestureFailureMessage, workspaceOfBlock } from '@/data/workspaceBinding.js'
 import { showError } from '@/utils/toast'
 import {
   buildTypeTagCandidates,
@@ -114,10 +115,8 @@ export const buildTypeTagSource = ({repo, block}: BlockEditorExtensionContext): 
       const existing = findCompletableTypeByName(repo.types, candidate.label)
       let typeId = existing?.id
       if (!typeId) {
-        const workspaceId = block.peek()?.workspaceId ?? repo.activeWorkspaceId
-        if (!workspaceId) {
-          throw new Error('no workspace to create the type in')
-        }
+        const workspaceId = workspaceOfBlock(block)
+        if (!workspaceId) throw new Error('the block being tagged was deleted')
         typeId = await createTypeBlock(repo, {
           workspaceId,
           label: candidate.label,
@@ -140,9 +139,9 @@ export const buildTypeTagSource = ({repo, block}: BlockEditorExtensionContext): 
       if (err instanceof UnwritableLabelError) {
         showError(err.message)
       } else if (!(err instanceof ProcessorRejection)) {
-        showError(candidate.kind === 'create'
+        showError(gestureFailureMessage(err, candidate.kind === 'create'
           ? `Couldn't finish creating type "${candidate.label}"`
-          : `Couldn't tag with "${candidate.label}"`)
+          : `Couldn't tag with "${candidate.label}"`))
       }
       throw err
     }

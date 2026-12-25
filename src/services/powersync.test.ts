@@ -1,6 +1,6 @@
 import { type CrudEntry, UpdateType, type CrudTransaction, type CommonPowerSyncDatabase } from '@powersync/common'
 import { crudEntry } from '@/data/test/crudEntry'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 
 const supabaseRef = vi.hoisted(() => ({
@@ -8,32 +8,44 @@ const supabaseRef = vi.hoisted(() => ({
   from: vi.fn(),
   /** The signal each request was bounded with, in order. */
   deadlines: [] as AbortSignal[],
+  /** The Authorization header each request carried, in order. */
+  authorizations: [] as string[],
+  /** The account signed in to this browser; its token is `token-<userId>`. */
+  signedIn: 'user-a' as string | null,
 }))
+const sessionOf = vi.hoisted(() => (userId: string | null) =>
+  userId ? {user: {id: userId}, access_token: `token-${userId}`} : null)
 
 /** A PostgREST request as the upload path uses one: awaitable, and able to
- *  take the signal that bounds it. */
+ *  take the account's token and the signal that bounds it. */
 const request = vi.hoisted(() => <T>(result: T) =>
   Object.assign(Promise.resolve(result), {
+    setHeader(name: string, value: string) {
+      if (name === 'Authorization') supabaseRef.authorizations.push(value)
+      return this
+    },
     abortSignal(signal: AbortSignal) {
       supabaseRef.deadlines.push(signal)
       return this
     },
   }))
 
+vi.hoisted(() => vi.stubEnv('VITE_POWERSYNC_URL', 'https://sync.invalid'))
 vi.mock('@/services/supabase.js', () => ({
   supabase: {
+    auth: {getSession: async () => ({data: {session: sessionOf(supabaseRef.signedIn)}, error: null})},
     rpc: (...args: unknown[]) => request(supabaseRef.rpc(...args)),
     from: (...args: unknown[]) => supabaseRef.from(...args),
   },
   hasSupabaseAuthConfig: true,
+  readPersistedSession: () => sessionOf(supabaseRef.signedIn),
 }))
 
 import {
   AMBIGUOUS_RETRY_BUDGET,
   MAX_PATCHES_PER_SUPABASE_RPC,
   MAX_CREATES_PER_SUPABASE_RPC,
-  __applyBlockPatchesRpcForTest,
-  __applyBlockCreatesForTest,
+  __supabaseUploadSinkForTest,
   __applyCompactedBlockOperationsForTest,
   __recordRejectionToTableForTest,
   __compactBlockCrudEntriesForTest,
@@ -51,6 +63,8 @@ import { classifyUploadError } from './uploadErrorClassifier'
 import type { GetCek } from '@/sync/transform'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey'
 import { hasEnvelopePrefix } from '@/sync/crypto/envelope'
+
+const supabaseSink = __supabaseUploadSinkForTest('user-a')
 
 const put = (
   clientId: number,
@@ -859,7 +873,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     // other key as a column to write.
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: null})
 
-    await __applyBlockPatchesRpcForTest([
+    await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'new', updated_at: 7, updated_by: 'u1'}},
     ])
 
@@ -874,7 +888,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     // this was N PostgREST round trips.
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: null})
 
-    await __applyBlockPatchesRpcForTest([
+    await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'A2'}},
       {id: 'block-b', payload: {properties_json: '{"foo":1}'}},
       {id: 'block-c', payload: {deleted: true}},
@@ -908,7 +922,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
       payload: {references_json: '[]'},
     }))
 
-    await __applyBlockPatchesRpcForTest(patches)
+    await supabaseSink.applyPatches(patches)
 
     // ceil(total / cap) calls, none exceeding the cap, every patch shipped once.
     expect(supabaseRef.rpc).toHaveBeenCalledTimes(3)
@@ -937,7 +951,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: missingRowError})
 
     await expect(
-      __applyBlockPatchesRpcForTest([
+      supabaseSink.applyPatches([
         {id: 'block-a', payload: {content: 'A2'}},
         {id: 'block-b', payload: {content: 'B2'}},
         {id: 'block-c', payload: {content: 'C2'}},
@@ -956,7 +970,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: rlsError})
 
     await expect(
-      __applyBlockPatchesRpcForTest([{id: 'block-a', payload: {content: 'A2'}}]),
+      supabaseSink.applyPatches([{id: 'block-a', payload: {content: 'A2'}}]),
     ).rejects.toMatchObject({code: '42501'})
   })
 
@@ -974,7 +988,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     // Fixing commit: 71bd72efe (issue #459).
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: {message: 'Bad Request'}, status: 400})
 
-    const thrown = await __applyBlockPatchesRpcForTest([
+    const thrown = await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'B'}},
     ]).catch((err: unknown) => err)
 
@@ -995,7 +1009,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     }
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: aborted, status: 0})
 
-    const thrown = await __applyBlockPatchesRpcForTest([
+    const thrown = await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'B'}},
     ]).catch((err: unknown) => err)
 
@@ -1008,7 +1022,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     // postgrest-js returns any JSON error body as is, e.g. a gateway's own shape.
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: {error: 'upstream unavailable'}, status: 503})
 
-    const thrown = await __applyBlockPatchesRpcForTest([
+    const thrown = await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'B'}},
     ]).catch((err: unknown) => err)
 
@@ -1029,7 +1043,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     const attempts = new Map<number, number>()
     const recordRejection = vi.fn<UploadDeps['recordRejection']>().mockResolvedValue(undefined)
     const deps: UploadDeps = {
-      applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops),
+      applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops, supabaseSink),
       recordRejection,
     }
     const onePass = () => {
@@ -1065,7 +1079,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     const attempts = new Map<number, number>()
     const recordRejection = vi.fn<UploadDeps['recordRejection']>().mockResolvedValue(undefined)
     const deps: UploadDeps = {
-      applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops),
+      applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops, supabaseSink),
       recordRejection,
     }
     const onePass = () => {
@@ -1117,7 +1131,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
         fakeDb,
         [tx] as unknown as CrudTransaction[],
         {
-          applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops),
+          applyOperations: (db, ops) => __applyCompactedBlockOperationsForTest(db, ops, supabaseSink),
           recordRejection,
         },
       ),
@@ -1131,7 +1145,7 @@ describe('defaultBlockUploadSink.applyPatches — RPC contract', () => {
     // Defence in depth: applyCompactedBlockOperations already guards
     // the empty-patches case, but the sink itself must also skip the
     // round trip when handed an empty array (e.g. a future caller).
-    await __applyBlockPatchesRpcForTest([])
+    await supabaseSink.applyPatches([])
     expect(supabaseRef.rpc).not.toHaveBeenCalled()
   })
 })
@@ -1154,7 +1168,7 @@ describe('applyBlockCreates — RPC wire + chunking', () => {
   it('ships a batch as one rpc("apply_block_creates", {creates}) call', async () => {
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: null})
 
-    await __applyBlockCreatesForTest([
+    await supabaseSink.createRows([
       {id: 'block-a', workspace_id: 'w', content: 'A'},
       {id: 'block-b', workspace_id: 'w', content: 'B'},
     ])
@@ -1178,7 +1192,7 @@ describe('applyBlockCreates — RPC wire + chunking', () => {
       id: `block-${i}`, workspace_id: 'w', parent_id: null, content: `c${i}`,
     }))
 
-    await __applyBlockCreatesForTest(rows)
+    await supabaseSink.createRows(rows)
 
     // ceil(total / cap) calls, none exceeding the cap, every create shipped once
     // in the original (topologically-stable) order.
@@ -1195,7 +1209,7 @@ describe('applyBlockCreates — RPC wire + chunking', () => {
   })
 
   it('is a no-op when given an empty create array', async () => {
-    await __applyBlockCreatesForTest([])
+    await supabaseSink.createRows([])
     expect(supabaseRef.rpc).not.toHaveBeenCalled()
   })
 
@@ -1215,7 +1229,7 @@ describe('applyBlockCreates — RPC wire + chunking', () => {
       {id: 'value', workspace_id: 'w', parent_id: 'field', content: 'value'},
     ]
 
-    await __applyBlockCreatesForTest([...singles, ...family])
+    await supabaseSink.createRows([...singles, ...family])
 
     const calls = supabaseRef.rpc.mock.calls.map(
       call => (call[1] as {creates: Array<{id: string}>}).creates.map(row => row.id))
@@ -1236,7 +1250,7 @@ describe('applyBlockCreates — RPC wire + chunking', () => {
       )
     }
 
-    await __applyBlockCreatesForTest(rows)
+    await supabaseSink.createRows(rows)
 
     const calls = supabaseRef.rpc.mock.calls.map(
       call => (call[1] as {creates: Array<{id: string}>}).creates.map(row => row.id))
@@ -1276,6 +1290,7 @@ describe('defaultBlockUploadSink create/delete — status threading', () => {
     const thrown = await __applyCompactedBlockOperationsForTest(
       fakeDatabase,
       [{kind: 'create', id: 'block-a', payload: {id: 'block-a', content: 'A'}, order: 0}],
+      supabaseSink,
     ).catch((err: unknown) => err)
 
     expect(supabaseRef.rpc).toHaveBeenCalledWith('apply_block_creates', {
@@ -1294,6 +1309,7 @@ describe('defaultBlockUploadSink create/delete — status threading', () => {
     const thrown = await __applyCompactedBlockOperationsForTest(
       fakeDatabase,
       [{kind: 'delete', id: 'block-a', order: 0}],
+      supabaseSink,
     ).catch((err: unknown) => err)
 
     expect(thrown).toMatchObject({status: 400, message: 'Bad Request'})
@@ -1308,8 +1324,8 @@ describe('defaultBlockUploadSink create/delete — status threading', () => {
 // per-entry INSERTs ran outside a transaction, a mid-loop failure would leave
 // partial rows and (since complete() never runs) the tx would be re-recorded
 // on the next pass → duplicate ps_crud_rejected rows / a jam. These tests pin
-// that the whole record runs in one writeTransaction (atomic) led by a
-// DELETE-by-tx_id (idempotent re-record).
+// that the whole record runs in one writeTransaction (atomic) in which each
+// entry replaces its own earlier record (idempotent re-record).
 // ===========================================================================
 
 describe('recordRejectionToTable — atomic + idempotent', () => {
@@ -1334,7 +1350,7 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
     return {db, calls, directExecute, writeTxCount: () => writeTxCount}
   }
 
-  it('records every entry in one writeTransaction, led by a DELETE-by-tx_id', async () => {
+  it('records every entry in one writeTransaction', async () => {
     // Fixing commit: 267558e29 (issue #459).
     const {db, calls, directExecute, writeTxCount} = collectWrites()
     const tx = fakeTx(42, [
@@ -1348,13 +1364,9 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
     // One atomic transaction; nothing written via the non-transactional execute.
     expect(writeTxCount()).toBe(1)
     expect(directExecute).not.toHaveBeenCalled()
-    // Leading DELETE-by-tx_id makes a re-run idempotent (replace, not append).
-    expect(calls[0]?.sql).toMatch(/DELETE FROM ps_crud_rejected WHERE tx_id/)
-    expect(calls[0]?.params).toEqual([42])
     // One INSERT per entry, carrying the entry's clientId as original_id.
-    const inserts = calls.slice(1)
+    const inserts = calls.filter(c => /INSERT INTO ps_crud_rejected/.test(c.sql))
     expect(inserts).toHaveLength(2)
-    expect(inserts.every(c => /INSERT INTO ps_crud_rejected/.test(c.sql))).toBe(true)
     expect(inserts.map(c => c.params[0])).toEqual([1, 2]) // original_id = clientId
     expect(inserts.every(c => c.params[1] === 42)).toBe(true) // tx_id
   })
@@ -1367,7 +1379,7 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
       code: '23503',
     }
     supabaseRef.rpc.mockResolvedValueOnce({data: null, error: fkViolation, status: 409})
-    const thrown = await __applyBlockPatchesRpcForTest([
+    const thrown = await supabaseSink.applyPatches([
       {id: 'block-a', payload: {content: 'B'}},
     ]).catch((err: unknown) => err)
     const {db, calls} = collectWrites()
@@ -1375,9 +1387,30 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
 
     await __recordRejectionToTableForTest(db, tx as unknown as CrudTransaction, thrown)
 
-    const [, , , errorCode, errorMessage] = calls[1]!.params
+    const [, , , errorCode, errorMessage] = calls.find(c => /INSERT/.test(c.sql))!.params
     expect(errorCode).toBe('23503')
     expect(JSON.parse(errorMessage as string)).toMatchObject(fkViolation)
+  })
+})
+
+describe('recordRejectionToTable — which records it replaces', () => {
+  let fixture: TestDb
+  beforeAll(async () => { fixture = await createTestDb() })
+  beforeEach(async () => { await resetTestDb(fixture.db) })
+  afterAll(async () => { await fixture.cleanup() })
+
+  it('replaces its own on a re-run, and keeps one a partial retry left under the same transaction', async () => {
+    const record = (clientId: number, blockId: string) => __recordRejectionToTableForTest(
+      fixture.db,
+      fakeTx(42, [crudEntry(clientId, UpdateType.PATCH, 'blocks', blockId, 42, {content: 'A'})]) as unknown as CrudTransaction,
+      new Error('refused'),
+    )
+    await record(1, 'left-behind')
+    await record(7, 'requeued')
+    await record(7, 'requeued')
+
+    expect(await fixture.db.getAll('SELECT original_id, tx_id FROM ps_crud_rejected ORDER BY id'))
+      .toEqual([{original_id: 1, tx_id: 42}, {original_id: 7, tx_id: 42}])
   })
 })
 
@@ -1405,7 +1438,7 @@ describe('uploadData — malformed workspace envelopes', () => {
     expect(original.map(row => JSON.parse(row.data))).toEqual([malformed, sibling])
 
     const connector = createPowerSyncConnector({
-      dbFilename: 'upload-test', encryption: {getWorkspaceMode: () => 'none', getCek: async () => null},
+      userId: 'user-a', dbFilename: 'upload-test', encryption: {getWorkspaceMode: () => 'none', getCek: async () => null},
     })
     await connector.uploadData(fixture.db)
 
@@ -1415,6 +1448,32 @@ describe('uploadData — malformed workspace envelopes', () => {
     expect(rejected).toEqual(original.map(row => ({...row, error_message: expect.stringContaining('workspace_id')})))
     expect(await fixture.db.getAll('SELECT id FROM ps_crud')).toEqual([])
     expect(supabaseRef.rpc.mock.calls).toEqual([['apply_block_patches', {patches: [{id: valid.id, ...valid.data}]}]])
+  })
+})
+
+describe('uploadData — a U+0000 queued before content was cleaned on write', () => {
+  let fixture: TestDb
+  beforeAll(async () => { fixture = await createTestDb() })
+  beforeEach(async () => {
+    await resetTestDb(fixture.db)
+    supabaseRef.rpc.mockReset().mockResolvedValue({data: null, error: null})
+  })
+  afterAll(async () => { await fixture.cleanup() })
+
+  // Postgres refuses the character in a jsonb argument, and with it every row of the request.
+  it.each([
+    ['PUT', 'creates'],
+    ['PATCH', 'patches'],
+  ])('is replaced in the content of a %s, and nothing else in the row changes', async (op, argument) => {
+    const data = {workspace_id: 'ws', content: 'a\u0000b', properties_json: JSON.stringify({note: 'c\u0000d'})}
+    await fixture.db.execute('INSERT INTO ps_crud (tx_id, data) VALUES (1, ?)', [
+      JSON.stringify({op, type: 'blocks', id: 'item', data})])
+
+    await createPowerSyncConnector({
+      userId: 'user-a', dbFilename: 'upload-nul', encryption: {getWorkspaceMode: () => 'none', getCek: async () => null},
+    }).uploadData(fixture.db)
+
+    expect(supabaseRef.rpc.mock.calls.map(([, args]) => args)).toEqual([{[argument]: [{id: 'item', ...data, content: 'a\uFFFDb'}]}])
   })
 })
 
@@ -1441,17 +1500,21 @@ describe('uploadData — one pass per database at a time', () => {
         },
       }),
     } as unknown as CommonPowerSyncDatabase
-    return {database, enqueue}
+    return {database, enqueue, queued}
   }
 
   /** The patches each `apply_block_patches` request carried, in send order. */
   const sentPatches = () => supabaseRef.rpc.mock.calls.map(([, body]) => body.patches)
   const landed = {data: null, error: null}
+  const encryption = {getWorkspaceMode: () => 'none' as const, getCek: async () => null}
 
   beforeEach(() => {
     supabaseRef.rpc.mockReset()
     supabaseRef.deadlines.length = 0
+    supabaseRef.authorizations.length = 0
+    supabaseRef.signedIn = 'user-a'
   })
+  afterEach(() => { supabaseRef.signedIn = 'user-a' })
 
   it('holds a second pass until the request already in flight has landed', async () => {
     const dbFilename = `upload-lock-${crypto.randomUUID()}`
@@ -1460,8 +1523,7 @@ describe('uploadData — one pass per database at a time', () => {
     supabaseRef.rpc
       .mockReturnValueOnce(new Promise(resolve => { landFirst = () => resolve(landed) }))
       .mockResolvedValue(landed)
-    const encryption = {getWorkspaceMode: () => 'none' as const, getCek: async () => null}
-    const {uploadData} = createPowerSyncConnector({dbFilename, encryption})
+    const {uploadData} = createPowerSyncConnector({userId: 'user-a', dbFilename, encryption})
 
     enqueue(1, [patch(1, 'block-a', {workspace_id: 'w', content: 'it ', base_updated_at: 100}, 1)])
     const abandonedPass = uploadData(database)
@@ -1480,7 +1542,7 @@ describe('uploadData — one pass per database at a time', () => {
     // Another database's uploads are not behind it.
     const other = uploadQueue()
     other.enqueue(3, [patch(3, 'block-b', {workspace_id: 'w', content: 'elsewhere'}, 3)])
-    await createPowerSyncConnector({dbFilename: `${dbFilename}-other`, encryption}).uploadData(other.database)
+    await createPowerSyncConnector({userId: 'user-a', dbFilename: `${dbFilename}-other`, encryption}).uploadData(other.database)
 
     landFirst()
     await Promise.all([abandonedPass, nextPass])
@@ -1504,10 +1566,56 @@ describe('uploadData — one pass per database at a time', () => {
       {kind: 'patch', id: 'block-a', payload: {content: 'A'}, order: 0},
       {kind: 'delete', id: 'block-a', order: 0},
     ] satisfies CompactedBlockOperation[]) {
-      errors.push(await __applyCompactedBlockOperationsForTest(fakeDatabase, [op]).catch((err: unknown) => err))
+      errors.push(await __applyCompactedBlockOperationsForTest(fakeDatabase, [op], supabaseSink).catch((err: unknown) => err))
     }
 
     expect(supabaseRef.deadlines).toHaveLength(3)
+    expect(supabaseRef.authorizations).toEqual(Array(3).fill('Bearer token-user-a'))
     expect(errors.map(classifyUploadError)).toEqual(['transient', 'transient', 'transient'])
+  })
+  describe('when the browser is signed in to another account', () => {
+    const row = {workspace_id: 'w', content: 'mine'}
+
+    it.each([
+      ['a create', put(1, 'block-a', row)],
+      ['a patch', patch(1, 'block-a', row)],
+      ['a delete', del(1, 'block-a')],
+    ])('keeps %s queued and sends nothing', async (_kind, entry) => {
+      const {database, enqueue, queued} = uploadQueue()
+      supabaseRef.rpc.mockResolvedValue(landed)
+      supabaseRef.from.mockReset().mockReturnValue({delete: () => ({eq: () => request(landed)})})
+      enqueue(1, [entry])
+      supabaseRef.signedIn = 'user-b'
+
+      const connector = createPowerSyncConnector({userId: 'user-a', dbFilename: 'account', encryption})
+      const failure = await connector.uploadData(database).catch((err: unknown) => err)
+
+      expect(classifyUploadError(failure)).toBe('transient')
+      expect(String(failure)).toContain('Not signed in to the account')
+      expect(supabaseRef.authorizations).toEqual([])
+      expect(queued).toHaveLength(1)
+    })
+
+    it('stops between two requests of one pass, each sent under the token it checked', async () => {
+      const {database, enqueue, queued} = uploadQueue()
+      supabaseRef.rpc.mockImplementation(async () => {
+        supabaseRef.signedIn = 'user-b'
+        return landed
+      })
+      enqueue(1, Array.from({length: MAX_PATCHES_PER_SUPABASE_RPC + 1}, (_, i) => patch(i + 1, `block-${i}`, row)))
+
+      const connector = createPowerSyncConnector({userId: 'user-a', dbFilename: 'account', encryption})
+      await expect(connector.uploadData(database)).rejects.toThrow()
+
+      expect(supabaseRef.authorizations).toEqual(['Bearer token-user-a'])
+      expect(queued).toHaveLength(1)
+    })
+
+    it('hands the sync service no credentials', async () => {
+      const connector = createPowerSyncConnector({userId: 'user-a', dbFilename: 'account', encryption})
+      expect(await connector.fetchCredentials()).toMatchObject({token: 'token-user-a'})
+      supabaseRef.signedIn = 'user-b'
+      expect(await connector.fetchCredentials()).toBeNull()
+    })
   })
 })

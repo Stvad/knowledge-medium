@@ -19,6 +19,7 @@ import {
   CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS,
   CLIENT_SCHEMA_TRIGGER_CREATE_SQL,
   SELECT_CLIENT_SCHEMA_TRIGGERS_SQL,
+  SELECT_TRIGGERS_AND_VIEWS_SQL,
 } from '@/data/internals/clientSchema'
 import {
   CREATE_WORKSPACE_MEMBERS_INDEX_SQL,
@@ -54,6 +55,7 @@ const fakeDb = (opts: {sentinelRows?: number; storedTriggers?: ReadonlyMap<strin
     getAll: async (sql: string) => {
       calls.push({kind: 'getAll', sql})
       if (sql === SELECT_CLIENT_SCHEMA_TRIGGERS_SQL) return [...stored].map(([name, text]) => ({name, sql: text}))
+      if (sql === SELECT_TRIGGERS_AND_VIEWS_SQL) return [...stored.keys()].map(name => ({type: 'trigger', name}))
       if (sql.startsWith('PRAGMA table_info(')) return PRESENT_COLUMNS
       return []
     },
@@ -83,7 +85,7 @@ const norm = (sql: string) => sql.trim().replace(/;+$/, '')
 describe('initializeClientSchema', () => {
   it('runs every DDL statement, in batches that each end with the completion sentinel', async () => {
     const {db, calls} = fakeDb()
-    await initializeClientSchema(db, 'web')
+    await initializeClientSchema(db, 'web', [])
     const all = batches(calls)
     for (const batch of all) expect(batch.at(-1)).toBe(BATCH_SENTINEL_SQL)
     const executed = new Set(all.flat())
@@ -111,7 +113,7 @@ describe('initializeClientSchema', () => {
 
   it('orders each batch after the schema read that gates it', async () => {
     const {db, calls} = fakeDb()
-    await initializeClientSchema(db, 'web')
+    await initializeClientSchema(db, 'web', [])
     // The local-column migration reads `blocks`, which the first batch creates,
     // and the indexes over those columns come after the migration.
     const blocksTable = batchIndexOf(calls, CREATE_BLOCKS_TABLE_SQL)
@@ -146,7 +148,7 @@ describe('initializeClientSchema', () => {
 
   it('leaves triggers alone when sqlite_master matches, and recreates only a drifted one in a transaction', async () => {
     const settled = fakeDb()
-    await initializeClientSchema(settled.db, 'web')
+    await initializeClientSchema(settled.db, 'web', [])
     expect(settled.calls.filter(c => c.kind === 'tx')).toEqual([])
     expect(settled.calls.some(c => c.sql.includes('DROP TRIGGER'))).toBe(false)
 
@@ -154,15 +156,25 @@ describe('initializeClientSchema', () => {
     const drifted = new Map(CLIENT_SCHEMA_TRIGGER_CREATE_SQL)
     drifted.set(name, createSql.replace('BEGIN', 'BEGIN SELECT 1;'))
     const {db, calls} = fakeDb({storedTriggers: drifted})
-    await initializeClientSchema(db, 'web')
+    await initializeClientSchema(db, 'web', [])
     const tx = calls.filter(c => c.kind === 'tx')
     expect(tx).toHaveLength(1)
     const statements = tx[0].sql.split('\n;\n').map(stmt => stmt.trim())
     expect(statements).toEqual([`DROP TRIGGER IF EXISTS ${name}`, norm(createSql), BATCH_SENTINEL_SQL])
   })
 
+  it('drops an undeclared trigger before any other statement can fire it', async () => {
+    const {db, calls} = fakeDb({
+      storedTriggers: new Map([...CLIENT_SCHEMA_TRIGGER_CREATE_SQL, ['foreign', 'CREATE TRIGGER foreign …']]),
+    })
+    await initializeClientSchema(db, 'web', [])
+    const writes = calls.filter(c => c.kind === 'tx' || c.kind === 'execute')
+    expect(writes[0]).toMatchObject({kind: 'tx', sql: expect.stringContaining('DROP TRIGGER IF EXISTS main."foreign"')})
+    expect(writes.filter(c => c.kind === 'tx')).toHaveLength(1)
+  })
+
   it('throws when a batch returns no sentinel row', async () => {
     const {db} = fakeDb({sentinelRows: 0})
-    await expect(initializeClientSchema(db, 'web')).rejects.toThrow(/did not run to completion/)
+    await expect(initializeClientSchema(db, 'web', [])).rejects.toThrow(/did not run to completion/)
   })
 })

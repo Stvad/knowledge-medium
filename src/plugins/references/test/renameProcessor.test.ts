@@ -710,16 +710,16 @@ describe('rename — the references-parse fence (§11 group 4)', () => {
   })
 
   it('falls back to a scan when the alias holds a NUL byte, instead of throwing', async () => {
-    // Reachable end-to-end: nothing rejects a NUL in an alias —
-    // `parseReferences` accepts it, `setProperty` stores it,
-    // `block_aliases` indexes it. FTS5 reads its query as a C string, so
+    // Nothing rejects a NUL in an alias: `setProperty` stores it and
+    // `block_aliases` indexes it. Content written before the data layer
+    // replaced the character can still link to it, hence the raw source row. FTS5 reads its query as a C string, so
     // `MATCH '"[[a<NUL>b]]"'` raises `unterminated string`. This runs INSIDE
     // the user's transaction, so the throw would roll their whole rename back
     // — not merely miss a rewrite. The fence degrades to an `instr` scan.
     const NUL = '\u0000'
     const alias = `a${NUL}b`
     await seedTarget(PIN_TARGET, '', [alias])
-    await seedSource('s', `see [[${alias}]] please`)
+    await seedUndrainedSource('s', `see [[${alias}]] please`)
 
     await env.repo.tx(
       tx => tx.setProperty(PIN_TARGET, aliasesProp, []),
@@ -728,10 +728,10 @@ describe('rename — the references-parse fence (§11 group 4)', () => {
     await flush()
 
     // The tx committed (a throw would have rolled it back, leaving the alias)
-    // and the span was rewritten like any other.
+    // and the span was rewritten like any other, by a write that stores no NUL.
     expect(JSON.parse((await env.read(PIN_TARGET))!.properties_json).alias)
       .toEqual([])
-    expect((await env.read('s'))!.content).toBe(`see [${alias}](((${PIN_TARGET}))) please`)
+    expect((await env.read('s'))!.content).toBe(`see [a\uFFFDb](((${PIN_TARGET}))) please`)
   })
 
   it.each(['extension', 'html-document'])('never rewrites the source code in a %s block', async type => {
