@@ -1659,7 +1659,10 @@ const fetchExportPage = async (
   if (!res.ok) {
     throw new Error(`Readwise /export returned ${res.status}`)
   }
-  const data = await res.json()
+  // Half an emoji (a text cut short, say) is stored differently from one column to
+  // the next, and block ids can't be derived from it: whole text from here on.
+  const data = JSON.parse(await res.text(), (_key, value) =>
+    typeof value === 'string' ? (value as any).toWellFormed() : value)
   return {
     results: Array.isArray(data.results) ? data.results : [],
     nextPageCursor: data.nextPageCursor ?? null,
@@ -1991,7 +1994,7 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
-/** Well-formed, because the hash throws on half an emoji. */
+/** Well-formed, because the hash throws on half an emoji, which an edit can leave. */
 const textFingerprint = (row: any): string =>
   pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content.toWellFormed()}`)
 

@@ -184,6 +184,16 @@ describe('readwise sync — a tick that brings something', () => {
     expect(requestedSince).toEqual([null, first])
   })
 
+  it('imports a book whose every text holds half an emoji', async () => {
+    await syncWith({
+      user_book_id: 1, title: 'a\ud83d', author: 'b\ud83d', highlights: [{id: 11, text: 'c\ud83d', note: 'd\ud83d'}],
+    })
+
+    expect((await repo.load(pluginBlockId(WS, READWISE_NS, 'book:1')))?.content).toBe('a\ufffd')
+    expect((await repo.load(pluginBlockId(WS, READWISE_NS, 'hl:11:note')))?.content).toBe('d\ufffd')
+    expect(await storedLastSynced()).toBeDefined()
+  })
+
   it('stamps the cursor with the time the export was asked for, not when the import finished', async () => {
     const start = Date.parse('2026-12-01T10:00:00.000Z')
     vi.useFakeTimers({toFake: ['Date'], now: start})

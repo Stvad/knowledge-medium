@@ -201,12 +201,12 @@ describe.each([false, true])('text edited here (child-backed properties: %s)', c
   })
 })
 
-it('syncs text holding half an emoji, and follows it', async () => {
-  const {sync, row} = await openLibrary(shared, {childBacked: false})
-  const broken = {...book, title: 'a\ud800', highlights: [{id: 11, text: 'b\ud800', note: 'c\ud800'}]}
-  await sync(broken)
-  await sync(broken)
-  await sync({...broken, highlights: [{id: 11, text: 'whole', note: 'whole too'}]})
-  expect(await row(highlightId(11))).toMatchObject({content: 'whole'})
-  expect(await row(noteId(11))).toMatchObject({content: 'whole too'})
+it('syncs over an edit that left half an emoji', async () => {
+  const {sync, row, edit} = await openLibrary(shared, {childBacked: false})
+  const one = {...book, highlights: [{id: 11, text: 'one'}, {id: 12, text: 'two'}]}
+  await sync(one)
+  await edit(highlightId(11), 'cut \ud83d')
+  await sync({...one, highlights: [{id: 11, text: 'one'}, {id: 12, text: 'three'}]})
+  expect((await row(highlightId(11)))!.content).toMatch(/^cut /)
+  expect(await row(highlightId(12))).toMatchObject({content: 'three'})
 })
