@@ -387,6 +387,19 @@ one.
   the previous input's write has landed: letters typed over a mounted table
   between cursor moves, and a panel's back, forward and navigate presses against
   a browser tab. Both hold the write lock to widen the overlap.
+- `src/plugins/recurring-events/test/rule.fuzz.test.ts`,
+  `src/plugins/recurring-events/test/reconcile.fuzz.test.ts` — the next
+  occurrence is the first day a rule's words name, by a day-by-day walk written
+  from `docs/recurring-events.md`; the daily pass writes one line for it and
+  leaves what a person moved, checked off, deleted or wrote.
+- `src/plugins/overdue-view/test/mountedPluginLists.fuzz.test.ts` — each mounted
+  plugin list equals a cold Repo's read after every local write and sync arrival.
+- `agent-extensions/readwise.resync.fuzz.test.ts`,
+  `agent-extensions/matrix-chat-client.fuzz.test.ts` — a sync keeps every block
+  the user wrote around imported ones, and every word of a message is stored.
+- `agent-extensions/social-media-publisher/test/textProcessing.fuzz.test.ts` — a
+  post is what each part of the block shows. The extension's own
+  `pnpm run check` runs it, not `pnpm fuzz` or the nightly.
 
 ## Found so far
 
