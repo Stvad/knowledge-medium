@@ -13,7 +13,8 @@
  *      same mechanism the existing `row_events` triggers rely on for the live
  *      `blocks` table.
  *   2. It's a seq-keyed log drained race- and failure-safely with a watermark.
- *      It's append-only except for one targeted collapse: the insert trigger
+ *      It's append-only except for the `local_write_since` mark and one
+ *      targeted collapse: the insert trigger
  *      drops a pending same-id 'delete' before appending its 'upsert', so a
  *      re-delivery (`INSERT OR REPLACE` = DELETE+INSERT — how PowerSync applies
  *      every *changed* synced row) nets a single 'upsert' instead of a redundant

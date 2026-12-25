@@ -383,7 +383,8 @@ export const CREATE_PS_CRUD_MARK_WRITTEN_OVER_TRIGGER_SQL = `
 // signal the observer drains to materialize each change into the live `blocks`
 // table (the production sync-invalidation path).
 //
-// Append-only log keyed by `seq`; drained by the Layout B observer
+// Log keyed by `seq`, append-only but for the collapse below and the
+// `local_write_since` mark; drained by the Layout B observer
 // (src/data/internals/syncObserver/observer.ts).
 //
 //   - INSERT trigger → 'upsert'. The raw put is `INSERT OR REPLACE`, and
@@ -424,8 +425,8 @@ export const CREATE_BLOCKS_SYNCED_CHANGES_TABLE_SQL = `
 /** Serves the enqueue-collapse `DELETE` in `blocks_synced_changes_insert`.
  *  Without it that per-insert delete scans the whole pending queue, and a
  *  bulk sync fills the queue within one apply tx far faster than the observer
- *  drains — turning the apply into O(n²). The drain reads and deletes by
- *  `seq` (PK) and does not use this index. */
+ *  drains — turning the apply into O(n²). Also serves the by-id reads and
+ *  writes of `local_write_since`; the drain itself goes by `seq` (PK). */
 export const CREATE_BLOCKS_SYNCED_CHANGES_ID_OP_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_blocks_synced_changes_id_op
   ON blocks_synced_changes (id, op)

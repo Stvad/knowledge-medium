@@ -425,8 +425,8 @@ describe('materializeStagingRows — batched gate (mixed outcomes, chunked)', ()
 
     // apply: strictly-newer staging snapshot, no local row.
     await stageRow(blockData({ id: 'apply', content: 'fresh', updatedAt: 300 }))
-    // apply: a strictly-newer NONZERO local row yields to the older server row
-    // (no strictly-newer protection — the echo converges).
+    // apply: a strictly-newer NONZERO local row yields to an older server row
+    // staged after it.
     await seedLocalBlock(blockData({
       id: 'newer', content: 'local newer', updatedAt: 500,
     }))
@@ -472,12 +472,7 @@ describe('materializeStagingRows — stamp-0 sentinel (deterministic-id shadow)'
     expect((await allBlocks())[0]!.content).toBe('real synced config')
   })
 
-  it('applies the server row over a strictly-newer NONZERO local row (echo converges)', async () => {
-    // No more strictly-newer protection. A nonzero local row strictly newer than
-    // an in-flight older delivery is either pending (guarded) or acked; this
-    // non-pending one is an acked edit facing a stale replay. The gate applies
-    // the older server row — a transient revert the upload echo (server stamp >=
-    // local, via the floor+bump) converges. Pre-split this was "protected".
+  it('applies the server row over a strictly-newer NONZERO local row written before it was staged', async () => {
     await seedLocalBlock(blockData({ content: 'my edit', updatedAt: 500 }))
     await stageRow(blockData({ content: 'stale server', updatedAt: 200 }))
 
@@ -1061,7 +1056,7 @@ describe('materializeStagingRows — a delivery this device has since written ov
   const pass = (db: PowerSyncDb = env.db) => materializeStagingRows(
     db, { upserted: ['b1'], removed: [] }, { getMaterializability: constMat('copy'), getCek: noKey })
 
-  it('is skipped once the write is acknowledged, whatever the stamps, and stays flagged', async () => {
+  it('is skipped once the write is acknowledged, whatever the stamps, and leaves no gap', async () => {
     await seedLocalBlock(local)
     await stageRow(staged)
     await queuePendingUpload('b1')
@@ -1071,7 +1066,10 @@ describe('materializeStagingRows — a delivery this device has since written ov
 
     expect(out.skippedStale).toEqual(['b1'])
     expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
-    expect(await needsApply('b1')).toBe(1)
+    // As for a pending upload: the write's own delivery re-flags the row. This
+    // is often just the echo of the edit before, and a gap would abort a
+    // one-way pass on its own writes.
+    expect(await needsApply('b1')).toBe(0)
   })
 
   it('is skipped when both the write and its ack land after Phase 1 read the row', async () => {
@@ -1082,6 +1080,7 @@ describe('materializeStagingRows — a delivery this device has since written ov
 
     expect(out.skippedStale).toEqual(['b1'])
     expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
+    expect(await needsApply('b1')).toBe(0)
   })
 
   it('gives way to a newer delivery, though the old entry is still queued', async () => {

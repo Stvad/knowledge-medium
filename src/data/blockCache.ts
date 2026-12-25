@@ -213,14 +213,18 @@ export class BlockCache {
    *  marks the id missing: a lean childIds handle can hold its membership
    *  without the row ever being cached.
    *
-   *  `answered` is the local row `after` replaces whatever their stamps, when
-   *  the caller knows it does (`SyncSnapshot.answersLocalWrites`). A cache
-   *  holding anything else has moved on since the drain read that row — a local
-   *  commit landed in between — so it goes by stamps. */
-  applySyncArrival(id: string, after: BlockData | null, answered: BlockData | null = null): boolean {
+   *  `answeredStamp` is the stamp of the local version `after` replaces even if
+   *  it is older, when the caller knows it does
+   *  (`SyncSnapshot.answersLocalWrites`). A cache at another stamp goes by LWW:
+   *  usually a local commit landed since the drain read that version, and every
+   *  commit advances the stamp. Accepted: a workspace rescan that put a third
+   *  version on disk in between leaves the cache stale until reload. */
+  applySyncArrival(id: string, after: BlockData | null, answeredStamp?: number): boolean {
     this.recordWrite(id, after)
     if (after === null) return this.markMissing(id)
-    if (answered !== null && isEqual(this.snapshots.get(id), answered)) return this.setSnapshot(after)
+    if (answeredStamp !== undefined && this.snapshots.get(id)?.updatedAt === answeredStamp) {
+      return this.setSnapshot(after)
+    }
     if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
       return this.applyIfNewer(after, 'sync')
     }

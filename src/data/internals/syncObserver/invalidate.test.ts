@@ -141,13 +141,14 @@ describe('applySyncInvalidation', () => {
 
   it('shows an older-stamped row that answers this device\'s writes', () => {
     const cache = new BlockCache()
-    const local = block({ content: 'imported here', updatedAt: 9000 })
+    // A committed snapshot can hold an `undefined` that its row on disk cannot.
+    const local = block({ content: 'imported here', updatedAt: 9000, properties: { gone: undefined } })
     cache.applyIfNewer(local, 'sync')
     const handle = target()
 
     const after = block({ content: 'edited elsewhere', updatedAt: 3000 })
     const out = applySyncInvalidation(
-      cache, handle, snapshots({ b1: { before: { ...local }, after, answersLocalWrites: true } }),
+      cache, handle, snapshots({ b1: { before: { ...local, properties: {} }, after, answersLocalWrites: true } }),
     )
 
     expect(cache.getSnapshot('b1')).toEqual(after)

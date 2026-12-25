@@ -4,8 +4,8 @@
  * Under Layout B the observer is the single JS seam that applies every sync
  * write, so it invalidates DIRECTLY — subsuming the old `row_events` →
  * `rowEventsTail` round-trip. It already holds both sides of each change in
- * memory (the materialized `after`, and the pre-write `before` it reads for
- * the LWW gate), so it can feed them straight into the SAME helper the local
+ * memory (the materialized `after`, and the pre-write `before` it compared it
+ * with), so it can feed them straight into the SAME helper the local
  * `repo.tx` fast path uses — `snapshotsToChangeNotification` — instead of
  * re-deriving them from a serialized audit row.
  *
@@ -60,7 +60,7 @@ export const applySyncInvalidation = (
   const accepted = new Map<string, ChangeSnapshot>()
   for (const [id, snap] of snapshots) {
     const changed = cache.applySyncArrival(
-      id, snap.after, snap.answersLocalWrites ? snap.before : null)
+      id, snap.after, snap.answersLocalWrites ? snap.before?.updatedAt : undefined)
     if (changed) accepted.set(id, snap)
   }
   if (accepted.size === 0) return null
