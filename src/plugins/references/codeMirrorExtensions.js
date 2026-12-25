@@ -1,1 +1,1 @@
-export{rS as aliasCompletions,iS as buildBlockrefSource,aS as buildWikilinkSource,oS as referencesCodeMirrorExtensions}from"../../../chunks/app-CH3jEI9l.js";
+export{rS as aliasCompletions,iS as buildBlockrefSource,aS as buildWikilinkSource,oS as referencesCodeMirrorExtensions}from"../../../chunks/app-CKxQNUF4.js";

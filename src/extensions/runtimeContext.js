@@ -1,1 +1,1 @@
-export{jQ as AppRuntimeContextProvider,MQ as useAppRuntime}from"../../chunks/app-CH3jEI9l.js";
+export{jQ as AppRuntimeContextProvider,MQ as useAppRuntime}from"../../chunks/app-CKxQNUF4.js";

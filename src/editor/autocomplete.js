@@ -1,1 +1,1 @@
-export{OR as editorAutocompleteExtension}from"../../chunks/app-CH3jEI9l.js";
+export{OR as editorAutocompleteExtension}from"../../chunks/app-CKxQNUF4.js";

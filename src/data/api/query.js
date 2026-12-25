@@ -1,1 +1,1 @@
-export{Axt as defineQuery}from"../../../chunks/app-CH3jEI9l.js";
+export{Axt as defineQuery}from"../../../chunks/app-CKxQNUF4.js";

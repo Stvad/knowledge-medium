@@ -1,1 +1,1 @@
-export{e2 as preferredSpanReplacement}from"../../../chunks/app-CH3jEI9l.js";
+export{e2 as preferredSpanReplacement}from"../../../chunks/app-CKxQNUF4.js";
