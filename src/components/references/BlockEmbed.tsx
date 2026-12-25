@@ -4,7 +4,7 @@ import { useRepo } from '@/context/repo'
 import { useBlockExists } from '@/hooks/block'
 import { BlockRefAncestorsProvider } from './cycleGuard'
 import { MAX_NESTED_REFERENCES } from './cycleGuardContext'
-import { ReferenceLink } from './ReferenceLink'
+import { DeepReference } from './DeepReference'
 import { shortBlockRef } from './shortBlockRef'
 import { useBlockRefAncestors } from './useBlockRefAncestors'
 import { embedRenderScopeId, outlineRenderScopeId } from '@/utils/renderScope.js'
@@ -58,7 +58,7 @@ export function BlockEmbed({
   }
 
   if (ancestors.size >= MAX_NESTED_REFERENCES) {
-    return <ReferenceLink block={target}>{shortBlockRef(blockId)}</ReferenceLink>
+    return <DeepReference target={target}/>
   }
 
   // The embed already renders the target through the one block-rendering

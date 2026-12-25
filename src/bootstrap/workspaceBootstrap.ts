@@ -11,6 +11,7 @@ import { getLayoutSessionId } from '@/utils/layoutSessionId.js'
 import { applyCurrentLayoutUrl, createPanelRowInTx } from '@/utils/panelLayoutProjection.js'
 import { keyAtEnd } from '@/data/orderKey.js'
 import { ChangeScope } from '@/data/api'
+import { showError } from '@/utils/toast.js'
 import { openWorkspaceData } from './openWorkspaceData.js'
 
 const replaceHash = (hash: string): void => {
@@ -183,6 +184,7 @@ export const bootstrapWorkspace = async ({
     await applyBootLayout({repo, workspaceId, freshlyCreated, layoutSessionBlock, hash: hashForResolvedWorkspace})
   } catch (error) {
     console.error('[App] applying the layout failed; opening the workspace without it', error)
+    showError('Your open panes could not be restored. Your notes are not affected.')
   }
 
   return layoutSessionBlock

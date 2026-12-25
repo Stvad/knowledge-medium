@@ -309,8 +309,10 @@ describe('block reference / embed rendering through the unified pipeline', () =>
       expect(found).not.toBeNull()
       return found!
     })
-    expect(link).toHaveTextContent('((c0000000…))')
-    expect(document.body.textContent).not.toContain('level 4')
+    // Its text as written: the reference in it is not followed.
+    expect(link).toHaveTextContent('level 4')
+    expect(link).toHaveTextContent('c0000000-0000-4000-8000-000000000005')
+    expect(document.body.textContent).not.toContain('level 5')
   })
 
   it('shows the unresolved placeholder for a not-loaded / missing target', async () => {

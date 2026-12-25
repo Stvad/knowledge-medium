@@ -6,40 +6,54 @@ import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { writeTextToClipboard } from '@/utils/copy.js'
 import { dismissToast, showError } from '@/utils/toast.js'
 
-/** Blocks whose unsaved text is being reported. */
-const reported = new WeakSet<Block>()
+/** Per block, the typing whose unsaved text a message is showing. */
+const reportedRuns = new WeakMap<Block, object>()
 const toastId = (block: Block): string => `unsaved-text:${block.id}`
 
-/** Say that `edit` is not stored, until it is or the user dismisses it. */
-export const reportUnsavedText = (block: Block, edit: TypedEdit): void => {
-  reported.add(block)
-  showError(`Your text was not saved. ${gestureFailureMessage(edit.failure)}`, {
+/** Hold `edit`'s text in a message until it is stored or the user dismisses it.
+ *  Trying again is offered only over the content that was stored when the write
+ *  failed: anything else there by now is somebody's newer text. */
+const reportUnsavedText = (block: Block, edit: TypedEdit, why: string, retryOver?: string): void => {
+  reportedRuns.set(block, edit.run)
+  const copy = {
+    label: 'Copy text',
+    onClick: () => {
+      writeTextToClipboard(edit.text).catch(error => {
+        console.error('[block-editor] copying unsaved text failed', error)
+        reportUnsavedText(block, edit, why, retryOver)
+      })
+    },
+  }
+  const retry = {
+    label: 'Try again',
+    onClick: () => {
+      if (block.peek()?.content === retryOver) void saveTypedEdit(block, edit)
+      else reportUnsavedText(block, edit, 'The block has changed since, so saving would replace the newer text.')
+    },
+  }
+  showError(`Your text was not saved. ${why}`, {
     id: toastId(block),
     duration: Number.POSITIVE_INFINITY,
-    action: {label: 'Try again', onClick: () => { void saveTypedEdit(block, edit) }},
-    cancel: {
-      label: 'Copy text',
-      onClick: () => {
-        writeTextToClipboard(edit.text).catch(error => {
-          console.error('[block-editor] copying unsaved text failed', error)
-          reportUnsavedText(block, edit)
-        })
-      },
-    },
+    action: retryOver === undefined ? copy : retry,
+    cancel: retryOver === undefined ? undefined : copy,
   })
 }
 
-/** Store `edit`. Never rejects: a failed edit stays in `unstoredEdit` and is reported. */
+/** Store `edit`. Never rejects: a failure is reported, with the text. */
 export const saveTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
   try {
     await storeTypedEdit(block, edit)
-    if (reported.delete(block)) dismissToast(toastId(block))
+    // Text typed after the failed edit in the same editor holds it too.
+    if (reportedRuns.get(block) === edit.run) {
+      reportedRuns.delete(block)
+      dismissToast(toastId(block))
+    }
   } catch (error) {
     console.error('[block-editor] saving typed text failed', error)
     // A newer edit holds this text too, and reports its own write.
-    if (unstoredEdit(block) !== edit) return
+    if (unstoredEdit(block)?.run === edit.run) return
     // The processor that rejected the write shows a toast of its own.
     if (error instanceof ProcessorRejection) return
-    reportUnsavedText(block, edit)
+    reportUnsavedText(block, edit, gestureFailureMessage(error), block.peek()?.content)
   }
 }

@@ -3,6 +3,7 @@ import { BlockRendererProps } from '@/types.js'
 import Markdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import { useBlockContext } from '@/context/block.js'
+import type { Block } from '@/data/block'
 import { useHandle } from '@/hooks/block.js'
 import { Button } from '@/components/ui/button.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
@@ -35,6 +36,11 @@ const UnformattedNotice = ({onFormat}: {onFormat?: () => void}) => {
   )
 }
 
+/** The long text the user asked to see formatted, per block for this page: the
+ *  editor replaces this component on every visit. The text itself, so a later
+ *  edit by anyone is not parsed on the strength of that request. */
+const formattedOnRequest = new WeakMap<Block, string>()
+
 interface MarkdownContentRendererProps extends BlockRendererProps {
   contentTransform?: (content: string) => string
   containerClassName?: string
@@ -62,8 +68,7 @@ export function MarkdownContentRenderer({
   const blockContext = useBlockContext()
   const input = useMarkdownInput()
   const runtime = useAppRuntime()
-  // The text itself, so a later edit by anyone is not parsed on the strength of this request.
-  const [formatAnyway, setFormatAnyway] = useState<string>()
+  const [formatAnyway, setFormatAnyway] = useState(() => formattedOnRequest.get(block))
   if (!renderData) return null
 
   // Inline flow is a property of the rendering surface, not a synthetic flag:
@@ -91,7 +96,10 @@ export function MarkdownContentRenderer({
   if (isTooLongToFormat(content) && content !== formatAnyway) {
     return (
       <BlockReadText block={block} as={Container} className={className} layoutClassName={layoutClassName}>
-        <UnformattedNotice onFormat={spanContainer ? undefined : () => setFormatAnyway(content)}/>
+        <UnformattedNotice onFormat={spanContainer ? undefined : () => {
+          formattedOnRequest.set(block, content)
+          setFormatAnyway(content)
+        }}/>
         {content}
       </BlockReadText>
     )

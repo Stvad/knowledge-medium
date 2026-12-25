@@ -7,6 +7,7 @@ import { embedRenderScopeId, outlineRenderScopeId } from '@/utils/renderScope.js
 import { BlockRefAncestorsProvider } from './cycleGuard'
 import { useBlockRefAncestors } from './useBlockRefAncestors'
 import { MAX_NESTED_REFERENCES } from './cycleGuardContext'
+import { DeepReference } from './DeepReference'
 import { ReferenceLink } from './ReferenceLink'
 import { shortBlockRef } from './shortBlockRef'
 
@@ -72,7 +73,7 @@ export function BlockRef({
   }
 
   if (ancestors.size >= MAX_NESTED_REFERENCES) {
-    return <ReferenceLink block={target}>{shortBlockRef(blockId)}</ReferenceLink>
+    return <DeepReference target={target}/>
   }
 
   const parentRenderScopeId = typeof blockContext.renderScopeId === 'string'

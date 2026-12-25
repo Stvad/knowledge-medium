@@ -8,6 +8,7 @@
  * no error surface, no partial degradation, the app simply does not come up.
  */
 
+import { toast } from 'sonner'
 import * as kernelPage from '@/data/kernelPage'
 import * as panelLayoutProjection from '@/utils/panelLayoutProjection'
 import {migrationsPageBlockId} from '@/data/migrationsPage'
@@ -300,8 +301,10 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
 
   it('opens when the saved layout cannot be applied', async () => {
     vi.spyOn(panelLayoutProjection, 'applyCurrentLayoutUrl').mockRejectedValue(new Error('bad arrangement'))
+    const shown = vi.spyOn(toast, 'error').mockReturnValue(1)
     expect((await open()).id).toBe(sessionId())
     expect(logged).toHaveBeenCalledWith(...layoutFailure())
+    expect(shown.mock.lastCall![0]).toContain('panes could not be restored')
   })
 
   it.each([['live', 0], ['deleted', 1]])('resolves a %s preferences row whose types list is malformed', async (_, deleted) => {

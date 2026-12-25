@@ -42,6 +42,9 @@ describe('MarkdownContentRenderer on long content', () => {
 
   const renderContent = async (content: string, isReference = false) => {
     await repo.tx(tx => tx.create({id: 'B', workspaceId: WS, parentId: null, orderKey: 'a0', content}), opts)
+    return renderBlock(isReference)
+  }
+  const renderBlock = (isReference = false) => {
     return render(
       <RepoContext.Provider value={repo}>
         <AppRuntimeContextProvider value={repo.facetRuntime!}>
@@ -70,6 +73,10 @@ describe('MarkdownContentRenderer on long content', () => {
     expect(container.querySelector('strong')?.textContent).toBe('bold')
     expect(screen.queryByRole('button')).toBeNull()
     expect((await repo.load('B'))!.content).toBe(content)
+
+    // The editor takes this component's place while the block is edited.
+    cleanup()
+    expect(renderBlock().container.querySelector('strong')?.textContent).toBe('bold')
   })
 
   it('asks again once the text it was asked to format changes', async () => {

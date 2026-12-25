@@ -9,14 +9,14 @@ import type { Block } from './block'
 import type { EditorSelectionState } from './properties'
 import { CallbackSet } from '@/utils/callbackSet'
 
-/** Text typed in an editor, from the keystroke until its own write is stored,
- *  which a failed write leaves open. */
+/** Text typed in an editor, from the keystroke until its own write is stored. */
 export interface TypedEdit {
   readonly text: string
+  /** Shared by the edits one editor made since its text was last stored: each
+   *  holds what the ones before it typed. */
+  readonly run: object
   /** Set by {@link storeTypedEdit} alone. */
   stored: boolean
-  /** Why its last write failed. Set by {@link storeTypedEdit} alone. */
-  failure?: unknown
 }
 
 const unstoredEdits = new WeakMap<Block, TypedEdit>()
@@ -25,26 +25,24 @@ const editStoredListeners = new CallbackSet('editor-edit-stored')
 /** What was last typed in an editor of `block`, while the store lacks it. */
 export const unstoredEdit = (block: Block): TypedEdit | undefined => unstoredEdits.get(block)
 
-export const typeEdit = (block: Block, text: string): TypedEdit => {
-  const edit = {text, stored: false}
+/** `previous` is the same editor's last edit, if any. */
+export const typeEdit = (block: Block, text: string, previous: TypedEdit | null = null): TypedEdit => {
+  const edit = {text, run: previous && !previous.stored ? previous.run : {}, stored: false}
   unstoredEdits.set(block, edit)
   return edit
 }
 
-/** Rejects when the write fails, and the edit then stays the block's unstored
- *  one: dropping it would lose the text with the editor that shows it. */
+/** Rejects when the write fails, and no later editor then starts from the edit:
+ *  the stored content can have moved on, and one more key would save over it. */
 export const storeTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
-  edit.failure = undefined
   try {
     await block.setContent(edit.text)
-  } catch (error) {
-    edit.failure = error
-    throw error
+    edit.stored = true
+  } finally {
+    // Every editor of the block shares the entry: a newer edit in it, whoever
+    // typed it, waits for a write of its own.
+    if (unstoredEdits.get(block) === edit) unstoredEdits.delete(block)
   }
-  edit.stored = true
-  // Every editor of the block shares the entry: a newer edit in it, whoever
-  // typed it, waits for a write of its own.
-  if (unstoredEdits.get(block) === edit) unstoredEdits.delete(block)
   editStoredListeners.notify()
 }
 

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-/** What becomes of typed text whose write failed: the user is told, and it stays
- *  in the editor and in the next one opened on the block. */
+/** What becomes of typed text whose write failed: it stays in its editor and in
+ *  the message, and never replaces text stored since. */
 import { act, cleanup } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,9 +37,9 @@ describe('typed text that could not be saved', () => {
   const failNextSave = (editor: MountedEditor, error: Error) =>
     vi.spyOn(editor.repo.block(BLOCK), 'setContent').mockRejectedValueOnce(error)
   const shown = () => vi.mocked(toast.error).mock.lastCall!
-  type Buttons = {action: {onClick: () => void}; cancel: {onClick: () => void}}
+  type Buttons = {action: {label: string; onClick: () => void}}
 
-  it('is reported, and stays through a write from elsewhere and a new editor', async () => {
+  it('is reported, and stays in its editor through a write from elsewhere', async () => {
     const editor = await mountEditor(sharedDb.db, 'first')
     failNextSave(editor, new Error('database or disk is full'))
     await type(editor, ' typed')
@@ -47,11 +47,34 @@ describe('typed text that could not be saved', () => {
     expect(shown()[0]).toContain('database or disk is full')
     await act(() => editor.writeElsewhere('elsewhere'))
     expect(editor.view.state.doc.toString()).toBe('first typed')
+  })
+
+  it('is not carried to the next editor, where one key would save it over newer text', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+    await act(() => editor.writeElsewhere('newer'))
     act(() => editor.remount())
-    expect(editor.view.state.doc.toString()).toBe('first typed')
-    // Shown, not saved: the store has moved on since, and only the user can choose.
-    expect(editor.stored()).toBe('elsewhere')
-    expect(toast.error).toHaveBeenCalledTimes(2)
+    expect(editor.view.state.doc.toString()).toBe('newer')
+
+    await type(editor, '!')
+    expect(editor.stored()).toBe('newer!')
+    // That text does not hold the failed one, so its message stays.
+    expect(toast.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('is not saved over newer text by trying again', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+    act(() => editor.unmount())
+    await act(() => editor.writeElsewhere('newer'))
+
+    ;(shown()[1] as unknown as Buttons).action.onClick()
+    await act(() => editor.fence())
+    expect(editor.stored()).toBe('newer')
+    expect(shown()[0]).toContain('has changed since')
+    expect((shown()[1] as unknown as Buttons).action).toMatchObject({label: 'Copy text'})
   })
 
   it('is saved by trying again, after which the message goes', async () => {
@@ -70,7 +93,6 @@ describe('typed text that could not be saved', () => {
     const editor = await mountEditor(sharedDb.db, 'first')
     failNextSave(editor, new Error('database or disk is full'))
     await type(editor, ' typed')
-    act(() => editor.remount())
     await type(editor, ' more')
     expect(editor.stored()).toBe('first typed more')
     expect(toast.dismiss).toHaveBeenCalled()
@@ -94,7 +116,8 @@ describe('typed text that could not be saved', () => {
     failNextSave(editor, new ProcessorRejection('name taken', 'test.rejected'))
     await type(editor, ' typed')
     expect(toast.error).not.toHaveBeenCalled()
+    // The processor says the edit was reverted, so the next editor shows that.
     act(() => editor.remount())
-    expect(editor.view.state.doc.toString()).toBe('first typed')
+    expect(editor.view.state.doc.toString()).toBe('first')
   })
 })
