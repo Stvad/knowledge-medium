@@ -254,6 +254,7 @@ Visible metadata:
 | Media blocks (`src/plugins/attachments/mediaCapture.ts`) | sha256 of the file | anyone holding the file |
 | Daily notes | ISO date | anyone (enumerable) |
 | Roam import | Roam uid | holders of the source graph |
+| Recurring-event lines written before their ids were keyed (`src/plugins/recurring-events/reconcile.ts`), or before the workspace was converted | the event's block id and the day | anyone who can read the row ids (days are enumerable) |
 | Extension records (`pluginBlockId`) | e.g. Readwise book and highlight ids, Matrix event ids, Strength Tracker dates and group keys | the external service, or anyone who knows the value |
 | Synthesized property definitions, only if the workspace switched before converting (it can't switch back) | property name | anyone who guesses a name |
 | Kernel pages, seeds, user page, state children | code-owned | anyone; this reveals which features are used |

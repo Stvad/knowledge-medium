@@ -1,16 +1,18 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { v5 as uuidv5 } from 'uuid'
 import { ChangeScope, propertyValue, type Tx } from '@/data/api'
 import { hasBlockType } from '@/data/properties'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
-import { createTypedChild } from '@/data/typedRecords'
+import { seedWorkspaceRow, storeWorkspaceKey, stubLocalStorage } from '@/data/test/e2eeFixtures'
+import { createTypedChild, getOrCreateTypedChild } from '@/data/typedRecords'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
 import { referencesDataExtension } from '@/plugins/references/dataExtension'
 import { statusProp, TODO_TYPE } from '@/plugins/todo/schema'
 import { todoDataExtension } from '@/plugins/todo/dataExtension'
+import { setModePin } from '@/sync/keys/modePin'
 import { recurringEventsDataExtension } from '../dataExtension.ts'
 import { reconcileEvent } from '../reconcile.ts'
 import { noticeDaysProp, OCCURRENCE_TYPE, RECURRING_EVENT_TYPE, ruleProp, writtenDayProp } from '../schema.ts'
@@ -401,5 +403,60 @@ describe.each(['cells', 'children'] as const)('with properties stored as %s', pr
       await reconcileEvent(repo, event, DAY)
       expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '[[January 12th, 2027]]'])
     })
+  })
+})
+
+describe('in an encrypted workspace', () => {
+  const PUBLIC_NS = 'c0f6b5f7-5b7e-4a55-9d0b-0f7f6f0c2a71'
+  beforeEach(async () => {
+    await setup('cells')
+    stubLocalStorage()
+    await seedWorkspaceRow(sharedDb.db, WS, repo.user.id, 'e2ee')
+    await storeWorkspaceKey(repo.user.id, WS)
+    setModePin(repo.user.id, WS, 'e2ee')
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('writes ids the server cannot recompute from a date', async () => {
+    const event = await makeEvent('yearly on Mar 12', 14)
+    await reconcileEvent(repo, event, DAY)
+    await reconcileEvent(repo, event, DAY)
+    expect(await outline(event)).toEqual(['[[March 12th, 2027]]', '  ☐ [[February 26th, 2027]]'])
+    const line = await only(event)
+    expect(line.id).not.toBe(uuidv5(`${WS}|${event}|2027-03-12`, PUBLIC_NS))
+    expect((await only(line.id)).id).not.toBe(uuidv5(`${line.id}|reminder`, PUBLIC_NS))
+  })
+
+  /** A line written before ids were keyed, or before the workspace was encrypted. */
+  const addPublicIdLine = (parentId: string, type: string, day: string, key: string) =>
+    write(tx => getOrCreateTypedChild(repo, tx, {
+      parentId,
+      content: `[[${day}]]`,
+      types: [type],
+      properties: [propertyValue(writtenDayProp, new Date(day))],
+      identity: {namespace: PUBLIC_NS, key},
+      adoptable: () => false,
+    }))
+
+  it.each([
+    ['deleted', (id: string) => remove(id)],
+    ['dragged away', (id: string) => moveTo(id, PAGE)],
+  ])('does not write a %s reminder again when it has a public id', async (_, dismiss) => {
+    const event = await makeEvent('yearly on Mar 12')
+    await reconcileEvent(repo, event, DAY)
+    const occurrence = (await only(event)).id
+    const {id} = await addPublicIdLine(occurrence, TODO_TYPE, '2027-02-26', `${occurrence}|reminder`)
+    await dismiss(id)
+    await setNotice(event, 14)
+    await reconcileEvent(repo, event, DAY)
+    expect(await outline(event)).toEqual(['[[March 12th, 2027]]'])
+  })
+
+  it('does not write a dragged-away occurrence again when it has a public id', async () => {
+    const event = await makeEvent('yearly on Mar 12')
+    const {id} = await addPublicIdLine(event, OCCURRENCE_TYPE, '2027-03-12', `${WS}|${event}|2027-03-12`)
+    await moveTo(id, PAGE)
+    await reconcileEvent(repo, event, DAY)
+    expect(await outline(event)).toEqual([])
   })
 })
