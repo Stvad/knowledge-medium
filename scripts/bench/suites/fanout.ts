@@ -7,22 +7,21 @@
  *  that found what they already had. `markdownParses`, `rendererPicks` and
  *  `actionLists` count the costly calls a render makes. */
 
-import {unified} from 'unified'
 import type {Block} from '@/data/block.js'
 import {focusBlock, getBlockTypes, peekFocusedBlockLocation, scrollTopProp} from '@/data/properties.js'
 import type {TestDb} from '@/data/test/createTestDb.js'
 import {insertDrawnBlock} from '@/data/structuralInsert.js'
-import {FacetRuntime, type Facet} from '@/facets/facet.js'
 import {backlinksViewProp, GROUPED_BACKLINKS_VIEW_ID} from '@/plugins/backlinks-view/prop.js'
 import {cycleTodoState} from '@/plugins/todo/actions.js'
 import {statusProp, TODO_TYPE} from '@/plugins/todo/schema.js'
 import {panelRenderScopeId} from '@/utils/renderScope.js'
-import {CallProbe} from '../core/measure.js'
+import type {CallProbe} from '../core/measure.js'
 import type {Bench, Suite} from '../core/suite.js'
 import {cloneRows, readRows, stageRows, type StoredRow} from '../fixture/cloneRows.js'
 import {withRepo, type GraphManifest, type OpenRepo} from '../fixture/graph.js'
 import {installDom} from './fanout/dom.js'
 import type {MountedApp} from './fanout/mountApp.js'
+import {appProbe, countRenderWork, ensureDrawn} from './fanout/openPages.js'
 import {RerunProbe} from './fanout/rerunProbe.js'
 
 const ROWS_PER_PANEL = 40
@@ -88,27 +87,6 @@ const distantRows = async (db: TestDb['db'], pageId: string): Promise<DistantRow
     .map(row => ({row, isText: subtree.get(String(row.id))! && row.id !== pageId}))
 }
 
-/** Counts calls the app makes for each render, until `stop`. */
-const countRenderWork = async (): Promise<{calls: CallProbe; stop: () => void}> => {
-  const {actionTransformsFacet, blockRenderersFacet} = await import('@/extensions/core.js')
-  const calls = new CallProbe()
-  // The work is in the facet's readers, one read each.
-  const readers = new Map<string, string>([[blockRenderersFacet.id, 'rendererPicks'], [actionTransformsFacet.id, 'actionLists']])
-  const {read} = FacetRuntime.prototype
-  FacetRuntime.prototype.read = function <Input, Output>(this: FacetRuntime, facet: Facet<Input, Output>, workspaceId?: string | null): Output {
-    const reader = readers.get(facet.id)
-    if (reader) calls.add(reader)
-    return read.call(this, facet as Facet<unknown, unknown>, workspaceId) as Output
-  }
-  const processor = Object.getPrototypeOf(unified) as {parse: (...args: unknown[]) => unknown}
-  const {parse} = processor
-  processor.parse = function (...args) {
-    calls.add('markdownParses')
-    return parse.apply(this, args)
-  }
-  return {calls, stop: () => { [FacetRuntime.prototype.read, processor.parse] = [read, parse] }}
-}
-
 const openApp = async ({db, repo, manifest}: OpenRepo, layout: Layout, reruns: RerunProbe) => {
   const {mountApp} = await import('./fanout/mountApp.js')
   const pages = layout.pages(manifest)
@@ -119,10 +97,7 @@ const openApp = async ({db, repo, manifest}: OpenRepo, layout: Layout, reruns: R
   })
   const settle = () => app.settle(() => reruns.busy())
   await settle()
-  // Blank when an app module was loaded before the DOM was installed, by an
-  // earlier suite for one.
-  const drawn = new Set([...document.querySelectorAll('[data-block-id]')].map(row => row.getAttribute('data-block-id')))
-  if (!pages.every(id => drawn.has(id))) throw new Error('A page is not on screen: run fanout by itself')
+  ensureDrawn(pages, 'fanout')
 
   const find = async (sqlText: string, ...params: unknown[]): Promise<Block> => {
     const {id} = await db.get<{id: string}>(sqlText, params)
@@ -268,19 +243,12 @@ const measureLayout = async ({blocks, run}: Bench, name: string, writes: readonl
     const reruns = new RerunProbe(repo, sql)
     const {open, settle} = await openApp(opened, LAYOUTS[name], reruns)
     const {app} = open
-    let commits = 0
     try {
       for (const write of writes) {
         const {what, prepare, run: act, landed} = WRITES[write]
         await run<number>({
           id: `${name}/${write}`, what, reps: 4, warmup: 1, settle,
-          probes: [...probes, reruns, calls, {
-            start: () => { commits = app.commits() },
-            stop: () => {
-              const {handleCount, totalDeps, maxDeps} = repo.metrics().handleStoreInventory
-              return {commits: app.commits() - commits, 'open.handles': handleCount, 'open.deps': totalDeps, 'open.maxDeps': maxDeps}
-            },
-          }],
+          probes: [...probes, reruns, calls, appProbe(repo, app)],
           prepare: async rep => {
             await prepare?.(open, rep)
             return rep
