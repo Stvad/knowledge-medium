@@ -1,0 +1,1 @@
+export{BA as useMinuteClock}from"../../chunks/app-lXkqO5i6.js";

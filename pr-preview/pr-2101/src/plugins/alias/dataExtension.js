@@ -1,0 +1,1 @@
+export{j7 as aliasDataExtension}from"../../../chunks/app-lXkqO5i6.js";

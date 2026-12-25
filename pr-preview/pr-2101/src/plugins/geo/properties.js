@@ -1,0 +1,1 @@
+export{B2 as GEO_PROPERTY_SCHEMAS,V2 as PLACE_PROPERTY_SCHEMAS,H2 as locationProp,U2 as placeAddressProp,W2 as placeCategoriesProp,G2 as placeGoogleMapsUrlProp,K2 as placeGooglePlaceIdProp,q2 as placeLatProp,J2 as placeLngProp,Y2 as placePhoneProp,X2 as placeWebsiteProp}from"../../../chunks/app-lXkqO5i6.js";
