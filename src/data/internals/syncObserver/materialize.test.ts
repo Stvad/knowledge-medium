@@ -593,6 +593,8 @@ describe('materializeStagingRows — quarantine (unusable JSON)', () => {
     ['a reference with no id', '{}', '[{"alias":"T"}]'],
     ['a reference with a numeric id', '{}', '[{"id":1,"alias":"T"}]'],
     ['a reference with no alias', '{}', '[{"id":"t"}]'],
+    ['a reference whose repeated key parses to a number', '{}', '[{"id":"t","alias":"T","alias":1}]'],
+    ['a reference with an object for a source field', '{}', '[{"id":"t","alias":"T","sourceField":{}}]'],
     ['one bad reference among good ones', '{}', '[{"id":"t","alias":"T"},{"id":"u"}]'],
   ])('sets aside a row with %s, applying the rest of the window', async (_, properties, references) => {
     const bad = blockData({ id: 'bad' })

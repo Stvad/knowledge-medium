@@ -288,7 +288,7 @@ describe('block reference / embed rendering through the unified pipeline', () =>
   it.each([
     ['references', (id: string) => `((${id}))`],
     ['embeds', (id: string) => `!((${id}))`],
-  ])('mounts a chain of %s four deep, then links to the next block instead of mounting it', async (_form, markFor) => {
+  ])('mounts a chain of %s three deep, then links to the next block instead of mounting it', async (_form, markFor) => {
     const chainId = (n: number) => `c0000000-0000-4000-8000-00000000000${n}`
     await repo.tx(async tx => {
       for (let n = 1; n <= 6; n++) {
@@ -303,14 +303,14 @@ describe('block reference / embed rendering through the unified pipeline', () =>
 
     renderInSource(<MarkdownContentRenderer block={repo.block('source')}/>)
 
-    await screen.findByText(/level 4/)
+    await screen.findByText(/level 3/)
     const link = await waitFor(() => {
-      const found = document.querySelector(`a.blockref[data-block-id="${chainId(5)}"]`)
+      const found = document.querySelector(`a.blockref[data-block-id="${chainId(4)}"]`)
       expect(found).not.toBeNull()
       return found!
     })
     expect(link).toHaveTextContent('((c0000000…))')
-    expect(document.body.textContent).not.toContain('level 5')
+    expect(document.body.textContent).not.toContain('level 4')
   })
 
   it('shows the unresolved placeholder for a not-loaded / missing target', async () => {

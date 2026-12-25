@@ -37,7 +37,7 @@ import {
   parseBlockRow,
   type BlockRow,
 } from '@/data/blockSchema.js'
-import { normalizeReferences, type BlockData } from '@/data/api'
+import { normalizeReferences, type BlockData, type BlockReference } from '@/data/api'
 import { PENDING_UPLOAD_IDS_SQL } from '@/data/pendingUploadsSql.js'
 import type { PowerSyncDb } from '@/data/internals/commitPipeline.js'
 import type { TxDb } from '@/data/internals/txEngine.js'
@@ -65,28 +65,14 @@ export type { GetMaterializability, Materializability } from '@/sync/transform.j
 
 const COLUMN_NAMES = BLOCK_STORAGE_COLUMNS.map(column => column.name)
 const PLACEHOLDERS = COLUMN_NAMES.map(() => '?').join(', ')
-/** What each JSON column must hold: the shape every reader assumes. Triggers on
- *  this row and on others read the text, and same-tx processors read the parsed
- *  value of rows they did not write, so one unusable row refuses the edits of
- *  others. `json_valid` first: `json_type` also accepts JSON5. */
-const JSON_SHAPES: ReadonlyMap<string, string> = new Map([
-  ['properties_json', `json_valid(properties_json) AND json_type(properties_json) = 'object'`],
-  ['references_json', `json_valid(references_json) AND json_type(references_json) = 'array'
-    AND NOT EXISTS (
-      SELECT 1 FROM json_each(references_json)
-       WHERE type <> 'object'
-          OR json_type(value, '$.id') IS NOT 'text'
-          OR json_type(value, '$.alias') IS NOT 'text')`],
-])
+/** Columns whose text SQLite reads as JSON, in triggers on this row and on others. */
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['properties_json', 'references_json'])
 /** `json('')` raises 'malformed JSON'; `json(<the text>)` would instead rewrite
  *  JSON5 and store it. Without this check only some triggers raise, and none do
  *  for a tombstone in a bulk window. Accepted: a tombstone an earlier build
  *  stored that way still fails its own delete. */
 const CHECKED_VALUES = COLUMN_NAMES
-  .map(name => {
-    const shape = JSON_SHAPES.get(name)
-    return shape ? `iif(${shape}, ${name}, json(''))` : name
-  })
+  .map(name => JSON_COLUMNS.has(name) ? `iif(json_valid(${name}), ${name}, json(''))` : name)
   .join(', ')
 const UPDATE_ASSIGNMENTS = COLUMN_NAMES
   .filter(name => name !== 'id')
@@ -109,11 +95,21 @@ const upsertBlocksSql = (count: number): string => `
   ON CONFLICT(id) DO UPDATE SET ${UPDATE_ASSIGNMENTS}
 `
 
-/** Upsert `rows`, returning the ids of those whose JSON is unusable: SQLite
- *  cannot read it, or it is not of its column's shape ({@link JSON_SHAPES}).
+/** Whether the JSON columns, as parsed, have the shape every reader assumes. A
+ *  same-tx processor reads rows it did not write, so one that throws on a
+ *  misshapen row refuses the edits of others. Asked of the parsed value and not
+ *  of the text in SQL: the two read a repeated key differently. */
+const hasBlockShape = ({properties, references}: BlockData): boolean =>
+  typeof properties === 'object' && properties !== null && !Array.isArray(properties)
+  && Array.isArray(references)
+  && references.every((ref: Partial<Record<keyof BlockReference, unknown>> | null) =>
+    typeof ref?.id === 'string' && typeof ref.alias === 'string'
+    && (ref.sourceField === undefined || typeof ref.sourceField === 'string'))
+
+/** Upsert `rows`, returning the ids of those whose JSON SQLite cannot read.
  *
  *  The server stores the JSON columns as opaque text, so any writer of a shared
- *  workspace can sync either. One such row must not fail the window: the drain
+ *  workspace can sync some. One such row must not fail the window: the drain
  *  queue is shared by every workspace.
  *
  *  SQLite is the judge, in {@link CHECKED_VALUES} and in the index triggers, since
@@ -121,7 +117,7 @@ const upsertBlocksSql = (count: number): string => `
  *  where a reference object belongs). Every other error propagates, so a full
  *  disk or a closed connection retries the window rather than setting rows aside.
  *  A failed statement undoes itself and leaves the transaction open. */
-const upsertUsableRows = async (
+const upsertReadableRows = async (
   tx: Pick<TxDb, 'execute'>, rows: readonly BlockRow[],
 ): Promise<string[]> => {
   try {
@@ -130,12 +126,12 @@ const upsertUsableRows = async (
   } catch (error) {
     if (!/malformed JSON/i.test(String(error))) throw error
     if (rows.length === 1) {
-      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unusable:`, error)
+      console.warn(`[materializeStagingRows] quarantined block ${rows[0]!.id}, its JSON is unreadable:`, error)
       return [rows[0]!.id]
     }
-    const unusable: string[] = []
-    for (const row of rows) unusable.push(...await upsertUsableRows(tx, [row]))
-    return unusable
+    const unreadable: string[] = []
+    for (const row of rows) unreadable.push(...await upsertReadableRows(tx, [row]))
+    return unreadable
   }
 }
 
@@ -301,7 +297,7 @@ export interface MaterializeOutcome {
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
    *  well-formed-but-invalid), whose JSON is unusable
-   *  ({@link upsertUsableRows}), or that cross workspaces
+   *  ({@link upsertReadableRows}), or that cross workspaces
    *  ({@link crossWorkspaceRowIds}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
@@ -713,9 +709,15 @@ export const materializeStagingRows = async (
     for (const id of setAside) {
       console.warn(`[materializeStagingRows] quarantined block ${id}, it crosses workspaces`)
     }
+    const afterById = new Map(rowsToWrite.map(row => [row.id, parseBlockRow(row)]))
+    for (const [id, after] of afterById) {
+      if (hasBlockShape(after)) continue
+      setAside.add(id)
+      console.warn(`[materializeStagingRows] quarantined block ${id}, its properties or references are malformed`)
+    }
     const allowedRows = rowsToWrite.filter(row => !setAside.has(row.id))
     for (let i = 0; i < allowedRows.length; i += ROWS_PER_UPSERT) {
-      for (const id of await upsertUsableRows(tx, allowedRows.slice(i, i + ROWS_PER_UPSERT))) setAside.add(id)
+      for (const id of await upsertReadableRows(tx, allowedRows.slice(i, i + ROWS_PER_UPSERT))) setAside.add(id)
     }
     for (const id of setAside) {
       // Undo the flag decision above for a row that was then not written.
@@ -728,7 +730,7 @@ export const materializeStagingRows = async (
 
     for (const row of allowedRows) {
       if (setAside.has(row.id)) continue
-      const after = parseBlockRow(row)
+      const after = afterById.get(row.id)!
       if (devAssertionsEnabled()) {
         // Arrived `references_json` is trusted canonical: every writer
         // runs `core.normalizeReferences` before upload, and sync-applied

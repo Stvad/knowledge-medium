@@ -1705,9 +1705,10 @@ export const SELECT_TRIGGERS_AND_VIEWS_SQL =
 
 /** A DROP for every stored trigger or view the code does not declare. The app
  *  declares no view, and PowerSync's core creates its own only for schema
- *  tables, of which the client schema has none (it uses raw tables). An
- *  imported file is data, so SQL it brings must not run on what syncs in later;
- *  a trigger an earlier build installed goes the same way. */
+ *  tables, of which the client schema has none (it uses raw tables). This
+ *  retires an earlier build's triggers and tidies an imported file. It is not a
+ *  defence against a crafted file, which can run SQL of its own before this and
+ *  carry queued uploads: the import prompt says to use only your own backup. */
 export const undeclaredSchemaDropStatements = (
   stored: readonly StoredSchemaObject[],
   declared: ReadonlyMap<string, string>,
