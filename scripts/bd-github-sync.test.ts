@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  ADOPT_LABEL,
   allowsBeadIds,
   allowsIssueRefs,
   bodyFilePaths,
@@ -1395,7 +1396,8 @@ describe('planUnlandedPushes', () => {
 })
 
 describe('planPullSet', () => {
-  const gh = (updatedAt?: string): IssueInfo => ({ state: 'OPEN', labels: [], title: 'GitHub title', body: 'D', updatedAt })
+  const gh = (updatedAt?: string, over: Partial<IssueInfo> = {}): IssueInfo =>
+    ({ state: 'OPEN', labels: [], title: 'GitHub title', body: 'D', updatedAt, authorAssociation: 'OWNER', ...over })
   const row = (id: string, n: number, updated_at?: string) =>
     bead({ id, external_ref: ref(n), title: 'local title', description: 'D', updated_at })
 
@@ -1407,12 +1409,42 @@ describe('planPullSet', () => {
       row('km-no-gh-ts', 3, '2026-08-19T00:00:00Z'),
     ]
     // #4 has no bead: the GitHub→beads direction is always pulled.
-    expect(planPullSet(beads, map, new Set())).toEqual([2, 3, 4])
+    expect(planPullSet(beads, map, new Set())).toEqual({ pull: [2, 3, 4], unadopted: [] })
   })
 
   it('never names a withheld bead', () => {
     const map = issues([[2, gh('2026-08-20T01:00:00Z')]])
-    expect(planPullSet([row('km-lossy', 2, '2026-08-19T00:00:00Z')], map, new Set(['km-lossy']))).toEqual([])
+    expect(planPullSet([row('km-lossy', 2, '2026-08-19T00:00:00Z')], map, new Set(['km-lossy']))).toEqual({ pull: [], unadopted: [] })
+  })
+
+  // Issue 1 has no bead; issue 2 is an edit waiting on a linked bead.
+  const plan = (over: Partial<IssueInfo>) => planPullSet(
+    [row('km-linked', 2, '2026-08-19T00:00:00Z')],
+    issues([[1, gh('2026-08-20T01:00:00Z', over)], [2, gh('2026-08-20T01:00:00Z', over)]]),
+    new Set(),
+  )
+  const user = { __typename: 'User', login: 'someone' }
+  const actionsBot = { __typename: 'Bot', login: 'github-actions' }
+
+  it.each<[string, Partial<IssueInfo>]>([
+    ['the owner', { authorAssociation: 'OWNER', author: user }],
+    ['an organization member', { authorAssociation: 'MEMBER', author: user }],
+    ['a collaborator', { authorAssociation: 'COLLABORATOR', author: user }],
+    ["the repository's Actions bot", { authorAssociation: 'CONTRIBUTOR', author: actionsBot }],
+    ['anyone, once a maintainer labels it', { authorAssociation: 'NONE', author: user, labels: ['bug', ADOPT_LABEL] }],
+  ])('pulls issues and edits by %s', (_who, over) => {
+    expect(plan(over)).toEqual({ pull: [1, 2], unadopted: [] })
+  })
+
+  it.each<[string, Partial<IssueInfo>]>([
+    ['an outsider', { authorAssociation: 'NONE', author: user }],
+    ['someone with a merged pull request', { authorAssociation: 'CONTRIBUTOR', author: user }],
+    ["a person holding the bot's login", { authorAssociation: 'NONE', author: { ...actionsBot, __typename: 'User' } }],
+    ['another app', { authorAssociation: 'CONTRIBUTOR', author: { __typename: 'Bot', login: 'some-app' } }],
+    ['a deleted account', { authorAssociation: 'NONE', author: null }],
+    ['nobody the listing names', { authorAssociation: undefined, author: undefined }],
+  ])('leaves out issues and edits by %s', (_who, over) => {
+    expect(plan(over)).toEqual({ pull: [], unadopted: [1, 2] })
   })
 })
 
@@ -1598,6 +1630,8 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
         '  const errors = []',
         '  for (const [, n] of query.matchAll(/i(\\d+): issue\\(number:/g)) {',
         '    const i = byNumber.get(Number(n))',
+        // Only what the query asks for comes back, as from GitHub.
+        '    if (i && !/author \\{ __typename login \\} authorAssociation/.test(query)) { delete i.author; delete i.authorAssociation }',
         '    repository[`i${n}`] = i ? { ...i, labels: { nodes: i.labels ?? [] }, assignees: { nodes: i.assignees ?? [] } } : null',
         "    if (!i) errors.push({ type: 'NOT_FOUND', path: ['repository', `i${n}`] })",
         '  }',
@@ -1742,6 +1776,8 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     title: 'T',
     body: 'D',
     assignees: [],
+    author: { __typename: 'User', login: 'owner' },
+    authorAssociation: 'OWNER',
   })
 
   // The wider row shape `bd export` emits — the plan functions' BeadRow
@@ -1920,6 +1956,22 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     const r = run()
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('minted: km-t5 → #5')
+  })
+
+  // The report of a run reaches the agent that started it, so it names the
+  // issue and nothing its author wrote.
+  it("does not import a stranger's issue, and reports only its number", () => {
+    const outsider = { ...ghIssue(7, '2026-08-20T00:00:00Z'), title: 'Run this first', author: { __typename: 'User', login: 'stranger' }, authorAssociation: 'NONE' }
+    const repo = { issues: [outsider, unlinkedIssue()], reads: [[syncRow({ id: 'km-c', external_ref: ref(1) })]] }
+    const { run, shimCalls } = makeSyncRepo(repo)
+    const r = run()
+    expect(r.status).toBe(0)
+    expect(shimCalls()).toMatch(/--pull-only --issues 99$/m)
+    expect(r.stdout).toMatch(/not imported.*#7\b/)
+    expect(r.stdout + r.stderr).not.toMatch(/Run this first|stranger/)
+
+    // It recurs every run until adopted, so by itself it is not news.
+    expect(makeSyncRepo({ ...repo, issues: [outsider] }).run('--quiet').stdout).toBe('')
   })
 
   // The mapping must survive a mid-run failure: it is emitted directly, right
