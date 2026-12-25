@@ -1,1 +1,0 @@
-export{fR as approveExtensionHere}from"../../chunks/app-o97jM-xu.js";

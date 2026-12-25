@@ -1,1 +1,0 @@
-export{gR as confirmExtensionApproval}from"../../chunks/app-o97jM-xu.js";

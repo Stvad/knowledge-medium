@@ -1,1 +1,0 @@
-export{Kk as usePendingInvitations}from"../../chunks/app-o97jM-xu.js";

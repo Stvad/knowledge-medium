@@ -1,1 +1,0 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-o97jM-xu.js";

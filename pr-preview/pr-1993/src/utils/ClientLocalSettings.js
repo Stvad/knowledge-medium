@@ -1,1 +1,0 @@
-export{lz as ClientLocalSettings,uz as clientLocalSettings}from"../../chunks/app-o97jM-xu.js";

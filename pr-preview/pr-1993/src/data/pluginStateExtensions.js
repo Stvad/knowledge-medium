@@ -1,1 +1,0 @@
-export{R5 as pluginPrefsExtension,z5 as pluginUIStateExtension}from"../../chunks/app-o97jM-xu.js";

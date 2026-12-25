@@ -1,1 +1,0 @@
-export{eR as editorAutocompleteExtension}from"../../chunks/app-o97jM-xu.js";
