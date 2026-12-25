@@ -20,7 +20,7 @@ import {
 import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState, useSyncExternalStore, type Ref } from 'react'
 import { useInEditMode, useIsEditing, useUIStateBlock } from '@/data/globalState'
 import { debounce } from 'lodash-es'
-import { clampSelectionToLength, placeCursorAtX, placeCursorAtCoords, storedTextInView } from '@/utils/codemirror.js'
+import { changeDocTo, clampSelectionToLength, placeCursorAtX, placeCursorAtCoords, storedTextInView } from '@/utils/codemirror.js'
 import { useContentRevision } from '@/hooks/block.js'
 import { shouldExitEditModeAfterBlur } from '@/utils/dom.js'
 import { EditorView, tooltips } from '@codemirror/view'
@@ -99,11 +99,7 @@ export const BlockEditor = ({
     // paste shows its text ahead of its own transaction.
     if (live !== lastCommittedContent.current) return
     view.dispatch({
-      changes: {from: 0, to: live.length, insert: stored},
-      // Clamped because the new text can end before the cursor. Leaving the
-      // selection out would collapse it to 0, as it sits inside the replaced
-      // range.
-      selection: clampSelectionToLength(view.state.selection, stored.length),
+      ...changeDocTo(view.state, stored),
       // Not typing: saving it back would commit a no-op, which clears redo.
       annotations: ExternalChange.of(true),
     })
@@ -184,9 +180,7 @@ export const BlockEditor = ({
       } else if (selection.start !== undefined) {
         // The stored selection is debounce-persisted and can outlive
         // a doc-shrinking dispatch (e.g. the supertags `#`
-        // autocomplete deleting its trigger text) — clamp it (see
-        // clampSelectionToLength, shared with the adoption path
-        // above).
+        // autocomplete deleting its trigger text) — clamp it.
         editorView.dispatch({selection: clampSelectionToLength(
           EditorSelection.single(selection.start, selection.end ?? selection.start),
           editorView.state.doc.length,
