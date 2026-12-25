@@ -41,9 +41,11 @@ export interface CommentLink {
 }
 
 /** Every block of a workspace's threads, with the thread it is in and a block
- *  its content links, or null; newest first. As `commentThreadOf` has it, the
- *  thread is the nearest root above, and a property row and what is under it
- *  belong to none.
+ *  its content links, or null; newest first. The thread is the nearest root
+ *  above, and a property row and what is under it belong to none: as
+ *  `commentThreadOf` has it, but for a root that is itself a property row, which
+ *  it leaves out and this does not. Leaving it out here would leave nothing to
+ *  wake the query when that root changes.
  *
  *  It walks down from the roots, so its cost follows the number of comments.
  *  Walking up from a block's backlinks costs the most on the pages that have

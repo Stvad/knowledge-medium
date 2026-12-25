@@ -264,14 +264,14 @@ describe('the comments that link a block, as threads change', () => {
 
   it('lists newest first, leaving out a comment that links itself', async () => {
     const {threadId, commentId} = await threadOn()
-    await create('older', commentId, `See ${link}`)
-    await create('newer', commentId, `Also ${link}`)
+    await create('a-older', commentId, `See ${link}`)
+    await create('z-newer', commentId, `Also ${link}`)
     await repo.mutate.move({id: LINKED, parentId: commentId, position: {kind: 'last'}})
     await repo.mutate.setContent({id: LINKED, content: `Myself, ${link}`})
     await vi.waitFor(async () => expect(await db.db.getAll(
       'SELECT 1 FROM block_references WHERE source_id = ? AND target_id = ?', [LINKED, LINKED],
     )).toHaveLength(1))
-    expect((await watch()).shown()).toEqual([{commentId: 'newer', threadId}, {commentId: 'older', threadId}])
+    expect((await watch()).shown()).toEqual([{commentId: 'z-newer', threadId}, {commentId: 'a-older', threadId}])
   })
 
   it('follows a comment that gains and loses the link, and one that is deleted', async () => {
