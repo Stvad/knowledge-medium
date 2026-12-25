@@ -8,7 +8,7 @@ export type ExactReferenceBlockContent =
 // references plugin intentionally stays UUID-only so prose like
 // "((not a ref))" does not become a backlink. The aliased blockref form
 // is the one exception: it mirrors the references plugin's
-// ALIASED_BLOCK_REF_RE exactly (UUID-only id, no `]`/newline in the
+// inline reading exactly (UUID-only id, no `]`/newline in the
 // label) — that parser owns the form, and a whole-block reading that
 // accepted more would diverge from every inline reader of the same text.
 // Exported so other modules that need "what does a UUID-shaped id look
@@ -64,7 +64,11 @@ export const blockRefSpanSource = (idSource: string): string =>
  *  what makes the form unambiguous — `renderAliasedBlockref` strips both
  *  for exactly this reason. */
 export const aliasedBlockRefSpanSource = (idSource: string): string =>
-  `\\[([^\\]\\n]*)\\]\\(\\(\\((${idSource})\\)\\)\\)`
+  `\\[([^\\]\\n]*)${aliasedBlockRefTailSource(idSource)}`
+
+/** What follows the label in {@link aliasedBlockRefSpanSource}: `](((id)))`. */
+export const aliasedBlockRefTailSource = (idSource: string): string =>
+  `\\]\\(\\(\\((${idSource})\\)\\)\\)`
 
 const UUID_RE = new RegExp(`^${UUID_RE_SOURCE}$`, 'i')
 const EXACT_BLOCK_REF_RE = new RegExp(
