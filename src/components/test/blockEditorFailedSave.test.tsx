@@ -89,6 +89,21 @@ describe('typed text that could not be saved', () => {
     await vi.waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith((shown()[1] as {id: string}).id))
   })
 
+  it('is not saved behind newer typing whose own save is under way', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    failNextSave(editor, new Error('database or disk is full'))
+    await type(editor, ' typed')
+
+    const held = await editor.hold()
+    act(() => {
+      editor.view.dispatch({changes: {from: editor.view.state.doc.length, insert: ' more'}})
+      flushEditorContent(editor.view)
+    })
+    ;(shown()[1] as unknown as Buttons).action.onClick()
+    await act(async () => { await held.release(); await editor.fence() })
+    expect(editor.stored()).toBe('first typed more')
+  })
+
   it('is saved with the next text typed', async () => {
     const editor = await mountEditor(sharedDb.db, 'first')
     failNextSave(editor, new Error('database or disk is full'))

@@ -27,7 +27,8 @@ const reportUnsavedText = (block: Block, edit: TypedEdit, why: string, retryOver
   const retry = {
     label: 'Try again',
     onClick: () => {
-      if (block.peek()?.content === retryOver) void saveTypedEdit(block, edit)
+      // Typing whose own save is still to come is newer too: this write would land behind it.
+      if (!unstoredEdit(block) && block.peek()?.content === retryOver) void saveTypedEdit(block, edit)
       else reportUnsavedText(block, edit, 'The block has changed since, so saving would replace the newer text.')
     },
   }
