@@ -23,19 +23,13 @@ it('gives no session for the password an account was signed up with', async () =
 })
 
 it('drops a password set after sign-up', async () => {
-  const email = `user-${randomUUID()}@example.test`
-  const client = stackClient(stack)
-  const {data, error} = await client.auth.signUp({email, password: randomUUID()})
+  const {id, client} = await signedInUser(stack)
+
+  const {error} = await client.auth.updateUser({password: randomUUID()})
+
   expect(error).toBeNull()
-  // The session comes from persistSession: false, so hand it over explicitly.
-  await client.auth.setSession(data.session!)
-
-  const password = randomUUID()
-  await client.auth.updateUser({password})
-
-  expect(await storedPassword(email)).toEqual({encrypted_password: null})
-  const signIn = await stackClient(stack).auth.signInWithPassword({email, password})
-  expect(signIn.data.session).toBeNull()
+  expect(await db.query('select encrypted_password from auth.users where id = $1', [id]))
+    .toEqual([{encrypted_password: null}])
 })
 
 it("never moves an account to another person's address", async () => {

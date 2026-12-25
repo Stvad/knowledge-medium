@@ -200,7 +200,7 @@ Resuming just runs this again. It can take hours for a large workspace, so the f
    - The record is cleared, and the next run re-takes the bundle. History is still on the server, and `blocks.jsonl` takes rows already sealed from their re-seal records, so the new bundle is as complete as the first.
 2. **Then purge:** `purge_workspace_history(ws, through, count)`, from the bundle record. The server re-checks all four conditions ([§6.1](#61-server)).
    - **`KMC01`, a row isn't sealed.** The record stays: the next run re-seals what's left, verifies and tries again.
-   - **`KMC02`, the bundle is stale.** Something outside the re-seal wrote history, such as a hard delete by an operator or another client. The flow says so, clears the record, re-takes the bundle so that history is archived too, and tries again.
+   - **`KMC02`, the bundle is stale.** Something outside the re-seal wrote history, such as a hard delete by an operator. The flow says so, clears the record, re-takes the bundle so that history is archived too, and tries again.
    - Nothing is lost either way. A refusal that keeps coming back is for investigation.
    - **A transport error** retries.
 

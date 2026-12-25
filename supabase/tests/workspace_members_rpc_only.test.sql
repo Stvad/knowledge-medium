@@ -10,6 +10,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
+\ir act_as.psql
 
 SELECT plan(9);
 
@@ -32,29 +33,7 @@ UNION ALL
 SELECT extensions.gen_random_uuid()::text, workspace_id, editor_id, 'editor', now_ms
 FROM members_rpc_only_ctx;
 
--- Runs `p_sql` as `p_role` with a JWT whose `sub` is `p_sub`, and returns
--- 'ok' or the SQLSTATE it raised (same helper as blocks_refuse_anon).
-CREATE FUNCTION pg_temp.outcome_as(p_role text, p_sub text, p_sql text)
-RETURNS text
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  PERFORM set_config('request.jwt.claim.sub', coalesce(p_sub, ''), true);
-  PERFORM set_config(
-    'request.jwt.claims',
-    json_build_object('sub', p_sub, 'role', p_role)::text,
-    true
-  );
-  EXECUTE format('SET LOCAL ROLE %I', p_role);
-  EXECUTE p_sql;
-  RESET ROLE;
-  RETURN 'ok';
-EXCEPTION WHEN OTHERS THEN
-  RETURN SQLSTATE;
-END;
-$$;
-
-SELECT is(
+SELECT matches(
   pg_temp.outcome_as('authenticated', (SELECT owner_id FROM members_rpc_only_ctx),
     format(
       'INSERT INTO public.workspace_members (id, workspace_id, user_id, role, create_time) VALUES (%L, %L, %L, %L, %s)',
@@ -63,7 +42,7 @@ SELECT is(
       (SELECT stranger_id FROM members_rpc_only_ctx),
       'editor',
       (SELECT now_ms FROM members_rpc_only_ctx))),
-  '42501',
+  '^42501',
   'the owner cannot add a user to their workspace by a direct insert'
 );
 

@@ -53,11 +53,6 @@ interface User {
   client: SupabaseClient
 }
 
-async function makeUser(tag: string): Promise<User> {
-  const client = createClient(url!, anon!, noPersist)
-  return { id: await signInAsNewUser(admin, client, `rlsv-${rid}-${tag}@example.com`), client }
-}
-
 // Track every gotrue user + workspace we create so the run-level `finally` can
 // tear them down on EVERY exit path — including a mid-setup throw. Without this a
 // partial run (a failed seed/upload after some users exist) orphans real
@@ -65,7 +60,8 @@ async function makeUser(tag: string): Promise<User> {
 const createdUsers: User[] = []
 const createdWorkspaces: string[] = []
 async function newUser(tag: string): Promise<User> {
-  const u = await makeUser(tag)
+  const client = createClient(url!, anon!, noPersist)
+  const u: User = { id: await signInAsNewUser(admin, client, `rlsv-${rid}-${tag}@example.com`), client }
   createdUsers.push(u)
   return u
 }
