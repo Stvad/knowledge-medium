@@ -1299,9 +1299,9 @@ const renameNeedsNameReleased = async (
   title: string,
   workspaceId: string,
 ): Promise<boolean> => {
-  if (doc.content === title || await aliasIsFree(tx, doc.id, title, workspaceId)) return false
+  if (await aliasIsFree(tx, doc.id, title, workspaceId)) return false
   const current = await readAliasBag(tx, doc.id)
-  if (current === null || current.length === 0) return false
+  if (current === null) return false
   const claim: string | undefined = await tx.getProperty(doc.id, aliasClaimProp)
   return isSyncOwnedAliasBag(current, claim, doc.content)
 }
