@@ -345,8 +345,9 @@ describe('PanelFocusRecovery', {timeout: TEST_TIMEOUT_MS}, () => {
     const panel = buildPanelDom(['first', 'middle', 'last'])
     render(<PanelFocusRecovery block={panelBlock}/>)
 
-    const lock = Promise.withResolvers<void>()
-    const held = env.repo.tx(async () => { await lock.promise }, {scope: ChangeScope.UiState})
+    let unlock = () => {}
+    const lock = new Promise<void>(resolve => { unlock = resolve })
+    const held = env.repo.tx(async () => { await lock }, {scope: ChangeScope.UiState})
     const moved = focusBlock(panelBlock, 'first', {edit: true, renderScopeId: renderScopeFor('first')})
 
     const txSpy = vi.spyOn(env.repo, 'tx')
@@ -355,7 +356,7 @@ describe('PanelFocusRecovery', {timeout: TEST_TIMEOUT_MS}, () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_SETTLE_MS) })
     vi.useRealTimers()
 
-    lock.resolve()
+    unlock()
     await Promise.all([held, moved, ...txSpy.mock.results.map(call => call.value as Promise<unknown>)])
     expect(isEditingBlock(panelBlock, 'first', renderScopeFor('first'))).toBe(true)
   })
