@@ -20,6 +20,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { isAlreadyExists } from '@/plugins/attachments/blobStore'
+import { signInAsNewUser } from './verify-user'
 
 const url = process.env.SUPABASE_URL
 const anon = process.env.ANON_KEY
@@ -53,14 +54,8 @@ interface User {
 }
 
 async function makeUser(tag: string): Promise<User> {
-  const email = `rlsv-${rid}-${tag}@example.com`
-  const password = 'Password123!'
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true })
-  if (error || !data.user) throw new Error(`createUser ${tag}: ${error?.message}`)
   const client = createClient(url!, anon!, noPersist)
-  const { error: signinErr } = await client.auth.signInWithPassword({ email, password })
-  if (signinErr) throw new Error(`signin ${tag}: ${signinErr.message}`)
-  return { id: data.user.id, client }
+  return { id: await signInAsNewUser(admin, client, `rlsv-${rid}-${tag}@example.com`), client }
 }
 
 // Track every gotrue user + workspace we create so the run-level `finally` can

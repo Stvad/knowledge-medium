@@ -1,0 +1,39 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { connectStackDb, stackClient, supabaseStack, type StackDb } from '@/test/supabaseStack'
+
+const stack = supabaseStack()
+let db: StackDb
+beforeAll(async () => { db = await connectStackDb(stack) })
+afterAll(() => db.end())
+
+const storedPassword = async (email: string) =>
+  (await db.query<{encrypted_password: string | null}>(
+    'select encrypted_password from auth.users where email = $1', [email]))[0]
+
+it('gives no session for the password an account was signed up with', async () => {
+  const credentials = {email: `user-${randomUUID()}@example.test`, password: randomUUID()}
+  const signUp = await stackClient(stack).auth.signUp(credentials)
+  expect(signUp.error).toBeNull()
+  expect(await storedPassword(credentials.email)).toEqual({encrypted_password: null})
+
+  const signIn = await stackClient(stack).auth.signInWithPassword(credentials)
+  expect(signIn.error?.code).toBe('invalid_credentials')
+  expect(signIn.data.session).toBeNull()
+})
+
+it('drops a password set after sign-up', async () => {
+  const email = `user-${randomUUID()}@example.test`
+  const client = stackClient(stack)
+  const {data, error} = await client.auth.signUp({email, password: randomUUID()})
+  expect(error).toBeNull()
+  // The session comes from persistSession: false, so hand it over explicitly.
+  await client.auth.setSession(data.session!)
+
+  const password = randomUUID()
+  await client.auth.updateUser({password})
+
+  expect(await storedPassword(email)).toEqual({encrypted_password: null})
+  const signIn = await stackClient(stack).auth.signInWithPassword({email, password})
+  expect(signIn.data.session).toBeNull()
+})
