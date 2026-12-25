@@ -692,35 +692,46 @@ export const insertSidebarStackedPanel = async (
     return panelId
   }, {scope: ChangeScope.UiState, description: 'insert sidebar stack panel'})
 
-/** Whether `get`'s rows show `panelId` live in the layout session, directly or
- *  through its stacks, and whether it is the active panel there. */
-const panelRowStanding = async (
-  get: (id: string) => Promise<BlockData | null> | BlockData | null | undefined,
-  layoutSessionBlockId: string,
-  panelId: string,
-): Promise<'absent' | 'inactive' | 'active'> => {
-  const layoutSession = await get(layoutSessionBlockId)
-  const row = await get(panelId)
-  if (!layoutSession || layoutSession.deleted || !row || row.deleted) return 'absent'
-
-  let parentId = row.parentId
-  while (parentId && parentId !== layoutSessionBlockId) {
-    const parent = await get(parentId)
-    if (!parent || parent.deleted || !isPanelStackRow(parent)) return 'absent'
-    parentId = parent.parentId
-  }
-  if (!parentId) return 'absent'
-  return layoutSession.properties[activePanelIdProp.name] === panelId ? 'active' : 'inactive'
-}
 
 export const activatePanelRowInTx = async (
   tx: Tx,
   layoutSessionBlockId: string,
   panelId: string,
 ): Promise<boolean> => {
-  const standing = await panelRowStanding(id => tx.get(id), layoutSessionBlockId, panelId)
-  if (standing === 'inactive') await tx.setProperty(layoutSessionBlockId, activePanelIdProp, panelId)
-  return standing !== 'absent'
+  const layoutSession = await tx.get(layoutSessionBlockId)
+  const row = await tx.get(panelId)
+  if (!layoutSession || layoutSession.deleted || !row || row.deleted) return false
+  const alreadyActive = layoutSession.properties[activePanelIdProp.name] === panelId
+
+  let parentId = row.parentId
+  while (parentId) {
+    if (parentId === layoutSessionBlockId) {
+      if (!alreadyActive) {
+        await tx.setProperty(layoutSessionBlockId, activePanelIdProp, panelId)
+      }
+      return true
+    }
+
+    const parent = await tx.get(parentId)
+    if (!parent || parent.deleted || !isPanelStackRow(parent)) return false
+    parentId = parent.parentId
+  }
+
+  return false
+}
+
+/** Whether the loaded rows show `panelId` live in the layout session and active
+ *  there. Synchronous, so that no write is requested between this and the
+ *  caller's `hasWriteInFlight`. */
+const isLoadedAsActive = (repo: Repo, layoutSessionBlockId: string, panelId: string): boolean => {
+  if (repo.block(layoutSessionBlockId).peek()?.properties[activePanelIdProp.name] !== panelId) return false
+  let parentId = repo.block(panelId).peek()?.parentId
+  while (parentId && parentId !== layoutSessionBlockId) {
+    const parent = repo.block(parentId).peek()
+    if (!parent || !isPanelStackRow(parent)) return false
+    parentId = parent.parentId
+  }
+  return parentId === layoutSessionBlockId
 }
 
 export const activatePanelRow = async (
@@ -730,8 +741,7 @@ export const activatePanelRow = async (
 ): Promise<boolean> => {
   // Every press inside a panel asks, and most find it active. The cache answers
   // only while no write is in flight: one may be activating another panel.
-  const standing = await panelRowStanding(id => repo.block(id).peek(), layoutSessionBlockId, panelId)
-  if (standing === 'active' && !repo.hasWriteInFlight) return true
+  if (!repo.hasWriteInFlight && isLoadedAsActive(repo, layoutSessionBlockId, panelId)) return true
   let activated = false
   await repo.tx(async tx => {
     activated = await activatePanelRowInTx(tx, layoutSessionBlockId, panelId)

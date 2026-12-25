@@ -2134,7 +2134,8 @@ describe('activatePanelRow', () => {
   })
 
   it('takes the last press while an earlier one is still being written', async () => {
-    await applyUrl('#ws-1/a/b')
+    // B in a stack: finding it takes longer than finding A.
+    await applyUrl('#ws-1/a/(b,c)')
     const [rowA, rowB] = [await rowFor('a'), await rowFor('b')]
     await activatePanelRow(env.repo, env.layoutSessionBlockId, rowA)
 
