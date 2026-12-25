@@ -1,0 +1,1 @@
+export{NX as prefersReducedMotion}from"../../chunks/app-Bhr0QVF4.js";

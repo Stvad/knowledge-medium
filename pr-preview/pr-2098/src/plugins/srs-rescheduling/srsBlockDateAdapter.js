@@ -1,0 +1,1 @@
+export{Gf as srsBlockDateAdapter}from"../../../chunks/app-Bhr0QVF4.js";

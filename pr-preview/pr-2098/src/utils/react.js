@@ -1,0 +1,1 @@
+export{HK as useIsMobile,UK as usePointerCoarse}from"../../chunks/app-Bhr0QVF4.js";
