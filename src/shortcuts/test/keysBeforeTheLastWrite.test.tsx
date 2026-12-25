@@ -4,6 +4,8 @@
  *  lost, doubled or written from a copy that has gone stale. */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { openOutline, type OpenOutline } from '@/components/test/outlineHarness'
+import { CORE_BLOCK_SPLIT_EVENT, defineSameTxProcessor } from '@/data/api'
+import { sameTxProcessorsFacet } from '@/data/facets'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => ({id: 'user-1', name: 'Alice'})}))
@@ -88,4 +90,33 @@ it('text typed while Delete waits for the write lock stays before the join', asy
 
   expect(await contents()).toEqual(['rsXYtu'])
   expect(outline.editor()!.view.state.selection.main.head).toBe(4)
+})
+
+it('Delete at the end is dropped if the caret leaves the end before the merge runs', async () => {
+  outline = await openOutline(db.db, ['rs', 'tu'], 'a')
+  outline.caret(2)
+  outline.hold()
+  outline.press('delete')
+  await outline.turns(3)
+  outline.caret(0)
+  outline.type('X')
+  await outline.settle()
+
+  expect(await contents()).toEqual(['Xrs', 'tu'])
+})
+
+it('an editor that closes while a split is failing leaves the whole text stored', async () => {
+  outline = await openOutline(db.db, ['rs'], 'a')
+  const {repo, unmount} = outline
+  const refused = new Error('refused')
+  repo.setRuntimeContributions(sameTxProcessorsFacet, 'test.refuse-split', [defineSameTxProcessor({
+    name: 'test.refuseSplit',
+    watches: {kind: 'event', events: [CORE_BLOCK_SPLIT_EVENT]},
+    apply: async () => { unmount(); throw refused },
+  })])
+  outline.caret(1)
+  await expect(outline.press('enter')).rejects.toBe(refused)
+  await outline.settle()
+
+  expect(await contents()).toEqual(['rs'])
 })

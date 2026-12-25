@@ -71,8 +71,9 @@ export interface OpenOutline {
   repo: Repo
   /** The editor on screen, if any, and the row it is in. */
   editor: () => {id: string; view: EditorView} | null
-  /** Press `key` in the open editor without waiting for what it writes. */
-  press: (key: Key) => void
+  /** Press `key` in the open editor. Resolves once the action is done; not
+   *  awaiting it is how a test presses the next key early. */
+  press: (key: Key) => Promise<void>
   /** Insert `text` at the caret, as typing does. */
   type: (text: string) => void
   paste: (text: string) => void
@@ -89,6 +90,8 @@ export interface OpenOutline {
   settle: () => Promise<void>
   /** Whether a pressed key or a queued write has not finished. */
   busy: () => boolean
+  /** What pressed keys and queued writes threw. */
+  failures: readonly unknown[]
   /** Live rows below the root, in outline order. */
   rows: () => Promise<OutlineRow[]>
   unmount: () => void
@@ -142,8 +145,9 @@ export const openOutline = async (
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
 
   const running = new Set<Promise<unknown>>()
+  const failures: unknown[] = []
   const run = (work: Promise<unknown>) => {
-    const tracked = work.finally(() => { running.delete(tracked) })
+    const tracked = work.then(() => {}, (error: unknown) => { failures.push(error) }).finally(() => { running.delete(tracked) })
     running.add(tracked)
   }
   let openLock: (() => void) | null = null
@@ -165,13 +169,16 @@ export const openOutline = async (
     editor,
     press: key => {
       const open = editor()
-      if (!open) return
+      if (!open) return Promise.resolve()
+      let pressed!: Promise<void>
       act(() => {
-        run(Promise.resolve(actionFor(key).handler(
+        pressed = Promise.resolve(actionFor(key).handler(
           {block: repo.block(open.id), editorView: open.view, uiStateBlock: panel, scopeRootId: ROOT, renderScopeId: SCOPE},
           {preventDefault: vi.fn()} as unknown as ActionTrigger,
-        )))
+        )).then(() => {})
+        run(pressed)
       })
+      return pressed
     },
     type: text => {
       const view = editor()?.view
@@ -203,6 +210,7 @@ export const openOutline = async (
     debounce: () => { act(() => { vi.advanceTimersByTime(300) }) },
     settle,
     busy: () => running.size > 0,
+    failures,
     rows: async () => {
       const rows = await db.getAll<{id: string; parent_id: string; content: string}>(
         'SELECT id, parent_id, content FROM blocks WHERE deleted = 0 AND workspace_id = ? ORDER BY order_key, id', [WS])
@@ -217,7 +225,7 @@ export const openOutline = async (
       vi.useRealTimers()
       cleanup()
       window.removeEventListener('selectionchange', swallowSelectionChange, true)
-      await Promise.allSettled(running)
+      await Promise.all(running)
       await repo.tx(async () => {}, {scope: ChangeScope.UiState})
     },
   }
