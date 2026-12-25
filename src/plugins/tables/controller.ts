@@ -8,7 +8,8 @@ import { createChild, createSiblingAbove, createSiblingBelow, liveChildAt } from
 import type { ChildrenInsertRequest, InsertedBlock } from '@/data/structuralInsert'
 import { clearPropertyValue, finishPropertyValueEdit, openPropertyValue } from '@/data/internals/propertyValueEdits'
 import { PropertyEditRefusedError } from '@/data/internals/propertyEditRefusal'
-import { focusBlock, isCollapsedProp, isEditingBlock, isFocusedBlock, peekFocusedBlockLocation } from '@/data/properties'
+import { exitEditModeForBlock, focusBlock, isCollapsedProp, isEditingBlock, isFocusedBlock, peekFocusedBlockLocation } from '@/data/properties'
+import { recordLiveEditorCaret, storeTypedEdit, typeEdit, unstoredEdit } from '@/data/openEditorState'
 import { NO_PROPERTY_DISPLAY_SCOPE, type PropertyDisplayScopeLevels } from '@/data/propertyDisplayMode'
 import type { OutlineSurface } from '@/data/outlineSurface'
 import { lastDrawnStep } from '@/utils/drawnWalk'
@@ -54,6 +55,20 @@ const ownCell = (row: HTMLElement, column: number) =>
 const ownControl = (cell: HTMLElement) =>
   [...cell.querySelectorAll<HTMLElement>(CELL_CONTROL_SELECTOR)].find(control => control.closest('[data-table-col]') === cell)
 
+/** A cell between the key that opens it and its editor taking the keys. */
+interface CellOpen {
+  readonly rowId: string
+  /** `cursorMoves` when it was opened: a later move ends the visit. */
+  readonly moves: number
+  /** The block the cell edits, once it is known and loaded. */
+  block?: Block
+  /** Keys typed before that. */
+  typed: string
+}
+
+/** A block's text, with what an editor of it holds that is not stored yet. */
+const textBeingEdited = (block: Block) => unstoredEdit(block)?.text ?? block.peek()?.content ?? ''
+
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0))
 
 type InsertOrigin = Pick<ChildrenInsertRequest, 'stillCurrent'>
@@ -75,10 +90,10 @@ export class GridController {
   private pendingRowId: string | null = null
   private readonly pendingListeners = new CallbackSet('tables pending row')
   private focusWrite: Promise<void> | null = null
-  /** An open in flight, and the keys typed while it runs: each would
-   *  otherwise open the cell again and replace the first character. */
-  private opening: Promise<void> | null = null
-  private typedAhead = ''
+  /** The latest open that has not finished, which takes the keys typed into
+   *  its cell: each would otherwise open the cell again. */
+  private opening: CellOpen | null = null
+  private cellTurns: Promise<void> = Promise.resolve()
   /** Bumped by every cursor move, so an open that finishes after the user
    *  moved on does not pull focus back into its cell. */
   private cursorMoves = 0
@@ -332,7 +347,7 @@ export class GridController {
 
   /** Scroll the cursor's cell clear of the frozen first column and the right edge. */
   private revealColumn(row: number) {
-    const element = this.rowElement(row)
+    const element = this.rowElement(this.rowIds[row]!)
     const cell = element && ownCell(element, this.column)
     const scroller = cell?.closest<HTMLElement>('[data-table-scroller]')
     if (!cell || !scroller) return
@@ -361,9 +376,8 @@ export class GridController {
     return row === undefined ? undefined : {row, onRow: this.rowIndex.has(location.blockId)}
   }
 
-  private rowElement(row: number) {
-    const id = this.rowIds[row]
-    return id ? this.root?.querySelector<HTMLElement>(`[data-table-row="${CSS.escape(id)}"]`) ?? null : null
+  private rowElement(rowId: string) {
+    return this.root?.querySelector<HTMLElement>(`[data-table-row="${CSS.escape(rowId)}"]`) ?? null
   }
 
   /** Put app focus on a row (not editing), and DOM focus on its shell when it is mounted. */
@@ -373,10 +387,14 @@ export class GridController {
     this.setControl(null)
     this.setColumn(column)
     this.revealColumn(row)
-    const element = this.rowElement(row)
+    this.cursorMoves++
+    this.takeFocus(rowId)
+  }
+
+  private takeFocus(rowId: string) {
+    const element = this.rowElement(rowId)
     if (element) element.focus({preventScroll: true})
     else if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    this.cursorMoves++
     this.setPendingRow(rowId)
     this.focusWrite ??= this.writePendingFocus()
   }
@@ -392,6 +410,10 @@ export class GridController {
       while (this.pendingRowId !== null) {
         const rowId = this.pendingRowId
         await focusBlock(this.uiStateBlock, rowId, {renderScopeId: this.renderScopeId})
+        // Focusing the block being edited keeps edit mode, and a row's own text is the row.
+        if (isEditingBlock(this.uiStateBlock, rowId, this.renderScopeId)) {
+          await exitEditModeForBlock(this.uiStateBlock, rowId, this.renderScopeId)
+        }
         if (this.pendingRowId === rowId) this.setPendingRow(null)
       }
     } catch (error) {
@@ -425,8 +447,9 @@ export class GridController {
     const focused = this.focusedRow()
     if (!focused) return false
     const {row, onRow} = focused
+    // A row focus is still moving to is in row mode, though its text may be what is being left.
     const inRowMode = onRow && !this.isInControl() &&
-      !isEditingBlock(this.uiStateBlock, this.rowIds[row]!, this.renderScopeId)
+      (this.pendingRowId !== null || !isEditingBlock(this.uiStateBlock, this.rowIds[row]!, this.renderScopeId))
     switch (command) {
       case 'left': case 'previous': case 'right': case 'next': {
         const step = command === 'left' || command === 'previous' ? -1 : 1
@@ -434,7 +457,11 @@ export class GridController {
           this.focusRow(row, this.column + step)
           return true
         }
-        return this.setColumn(this.column + step)
+        const moved = this.setColumn(this.column + step)
+        // The open left behind may already be entering its cell, so the row
+        // claims focus as it does on a move between rows.
+        if (moved && this.opening) this.takeFocus(this.rowIds[row]!)
+        return moved
       }
       case 'up':
         if (row === 0) {
@@ -456,16 +483,11 @@ export class GridController {
         this.focusRow(row)
         return true
       case 'open': case 'open-start':
-        if (this.opening) {
-          if (key !== undefined) this.typedAhead += key
-          return true
-        }
-        this.opening = this.open(row, key, command === 'open-start').catch(reportPropertyEditRefusal).finally(() => {
-          this.opening = null
-          this.typedAhead = ''
-        })
+        this.openCell(row, key, command === 'open-start')
         return true
       case 'clear':
+        // It would remove the value the open is about to edit.
+        if (this.openingHere()) return true
         void this.clear(row).catch(reportPropertyEditRefusal)
         return true
     }
@@ -477,68 +499,118 @@ export class GridController {
     }
   }
 
-  /** Append what was typed while opening to the block the editor will show. */
-  private async flushTypedAhead(block: Block) {
-    const ahead = this.typedAhead
-    this.typedAhead = ''
-    if (ahead) await block.setContent(`${block.peek()?.content ?? ''}${ahead}`)
-  }
-
-  /** Open the cursor's cell. `text` is a typed first character: it replaces
-   *  a scalar value, as typing over a spreadsheet cell does. */
-  private async open(row: number, text?: string, atStart = false): Promise<void> {
+  /** Open the cursor's cell. `key` is a typed character: it replaces a scalar
+   *  value, as typing over a spreadsheet cell does. */
+  private openCell(row: number, key: string | undefined, atStart: boolean) {
     const rowId = this.rowIds[row]
     const column = this.columns[this.column]
     if (!rowId || !column) return
-    const moves = this.cursorMoves
-    const repo = this.host.repo
-    const rowBlock = repo.block(rowId)
-    if (column.fieldId === null) {
-      if (text !== undefined && !repo.isReadOnly) {
-        await rowBlock.load()
-        this.typedAhead = text + this.typedAhead
-        await this.flushTypedAhead(rowBlock)
-      }
-      if (this.cursorMoves !== moves) return
-      const length = rowBlock.peek()?.content.length ?? 0
-      return enterEditModeForBlock(rowBlock, this.uiStateBlock, this.renderScopeId, {start: atStart ? 0 : length})
-    }
-    // The cell's control and kind are known only once its row is drawn.
-    const element = this.rowElement(row)
-    if (!element) return
-    const cell = ownCell(element, this.column)
-    const control = cell && ownControl(cell)
-    if (control) {
-      control.focus()
+    const opening = this.openingHere()
+    if (opening) {
+      if (key !== undefined) this.type(opening, key)
       return
     }
-    this.assertEditable(column)
-    const fieldId = column.fieldId
-    // Typing over a list would replace its last member: a list opens as Enter does.
-    const initialText = column.list ? undefined : text
-    if (column.list) this.typedAhead = ''
-    const opened = await repo.tx(
-      tx => openPropertyValue(tx, rowId, fieldId, initialText === undefined ? {} : {initialText}),
-      {scope: ChangeScope.BlockDefault, description: 'edit table cell'},
-    )
-    openedCellEdit(opened, rowId, fieldId, this.renderScopeId)
-    try {
-      const value = repo.block(opened.valueId)
-      await value.load()
-      if (!column.list) await this.flushTypedAhead(value)
-      if (this.cursorMoves !== moves) {
-        // No editor will mount to finish this edit: finish it here, so a draft
-        // it created is not left set.
-        forgetCellEdit(opened.valueId, this.renderScopeId)
-        await repo.tx(tx => finishPropertyValueEdit(tx, rowId, fieldId, opened, value.peek()?.content ?? ''),
-          {scope: ChangeScope.BlockDefault, description: 'finish table cell edit'})
+    if (column.fieldId !== null) {
+      // The cell's control and kind are known only once its row is drawn.
+      const element = this.rowElement(rowId)
+      if (!element) return
+      const cell = ownCell(element, this.column)
+      const control = cell && ownControl(cell)
+      if (control) {
+        control.focus()
         return
       }
-      const length = value.peek()?.content.length ?? 0
-      await enterEditModeForBlock(value, this.uiStateBlock, this.renderScopeId, {start: atStart ? 0 : length})
-    } catch (error) {
-      forgetCellEdit(opened.valueId, this.renderScopeId)
-      throw error
+    }
+    const open: CellOpen = {rowId, moves: this.cursorMoves, typed: ''}
+    // Typing over a list would replace its last member: a list opens as Enter does.
+    const typedOver = key !== undefined && !column.list
+    if (typedOver) this.type(open, key)
+    this.opening = open
+    void this.inCellTurn(() => column.fieldId === null
+      ? this.openText(open, atStart) : this.openValue(open, column, column.fieldId, typedOver, atStart))
+      .catch(reportPropertyEditRefusal)
+      .finally(() => { if (this.opening === open) this.opening = null })
+  }
+
+  /** Opening a cell and finishing its edit take several writes each, and run
+   *  one at a time: a finish amid a later open of the same cell would remove
+   *  the blank value that open is about to edit. */
+  inCellTurn(task: () => Promise<void>): Promise<void> {
+    this.cellTurns = this.cellTurns.then(task, task)
+    return this.cellTurns
+  }
+
+  /** The open under way in the cursor's cell. */
+  private openingHere(): CellOpen | null {
+    return this.opening && this.isCurrent(this.opening) ? this.opening : null
+  }
+
+  private isCurrent(open: CellOpen) {
+    return open.moves === this.cursorMoves
+  }
+
+  /** Type into a cell whose editor is not there to take the keys. It stands in
+   *  for that editor, which mounts on the text and caret left here. */
+  private type(open: CellOpen, text: string) {
+    const {block} = open
+    if (!block) {
+      open.typed += text
+      return
+    }
+    if (!text || block.repo.isReadOnly) return
+    const typed = textBeingEdited(block) + text
+    recordLiveEditorCaret(this.uiStateBlock, {blockId: block.id, start: typed.length, end: typed.length})
+    void storeTypedEdit(block, typeEdit(block, typed))
+  }
+
+  /** Give `open` its block, with what was typed before the block was known. */
+  private async bindBlock(open: CellOpen, block: Block) {
+    await block.load()
+    open.block = block
+    this.type(open, open.typed)
+  }
+
+  /** Whether edit mode was entered: not once the cursor has moved on. */
+  private async enterCell(open: CellOpen, block: Block, atStart: boolean): Promise<boolean> {
+    // A focus write that lands after this one would end edit mode.
+    await this.focusWrite
+    if (!this.isCurrent(open)) return false
+    await enterEditModeForBlock(block, this.uiStateBlock, this.renderScopeId, {start: atStart ? 0 : textBeingEdited(block).length})
+    // Focus requested meanwhile joins that write, and then no editor mounts.
+    if (!isEditingBlock(this.uiStateBlock, block.id, this.renderScopeId)) return false
+    if (this.isCurrent(open)) return true
+    // The editor of the cell the cursor has left took DOM focus as it mounted.
+    this.takeFocus(this.pendingRowId ?? open.rowId)
+    return false
+  }
+
+  private async openText(open: CellOpen, atStart: boolean): Promise<void> {
+    const block = this.host.repo.block(open.rowId)
+    await this.bindBlock(open, block)
+    await this.enterCell(open, block, atStart)
+  }
+
+  private async openValue(open: CellOpen, column: GridColumn, fieldId: string, typedOver: boolean, atStart: boolean): Promise<void> {
+    this.assertEditable(column)
+    const repo = this.host.repo
+    const initialText = typedOver ? open.typed : undefined
+    if (typedOver) open.typed = ''
+    const opened = openedCellEdit(await repo.tx(
+      tx => openPropertyValue(tx, open.rowId, fieldId, initialText === undefined ? {} : {initialText}),
+      {scope: ChangeScope.BlockDefault, description: 'edit table cell'},
+    ), open.rowId, fieldId, this.renderScopeId)
+    let entered = false
+    try {
+      const value = repo.block(opened.valueId)
+      await this.bindBlock(open, value)
+      entered = await this.enterCell(open, value, atStart)
+      if (entered) return
+      // No editor will mount to finish this edit: finish it here, so a draft
+      // it created is not left set.
+      await repo.tx(tx => finishPropertyValueEdit(tx, open.rowId, fieldId, opened, textBeingEdited(value)),
+        {scope: ChangeScope.BlockDefault, description: 'finish table cell edit'})
+    } finally {
+      if (!entered) forgetCellEdit(opened.valueId, this.renderScopeId)
     }
   }
 

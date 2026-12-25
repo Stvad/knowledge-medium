@@ -382,6 +382,11 @@ one.
 - `src/shortcuts/test/structuralTyping.fuzz.test.tsx` — typing, Enter, merges,
   Tab, moves and pastes pressed while earlier ones are still writing, through real
   editors: every letter ends up in the outline exactly once.
+- `src/plugins/tables/test/typedAhead.fuzz.test.tsx`,
+  `src/utils/test/panelHistoryOverlap.fuzz.test.ts` — input that arrives before
+  the previous input's write has landed: letters typed over a mounted table
+  between cursor moves, and a panel's back, forward and navigate presses against
+  a browser tab. Both hold the write lock to widen the overlap.
 
 ## Found so far
 
