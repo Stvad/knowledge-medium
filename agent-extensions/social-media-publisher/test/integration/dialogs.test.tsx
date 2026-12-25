@@ -9,6 +9,7 @@ import {createTestRepo} from '@/data/test/createTestRepo'
 import type {AppExtension} from '@/facets/facet'
 
 import {CredentialsDialog} from '../../src/CredentialsDialog'
+import {twitterCountProfile} from '../../src/characterProfiles'
 import {PublishDialog} from '../../src/PublishDialog'
 import {BUFFER_TOKEN_KEY, LESSWRONG_TOKEN_KEY} from '../../src/constants'
 import publisherContributions from '../../src/index'
@@ -150,5 +151,66 @@ describe('the proxy that receives the tokens', () => {
     await saveCredentials()
     cleanup()
     expect((await openCredentials()).value).toBe('')
+  })
+})
+
+describe('what a draft may quote, and what is posted', () => {
+  beforeEach(() => { window.localStorage.setItem(LESSWRONG_TOKEN_KEY, 'lesswrong-secret') })
+
+  it.each([
+    ['twice', 'Look: ((secret-block)) and ((secret-block))'],
+    ['as a link label', '[((secret-block))](https://host.test)'],
+    ['as an image alt text', 'Launch ![((secret-block))](https://img.test/a.png)'],
+    ['inside an image address', '![x](<https://img.test/a.png?((secret-block))>)'],
+  ])('refuses to publish a block of another workspace, referenced %s', async (_name, content) => {
+    await landRow('secret-block', OTHER_WS, null, 'private words')
+    await landDraft('fine', content)
+    const publish = await openPublish('lesswrong')
+    expect(publish.disabled).toBe(true)
+    expect(screen.getByText(/Post 2 .*\(\(secret-block\)\)/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('private words')
+  })
+
+  it.each([
+    ['a deleted block', 1],
+    ['a missing block', null],
+  ])('refuses to publish a reference to %s', async (_name, deleted) => {
+    if (deleted) await landRow('gone-block', WS, null, 'deleted words', 1)
+    await landDraft('see ((gone-block))')
+    expect((await openPublish('lesswrong')).disabled).toBe(true)
+    expect(screen.getByText(/Post 1 .*\(\(gone-block\)\)/)).toBeInTheDocument()
+  })
+
+  it('posts exactly the LessWrong text it showed, image texts and addresses included', async () => {
+    await landRow('quoted-block', WS, null, 'quoted words')
+    await landDraft('Intro ![((quoted-block))](https://img.test/a.png) [((quoted-block))](https://host.test)')
+    const publish = await openPublish('lesswrong')
+    expect(screen.getByText('quoted words — https://img.test/a.png')).toBeInTheDocument()
+    const shown = screen.getByTestId('lesswrong-html').textContent
+
+    // The quoted block changes while the dialog is open.
+    await repo.mutate.setContent({id: 'quoted-block', content: 'swapped words'})
+    await userEvent.click(publish)
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(postedHtml()).toBe(shown)
+    expect(postedHtml()).toContain('alt="quoted words"')
+  })
+
+  it('counts a quoted block of this workspace only', async () => {
+    await landRow('secret-block', OTHER_WS, null, 'private words')
+    await landRow('quoted-block', WS, null, 'quoted words')
+    await landDraft('((quoted-block))', '((secret-block))')
+    await Promise.all(['post-0', 'post-1'].map(id => repo.load(id)))
+    const Count = ({id}: {id: string}) => <output aria-label={id}>{twitterCountProfile.useCount(repo.block(id))}</output>
+    render(<><Count id='post-0' /><Count id='post-1' /></>)
+    await waitFor(() => expect(screen.getByLabelText('post-0').textContent).toBe(String('quoted words'.length)))
+    await waitFor(() => expect(screen.getByLabelText('post-1').textContent).toBe(String('((secret-block))'.length)))
+  })
+
+  it('shows the address of every image an X post carries', async () => {
+    window.localStorage.setItem(BUFFER_TOKEN_KEY, 'buffer-secret')
+    await landDraft('![x](https://img.test/a.png?token=1)')
+    await openPublish('twitter')
+    expect(screen.getByText('https://img.test/a.png?token=1')).toBeInTheDocument()
   })
 })

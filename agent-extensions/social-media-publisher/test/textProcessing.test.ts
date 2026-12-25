@@ -3,16 +3,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import {normalizeBlockMarkdownForHtml} from '../src/markdownHtml'
 import {postToTwitter} from '../src/platforms'
 import {processBlockText} from '../src/textProcessing'
-import {withOptionalProxy} from '../src/url'
-
-const repoWithRefs = (refs: Record<string, string>) => ({
-  block: (id: string) => ({
-    load: async () => {
-      if (!(id in refs)) throw new Error(`missing ${id}`)
-      return {content: refs[id]}
-    },
-  }),
-})
+import {proxyHost, withOptionalProxy} from '../src/url'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -44,14 +35,9 @@ const stubBufferFetch = () => {
 }
 
 describe('social publisher text preprocessing', () => {
-  it('prepares block text for platform character counts and posting', async () => {
-    const repo = repoWithRefs({
-      abc123: 'Referenced [[Deep Page]]',
-    })
-
-    const result = await processBlockText(
-      'Before ![pic](https://img.test/a.jpg) ((abc123)) [Alias](https://example.com) #[[Hash Tag]] [[Page Name]] **bold** __italic__ ^^mark^^ ~~gone~~ `code` {{publish}}',
-      repo,
+  it('prepares block text for platform character counts and posting', () => {
+    const result = processBlockText(
+      'Before ![pic](https://img.test/a.jpg) Referenced [[Deep Page]] [Alias](https://example.com) #[[Hash Tag]] [[Page Name]] **bold** __italic__ ^^mark^^ ~~gone~~ `code` {{publish}}',
     )
 
     expect(result).toEqual({
@@ -59,26 +45,12 @@ describe('social publisher text preprocessing', () => {
       mediaUrls: ['https://img.test/a.jpg'],
     })
   })
-
-  it('drops missing block refs without leaving double spaces', async () => {
-    const result = await processBlockText('hello ((missing1)) world', repoWithRefs({}))
-
-    expect(result.text).toBe('hello world')
-  })
 })
 
 describe('LessWrong markdown normalization', () => {
-  it('keeps markdown while resolving Knowledge Medium-only references', async () => {
-    const repo = repoWithRefs({
-      abc123: '**nested**',
-    })
-
-    const normalized = await normalizeBlockMarkdownForHtml(
-      '[[Page Name]] ((abc123)) {{button}} #[[Tag Name]]',
-      repo,
-    )
-
-    expect(normalized).toBe('Page Name **nested**  Tag Name')
+  it('keeps markdown while resolving Knowledge Medium-only references', () => {
+    expect(normalizeBlockMarkdownForHtml('[[Page Name]] **nested** {{button}} #[[Tag Name]]'))
+      .toBe('Page Name **nested**  Tag Name')
   })
 })
 
@@ -88,6 +60,16 @@ describe('optional CORS proxy URL handling', () => {
     expect(withOptionalProxy('https://api.example/path', 'https://proxy.example/')).toBe(
       'https://proxy.example/https://api.example/path',
     )
+  })
+})
+
+describe('naming a proxy to the user', () => {
+  it.each([
+    ['https://name@proxy.example:8443/path/', 'proxy.example:8443'],
+    ['proxy.example', 'proxy.example'],
+    ['localhost:8080', 'localhost:8080'],
+  ])('shows %s as %s', (url, shown) => {
+    expect(proxyHost(url)).toBe(shown)
   })
 })
 
