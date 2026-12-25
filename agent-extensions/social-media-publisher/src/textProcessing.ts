@@ -92,10 +92,21 @@ const findRegions = (node: MarkdownNode, source: string): Region[] => {
   return (node.children ?? []).flatMap(child => findRegions(child, source))
 }
 
+/** References one post may expand. References nest, so without a total a few
+ *  blocks that each hold the next one twice take exponential time; past it a
+ *  reference posts as written. */
+const MAX_EXPANSIONS = 500
+
+/** What a post's references share, however deep they nest. */
+interface Expansion {
+  repo: any
+  left: number
+}
+
 const renderRegion = async (
   {node, start, end}: Region,
   source: string,
-  repo: any,
+  expansion: Expansion,
   mediaUrls: string[],
   ancestors: ReadonlySet<string>,
 ): Promise<string> => {
@@ -106,8 +117,10 @@ const renderRegion = async (
 
   const reference = async (id: string): Promise<string> => {
     if (ancestors.has(id)) return ''
+    if (expansion.left <= 0) return keep(`((${id}))`)
+    expansion.left--
     const target = await processContent(
-      await resolveBlockReference(repo, id), repo, new Set([...ancestors, id]))
+      await resolveBlockReference(expansion.repo, id), expansion, new Set([...ancestors, id]))
     mediaUrls.push(...target.mediaUrls)
     return keep(target.text)
   }
@@ -186,7 +199,7 @@ const renderRegion = async (
 
 const processContent = async (
   raw: string,
-  repo: any,
+  expansion: Expansion,
   ancestors: ReadonlySet<string>,
 ): Promise<Omit<ProcessedBlock, 'id' | 'raw'>> => {
   // The parser's offsets do not count a byte-order mark.
@@ -200,7 +213,7 @@ const processContent = async (
   let copied = 0
   for (const region of regions) {
     text += source.slice(copied, region.start)
-    text += await renderRegion(region, source, repo, mediaUrls, ancestors)
+    text += await renderRegion(region, source, expansion, mediaUrls, ancestors)
     copied = region.end
   }
   text += source.slice(copied)
@@ -211,7 +224,8 @@ const processContent = async (
 export const processBlockText = (
   raw: string,
   repo: any,
-): Promise<Omit<ProcessedBlock, 'id' | 'raw'>> => processContent(raw, repo, new Set())
+): Promise<Omit<ProcessedBlock, 'id' | 'raw'>> =>
+  processContent(raw, {repo, left: MAX_EXPANSIONS}, new Set())
 
 export const processBlocks = async (
   blocks: PostBlock[],

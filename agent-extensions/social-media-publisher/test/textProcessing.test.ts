@@ -131,6 +131,27 @@ describe('posted text is what the block shows', () => {
       mediaUrls: ['https://e.com/a.png'],
     })
   })
+
+  it('stops expanding references in blocks that keep holding more of them', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    let loads = 0
+    const repo = {
+      block: (ref: string) => ({
+        load: async () => {
+          // Each block shows the next one twice, so the last is shown 2^40 times.
+          if (++loads > 5_000) throw new Error('expands without a bound')
+          const next = Number(ref.slice(-12)) + 1
+          return {content: next > 40 ? 'end' : `((${id(next)})) ((${id(next)}))`}
+        },
+      }),
+    }
+
+    const {text} = await processBlockText(`((${id(1)}))`, repo)
+
+    expect(loads).toBeLessThan(5_000)
+    // What is not expanded stays readable as a reference.
+    expect(text).toMatch(/\(\([\w-]+\)\)/)
+  })
 })
 
 describe('LessWrong markdown normalization', () => {
