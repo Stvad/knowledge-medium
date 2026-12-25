@@ -1,29 +1,25 @@
 import {blocksToHtml} from './markdownHtml'
-import {BLOCK_REF_REGEX, processBlocks} from './textProcessing'
-import type {Draft, PostBlock} from './types'
+import {BLOCK_REF_REGEX, processBlockText, type QuoteReader} from './textProcessing'
+import type {Draft, PostBlock, ProcessedBlock} from './types'
 
-/** Replaces each block reference with the text of the block it names, and lists
- *  the ones it cannot.
+/** Every read of a block a draft quotes, however deep, goes through this.
  *
- *  Only a live block of `workspaceId`, the draft's own workspace, resolves. A
+ *  Only a live block of `workspaceId`, the draft's own workspace, is read. A
  *  co-editor can write any id into a draft, and the publisher's other
  *  workspaces are on the same device. */
-export const quoteReferences = async (
-  repo: any,
-  workspaceId: string | undefined,
-  content: string,
-): Promise<{content: string; unresolved: Set<string>}> => {
-  const quoted = new Map<string, string>()
-  const unresolved = new Set<string>()
-  for (const [reference, id] of content.matchAll(BLOCK_REF_REGEX)) {
+export const quotesFrom = (repo: any, workspaceId: string | undefined): QuoteReader =>
+  async id => {
     const target = await repo.block(id).load()
-    if (target && target.workspaceId === workspaceId) quoted.set(reference, target.content)
-    else unresolved.add(reference)
+    return target && target.workspaceId === workspaceId ? target.content : null
   }
-  return {
-    content: content.replace(BLOCK_REF_REGEX, reference => quoted.get(reference) ?? reference),
-    unresolved,
+
+/** The markdown with each block reference replaced by the text of its block. */
+const quoteReferences = async (content: string, quote: QuoteReader): Promise<string> => {
+  const quoted = new Map<string, string | null>()
+  for (const [reference, id] of content.matchAll(BLOCK_REF_REGEX)) {
+    quoted.set(reference, await quote(id))
   }
+  return content.replace(BLOCK_REF_REGEX, reference => quoted.get(reference) ?? reference)
 }
 
 /** Reads the graph once and builds everything a publish can send, so what the
@@ -33,14 +29,22 @@ export const loadDraft = async (repo: any, blockId: string): Promise<Draft> => {
   if (!draft) throw new Error('This draft no longer exists')
   const children: Array<{id: string; content: string}> =
     await repo.query.children({id: blockId, propertyChildren: 'none'}).load()
+  const read = quotesFrom(repo, draft.workspaceId)
 
   const errors: string[] = []
-  const blocks: PostBlock[] = []
-  for (const [index, child] of children.entries()) {
-    const {content, unresolved} = await quoteReferences(repo, draft.workspaceId, child.content)
-    blocks.push({id: child.id, content})
-    errors.push(...Array.from(unresolved, reference =>
-      `Post ${index + 1} quotes ${reference}, which is not a block in this workspace`))
+  const posts: ProcessedBlock[] = []
+  const lessWrongBlocks: PostBlock[] = []
+  for (const [index, {id, content}] of children.entries()) {
+    const unresolved = new Set<string>()
+    const quote: QuoteReader = async target => {
+      const text = await read(target)
+      if (text === null) unresolved.add(target)
+      return text
+    }
+    posts.push({id, ...await processBlockText(content, quote)})
+    lessWrongBlocks.push({id, content: await quoteReferences(content, quote)})
+    errors.push(...Array.from(unresolved, target =>
+      `Post ${index + 1} quotes ((${target})), which is not a block in this workspace`))
   }
-  return {posts: processBlocks(blocks), lessWrongHtml: await blocksToHtml(blocks), errors}
+  return {posts, lessWrongHtml: await blocksToHtml(lessWrongBlocks), errors}
 }

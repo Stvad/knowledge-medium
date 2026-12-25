@@ -13,8 +13,10 @@
 import {
   DeletedConflictError,
   type BlockData,
+  type BlockDataPatch,
   type ProcessorReadDb,
   type Tx,
+  type TxWriteOpts,
   type TypeRegistrySnapshot,
 } from '@/data/api'
 import { derivedBlockId } from '@/data/derivedIds'
@@ -32,6 +34,8 @@ import { deleteSubtreeInTx } from './subtreeDelete'
 export interface CreateOrRestoreArgs {
   id: string
   workspaceId: string
+  /** Where a fresh row goes, and a restored one whose stored parent is gone
+   *  ({@link restoreAtLiveParent}). */
   parentId: string | null
   orderKey: string
   /** Applied on both insert and restore. */
@@ -61,6 +65,26 @@ export interface CreateOrRestoreArgs {
    *  outer tx; awaitable. On the insert path, these same-tx writes
    *  inherit the system author when `systemMint` is set. */
   onInsertedOrRestored?: (tx: Tx, id: string) => Promise<void> | void
+}
+
+/** Restore the tombstone `id` where it was filed, or at `home` when that parent
+ *  is deleted or missing: a live row cannot sit under a tombstone, so a restore
+ *  in place throws `ParentDeletedError` and rolls back the caller's whole tx.
+ *  `home.parentId` must be live. A caller that files the row at one fixed place
+ *  either way moves it there BEFORE `tx.restore` instead. */
+export const restoreAtLiveParent = async (
+  tx: Tx,
+  id: string,
+  home: {parentId: string | null; orderKey: string},
+  patch?: BlockDataPatch,
+  opts?: TxWriteOpts,
+): Promise<void> => {
+  const parentId = (await tx.get(id))?.parentId ?? null
+  if (parentId !== null) {
+    const parent = await tx.get(parentId)
+    if (parent === null || parent.deleted) await tx.move(id, home, opts)
+  }
+  await tx.restore(id, patch, opts)
 }
 
 /** Restore-time `properties` patch with the tombstone's `aliases` dropped.
@@ -117,12 +141,12 @@ export const createOrRestoreTargetBlock = async (
     return result
   } catch (err) {
     if (err instanceof DeletedConflictError) {
-      if (args.stripAliasesOnRestore) {
-        const restoredProperties = await restorePropertiesStrippingAliases(tx, args.id)
-        await tx.restore(args.id, {content: args.freshContent, properties: restoredProperties})
-      } else {
-        await tx.restore(args.id, {content: args.freshContent})
-      }
+      await restoreAtLiveParent(tx, args.id, args, {
+        content: args.freshContent,
+        ...(args.stripAliasesOnRestore
+          ? {properties: await restorePropertiesStrippingAliases(tx, args.id)}
+          : {}),
+      })
       if (args.onInsertedOrRestored) {
         await args.onInsertedOrRestored(tx, args.id)
       }

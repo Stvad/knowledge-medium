@@ -13,8 +13,9 @@
  *    `parseReferences(input)` alone: the candidates are marks whose alias is
  *    a key (minus `![[…]]` embeds for a `skipEmbeds` entry); the replaced
  *    set is the candidates no other candidate encloses; the expected output
- *    splices each one's literal text in. It shares neither the cursor-skip
- *    loop nor `spliceFor`. Pinned entries (`pinnedTargetId`) are out of
+ *    splices each one's literal text in, parted from a display before it where
+ *    the two would join ({@link mustPartFromDisplay}). It shares neither the
+ *    cursor-skip loop nor `spliceFor`. Pinned entries (`pinnedTargetId`) are out of
  *    scope: their wrapper splice re-renders the author's display text,
  *    which this oracle cannot say; example tests in `referenceParser.test.ts`
  *    cover them.
@@ -25,8 +26,9 @@
  *    marks on purpose — a mark ENCLOSING a replaced span legitimately changes
  *    alias (`[[o [[α]] t]]` → `[[o [[β]] t]]`, Roam's nested-title
  *    semantics) and one INSIDE a replaced span is legitimately consumed with
- *    it, so "every non-key alias is unchanged" is false by design. Drawn
- *    over span-shaped replacement texts only (see `spanTextFor`).
+ *    it, so "every non-key alias is unchanged" is false by design. Drawn as the
+ *    rename processor calls it: a wikilink to a new name, with a pin to fall
+ *    back to. Without the pin a misread new name can take a neighbour's closers.
  *
  * Identity when no key occurs is a case of property 1 (the replaced set is
  * empty); the generators draw keys that are absent often enough to hit it.
@@ -37,7 +39,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams, fuzzTestTimeout } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import {
   parseReferences,
   renderWikilink,
@@ -45,6 +47,7 @@ import {
   type ParsedReference,
   type WikilinkRewrite,
 } from '../referenceParser'
+import { mustPartFromDisplay } from './spliceOracle'
 
 /** Small, overlapping alias pool so keys collide with content often. Brackets
  *  and `$&` inside aliases exercise `renderWikilink`'s escaping and the
@@ -101,21 +104,19 @@ const textFor = (keys: readonly string[]): fc.Arbitrary<string> =>
     {arbitrary: saladArb, weight: 1},
   )
 
-/** Span-shaped replacement texts, the only kind the rename processor splices
- *  (`SpanReplacement.text`). A bare `[` or an empty string would legitimately
- *  fuse with a neighbouring bracket into a different link, so property 2
- *  holds on this domain only. */
-const spanTextFor = (keys: readonly string[]): fc.Arbitrary<string> =>
-  fc.oneof(
-    {arbitrary: fc.constantFrom(...keys, ...ALIASES).map(render), weight: 4},
-    {arbitrary: fc.constantFrom('$&', 'plain', '$1 x'), weight: 1},
-  )
+/** New names no other link in the content can have, so a lost link is not
+ *  mistaken for one the rewrite wrote. */
+const NEW_NAMES = ['new', 'new b', 'new [x]', '[new] b', '[[new]]', 'o [[new]] z', '[ [new] ]', 'new [0, 1)'] as const
+const pinIfMisread = {label: 'new', targetId: 'cccccccc-1111-4111-8111-111111111111'}
 
-const multiCaseArbWith = (texts: (keys: readonly string[]) => fc.Arbitrary<string>) =>
+const newNameArb: fc.Arbitrary<WikilinkRewrite> = fc.constantFrom(...NEW_NAMES)
+  .map(name => ({text: renderWikilink(name)!, pinIfMisread}))
+
+const multiCaseArbWith = (rewriteFor: (keys: readonly string[]) => fc.Arbitrary<WikilinkRewrite>) =>
   contentArb.chain(content =>
     keysFor(content).chain(keys =>
       fc
-        .tuple(...keys.map(() => fc.record({text: texts(keys), skipEmbeds: fc.boolean()})))
+        .tuple(...keys.map(() => rewriteFor(keys)))
         .map(rewrites => ({
           content,
           map: new Map<string, WikilinkRewrite>(keys.map((k, i) => [k, rewrites[i]])),
@@ -123,8 +124,8 @@ const multiCaseArbWith = (texts: (keys: readonly string[]) => fc.Arbitrary<strin
     ),
   )
 
-const multiCaseArb = multiCaseArbWith(textFor)
-const spanCaseArb = multiCaseArbWith(spanTextFor)
+const multiCaseArb = multiCaseArbWith(keys => fc.record({text: textFor(keys), skipEmbeds: fc.boolean()}))
+const renameCaseArb = multiCaseArbWith(() => newNameArb)
 
 const encloses = (outer: ParsedReference, inner: ParsedReference): boolean =>
   outer !== inner && outer.startIndex <= inner.startIndex && inner.endIndex <= outer.endIndex
@@ -144,50 +145,61 @@ const replacedSpans = (content: string, map: ReadonlyMap<string, WikilinkRewrite
     .sort((x, y) => x.startIndex - y.startIndex)
 }
 
+/** The expected output, and where each replacement text lands in it. */
+const spliced = (content: string, map: ReadonlyMap<string, WikilinkRewrite>) => {
+  const regions: Array<{startIndex: number; endIndex: number}> = []
+  let output = ''
+  let cursor = 0
+  for (const span of replacedSpans(content, map)) {
+    // Disjointness of the oracle's own set: a guard on the oracle, not
+    // on the code under test.
+    expect(span.startIndex).toBeGreaterThanOrEqual(cursor)
+    const {text} = map.get(span.alias)!
+    const before = content.slice(0, span.startIndex)
+    const parted = mustPartFromDisplay({before, alias: span.alias, after: content.slice(span.endIndex), text})
+    output += parted ? `${content.slice(cursor, span.startIndex - 1)} (` : content.slice(cursor, span.startIndex)
+    regions.push({startIndex: output.length, endIndex: output.length + text.length})
+    output += text
+    cursor = span.endIndex
+  }
+  return {output: output + content.slice(cursor), regions}
+}
+
 describe('rewriteWikilinksMulti', () => {
   it('several entries: each outermost candidate span replaced once, from the original, nothing else touched', () => {
     fc.assert(
       fc.property(multiCaseArb, ({content, map}) => {
-        let expected = ''
-        let cursor = 0
-        for (const span of replacedSpans(content, map)) {
-          // Disjointness of the oracle's own set: a guard on the oracle, not
-          // on the code under test.
-          expect(span.startIndex).toBeGreaterThanOrEqual(cursor)
-          expected += content.slice(cursor, span.startIndex) + map.get(span.alias)!.text
-          cursor = span.endIndex
-        }
-        expected += content.slice(cursor)
-        expect(rewriteWikilinksMulti(content, map)).toBe(expected)
+        expect(rewriteWikilinksMulti(content, map)).toBe(spliced(content, map).output)
       }),
       fuzzParams(2000),
     )
   }, fuzzTestTimeout())
 
   it('every link disjoint from the replaced spans survives with its alias', () => {
+    let pinned = 0
     fc.assert(
-      fc.property(spanCaseArb, ({content, map}) => {
+      fc.property(renameCaseArb, ({content, map}) => {
         const replaced = replacedSpans(content, map)
         const output = rewriteWikilinksMulti(content, map)
-        // Where each replaced span's text landed in the output.
-        const regions: Array<{startIndex: number; endIndex: number}> = []
-        let shift = 0
-        for (const span of replaced) {
-          const text = map.get(span.alias)!.text
-          const startIndex = span.startIndex + shift
-          regions.push({startIndex, endIndex: startIndex + text.length})
-          shift += text.length - (span.endIndex - span.startIndex)
-        }
-        // `spanTextFor` never yields an empty text, so a region is never
-        // zero-width and plain overlap is the whole test.
+        const expected = spliced(content, map)
         const touches = (spans: ReadonlyArray<{startIndex: number; endIndex: number}>) =>
           (m: ParsedReference) => spans.some(r => m.startIndex < r.endIndex && r.startIndex < m.endIndex)
-        const survivors = (refs: ParsedReference[]) => refs.map(m => m.alias).sort()
-        const before = survivors(parseReferences(content).filter(m => !touches(replaced)(m)))
-        const after = survivors(parseReferences(output).filter(m => !touches(regions)(m)))
-        expect(after).toEqual(before)
+        const aliases = (refs: ParsedReference[]) => refs.map(m => m.alias).sort()
+        const before = aliases(parseReferences(content).filter(m => !touches(replaced)(m)))
+        if (output === expected.output) {
+          expect(aliases(parseReferences(output).filter(m => !touches(expected.regions)(m)))).toEqual(before)
+          return
+        }
+        // A misread name was pinned instead, which moves the text around it.
+        pinned++
+        const after = aliases(parseReferences(output))
+        for (const alias of before) {
+          expect(after).toContain(alias)
+          after.splice(after.indexOf(alias), 1)
+        }
       }),
       fuzzParams(2000),
     )
+    if (isSmokeTier()) expect(pinned).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

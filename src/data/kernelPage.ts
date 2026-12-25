@@ -24,7 +24,7 @@ import { classifyOccupant, derivedBlockId } from '@/data/derivedIds'
 import type { Repo } from '@/data/repo'
 import { aliasesProp, hasBlockType } from '@/data/properties'
 import { PAGE_TYPE } from '@/data/blockTypes'
-import { partitionClaimableAliases, restorePropertiesStrippingAliases } from '@/data/targets'
+import { partitionClaimableAliases, restoreAtLiveParent, restorePropertiesStrippingAliases } from '@/data/targets'
 
 const stringListProperty = (raw: unknown): readonly string[] =>
   Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []
@@ -218,7 +218,9 @@ export const getOrCreateKernelPage = async (
       // the whole tx. Strip it here; the setProperty below re-claims
       // exactly the canonical alias set.
       const restoredProperties = await restorePropertiesStrippingAliases(tx, id)
-      await tx.restore(id, {content: spec.alias, properties: restoredProperties})
+      await restoreAtLiveParent(
+        tx, id, {parentId: null, orderKey}, {content: spec.alias, properties: restoredProperties},
+      )
       const claimable = await partitionClaimableAliases(tx, id, aliases, workspaceId)
       await tx.setProperty(id, aliasesProp, claimable)
       await tagTypes(tx, typeSnapshot, claimable)

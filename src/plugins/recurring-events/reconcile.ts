@@ -122,15 +122,19 @@ const ensureReminder = async (
   if (notice === undefined || !Number.isInteger(notice) || notice <= 0) return
   const planned = addDaysIso(day, -Math.min(notice, MAX_NOTICE_DAYS))
 
-  const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
+  // By id: a line under the occurrence can be there because a person moved it.
+  const key = `${occurrenceId}|reminder`
+  const namespace = await lineNamespace(repo, tx, event)
+  const publicId = derivedBlockId({namespace: LINE_NAMESPACE.plaintextNamespace, key})
+  const ids = [derivedBlockId({namespace, key}), publicId]
+  const reminder = (await liveLines(tx, occurrenceId)).find(line => ids.includes(line.id))
   if (!reminder) {
     if (day <= today) return
     // One per occurrence line, for good: a deleted or dragged-away one still holds the id.
-    const key = `${occurrenceId}|reminder`
-    if (await lineWithPublicId(tx, key)) return
+    if (await tx.get(publicId)) return
     await getOrCreateTypedChild(repo, tx, {
       ...lineSpec(occurrenceId, TODO_TYPE, planned > today ? planned : today),
-      identity: {namespace: await lineNamespace(repo, tx, event), key},
+      identity: {namespace, key},
       adoptable: () => false,
     })
     return

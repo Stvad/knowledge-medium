@@ -321,6 +321,19 @@ describe('getOrCreateDailyNote', () => {
       .toBe('2026-04-28T00:00:00.000Z')
   })
 
+  it('files a note deleted with the block it had been moved under back into the journal', async () => {
+    const note = await getOrCreateDailyNote(env.repo, WS, ISO)
+    const filedAt = note.peek()!.orderKey
+    await env.repo.tx(tx => tx.create({id: 'folder', workspaceId: WS, parentId: null, orderKey: 'z0', content: 'Folder'}),
+      {scope: ChangeScope.BlockDefault})
+    await env.repo.mutate.move({id: note.id, parentId: 'folder', position: {kind: 'last'}})
+    await env.repo.mutate.delete({id: 'folder'})
+    expect(await isBlockDeleted(env.repo, note.id)).toBe(true)
+
+    const restored = await getOrCreateDailyNote(env.repo, WS, ISO)
+    expect(restored.peek()).toMatchObject({deleted: false, parentId: journalBlockId(WS), orderKey: filedAt})
+  })
+
   it('restores the stored title and unclaimed aliases of a deleted daily note', async () => {
     const note = await getOrCreateDailyNote(env.repo, WS, ISO)
     const canonicalAliases = note.peekProperty(aliasesProp) ?? []

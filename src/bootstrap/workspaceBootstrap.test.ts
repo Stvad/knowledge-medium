@@ -268,6 +268,19 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
     expect((JSON.parse(await storedProperties(userPage)) as {alias: unknown}).alias).toEqual(['Mine'])
   })
 
+  it('opens when the deleted user page is malformed and filed under a deleted block', async () => {
+    await open()
+    const userPage = userPageBlockId(WS, 'user-1')
+    await repo.tx(tx => tx.create({id: 'folder', workspaceId: WS, parentId: null, orderKey: 'z0', content: 'Folder'}),
+      {scope: ChangeScope.BlockDefault})
+    await repo.mutate.move({id: userPage, parentId: 'folder', position: {kind: 'last'}})
+    await repo.mutate.delete({id: 'folder'})
+    await plantAndReload(userPage, '{"alias":["user-1"],"types":"x"}', 1)
+
+    expect((await open()).id).toBeTruthy()
+    expect(await repo.load(userPage)).toMatchObject({deleted: false, parentId: null})
+  })
+
   it('leaves a deleted user page that another workspace holds deleted', async () => {
     await open()
     const userPage = userPageBlockId(WS, 'user-1')

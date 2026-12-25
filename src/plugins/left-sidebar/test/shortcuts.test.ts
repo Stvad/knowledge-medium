@@ -121,6 +121,23 @@ describe('getOrCreateShortcutsBlock', () => {
     expect(await childIdsOf(env.repo, shortcuts.id)).toEqual([])
   })
 
+  it('brings Shortcuts back under the user page after the block it was moved under is deleted', async () => {
+    const userBlock = await getUserBlock(env.repo, WS, USER)
+    const {id} = await getOrCreateShortcutsBlock(userBlock)
+    await env.repo.tx(tx => tx.create({
+      id: 'folder', workspaceId: WS, parentId: null, orderKey: 'z0', content: 'Folder',
+    }), {scope: ChangeScope.BlockDefault})
+    await env.repo.mutate.move({id, parentId: 'folder', position: {kind: 'last'}})
+    await env.repo.mutate.delete({id: 'folder'})
+
+    // A fresh Repo: the first one remembers the block it already resolved.
+    const repo = createRepo(env.h)
+    const restored = await getOrCreateShortcutsBlock(await getUserBlock(repo, WS, USER))
+    expect(restored.id).toBe(id)
+    expect(await repo.load(id)).toMatchObject({deleted: false, parentId: userBlock.id})
+    expect(await childIdsOf(repo, id)).toEqual([journalShortcutBlockId(id)])
+  })
+
   it('two Repo instances on the same db converge to the same row', async () => {
     // Models the cross-client race: each device's Repo sees no
     // shortcuts row yet, both call get-or-create, only one row exists

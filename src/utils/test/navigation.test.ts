@@ -113,6 +113,8 @@ describe('navigate', () => {
   it("target 'panel' navigates that panel, activates it, and records local history", async () => {
     const layoutSession = await layoutSessionBlock()
     const panelId = await insertPanelRow(env.repo, layoutSession, 'b-prev')
+    // Generated row ids repeat across the files that share this worker.
+    panelHistory.clear(panelId)
 
     navigate(env.repo, {blockId: 'b-next', target: 'panel', panelId})
 

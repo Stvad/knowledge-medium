@@ -47,18 +47,13 @@
  *       absorbedRoot.content`), so `targetContent` contains the full fence
  *       body verbatim — checked directly with a fence-only generator.
  *
- *   Left out: full conservation for the *single-line* absorbed-root case
- *   (i.e. proving `mergedFirstContent` — the first pasted line, bullet
- *   marker stripped, trailing `\r` stripped — appears verbatim in
- *   `targetContent`) would require reimplementing the private, unexported
- *   `editorContentForFirstPastedLine` helper test-side, which would just be
- *   restating its logic rather than checking it. That composition is
- *   already covered by the example-based tests in `operations.test.ts`
- *   ("merges the first line at the caret...", "parents children of the
- *   first pasted root..."). What IS checked here for every case, including
- *   single-line: the prefix/suffix reconstruction around whatever
- *   `mergedFirstContent` turns out to be, and full conservation of `parsed`
- *   (so nothing from the parse is silently dropped from the returned plan).
+ *     - the first pasted line: a paste is built from lines whose marker, words
+ *       and surrounding spaces the generator recorded, so what the first line
+ *       adds at the caret is known without parsing anything. A bullet adds its
+ *       text without the marker; any other line is added as written.
+ *     - no word is lost or pasted twice: every word is unique, and the final
+ *       blocks hold the block's own words and the pasted ones once each, in
+ *       order.
  *
  * - `pasteChordIntent`: totality only — classifies an
  *   arbitrary key-event-shaped record into `'split' | 'single-block' |
@@ -66,7 +61,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
-import { fuzzParams } from '@/test/fuzz'
+import { fuzzParams, fuzzTestTimeout, isSmokeTier } from '@/test/fuzz'
 import { lineFragmentArb } from '@/test/arbitraries/markdownSoup'
 import { parseMarkdownToBlocks } from '@/utils/markdownParser'
 import {
@@ -209,6 +204,72 @@ describe('planEditModeMultilinePaste', () => {
       )
     },
   )
+
+  describe('the first pasted line', () => {
+    interface Line {lead: string; marker: string; body: string; trail: string; eol: string}
+
+    const BULLETS = ['- ', '* ', '+ ', '-', '- - ']
+    /** Numbered words, so each is unique in its paste. The separators are ones
+     *  JS or an editor may read as a line end but the parser does not. */
+    const lineArb = fc.record({
+      lead: fc.constantFrom('', '', '  ', '\t'),
+      marker: fc.constantFrom('', '', ...BULLETS, '# ', '1. ', '- [ ] ', '> ', '|'),
+      words: fc.integer({min: 0, max: 2}),
+      separator: fc.constantFrom(' ', '\u2028', '\u2029', '\u0085'),
+      trail: fc.constantFrom('', '', ' ', '\t'),
+      eol: fc.constantFrom('\n', '\n', '\r\n', '\r'),
+    })
+    const pasteArb = fc.array(lineArb, {minLength: 1, maxLength: 4}).map(specs => {
+      let count = 0
+      return specs.map(({words, separator, marker, ...rest}): Line => ({
+        ...rest,
+        marker,
+        // A bare `-` is a marker only with nothing after it.
+        body: marker === '-' ? '' : Array.from({length: words}, () => `p${count++}q`).join(separator),
+      }))
+    })
+
+    const written = ({lead, marker, body, trail}: Line) => `${lead}${marker}${body}${trail}`
+    const isBullet = ({marker}: Line) => marker.startsWith('-') || marker === '* ' || marker === '+ '
+    /** Lines the parser reads as one block with the lines after them. */
+    const mayJoinNext = ({marker}: Line) => marker === '> ' || marker === '|'
+
+    const reached = {emptyBullet: 0, separatorInBullet: 0, carriageReturn: 0, joinsNext: 0}
+
+    it('adds what the parser read from it, and no pasted word is lost or repeated', () => {
+      fc.assert(
+        fc.property(pasteArb, fc.constantFrom('', 'left ', 'left'), fc.constantFrom('', ' right', 'right'), (lines, left, right) => {
+          const plan = planEditModeMultilinePaste(
+            lines.map(line => written(line) + line.eol).join(''), left + right, {from: left.length},
+          )
+          const pasted = lines.filter(line => written(line).trim() !== '')
+          if (pasted.length === 0) {
+            expect(plan).toBeNull()
+            return
+          }
+          const {targetContent, absorbedRoot, parsed, suffix} = plan!
+          const words = (text: string) => text.match(/p\d+q|left|right/g) ?? []
+          const stored = [targetContent, ...parsed.filter(block => block !== absorbedRoot).map(block => block.content), suffix]
+          expect(stored.flatMap(words)).toEqual(words([left, ...pasted.map(line => line.body), right].join(' ')))
+
+          const [first] = pasted
+          if (first.marker === '-' || (isBullet(first) && !first.body)) reached.emptyBullet++
+          if (isBullet(first) && /[\u2028\u2029]/.test(first.body)) reached.separatorInBullet++
+          if (first.eol === '\r' && pasted.length > 1) reached.carriageReturn++
+          if (mayJoinNext(first)) {
+            reached.joinsNext++
+            return
+          }
+          const added = isBullet(first)
+            ? `${first.marker.slice(2)}${first.body}`.trim()
+            : written(first)
+          expect(targetContent).toBe(left + added + (pasted.length === 1 ? right : ''))
+        }),
+        fuzzParams(400),
+      )
+      if (isSmokeTier()) for (const [shape, count] of Object.entries(reached)) expect(count, shape).toBeGreaterThan(5)
+    }, fuzzTestTimeout())
+  })
 
   describe('fenced-code absorbed root keeps the full body', () => {
     // Single fenced block, no prelude/postlude, so the parse yields exactly

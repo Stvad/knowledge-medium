@@ -14,7 +14,7 @@ afterAll(async () => {
 })
 
 it('seeks the links of each source by source, with and without stats', async () => {
-  const params = [JSON.stringify(['t-1', 't-2']), JSON.stringify(['s-1', 's-2']), 'ws-1', 'daily-note']
+  const params = [JSON.stringify(['s-1', 's-2']), 'ws-1', 0, JSON.stringify(['t-1', 't-2'])]
   const seeksBySource = (plan: readonly string[]): boolean =>
     plan.some(detail => /^SEARCH r USING INDEX sqlite_autoindex_block_references_1 \(source_id=\?/.test(detail))
   expect(await planner.plan(SELECT_LINKS_SQL, params)).toSatisfy(seeksBySource)

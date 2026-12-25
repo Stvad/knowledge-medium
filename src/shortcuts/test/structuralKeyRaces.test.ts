@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EditorView } from '@codemirror/view'
 import { ChangeScope, type User } from '@/data/api'
 import { childrenViewFacet, surfaceOwnerFacet, type NestedSurface } from '@/data/childrenView'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
@@ -18,6 +17,7 @@ import { registerGrid, tableRenderScopeId } from '@/plugins/tables/registry'
 import { createSharedBlockActions } from '@/shortcuts/blockActions'
 import { getDefaultActions } from '@/shortcuts/defaultShortcuts'
 import { ActionContextTypes, type ActionConfig, type ActionTrigger } from '@/shortcuts/types'
+import { editorViewAt } from '@/test/editorView'
 
 const USER: User = {id: 'user-1', name: 'Alice'}
 const WS = 'ws-structural-key-races'
@@ -219,7 +219,7 @@ describe.each(['plain', 'custom'] as const)('%s outline', kind => {
       (action): action is ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> =>
         action.id === 'split_block_cm' && action.context === ActionContextTypes.EDIT_MODE_CM,
     )!
-    const editorView = new EditorView({doc: 'a', selection: {anchor: 1}})
+    const editorView = editorViewAt('a', 1)
     try {
       await enter.handler({...deps('a'), editorView}, trigger)
       const inserted = (await storedChildren('page'))[1]!

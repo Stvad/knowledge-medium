@@ -14,6 +14,10 @@
  * upper-case prefixes, where a case-insensitive order would differ), some
  * repeated as concurrent inserts can leave them; ids are lower-case UUIDs that
  * share long prefixes.
+ *
+ * A second subject is `keysBetween` in a list that also holds keys written from
+ * dates, as the Journal does: the list each run was spliced into is the model,
+ * and the same query must return it unchanged.
  */
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -21,7 +25,7 @@ import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, withPinnedRandom, isSmokeTier } from '@/test/fuzz'
 import { CREATE_BLOCKS_TABLE_SQL } from '@/data/blockSchema'
 import { CHILDREN_IDS_SQL } from '@/data/internals/treeQueries'
-import { keyBetween, siblingPrecedes, unlistedIndexAmong } from './orderKey'
+import { keyBetween, keysBetween, siblingPrecedes, unlistedIndexAmong } from './orderKey'
 
 interface Sibling { id: string; orderKey: string }
 
@@ -142,5 +146,40 @@ describe('sibling order (fuzz)', () => {
         if (index !== siblings.length) expect(siblings[index]).toBeTruthy()
       },
     ), fuzzParams(300))
+  }, fuzzTestTimeout())
+
+  it('a run placed in any gap fits it, with keys written from dates in the list', async () => {
+    const seen = {underDate: 0, aboveDates: 0}
+    await fc.assert(fc.asyncProperty(
+      fc.array(fc.oneof(
+        {weight: 1, arbitrary: fc.record({kind: fc.constant('date' as const), day: fc.nat({max: 9999})})},
+        {weight: 3, arbitrary: fc.record({
+          kind: fc.constant('run' as const), gap: fc.nat({max: 40}), n: fc.integer({min: 1, max: 4}),
+        })},
+      ), {minLength: 1, maxLength: 20}),
+      fc.integer({min: 1, max: 2147483646}),
+      (steps, prngSeed) => withPinnedRandom(prngSeed, async () => {
+        // Ascending: a run goes in its gap, a date where its digits sort.
+        let list: string[] = []
+        for (const step of steps) {
+          if (step.kind === 'date') {
+            const digits = String(step.day).padStart(4, '0')
+            const key = `79${digits.slice(0, 2)}-0${digits[2]}-1${digits[3]}`
+            if (!list.includes(key)) list = [...list, key].toSorted()
+            continue
+          }
+          const gap = step.gap % (list.length + 1)
+          list = list.toSpliced(gap, 0, ...keysBetween(list[gap - 1] ?? null, list[gap] ?? null, step.n))
+          if (list[gap]!.startsWith('79')) seen.underDate++
+          if (list[gap]!.startsWith('-')) seen.aboveDates++
+        }
+        const rows = list.map((orderKey, i) => ({id: String(i).padStart(4, '0'), orderKey}))
+        expect(new Set(list).size).toBe(list.length)
+        expect(inDatabaseOrder(rows.toReversed())).toEqual(rows)
+      }),
+    ), fuzzParams(200))
+    if (!isSmokeTier()) return
+    expect(seen.underDate).toBeGreaterThan(0)
+    expect(seen.aboveDates).toBeGreaterThan(0)
   }, fuzzTestTimeout())
 })

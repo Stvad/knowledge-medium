@@ -2,7 +2,6 @@
 /** A table host's drawn members, as the outline's walks read them: its
  *  query's field rows, its grid, then under a query its children the query
  *  does not select, drawn below the grid in the host's own scope. */
-import { EditorView } from '@codemirror/view'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope } from '@/data/api'
 import { childrenViewFor, type ListingSurface } from '@/data/childrenView'
@@ -27,6 +26,7 @@ import { tablesDataExtension } from '../dataExtension'
 import { openQueryValue } from '../query/queryValue'
 import { notesInScope, registerGrid, tableNotesScopeId, tableRenderScopeId } from '../registry'
 import { hostChildrenQuery, queryProp } from '../schema'
+import { editorViewAt } from '@/test/editorView'
 
 const workspaceId = 'ws-table-children-views'
 const options = {scope: ChangeScope.BlockDefault}
@@ -117,7 +117,7 @@ describe('a table host’s drawn members', () => {
     expect(controller.isRow(row.id)).toBe(true)
 
     const result = await insertDrawnBlock(row, controller.rowSurface(row.id), {
-      kind: 'split', write: (_placement, commit) => commit('Row ', '0'),
+      kind: 'split', write: (_placement, commit) => commit(() => ({before: 'Row ', after: '0'})),
     })
 
     expect(result).toBeNull()
@@ -505,7 +505,7 @@ describe.each(['plain', 'sorted', 'query', 'duplicate'] as const)('%s grid store
         up: 'move_block_up_cm', down: 'move_block_down_cm', Backspace: 'delete_empty_block_cm', Delete: 'merge_next_block_cm'}[gesture]
       const action = getDefaultActionGroups({repo}).editModeCMActions.find(a => a.id === id)!
       const doc = (await deps.block.load())!.content
-      const editor = new EditorView({doc, selection: {anchor: gesture === 'Backspace' ? 0 : gesture === 'split' ? 1 : doc.length}})
+      const editor = editorViewAt(doc, gesture === 'Backspace' ? 0 : gesture === 'split' ? 1 : doc.length)
       try { await action.handler({...deps, editorView: editor}, trigger) }
       finally { editor.destroy() }
     }

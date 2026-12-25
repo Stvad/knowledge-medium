@@ -855,6 +855,24 @@ export const focusBlock = async (
   return write.committed
 }
 
+/** Move focus off `from`, whose row has gone, to `to` — but only if focus is
+ *  still at `from` when the tx commits. Read inside the tx for the reason
+ *  {@link storeEditorSelectionIfFocused} gives: the gesture that removed the row
+ *  can have a focus move of its own waiting, and that one has to win. */
+export const moveFocusFrom = async (
+  uiStateBlock: Block,
+  from: FocusedBlockLocation,
+  to: FocusedBlockLocation,
+): Promise<void> => {
+  flushPendingEditorContent()
+  await uiStateBlock.repo.tx(async tx => {
+    const location = focusedBlockLocationFromProperties((await tx.get(uiStateBlock.id))?.properties)
+    if (!sameFocusedBlockLocation(location, from)) return
+    await tx.setProperty(uiStateBlock.id, focusedBlockLocationProp, to)
+    await tx.setProperty(uiStateBlock.id, isEditingProp, false)
+  }, {scope: ChangeScope.UiEphemeral, description: 'move focus off a removed row'})
+}
+
 /** Store an editor's own selection — but only if its block (in
  *  `renderScopeId`, when given) still has focus when the tx commits.
  *

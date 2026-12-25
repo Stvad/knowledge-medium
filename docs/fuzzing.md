@@ -147,7 +147,13 @@ one.
   permutation + parents-first + exactly-one-reversed-edge-per-cycle.
 - `src/paste/test/operations.fuzz.test.ts` — paste planners: selection
   clamping, branch-exact prefix/suffix reconstruction, parsed-content
-  conservation, fenced-code body preservation, chord-intent totality.
+  conservation, fenced-code body preservation, the first pasted line and
+  every pasted word against the generator's own record, chord-intent totality.
+- `src/plugins/rich-paste/test/renderedText.fuzz.test.ts` — what a rich
+  paste shows, read back with the app's renderer: word boundaries against
+  the tree a spec parser builds, and exact characters for text that looks
+  like markdown. It hands the converter parse5's tree, because happy-dom's
+  parser builds trees no browser does.
 - `src/data/orderKeyPlacement.fuzz.test.ts` — tie-breaking placement
   via a fake-Tx harness: strictly-ascending keys, minimal re-key with
   no id dropped/duplicated, new ids contiguously adjacent to the anchor
@@ -156,11 +162,24 @@ one.
 - `src/plugins/references/test/referencesRecompute.fuzz.test.ts` — the
   references pipeline, stateful: content edits with
   `[[alias]]`/`((uuid))` marks, ref-typed property writes, alias
-  renames, deletes/restores, and merges against a repo with the REAL
+  renames, moves, deletes/restores, and merges against a repo with the REAL
   references + daily-notes extensions; oracle = the FULL consistency
   audit (`content_link_recompute`, `property_ref_projection`, index
   mirror) reports zero anomalies after each drained op. Orphan-alias
-  cleanup driven deterministically via fake timers.
+  cleanup driven deterministically via fake timers. A second property over
+  few rows and two names reaches links to a page deleted with the block it
+  was moved under.
+- `src/plugins/daily-notes/test/journalPlacement.fuzz.test.ts` — blocks placed
+  first, last, above, below or outdented beside daily notes, whose order keys
+  are written from their dates, with days added in between. Oracle = the list
+  of ids the gestures imply against the order SQL returns, days newest first by
+  ISO date, and every note's stored key unchanged. `src/data/orderKey.fuzz.test.ts`
+  holds the key-level twin.
+- `src/plugins/references/test/remintedPage.fuzz.test.ts` — undo and redo
+  walks over pages that links create and removals take away, in a workspace
+  that stores properties as blocks. Oracle = the text and names each line and
+  page showed when the gestures reached that depth, plus each page's names
+  cell against its live name rows.
 - `src/data/test/splitMerge.fuzz.test.ts` — split/merge content
   conservation: split-then-merge identity, whole-tree pre-order text
   conservation, sibling placement + child adoption, exact-snapshot
@@ -178,6 +197,10 @@ one.
   content, depths and stack tops must match the model after every step;
   redo-all / undo-all / redo-all must reach the newest state, the seed,
   and the newest state again.
+- `src/plugins/references/test/undoSession.fuzz.test.ts` — undo back through a
+  whole session and redo forward again with the page-making pipeline live, slow
+  presses and quick ones. Oracle = what every block a person made showed after
+  each edit, plus the full consistency audit.
 - `src/sync/crypto/aead.fuzz.test.ts` — AEAD seal/open (text + bytes):
   round-trips, single-byte ciphertext‖tag tamper rejection, one-field
   AAD-mismatch rejection, wrong-key rejection, `validateCanary`
@@ -202,9 +225,9 @@ one.
   there yet and cross-workspace edges. Its docblock lists the two changes
   the grouped view accepts not following.
 - `src/shortcuts/test/defaultActions.fuzz.test.ts` — the interaction
-  layer (jsdom): random default-action dispatches (normal-mode
-  structural actions, edit-mode CM actions over a headless fake editor
-  view, multi-select wrappers, undo/redo) through `invokeAction` with
+  layer (happy-dom): random default-action dispatches (normal-mode
+  structural actions, edit-mode CM actions over a real detached editor,
+  multi-select wrappers, undo/redo) through `invokeAction` with
   UI-shaped deps; oracles = structural invariants + scope-root
   boundary protection.
 - `src/shortcuts/test/activeContextsOwnership.fuzz.test.tsx` — shortcut
@@ -354,7 +377,29 @@ one.
   `src/sync/conversion/bundle/bundleParts.fuzz.test.ts` — no attachment byte is
   lost under injected storage faults, and bundle parts survive any chunking.
 - `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
-  against its stored row: typing, saves in flight, undo and writes from elsewhere.
+  against its stored row: typing, saves in flight, undo and writes from elsewhere,
+  over text stored with any line ending; and where each of those leaves the selection.
+- `src/shortcuts/test/structuralTyping.fuzz.test.tsx` — typing, Enter, merges,
+  Tab, moves and pastes pressed while earlier ones are still writing, through real
+  editors: every letter ends up in the outline exactly once.
+- `src/plugins/tables/test/typedAhead.fuzz.test.tsx`,
+  `src/utils/test/panelHistoryOverlap.fuzz.test.ts` — input that arrives before
+  the previous input's write has landed: letters typed over a mounted table
+  between cursor moves, and a panel's back, forward and navigate presses against
+  a browser tab. Both hold the write lock to widen the overlap.
+- `src/plugins/recurring-events/test/rule.fuzz.test.ts`,
+  `src/plugins/recurring-events/test/reconcile.fuzz.test.ts` — the next
+  occurrence is the first day a rule's words name, by a day-by-day walk written
+  from `docs/recurring-events.md`; the daily pass writes one line for it and
+  leaves what a person moved, checked off, deleted or wrote.
+- `src/plugins/overdue-view/test/mountedPluginLists.fuzz.test.ts` — each mounted
+  plugin list equals a cold Repo's read after every local write and sync arrival.
+- `agent-extensions/readwise.resync.fuzz.test.ts`,
+  `agent-extensions/matrix-chat-client.fuzz.test.ts` — a sync keeps every block
+  the user wrote around imported ones, and every word of a message is stored.
+- `agent-extensions/social-media-publisher/test/textProcessing.fuzz.test.ts` — a
+  post is what each part of the block shows. The extension's own
+  `pnpm run check` runs it, not `pnpm fuzz` or the nightly.
 
 ## Found so far
 
@@ -883,6 +928,15 @@ never ends it. Its properties now let a task end every few hundred
 cases. A suite that parses a document per case in a DOM environment
 needs the same.
 
+A second suite, `renderedText.fuzz.test.ts`, compares what the paste
+shows with what a browser would: letters-in-order cannot see two words run
+together, nor syntax showing as text. It found, each fixed with a pinned
+test: markup left touching its own kind once a nested one is unwrapped
+(`~~a~~~~b~~`); a backslash before a pipe in a table cell's code, which GFM
+drops; and, inside a quote, a list item in no list, blocks of an item
+joined without the blank line between them, and an empty list taking the
+place of an item's text.
+
 The 2026-12-24 round built the suites the 2026-12-03 survey had only filed, and
 six new ones. Each of these is fixed with a pinned test:
 
@@ -906,6 +960,11 @@ six new ones. Each of these is fixed with a pinned test:
   cleaner could pass a proof while calling a present copy lost; mounted backlinks
   double-counted a respelled day value; a formatted link display rendered as
   markup; two Recents entries shared a key.
+
+The session undo suite found, each fixed with a pinned test: a deletion that let
+the cleanup remove a page could not be undone, nor anything before it; and a redo
+pressed right behind another one ran before the pipeline had brought back the
+page it was about, and answered that it had worked.
 
 ## Adding a suite
 

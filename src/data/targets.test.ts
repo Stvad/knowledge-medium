@@ -182,6 +182,39 @@ describe('createOrRestoreTargetBlock — tombstone path', () => {
   })
 })
 
+describe('createOrRestoreTargetBlock — where a tombstone comes back', () => {
+  /** A tombstone filed under `folder`, restored by a caller whose home is `home`. */
+  const restoredParent = async (folderFate: 'live' | 'deleted' | 'missing') => {
+    const id = computeAliasSeatId(PLAINTEXT_ALIAS_SEATS, 'moved', WS)
+    await env.repo.tx(async tx => {
+      for (const [parent, orderKey] of [['home', 'a0'], ['folder', 'a1']] as const) {
+        await tx.create({id: parent, workspaceId: WS, parentId: null, orderKey, content: parent})
+      }
+      await tx.create({id, workspaceId: WS, parentId: 'folder', orderKey: 'a5', content: 'moved'})
+      await tx.delete(id)
+      if (folderFate !== 'live') await tx.delete('folder')
+    }, {scope: ChangeScope.BlockDefault})
+    // Sync can deliver a row whose parent this device never received.
+    if (folderFate === 'missing') {
+      await env.h.db.execute("UPDATE blocks SET parent_id = 'never-synced' WHERE id = ?", [id])
+      env.repo.cache.deleteSnapshot(id)
+    }
+    await env.repo.tx(tx => createOrRestoreTargetBlock(tx, {
+      id, workspaceId: WS, parentId: 'home', orderKey: 'a3', freshContent: 'moved',
+    }), {scope: ChangeScope.BlockDefault})
+    return env.h.db.get<{parent_id: string; order_key: string; deleted: number}>(
+      'SELECT parent_id, order_key, deleted FROM blocks WHERE id = ?', [id])
+  }
+
+  it.each(['deleted', 'missing'] as const)('files it at the caller’s home when its stored parent is %s', async fate => {
+    expect(await restoredParent(fate)).toEqual({parent_id: 'home', order_key: 'a3', deleted: 0})
+  })
+
+  it('leaves it where the user moved it while that parent is live', async () => {
+    expect(await restoredParent('live')).toEqual({parent_id: 'folder', order_key: 'a5', deleted: 0})
+  })
+})
+
 describe('createOrRestoreTargetBlock — workspace mismatch', () => {
   it('surfaces DeterministicIdCrossWorkspaceError (does not swallow)', async () => {
     const id = computeAliasSeatId(PLAINTEXT_ALIAS_SEATS, 'shared', 'ws-a')

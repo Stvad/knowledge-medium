@@ -192,6 +192,35 @@ describe('typed text that could not be saved', () => {
     type Message = Buttons & {cancel: Buttons['action']; onDismiss: () => void}
     const message = () => shown()[1] as unknown as Message
 
+    const typeUnsettled = (editor: MountedEditor, text: string) => act(() => {
+      editor.view.dispatch({changes: {from: editor.view.state.doc.length, insert: text}})
+      flushEditorContent(editor.view)
+    })
+    const lastBases = () => readPendingEditorJournal().at(-1)!.bases
+
+    it('with the texts it can be written over: the one stored, and the one being saved', async () => {
+      const editor = await mountEditor(sharedDb.db, 'first')
+      const held = await editor.hold()
+      typeUnsettled(editor, ' typed')
+      expect(lastBases()).toEqual(['first'])
+      typeUnsettled(editor, ' more')
+      expect(lastBases()).toEqual(['first', 'first typed'])
+      act(() => editor.remount())
+      typeUnsettled(editor, '!')
+      expect(lastBases()).toEqual(['first', 'first typed more'])
+      await act(async () => { await held.release(); await editor.fence() })
+      expect(editor.stored()).toBe('first typed more!')
+      expect(journaled()).toEqual([])
+    })
+
+    it('with the stored text as it is stored, not as the editor holds it', async () => {
+      const editor = await mountEditor(sharedDb.db, 'one\r\ntwo')
+      const held = await editor.hold()
+      typeUnsettled(editor, '!')
+      expect(lastBases()).toEqual(['one\r\ntwo'])
+      await act(async () => { await held.release(); await editor.fence() })
+    })
+
     it('until the user closes the message', async () => {
       const editor = await mountEditor(sharedDb.db, 'first')
       failNextSave(editor, DISK_FULL)

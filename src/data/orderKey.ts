@@ -17,6 +17,13 @@
  *
  * `null` values mean "no neighbor on this side" — i.e. the new key
  * goes at the start or end of the list.
+ *
+ * A caller may write its own fixed key, as a daily note's date is, when it
+ * holds no letter: every library key starts with one, and letters sort after
+ * digits and `-`, so all fixed keys come before all library keys. A block
+ * placed among them is keyed `<fixed key above it><library key>`, which sorts
+ * after that key and before the next. Two fixed keys in one list must not be
+ * prefixes of each other.
  */
 
 import {
@@ -24,6 +31,38 @@ import {
   generateJitteredKeyBetween,
   generateNJitteredKeysBetween,
 } from 'fractional-indexing-jittered'
+
+/** What a block placed above every fixed key is keyed under: it sorts before
+ *  all of them, later ones included. */
+const ABOVE_FIXED_KEYS = '-'
+
+/** `key` as the fixed key it was placed under (`''` for a library key) and the
+ *  library key after it (`null` for a fixed key itself). */
+const splitFixedKey = (key: string): {fixed: string; library: string | null} => {
+  const at = key.search(/[A-Za-z]/)
+  return at === -1 ? {fixed: key, library: null} : {fixed: key.slice(0, at), library: key.slice(at)}
+}
+
+/** {@link keysBetween} when a bound is, or was placed under, a fixed key. */
+const keysAmongFixed = (lower: string | null, upper: string | null, n: number): string[] => {
+  const above = lower === null ? null : splitFixedKey(lower)
+  const below = upper === null ? null : splitFixedKey(upper)
+  let keys: string[]
+  if (!below?.fixed) {
+    // Past the last fixed key: among the library keys, or at the end.
+    keys = generateNJitteredKeysBetween(above?.fixed ? null : lower, upper, n)
+  } else {
+    const fixed = above?.fixed ?? ABOVE_FIXED_KEYS
+    const until = fixed === below.fixed ? below.library : null
+    keys = generateNJitteredKeysBetween(above?.library ?? null, until, n).map(key => fixed + key)
+  }
+  if (keys.some(key => (lower !== null && key <= lower) || (upper !== null && key >= upper))) {
+    throw new Error(`no order key fits between ${lower} and ${upper}`)
+  }
+  return keys
+}
+
+const hasFixedPart = (key: string | null): boolean => key !== null && splitFixedKey(key).fixed !== ''
 
 /** A new key strictly between `lower` and `upper`. Pass `null` for the
  *  end of the list.
@@ -35,7 +74,9 @@ import {
 export const keyBetween = (
   lower: string | null,
   upper: string | null,
-): string => generateJitteredKeyBetween(lower, upper)
+): string => hasFixedPart(lower) || hasFixedPart(upper)
+  ? keysAmongFixed(lower, upper, 1)[0]!
+  : generateJitteredKeyBetween(lower, upper)
 
 /** N new keys strictly between `lower` and `upper`. Returned in
  *  ascending order; safe to insert as a contiguous run of siblings. */
@@ -43,7 +84,9 @@ export const keysBetween = (
   lower: string | null,
   upper: string | null,
   n: number,
-): string[] => generateNJitteredKeysBetween(lower, upper, n)
+): string[] => hasFixedPart(lower) || hasFixedPart(upper)
+  ? keysAmongFixed(lower, upper, n)
+  : generateNJitteredKeysBetween(lower, upper, n)
 
 /** Stable initial keys for a batch of siblings, independent of per-insert jitter. */
 export const originalSiblingKeys = (count: number): string[] =>

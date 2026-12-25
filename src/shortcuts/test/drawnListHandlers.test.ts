@@ -19,7 +19,6 @@
  * Mode none order: page, owner, a, b, solo, after.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EditorView } from '@codemirror/view'
 import { ChangeScope, seedProperty, type BlockData, type User } from '@/data/api'
 import { childrenViewFacet, surfaceOwnerFacet, type NestedSurface } from '@/data/childrenView'
 import { definitionSeedsFacet } from '@/data/facets'
@@ -54,6 +53,7 @@ import {
   type CodeMirrorEditModeDependencies,
   type MultiSelectModeDependencies,
 } from '@/shortcuts/types'
+import { editorViewAt } from '@/test/editorView'
 
 const USER: User = {id: 'user-1', name: 'Alice'}
 const WS = 'ws-drawn-list-handlers'
@@ -148,17 +148,6 @@ const multiDeps = (
   propertyDisplay,
 } as MultiSelectModeDependencies)
 
-const editorAt = (content: string, cursor: number): EditorView => {
-  const view = {dispatch: vi.fn()}
-  Object.defineProperty(view, 'state', {
-    get: () => ({
-      selection: {main: {empty: true, from: cursor, to: cursor, anchor: cursor, head: cursor}},
-      doc: {length: content.length, toString: () => content, sliceString: (from: number, to = content.length) => content.slice(from, to)},
-    }),
-  })
-  return view as unknown as EditorView
-}
-
 const pressInEditor = async (
   actionId: string,
   blockId: string,
@@ -169,7 +158,7 @@ const pressInEditor = async (
   const content = (await contentOf(blockId))!
   await action.handler({
     block: repo.block(blockId),
-    editorView: editorAt(content, cursor === 'start' ? 0 : content.length),
+    editorView: editorViewAt(content, cursor === 'start' ? 0 : content.length),
     uiStateBlock: repo.block('ui'),
     scopeRootId: 'page',
     propertyDisplay,
@@ -251,7 +240,7 @@ describe('selection extension', () => {
     await focusBlock(repo.block('ui'), 'a')
     const action = defaultAction('edit.cm.extend_selection_down', ActionContextTypes.EDIT_MODE_CM)
     const deps = {
-      block: repo.block('a'), editorView: editorAt('a', 1), uiStateBlock: repo.block('ui'),
+      block: repo.block('a'), editorView: editorViewAt('a', 1), uiStateBlock: repo.block('ui'),
       scopeRootId: 'page', propertyDisplay: display,
     } satisfies CodeMirrorEditModeDependencies
     await action.handler(deps, trigger)

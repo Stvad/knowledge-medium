@@ -9,13 +9,20 @@ import { outdentDrawnBlock } from '@/data/structuralEditPolicy'
 import { drawnChildrenOf } from '@/data/visibleChildren'
 import { nestedWriteLocation } from '@/utils/drawnWalk'
 
+export interface SplitText {
+  before: string
+  after: string
+}
+
 export type InsertGesture =
-  | {kind: 'above' | 'below' | 'enter' | 'empty-enter'}
+  | {kind: 'above' | 'below' | 'enter' | 'empty-enter'; isCurrent?: () => boolean}
   | {
     kind: 'split'
     isCurrent?: () => boolean
-    /** Save and re-arm the live editor around the transactional split. */
-    write(placement: SplitPlacement, commit: (before: string, after: string) => Promise<string | null>): Promise<string | null>
+    /** Run `commit`, whose transaction calls `cut` after its last check. `cut`
+     *  takes one half out of the editor and returns the block's text on either
+     *  side of the split, or null to refuse. */
+    write(placement: SplitPlacement, commit: (cut: () => SplitText | null) => Promise<string | null>): Promise<string | null>
   }
 
 export type InsertPosition = 'first' | 'last' | 'before' | 'after'
@@ -76,16 +83,18 @@ async function insertInDataOrder(
   if (gesture.kind === 'split') {
     if (position === 'after' || position === 'last') return null
     const placement = position === 'first' ? 'firstChild' : 'siblingBefore'
-    const newId = await gesture.write(placement, (before, after) => repo.tx(async tx => {
+    const newId = await gesture.write(placement, cut => repo.tx(async tx => {
       const current = await currentAtPosition(tx)
       if (!current || hasSourceContent(current)) return null
-      return tx.run(split, {id, before, after, placement, firstChildBeforeId: childAnchorId})
+      const text = cut()
+      if (!text) return null
+      return tx.run(split, {id, ...text, placement, firstChildBeforeId: childAnchorId})
     }, options))
     return newId === null ? null : {id: position === 'first' ? newId : id, renderScopeId}
   }
 
   const newId = await repo.tx(async tx => {
-    if (!await currentAtPosition(tx)) return null
+    if (!await currentAtPosition(tx) || gesture.isCurrent?.() === false) return null
     if (childPosition) return tx.run(createChild, {parentId: id, position: childPosition, revealParent: true})
     return tx.run(position === 'before' ? createSiblingAbove : createSiblingBelow, {siblingId: id})
   }, options)
@@ -99,7 +108,7 @@ async function insertWithView(parent: Block, surface: ListingSurface, request: O
   const view = childrenViewFor(ctx)
   const sameScopeQuery = view.order === 'query' && surface.renderScopeId === request.surface.renderScopeId
   const needsExplicitPlacement = (position: InsertPosition) => gesture.kind === 'split' || position === 'before' || position === 'after'
-  if (view.insert && gesture.kind === 'split' && gesture.isCurrent?.() === false) return null
+  if (view.insert && gesture.isCurrent?.() === false) return null
   const answer = await view.insert?.(ctx, request)
   if (answer === undefined && sameScopeQuery && needsExplicitPlacement(request.position)) return null
   if (typeof answer === 'string') return {id: answer, renderScopeId: request.surface.renderScopeId}
@@ -133,7 +142,7 @@ export async function insertDrawnBlock(block: Block, carrier: SurfaceCarrier, ge
   const showsChildren = children.length > 0 && !block.peekProperty(isCollapsedProp)
   const position = positionFor(gesture.kind, isScopeRoot, showsChildren)
   const occurrence = captureOccurrenceEdge(block.id, data.parentId, declaration).currentRow
-  const isCurrent = gesture.kind === 'split' ? gesture.isCurrent : undefined
+  const {isCurrent} = gesture
   const request: OccurrenceRequest = {
     block, data, surface, gesture: gesture.kind, position, occurrence,
     stillCurrent: async tx => !!await occurrence(tx) && isCurrent?.() !== false,

@@ -2,8 +2,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 
 import {normalizeBlockMarkdownForHtml} from '../src/markdownHtml'
 import {postToTwitter} from '../src/platforms'
-import {processBlockText} from '../src/textProcessing'
+import {processBlockText, type QuoteReader} from '../src/textProcessing'
 import {proxyHost, withOptionalProxy} from '../src/url'
+
+const quoting = (blocks: Record<string, string>): QuoteReader => async id => blocks[id] ?? null
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -35,15 +37,99 @@ const stubBufferFetch = () => {
 }
 
 describe('social publisher text preprocessing', () => {
-  it('prepares block text for platform character counts and posting', () => {
-    const result = processBlockText(
-      'Before ![pic](https://img.test/a.jpg) Referenced [[Deep Page]] [Alias](https://example.com) #[[Hash Tag]] [[Page Name]] **bold** __italic__ ^^mark^^ ~~gone~~ `code` {{publish}}',
+  it('prepares block text for platform character counts and posting', async () => {
+    const result = await processBlockText(
+      'Before ![pic](https://img.test/a.jpg) ((abc123)) [Alias](https://example.com) #[[Hash Tag]] [[Page Name]] **bold** __italic__ ^^mark^^ ~~gone~~ `code` {{publish}}',
+      quoting({abc123: 'Referenced [[Deep Page]]'}),
     )
 
     expect(result).toEqual({
       text: 'Before Referenced #DeepPage https://example.com #HashTag #PageName bold italic mark gone code',
       mediaUrls: ['https://img.test/a.jpg'],
     })
+  })
+})
+
+describe('posted text is what the block shows', () => {
+  const ID = '11111111-1111-4111-8111-111111111111'
+  const post = (markdown: string) =>
+    processBlockText(markdown, quoting({[ID]: 'Target text'}))
+
+  it.each([
+    ['see https://docs.python.org/3/library/__main__.html ok', 'see https://docs.python.org/3/library/__main__.html ok'],
+    ['call `__init__` first', 'call __init__ first'],
+    ['use `**kwargs`, `a[i](x)`, `m[[1]]` and `{{x}}`', 'use **kwargs, a[i](x), m[[1]] and {{x}}'],
+    ['```js\nconst a  = `__x__`\n```', 'const a  = `__x__`'],
+    ['> ```\n> a\n>   b\n> ```', '> a\n>   b'],
+    ['*emph* _also_ ***both***', 'emph also both'],
+    [`[label](((${ID})))`, 'label'],
+    [`!((${ID}))`, 'Target text'],
+    ['![[Page Name]] x', '#PageName x'],
+    ['a\\*b', 'a*b'],
+    ['line one  \nline two', 'line one\nline two'],
+    ['[w](https://en.wikipedia.org/wiki/Foo_(bar)) x', 'https://en.wikipedia.org/wiki/Foo_(bar) x'],
+    ['{{[[video]]: https://youtu.be/x}} cap', 'cap'],
+    ['## A *title* ##', '## A title ##'],
+    ['- *one*\n- two\n\n| `a` | **b** |\n|---|---|\n| c | d |', '- one\n- two\n\n| a | b |\n|---|---|\n| c | d |'],
+    ['> <a\n> href="x">', '> <a\n> href="x">'],
+    ['[label]() x', 'label x'],
+    [`[](((${ID})))`, 'Target text'],
+    ['![x]() y', 'y'],
+    ['Title\n=====', 'Title\n====='],
+    ['\uFEFFab *c*', 'ab c'],
+    ['| a |  |\n|---|---|\n|  |  |', '| a |  |\n|---|---|\n|  |  |'],
+    ['| a | b |\n|---|---|\n| c | *d* \\|', '| a | b |\n|---|---|\n| c | d |'],
+  ])('posts %j', async (markdown, text) => {
+    expect((await post(markdown)).text).toBe(text)
+  })
+
+  it.each([
+    ['![pic](https://e.com/Foo_(1).png) cap', 'https://e.com/Foo_(1).png'],
+    ['![pic](https://e.com/a.png "title") cap', 'https://e.com/a.png'],
+    ['[![pic](https://e.com/a.png)](https://e.com) cap', 'https://e.com/a.png'],
+  ])('attaches the whole image address of %j', async (markdown, url) => {
+    const result = await post(markdown)
+
+    expect(result.mediaUrls).toEqual([url])
+    expect(result.text).not.toContain('png')
+  })
+
+  it('attaches nothing for an image without an address', async () => {
+    expect((await post('![x]() y')).mediaUrls).toEqual([])
+  })
+
+  it('renders a referenced block the same way, images and nested refs included', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    const read = quoting({
+      [ID]: `![a](https://e.com/a.png) *see* ((${OTHER}))`,
+      [OTHER]: `\`__x__\` and back ((${ID}))`,
+    })
+    // Following the cycle never yields to the test timeout, so it is cut off
+    // here to fail instead of hanging.
+    let loads = 0
+    const quote: QuoteReader = id => read(++loads > 10 ? 'none' : id)
+
+    expect(await processBlockText(`((${ID}))`, quote)).toEqual({
+      text: 'see __x__ and back',
+      mediaUrls: ['https://e.com/a.png'],
+    })
+  })
+
+  it('stops expanding references in blocks that keep holding more of them', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    let loads = 0
+    const quote: QuoteReader = async ref => {
+      // Each block shows the next one twice, so the last is shown 2^40 times.
+      if (++loads > 5_000) throw new Error('expands without a bound')
+      const next = Number(ref.slice(-12)) + 1
+      return next > 40 ? 'end' : `((${id(next)})) ((${id(next)}))`
+    }
+
+    const {text} = await processBlockText(`((${id(1)}))`, quote)
+
+    expect(loads).toBeLessThan(5_000)
+    // What is not expanded stays readable as a reference.
+    expect(text).toMatch(/\(\([\w-]+\)\)/)
   })
 })
 

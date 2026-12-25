@@ -43,6 +43,7 @@ import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension.js'
 import { diagnosticsFacet, type DiagnosticSourceContribution } from '@/plugins/diagnostics/facet.js'
 
 import matrixContributions, {
+  appendMatrixMessage,
   autoStartProp,
   homeserverProp,
   matrixChatPrefsType,
@@ -533,4 +534,44 @@ describe('matrix ingest into a child-backed workspace', () => {
       }
     }
   }, 30_000)
+
+  it.each([
+    ['a link label', 'source:: [Article title](https://e.com/a)', {'matrix:source': 'https://e.com/a'}],
+    ['a key with no value', 'groceries::', {}],
+    ['a todo marker', '{{[[DONE]]}} errand:: post office', {'matrix:errand': 'post office'}],
+    ['a lone star', 'sum:: 2 * 3', {'matrix:sum': '2 3'}],
+  ])('keeps the bullet when the property does not hold %s', async (_what, bullet, promoted) => {
+    const repo = await setup()
+    const event = messageEvent('$evt-words', `- hello\n- ${bullet}\n- count:: many\n- after`)
+    await appendMatrixMessage(repo, {...destination, accessToken: 'fixture', autoStart: true}, event, () => {})
+
+    const root = messageNodeId(WS, '$evt-words', [0])
+    expect(await cellBag(root)).toMatchObject({...promoted, 'matrix:count': 'many'})
+    const lines = await childContents(root)
+    expect(lines).toContain(bullet)
+    expect(lines).toContain('after')
+    // The property says all of this one, so its bullet is still subtracted.
+    expect(lines).not.toContain('count:: many')
+  })
+
+  it('drops the bullet when the property holds its words in another layout', async () => {
+    const repo = await setup()
+    await appendMatrixMessage(
+      repo, {...destination, accessToken: 'fixture', autoStart: true},
+      messageEvent('$evt-layout', '- hello\n- People ::  [[Ann]],  [[Bo]]\n- after'), () => {},
+    )
+    const root = messageNodeId(WS, '$evt-layout', [0])
+    expect(await cellBag(root)).toMatchObject({'matrix:people': ['[[Ann]]', '[[Bo]]']})
+    expect((await childContents(root)).filter(line => /People|after/.test(line))).toEqual(['after'])
+  })
+
+  it('keeps a bullet whole when it holds a line separator', async () => {
+    const repo = await setup()
+    const line = 'before\u2028after\rend'
+    await appendMatrixMessage(
+      repo, {...destination, accessToken: 'fixture', autoStart: true},
+      messageEvent('$evt-separator', `- ${line}`), () => {},
+    )
+    expect(await rowByContent(line)).toEqual({id: messageNodeId(WS, '$evt-separator', [0])})
+  })
 })

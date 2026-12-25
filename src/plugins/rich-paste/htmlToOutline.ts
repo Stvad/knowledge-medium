@@ -1,13 +1,13 @@
 import { fromDom } from 'hast-util-from-dom'
-import { toMdast } from 'hast-util-to-mdast'
+import { defaultHandlers, toMdast, type Handle } from 'hast-util-to-mdast'
 import type {
-  Delete, Emphasis, InlineCode, Link, Nodes, Paragraph, Parents, PhrasingContent, Root, RootContent, Strong, Text,
+  Delete, Emphasis, InlineCode, Link, List, Nodes, Paragraph, Parents, PhrasingContent, Root, RootContent, Strong, Text,
 } from 'mdast'
 import { gfmToMarkdown } from 'mdast-util-gfm'
 import { toMarkdown, type Options as ToMarkdownOptions } from 'mdast-util-to-markdown'
 import { parseBlockRefs, parseOutermostReferences } from '@/plugins/references/referenceParser.js'
 import { outlineFromTokens, type OutlineNode, type OutlineToken } from '@/utils/markdownParser.js'
-import { normalizeClipboardDom } from './normalizeClipboardDom.js'
+import { FLOW_ELEMENTS, normalizeClipboardDom } from './normalizeClipboardDom.js'
 
 export type ClipboardHtmlConversion =
   /** The plain text is the better source (an outliner's own copy), or the
@@ -31,7 +31,7 @@ export const convertClipboardHtml = (
   const body = new DOMParser().parseFromString(html, 'text/html').body
   if (hasOutlinerReferences(plainText, body)) return {kind: 'plain'}
   normalizeClipboardDom(body)
-  const mdast = separateBlocks(toMdast(fromDom(body)) as Root)
+  const mdast = fitRows(separateBlocks(toMdast(fromDom(body), {handlers: FLOW_HANDLERS}) as Root)) as Root
   sanitize(mdast)
   splitAtBlankLines(mdast)
   // With no plain text (an html-only clipboard) the html is the only source.
@@ -130,7 +130,8 @@ const walkFlow = (nodes: readonly RootContent[], indent: number, tokens: Outline
   for (const node of nodes) {
     switch (node.type) {
       case 'heading': {
-        const inline = phrasing(withoutBreaks(node).children)
+        // A `#` run after a space at the end would read back as the heading's closing marker.
+        const inline = phrasing(node.children).replace(/([ \t])(#+)$/, '$1\\$2')
         if (inline) tokens.push({kind: 'heading', level: node.depth, indent, content: `${'#'.repeat(node.depth)} ${inline}`})
         break
       }
@@ -156,16 +157,10 @@ const walkFlow = (nodes: readonly RootContent[], indent: number, tokens: Outline
           walkFlow(inline ? rest : item.children, indent + 1, tokens)
         })
         break
-      case 'listItem': // an `<li>` outside a list
-        walkFlow([{type: 'list', children: [node]}], indent, tokens)
-        break
       case 'code':
       case 'blockquote':
-        if (hasContent(node)) tokens.push({kind: 'atomic', indent, content: markdown(node)})
-        break
       case 'table':
-        // A GFM table row can't contain a line break.
-        if (hasContent(node)) tokens.push({kind: 'atomic', indent, content: markdown(withoutBreaks(node))})
+        if (hasContent(node)) tokens.push({kind: 'atomic', indent, content: markdown(node)})
         break
       // Thematic breaks, definitions, raw html: no block worth making.
     }
@@ -199,18 +194,47 @@ const hasContent = (node: Nodes): boolean => {
   return 'children' in node && node.children.some(hasContent)
 }
 
-const withoutBreaks = <T extends Parents>(node: T): T => {
-  const replace = (current: Nodes): Nodes => {
-    if (current.type === 'break') return {type: 'text', value: ' '}
-    if (!('children' in current)) return current
-    return {...current, children: current.children.map(replace)} as Nodes
+/** `node` with what its headings and tables can't spell replaced: a heading
+ *  and a GFM table row are each one line, so a line break is a space there;
+ *  and a table reads `\|` as a pipe even in code, so code holding one is
+ *  plain text. */
+const fitRows = (node: Nodes, row?: 'heading' | 'table'): Nodes => {
+  const within = node.type === 'heading' || node.type === 'table' ? node.type : row
+  if (within && node.type === 'break') return {type: 'text', value: ' '}
+  if (within && 'value' in node) {
+    const value = node.value.replace(/\n/g, ' ')
+    const pipeInCode = within === 'table' && node.type === 'inlineCode' && value.includes('\\|')
+    return pipeInCode ? {type: 'text', value} : {...node, value}
   }
-  return replace(node) as T
+  if (!('children' in node)) return node
+  return {...node, children: node.children.map(child => fitRows(child, within))} as Nodes
 }
 
-/** The block types the converter emits. */
+/** What an empty block leaves: a paragraph that holds nothing, only keeping
+ *  apart what is around it. */
+const boundary = (): Paragraph => ({type: 'paragraph', children: []})
+
+/** Whether `node` is a block with nothing in it, only keeping apart what is
+ *  around it. An empty list item counts in its list's numbers, and a rule shows. */
+const isBoundary = (node: Nodes): boolean =>
+  ['blockquote', 'code', 'heading', 'list', 'paragraph', 'table'].includes(node.type) && !hasContent(node)
+
+/** Conversion of the {@link FLOW_ELEMENTS}. The converter drops an empty one,
+ *  which would join the texts on either side; here it leaves a boundary. */
+const FLOW_HANDLERS: Record<string, Handle> = Object.fromEntries(FLOW_ELEMENTS.map((tag): [string, Handle] => {
+  // The converter reads a <details> as inline.
+  const convert = defaultHandlers[tag === 'details' ? 'div' : tag] as Handle
+  return [tag, (state, element, parent) => {
+    const converted = convert(state, element, parent)
+    const isEmpty = Array.isArray(converted) ? converted.length === 0 : !converted
+    return isEmpty ? boundary() : converted
+  }]
+}))
+
+/** The block types the converter emits. A `tableRow` is one here because,
+ *  splitting a link around a table, the converter puts the link inside it. */
 const BLOCKS: ReadonlySet<Nodes['type']> = new Set([
-  'blockquote', 'code', 'heading', 'list', 'listItem', 'paragraph', 'table', 'thematicBreak',
+  'blockquote', 'code', 'heading', 'list', 'listItem', 'paragraph', 'table', 'tableRow', 'thematicBreak',
 ])
 
 /** Markdown keeps phrasing and blocks apart; the converter mixes them where
@@ -220,23 +244,45 @@ const BLOCKS: ReadonlySet<Nodes['type']> = new Set([
  *  neighbours or is dropped. And it puts a list's content outside its items
  *  in an item of its own, bare, where no block reads it. So each block is
  *  lifted out beside the phrasing around it, dropping the inline markup that
- *  wrapped it, and bare phrasing in a list item becomes a paragraph. */
+ *  wrapped it, and bare phrasing in a list item becomes a paragraph. A
+ *  boundary goes once what it kept apart is. */
 const separateBlocks = (root: Root): Root => separate(root)[0] as Root
 
 /** `node` as a sequence of nodes in which phrasing and blocks don't mix. */
 const separate = (node: Nodes): Nodes[] => {
   if (!('children' in node)) return [node]
   const children = (node.children as Nodes[]).flatMap(separate)
+  if (children.length === 0 && (node.type === 'paragraph' || node.type === 'heading')) return [boundary()]
   if (node.type === 'paragraph' || node.type === 'heading' || isInlineMarkup(node)) {
     return aroundBlocks(children, run => [{...node, children: run} as Nodes])
   }
-  if (node.type === 'listItem') {
-    // A run with no text (a `<br>` between items) is no paragraph.
-    const paragraph = (run: Nodes[]): Nodes[] =>
-      run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
-    return [{...node, children: aroundBlocks(children, paragraph)} as Nodes]
+  // A run with no text (a `<br>` between items) is no paragraph.
+  const paragraph = (run: Nodes[]): Nodes[] =>
+    run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
+  const separated = node.type === 'listItem' ? aroundBlocks(children, paragraph) : children
+  const kept = separated.filter(child => !isBoundary(child))
+  if (node.type === 'list') return [{...node, children: kept} as Nodes]
+  const blocks = itemsInLists(kept)
+  if (node.type !== 'listItem') return [{...node, children: blocks} as Nodes]
+  // Written with no blank line between them, anything but a list would
+  // continue the text above it.
+  const spread = node.spread || blocks.slice(1).some(block => block.type !== 'list')
+  return [{...node, spread, children: blocks} as Nodes]
+}
+
+/** `nodes` with each run of list items put in a list: an `<li>` can stand
+ *  outside one, or in a link inside its list, and has no spelling there. */
+const itemsInLists = (nodes: readonly Nodes[]): Nodes[] => {
+  const result: Nodes[] = []
+  let list: List | undefined
+  for (const node of nodes) {
+    if (node.type !== 'listItem') {
+      list = undefined
+      result.push(node)
+    } else if (list) list.children.push(node)
+    else result.push(list = {type: 'list', spread: false, children: [node]})
   }
-  return [{...node, children} as Nodes]
+  return result
 }
 
 /** `nodes` with each run of phrasing between their blocks replaced by `wrap(run)`. */
@@ -258,29 +304,47 @@ const aroundBlocks = (nodes: readonly Nodes[], wrap: (run: Nodes[]) => Nodes[]):
 
 /** Split paragraphs where two or more line breaks meet: `<br><br>` is how
  *  plain-text-era pages separate paragraphs, so only a single `<br>` stays a
- *  line break inside its block. In place. A run inside inline markup
- *  (`<b>a<br><br>b</b>`) is not split: rare, and it would split the markup. */
+ *  line break inside its block. In place, after {@link sanitize}, which lifts
+ *  such a run out of inline markup. */
 const splitAtBlankLines = (node: Parents): void => {
   node.children = node.children.flatMap((child): Nodes[] => {
-    if (child.type === 'paragraph') return splitParagraph(child)
+    // A piece left empty (a leading or trailing run) becomes an empty
+    // paragraph, which `walkFlow` skips like any other.
+    if (child.type === 'paragraph') {
+      return betweenBlankLines(child.children).map(piece => ({...child, children: cutEdges(piece, isBreak)[1]}))
+    }
     if ('children' in child) splitAtBlankLines(child)
     return [child]
   }) as typeof node.children
 }
 
+const isBreak = (node: PhrasingContent): boolean => node.type === 'break'
+
 const isBlankText = (node: PhrasingContent): boolean =>
   node.type === 'text' && node.value.trim() === ''
 
-const splitParagraph = (paragraph: Paragraph): Paragraph[] => {
+/** `children` as those `isEdge` holds for at the start, the rest, and those
+ *  at the end. */
+const cutEdges = (
+  children: readonly PhrasingContent[],
+  isEdge: (node: PhrasingContent) => boolean,
+): [PhrasingContent[], PhrasingContent[], PhrasingContent[]] => {
+  const first = children.findIndex(node => !isEdge(node))
+  if (first === -1) return [[...children], [], []]
+  const end = children.findLastIndex(node => !isEdge(node)) + 1
+  return [children.slice(0, first), children.slice(first, end), children.slice(end)]
+}
+
+/** `children` cut at each run of two or more line breaks. */
+const betweenBlankLines = (children: readonly PhrasingContent[]): PhrasingContent[][] => {
   const pieces: PhrasingContent[][] = [[]]
-  const children = paragraph.children
   for (let i = 0; i < children.length; i++) {
-    if (children[i].type === 'break') {
+    if (isBreak(children[i])) {
       // The run of breaks (and the whitespace between them) starting here.
       let end = i + 1
       let breaks = 1
-      while (end < children.length && (children[end].type === 'break' || isBlankText(children[end]))) {
-        if (children[end].type === 'break') breaks++
+      while (end < children.length && (isBreak(children[end]) || isBlankText(children[end]))) {
+        if (isBreak(children[end])) breaks++
         end++
       }
       if (breaks >= 2) {
@@ -291,9 +355,7 @@ const splitParagraph = (paragraph: Paragraph): Paragraph[] => {
     }
     pieces[pieces.length - 1].push(children[i])
   }
-  // A piece left empty (a leading or trailing run) becomes an empty
-  // paragraph, which `walkFlow` skips like any other.
-  return pieces.map(children => ({...paragraph, children}))
+  return pieces
 }
 
 /** Drop what can't work once pasted (fragment and relative links, `data:`/
@@ -302,7 +364,7 @@ const splitParagraph = (paragraph: Paragraph): Paragraph[] => {
  *  `node` sits in. */
 const sanitize = (node: Parents, markupAround: ReadonlySet<Nodes['type']> = new Set()): void => {
   const around = isInlineMarkup(node) ? new Set([...markupAround, node.type]) : markupAround
-  node.children = spellable(around.has('link'), node.children.flatMap((child): Nodes[] => {
+  const children = spellable(around.has('link'), node.children.flatMap((child): Nodes[] => {
     if (child.type === 'link') {
       const href = absoluteHref(child.url)
       if (href === undefined) {
@@ -320,20 +382,35 @@ const sanitize = (node: Parents, markupAround: ReadonlySet<Nodes['type']> = new 
     if (!isInlineMarkup(child)) return [child]
     // Markup inside the same markup adds nothing, and nested strikes (`~~~~`)
     // would open a code fence.
-    return around.has(child.type) ? child.children : withEdgeWhitespaceOutside(child)
-  })) as typeof node.children
+    return around.has(child.type) ? child.children : withinLines(child)
+  }))
+  node.children = withoutLineEdgeSpaces(children, !isInlineMarkup(node)) as typeof node.children
+}
+
+/** `nodes` without the spaces beside a line break, or at either end when
+ *  those are a line's ends. They don't show, and the serializer would write
+ *  them as `&#x20;`. */
+const withoutLineEdgeSpaces = (nodes: readonly Nodes[], endsAreLineEnds: boolean): Nodes[] => {
+  const isLineEnd = (node: Nodes | undefined): boolean => node ? node.type === 'break' : endsAreLineEnds
+  return nodes.flatMap((node, i): Nodes[] => {
+    if (node.type !== 'text') return [node]
+    let {value} = node
+    if (isLineEnd(nodes[i - 1])) value = value.replace(/^[ \t]+/, '')
+    if (isLineEnd(nodes[i + 1])) value = value.replace(/[ \t]+$/, '')
+    return value ? [{...node, value}] : []
+  })
 }
 
 /** `nodes` as markdown can spell them: touching text joined, touching code
- *  spans too, and empty code spans dropped. The serializer escapes each text
+ *  spans and marks of one kind too, and empty code spans dropped. The serializer escapes each text
  *  on its own, so syntax that forms only across two goes unescaped (`1` and
  *  `. Install` read back as a list item); an empty code span writes as two
  *  literal backticks (two in a row open a code fence); and `` `a``b` `` reads
- *  back as one span holding the backticks. In a link, code that would end a
+ *  back as one span holding the backticks, as `~~a~~~~b~~` shows its tildes. In a link, code that would end a
  *  definition's label becomes a text of its own — checked once spans are
  *  joined, as `]:` can form across two. */
 const spellable = (inLink: boolean, nodes: Nodes[]): Nodes[] => {
-  const joined = joinTouching(nodes)
+  const joined = joinTouching(inLink, nodes)
   if (!inLink) return joined
   return joined.map((node): Nodes => endsDefinitionLabel(node) ? {type: 'text', value: node.value} : node)
 }
@@ -344,32 +421,51 @@ const spellable = (inLink: boolean, nodes: Nodes[]): Nodes[] => {
 const endsDefinitionLabel = (node: Nodes): node is InlineCode =>
   node.type === 'inlineCode' && node.value.includes(']:')
 
-const joinTouching = (nodes: readonly Nodes[]): Nodes[] => {
+const joinTouching = (inLink: boolean, nodes: readonly Nodes[]): Nodes[] => {
   const kept: Nodes[] = []
   for (const node of nodes) {
     if (node.type === 'inlineCode' && node.value === '') continue
     const previous = kept.at(-1)
-    if (joinable(node) && previous && joinable(previous) && previous.type === node.type) previous.value += node.value
-    else kept.push(node)
+    if (previous?.type !== node.type) kept.push(node)
+    else if (joinable(node) && joinable(previous)) previous.value += node.value
+    else if (isMark(node) && isMark(previous)) {
+      previous.children = spellable(inLink, [...previous.children, ...node.children]) as PhrasingContent[]
+    } else kept.push(node)
   }
   return kept
 }
 
 const joinable = (node: Nodes): node is InlineCode | Text => node.type === 'inlineCode' || node.type === 'text'
 
+const isMark = (node: Nodes): node is Delete | Emphasis | Strong => isInlineMarkup(node) && node.type !== 'link'
+
 type InlineMarkup = Delete | Emphasis | Link | Strong
 
 const isInlineMarkup = (node: Nodes): node is InlineMarkup =>
   node.type === 'delete' || node.type === 'emphasis' || node.type === 'link' || node.type === 'strong'
 
-/** `markup` with the whitespace at its edges moved outside it — markdown
- *  can't close emphasis after a space, so the serializer would write the
- *  space as `&#x20;` — or unwrapped when nothing is left inside it (an icon's
- *  empty `<i>`, an anchor link whose only content was an icon). */
-const withEdgeWhitespaceOutside = (markup: InlineMarkup): PhrasingContent[] => {
-  const lead = takeEdgeWhitespace(markup.children[0], /^\s+/)
-  const trail = takeEdgeWhitespace(markup.children.at(-1), /\s+$/)
-  return [...lead, ...(hasContent(markup) ? [markup] : markup.children), ...trail]
+/** `markup` so that none of it spans a blank line, which markdown markup
+ *  can't: one copy for each piece between them, with the line breaks and
+ *  whitespace at its edges outside it. */
+const withinLines = (markup: InlineMarkup): PhrasingContent[] =>
+  betweenBlankLines(markup.children).flatMap((children, i): PhrasingContent[] => [
+    ...(i > 0 ? [{type: 'break'}, {type: 'break'}] as const : []),
+    ...withEdgesOutside({...markup, children}),
+  ])
+
+/** `markup` with the line breaks and whitespace at its edges moved outside
+ *  it — markdown can't close emphasis after a space, so the serializer would
+ *  write the space as `&#x20;` — or unwrapped when nothing is left inside it
+ *  (an icon's empty `<i>`, an anchor link whose only content was an icon). */
+const withEdgesOutside = (markup: InlineMarkup): PhrasingContent[] => {
+  const [before, children, after] = cutEdges(markup.children, node => isBreak(node) || isBlankText(node))
+  const lead = takeEdgeWhitespace(children[0], /^\s+/)
+  const trail = takeEdgeWhitespace(children.at(-1), /\s+$/)
+  return [
+    ...before, ...lead,
+    ...(children.some(hasContent) ? [{...markup, children}] : children),
+    ...trail, ...after,
+  ]
 }
 
 /** Remove the whitespace `edge` matches from `node` if it is text, returning

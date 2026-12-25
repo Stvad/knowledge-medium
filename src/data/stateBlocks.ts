@@ -39,7 +39,7 @@ import {
 import { UI_STATE_PATH_PART, USER_PREFS_PATH_PART } from '@/data/userPrefs.js'
 import { PAGE_TYPE, USER_TYPE } from '@/data/blockTypes.js'
 import {applyTypeTagInTx} from '@/data/typeTagger'
-import {partitionClaimableAliases, restorePropertiesStrippingAliases} from '@/data/targets'
+import {partitionClaimableAliases, restoreAtLiveParent, restorePropertiesStrippingAliases} from '@/data/targets'
 
 // ──── Deterministic-id namespaces ────
 
@@ -156,6 +156,10 @@ const ensureStateChild = async (
   }
 
   const typeSnapshot = type ? snapshotIncludingType(repo, type) : undefined
+  // Use 'a0' as a starter order key — fine because state children don't
+  // compete for ordering with user-authored siblings beyond the bootstrap
+  // bucket; if we ever add multiple ordered state children, swap to keyAtEnd.
+  const home = {parentId: parent.id, orderKey: 'a0'}
   await repo.tx(async tx => {
     const existing = await tx.get(childId)
     if (existing && !existing.deleted) {
@@ -165,21 +169,16 @@ const ensureStateChild = async (
       return
     }
     if (existing && existing.deleted) {
-      await tx.restore(childId, {content: displayContent})
+      await restoreAtLiveParent(tx, childId, home, {content: displayContent})
       if (needsType(existing, type)) {
         await repo.addTypeInTx(tx, childId, type.id, {}, typeSnapshot)
       }
       return
     }
-    // Fresh insert. Use 'a0' as a starter order key — fine because
-    // state children don't compete for ordering with user-authored
-    // siblings beyond the bootstrap bucket; if we ever add multiple
-    // ordered state children, swap to keyAtEnd.
     await tx.create({
       id: childId,
       workspaceId: parentData.workspaceId,
-      parentId: parent.id,
-      orderKey: 'a0',
+      ...home,
       content: displayContent,
       properties: initialProperties,
     }, {systemMint: true})
@@ -244,6 +243,8 @@ const reconcileUserPage = async (repo: Repo, id: string, userId: string): Promis
   }
 }
 
+const USER_PAGE_HOME = {parentId: null, orderKey: 'a0'}
+
 /** Ensure the current user's page inside an existing transaction, including revival. */
 export const ensureUserPageInTx = async (
   tx: Tx,
@@ -260,9 +261,9 @@ export const ensureUserPageInTx = async (
   const displayName = user.name ?? user.id
   const aliases = existing ? await tx.getProperty(id, aliasesProp) : [displayName]
   if (existing?.deleted) {
-    await tx.restore(id, {properties: await restorePropertiesStrippingAliases(tx, id)}, opts)
+    await restoreAtLiveParent(tx, id, USER_PAGE_HOME, {properties: await restorePropertiesStrippingAliases(tx, id)}, opts)
   } else if (!existing) {
-    await tx.create({id, workspaceId, parentId: null, orderKey: 'a0', content: displayName}, {systemMint: true})
+    await tx.create({id, workspaceId, ...USER_PAGE_HOME, content: displayName}, {systemMint: true})
   }
   const claimable = await partitionClaimableAliases(tx, id, dedupe([...aliases, user.id]), workspaceId)
   const row = (await tx.get(id))!
@@ -303,7 +304,7 @@ const restoreUserPageAsStored = (
 ): Promise<void> => repo.tx(async tx => {
   const row = await tx.get(id)
   if (row?.workspaceId !== workspaceId) throw refusal
-  await tx.restore(id, {properties: await withoutTakenAliases(tx, row)})
+  await restoreAtLiveParent(tx, id, USER_PAGE_HOME, {properties: await withoutTakenAliases(tx, row)})
 }, {scope: ChangeScope.UserPrefs, description: 'restore user page'})
 
 /** Per-user "user page" block — created (or restored) on first access.

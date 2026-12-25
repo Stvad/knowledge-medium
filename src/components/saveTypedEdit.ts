@@ -5,7 +5,13 @@
  *  a processor, or let go by the user, who copies it or closes the message. */
 import { DeletedConflictError, ProcessorRejection } from '@/data/api'
 import type { Block } from '@/data/block'
-import { ContentChangedError, storeTypedEdit, unstoredEdit, type TypedEdit } from '@/data/openEditorState.js'
+import {
+  ContentChangedError,
+  storeTypedEdit,
+  unstoredEdit,
+  type TypedEdit,
+  type TypingRun,
+} from '@/data/openEditorState.js'
 import {
   dropJournaledEditorText,
   journalEditorText,
@@ -18,11 +24,11 @@ import { dismissToast, showError } from '@/utils/toast.js'
 type Journaled = JournaledEditorText | null
 
 /** Per block, the typing whose unsaved text a message is showing. */
-const reports = new WeakMap<Block, {run: object; journaled: Journaled}>()
+const reports = new WeakMap<Block, {run: TypingRun; journaled: Journaled}>()
 const toastId = (block: Block): string => `unsaved-text:${block.id}`
 
-/** `bases` are the stored contents the text was typed over. */
-const journalTypedText = (block: Block, content: string, bases: ReadonlyArray<string | null>): Journaled => {
+/** `bases` are the contents that can be stored when `content` is written. */
+const journalTypedText = (block: Block, content: string, bases: ReadonlyArray<string | undefined>): Journaled => {
   const workspaceId = block.peek()?.workspaceId ?? block.repo.activeWorkspaceId
   if (workspaceId === null) return null
   return journalEditorText({
@@ -30,7 +36,7 @@ const journalTypedText = (block: Block, content: string, bases: ReadonlyArray<st
     workspaceId,
     userId: block.repo.user.id,
     content,
-    bases: [...new Set(bases.filter((base): base is string => base !== null))],
+    bases: [...new Set(bases.filter(base => base !== undefined))],
   })
 }
 
@@ -70,7 +76,7 @@ const reportUnsavedText = (
     onClick: () => {
       // Typing whose own save is still to come would land on top of this write and drop its text.
       if (unstoredEdit(block)) reportUnsavedText(block, edit, journaled, new ContentChangedError().message)
-      else void saveTypedEdit(block, edit, [retryOver ?? null], retryOver)
+      else void saveTypedEdit(block, edit, retryOver)
     },
   }
   showError(`Your text was not saved. ${why}`, {
@@ -85,13 +91,10 @@ const reportUnsavedText = (
 /** Store `edit`, with `over` only if that is still the stored content. Never
  *  rejects: a failure is reported, with the text. Journals and starts the write
  *  synchronously: a page that is going away runs nothing later. */
-export const saveTypedEdit = async (
-  block: Block,
-  edit: TypedEdit,
-  bases: ReadonlyArray<string | null>,
-  over?: string,
-): Promise<void> => {
-  const journaled = journalTypedText(block, edit.text, bases)
+export const saveTypedEdit = async (block: Block, edit: TypedEdit, over?: string): Promise<void> => {
+  const {run} = edit
+  const journaled = journalTypedText(block, edit.text, over === undefined ? [run.over, run.handed] : [over])
+  run.handed = edit.text
   try {
     await storeTypedEdit(block, edit, over)
     dropJournaled(journaled)

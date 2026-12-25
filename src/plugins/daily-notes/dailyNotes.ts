@@ -126,7 +126,8 @@ export const getOrCreateJournalBlock = async (
  *  `(order_key, id)` ordering, so daily notes encode the date as its
  *  lexical complement: newer ISO dates sort before older ISO dates
  *  without a journal-specific query sort. Each daily note has a unique
- *  date, so there's never a collision. */
+ *  date, so there's never a collision. Written without a letter, so blocks
+ *  can be placed between notes (`@/data/orderKey`, fixed keys). */
 const dailyNoteOrderKey = (iso: string): string => {
   const {year, month, day} = parseIsoParts(iso)
   const reverseYear = String(9999 - year).padStart(4, '0')
@@ -178,12 +179,13 @@ export const getOrCreateDailyNoteInTx = async (
     }
   }
   if (existing) {
+    // Filed first: its stored parent may be a tombstone, which refuses a live child.
+    if (existing.parentId !== parentId || existing.orderKey !== orderKey) {
+      await tx.move(id, {parentId, orderKey}, {skipMetadata: true})
+    }
     if (existing.deleted) {
       const properties = await restorePropertiesStrippingAliases(tx, id)
       await tx.restore(id, {properties})
-    }
-    if (existing.parentId !== parentId || existing.orderKey !== orderKey) {
-      await tx.move(id, {parentId, orderKey}, {skipMetadata: true})
     }
   } else {
     await tx.create({id, workspaceId, parentId, orderKey, content: title}, {systemMint: true})
