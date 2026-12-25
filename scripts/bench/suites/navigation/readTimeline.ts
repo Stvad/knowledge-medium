@@ -115,7 +115,8 @@ export class ReadTimeline implements Probe {
   private lines: string[] = []
   private twiceBefore = 0
 
-  constructor(private readonly session: BenchSession) {}
+  /** `held`: the page's handles are still held, so its rows ask nothing. */
+  constructor(private readonly session: BenchSession, private readonly held = false) {}
 
   async start(): Promise<void> {
     const {page} = this.session
@@ -153,8 +154,10 @@ export class ReadTimeline implements Probe {
     const start = startedAt ?? turns[0]?.asked ?? 0
     const badges = resolves.filter(({name}) => BADGE_QUERIES.includes(name))
     // A query renamed or no longer asked would report a wait of nothing.
-    if (!resolves.some(({name}) => name === CHILDREN_QUERY)) throw new Error(`No ${CHILDREN_QUERY} ran`)
-    if (badges.length === 0) throw new Error(`None of ${BADGE_QUERIES.join(', ')} ran`)
+    if (!this.held) {
+      if (!resolves.some(({name}) => name === CHILDREN_QUERY)) throw new Error(`No ${CHILDREN_QUERY} ran`)
+      if (badges.length === 0) throw new Error(`None of ${BADGE_QUERIES.join(', ')} ran`)
+    }
     const badgesAt = badges.reduce((last, {to}) => Math.max(last, to), start)
     const before = turns.filter(({asked}) => asked <= badgesAt)
     const held = before.reduce((sum, {granted, released}) => sum + released - granted, 0)

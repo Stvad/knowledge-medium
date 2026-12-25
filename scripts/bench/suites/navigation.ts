@@ -181,7 +181,7 @@ const navigation: Suite = ({blocks, run: measured, wanted}) => withSession(block
     },
   })
   await run({
-    steady: asked, probes: opening, id: 'back-typical', what: 'Press Back to the page of 100 notes, left a moment ago',
+    steady: asked, probes: [probe, new ReadTimeline(session, true)], id: 'back-typical', what: 'Press Back to the page of 100 notes, left a moment ago',
     prepare: async () => {
       await openTypical()
       await session.quiet()
