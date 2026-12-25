@@ -28,10 +28,10 @@ const EMPTY: GroupedBacklinksConfig = {
   excludedPatterns: [],
 }
 
-const renderEditor = (onChange = vi.fn()) => {
+const renderEditor = (onChange = vi.fn(), value: GroupedBacklinksConfig = EMPTY) => {
   render(
     <GroupedBacklinksDefaultsEditor
-      value={EMPTY}
+      value={value}
       onChange={onChange}
       block={{} as Block}
     />,
@@ -153,5 +153,16 @@ describe('GroupedBacklinksConfigEditor / ConfigTagInput Escape ownership', () =>
     } finally {
       window.removeEventListener('keydown', reachedShortcuts)
     }
+  })
+})
+
+describe('GroupedBacklinksConfigEditor / excluded patterns', () => {
+  it('marks the patterns that exclude nothing, and only those', () => {
+    renderEditor(vi.fn(), {...EMPTY, excludedPatterns: ['^draft$', '(', '(?=x)x']})
+
+    expect(screen.getByDisplayValue('^draft$')).toBeValid()
+    expect(screen.getByDisplayValue('(')).toBeInvalid()
+    expect(screen.getByDisplayValue('(?=x)x')).toBeInvalid()
+    expect(screen.getAllByText(/^Inactive: /)).toHaveLength(2)
   })
 })
