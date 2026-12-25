@@ -32,6 +32,7 @@ import {
   activePanelIdProp,
   editorSelection,
   isEditingProp,
+  typesProp,
 } from '@/data/properties.js'
 import type { EditorSelectionState } from '@/data/properties.js'
 import {
@@ -121,10 +122,11 @@ const openDailyNoteByOffset = async (repo: Repo, offsetDays: number) => {
 export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
   Boolean(repo.activeWorkspaceId) && !repo.isReadOnly
 
-/** The note's last block when it is blank with nothing under it. */
+/** The note's last block when it is plain, blank and has nothing under it. A
+ *  typed block can hold its content elsewhere: an image's text is empty too. */
 const trailingBlankChild = async (repo: Repo, noteId: string): Promise<string | null> => {
   const last = (await repo.query.children({id: noteId, propertyChildren: 'none'}).load()).at(-1)
-  if (!last || last.content.trim() !== '') return null
+  if (!last || last.content.trim() !== '' || last.properties[typesProp.name] !== undefined) return null
   const under = await repo.query.childIds({id: last.id, propertyChildren: 'none'}).load()
   return under.length === 0 ? last.id : null
 }
@@ -180,7 +182,8 @@ export const appendTodayDailyBlockInStack = async (
   // navigation; the returned panelId is where we place the cursor.
   const dest = await navigate(repo, {target: 'sidebar-stack', blockId, workspaceId, sourcePanelId, origin: 'daily-note'})
 
-  // Only drop into edit mode when the navigation actually landed on our block. A navigationVerb decorator can retarget the open to a
+  // Only drop into edit mode when the navigation actually landed on our block.
+  // A navigationVerb decorator can retarget the open to a
   // different block; in that case the cursor (sized to our content) and the
   // selection (pointing at our blockId) don't belong to the panel's displayed
   // block, so we leave the panel as the decorator placed it rather than writing

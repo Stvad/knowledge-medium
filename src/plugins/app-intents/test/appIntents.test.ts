@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
 import { getLayoutSessionBlock, getUIStateBlock } from '@/data/stateBlocks'
-import { activePanelIdProp, editorSelection, isEditingProp, topLevelBlockIdProp } from '@/data/properties'
+import { activePanelIdProp, editorSelection, isEditingProp, topLevelBlockIdProp, typesProp } from '@/data/properties'
 import type { Block } from '@/data/block'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
@@ -167,6 +167,9 @@ describe('consumeAppIntent', () => {
       ['text', async (id: string) => { await env.repo.mutate.setContent({id, content: 'text'}) }],
       ['a blank block with something under it', async (id: string) => {
         await env.repo.mutate.createChild({parentId: id, content: 'under'})
+      }],
+      ['a blank block of a type, whose content is elsewhere', async (id: string) => {
+        await env.repo.tx(tx => tx.setProperty(id, typesProp, ['media']), {scope: ChangeScope.BlockDefault})
       }],
     ])('%s appends a new block', async (_ending, fill) => {
       const {daily, layoutSession} = await seedLandingLayout()
