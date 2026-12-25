@@ -15,6 +15,7 @@ import { Repo } from '@/data/repo'
 import { captureOccurrenceEdge, merge as mergeMutator } from '@/data/mutators'
 import { ChangeScope } from '@/data/api'
 import { holdsSource } from '@/data/blockTypes'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { bothShowIndependentChildren, mergeCheck, mergeUp } from './blockMergeGesture'
 import {
   nextDrawnStep,
@@ -73,6 +74,7 @@ import { systemToggle } from '@/facets/togglable.js'
 import { getLayoutSessionBlock, getUserPrefsBlock } from '@/data/stateBlocks.js'
 import { isMobileViewport } from '@/utils/viewport.js'
 import {
+  activeWorkspaceIdPreferringHash,
   navigate,
   navigateFromGlobalCommand,
   resolveActivePanelRow,
@@ -523,6 +525,11 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Import document',
       context: ActionContextTypes.GLOBAL,
       handler: () => {
+        const workspaceId = activeWorkspaceIdPreferringHash(repo)
+        if (!workspaceId) {
+          showError('Open a workspace to import a document into.')
+          return
+        }
         const input = document.createElement('input')
         input.type = 'file'
         input.accept = '.json'
@@ -538,17 +545,14 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
 
             try {
               const data = JSON.parse(content)
-              const blockMap = await importState(data, repo)
+              const blockMap = await importState(data, repo, workspaceId)
               const block = blockMap.values().next().value
               if (block) {
-                // Imported blocks default to repo.activeWorkspaceId in
-                // repo.create, so the freshly-imported root lives in the
-                // current workspace. Import is gated by an open workspace,
-                // so activeWorkspaceId is set here.
-                navigateFromGlobalCommand(repo, {blockId: block.id})
+                navigateFromGlobalCommand(repo, {blockId: block.id, workspaceId})
               }
             } catch (err) {
               console.error('Failed to import document:', err)
+              showError(`Couldn't import the document: ${gestureFailureMessage(err)}`)
             }
           }
           reader.readAsText(file)

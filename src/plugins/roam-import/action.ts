@@ -1,11 +1,12 @@
 import type { Repo } from '@/data/repo'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import {
   ActionConfig,
   ActionContextTypes,
 } from '@/shortcuts/types.js'
 import { activeWorkspaceIdPreferringHash } from '@/utils/navigation.js'
 import { importRoam } from './import.ts'
-import { showProgress } from '@/utils/toast.js'
+import { showError, showProgress } from '@/utils/toast.js'
 import { CATCHUP_DEEP_IDLE, scheduleDeepIdle } from '@/utils/scheduleIdle.js'
 import { runAnalyzeIfStale } from '@/data/maintenance'
 import { installedAnalyzeArmingProbes } from '@/data/localSchema.js'
@@ -43,6 +44,11 @@ export const importRoamAction = ({repo}: {repo: Repo}): ActionConfig => ({
   description: 'Import Roam JSON export',
   context: ActionContextTypes.GLOBAL,
   handler: () => {
+    const workspaceId = activeWorkspaceIdPreferringHash(repo)
+    if (!workspaceId) {
+      showError('Open a workspace to import the Roam export into.')
+      return
+    }
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = '.json,application/json'
@@ -65,13 +71,6 @@ export const importRoamAction = ({repo}: {repo: Repo}): ActionConfig => ({
             return
           }
 
-          const workspaceId = activeWorkspaceIdPreferringHash(repo)
-          if (!workspaceId) {
-            console.error('[roam-import] no active workspace')
-            banner.fail('Roam import failed: no active workspace')
-            return
-          }
-
           banner.update('Roam import: planning…')
           const summary = await importRoam(parsed, repo, {
             workspaceId,
@@ -90,7 +89,7 @@ export const importRoamAction = ({repo}: {repo: Repo}): ActionConfig => ({
           scheduleImportAnalyze(repo)
         } catch (err) {
           console.error('[roam-import] failed:', err)
-          banner.fail(`Roam import failed: ${err instanceof Error ? err.message : String(err)}`)
+          banner.fail(`Roam import failed: ${gestureFailureMessage(err)}`)
         }
       }
       reader.readAsText(file)
