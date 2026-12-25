@@ -1,7 +1,7 @@
 /** Storing what was typed in a block editor, and saying so when that fails. */
 import { ProcessorRejection } from '@/data/api'
 import type { Block } from '@/data/block'
-import { storeTypedEdit, unstoredEdit, type TypedEdit } from '@/data/openEditorState.js'
+import { ContentChangedError, storeTypedEdit, unstoredEdit, type TypedEdit } from '@/data/openEditorState.js'
 import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import { writeTextToClipboard } from '@/utils/copy.js'
 import { dismissToast, showError } from '@/utils/toast.js'
@@ -27,9 +27,9 @@ const reportUnsavedText = (block: Block, edit: TypedEdit, why: string, retryOver
   const retry = {
     label: 'Try again',
     onClick: () => {
-      // Typing whose own save is still to come is newer too: this write would land behind it.
-      if (!unstoredEdit(block) && block.peek()?.content === retryOver) void saveTypedEdit(block, edit)
-      else reportUnsavedText(block, edit, 'The block has changed since, so saving would replace the newer text.')
+      // Typing whose own save is still to come would land on top of this write and drop its text.
+      if (unstoredEdit(block)) reportUnsavedText(block, edit, new ContentChangedError().message)
+      else void saveTypedEdit(block, edit, retryOver)
     },
   }
   showError(`Your text was not saved. ${why}`, {
@@ -40,10 +40,11 @@ const reportUnsavedText = (block: Block, edit: TypedEdit, why: string, retryOver
   })
 }
 
-/** Store `edit`. Never rejects: a failure is reported, with the text. */
-export const saveTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
+/** Store `edit`, with `over` only if that is still the stored content. Never
+ *  rejects: a failure is reported, with the text. */
+export const saveTypedEdit = async (block: Block, edit: TypedEdit, over?: string): Promise<void> => {
   try {
-    await storeTypedEdit(block, edit)
+    await storeTypedEdit(block, edit, over)
     // Text typed after the failed edit in the same editor holds it too.
     if (reportedRuns.get(block) === edit.run) {
       reportedRuns.delete(block)
@@ -55,6 +56,7 @@ export const saveTypedEdit = async (block: Block, edit: TypedEdit): Promise<void
     if (unstoredEdit(block)?.run === edit.run) return
     // The processor that rejected the write shows a toast of its own.
     if (error instanceof ProcessorRejection) return
-    reportUnsavedText(block, edit, gestureFailureMessage(error), block.peek()?.content)
+    const retryOver = error instanceof ContentChangedError ? undefined : block.peek()?.content
+    reportUnsavedText(block, edit, gestureFailureMessage(error), retryOver)
   }
 }
