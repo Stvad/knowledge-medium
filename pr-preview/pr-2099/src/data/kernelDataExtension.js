@@ -1,1 +1,1 @@
-export{Yit as kernelDataExtension}from"../../chunks/app-CZHZNoWA.js";
+export{Yit as kernelDataExtension}from"../../chunks/app-BBuYjQGD.js";

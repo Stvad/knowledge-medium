@@ -1,1 +1,1 @@
-export{eg as MarginAnchorLinks,tg as anchorLinkGroups}from"../../../chunks/app-CZHZNoWA.js";
+export{eg as MarginAnchorLinks,tg as anchorLinkGroups}from"../../../chunks/app-BBuYjQGD.js";

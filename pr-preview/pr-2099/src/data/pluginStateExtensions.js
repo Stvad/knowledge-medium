@@ -1,1 +1,1 @@
-export{a7 as pluginPrefsExtension,o7 as pluginUIStateExtension}from"../../chunks/app-CZHZNoWA.js";
+export{a7 as pluginPrefsExtension,o7 as pluginUIStateExtension}from"../../chunks/app-BBuYjQGD.js";

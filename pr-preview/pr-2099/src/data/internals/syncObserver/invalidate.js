@@ -1,1 +1,1 @@
-export{vnt as applySyncInvalidation}from"../../../../chunks/app-CZHZNoWA.js";
+export{vnt as applySyncInvalidation}from"../../../../chunks/app-BBuYjQGD.js";

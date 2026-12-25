@@ -1,1 +1,1 @@
-export{$_ as authorIdOf}from"../../../chunks/app-CZHZNoWA.js";
+export{$_ as authorIdOf}from"../../../chunks/app-BBuYjQGD.js";
