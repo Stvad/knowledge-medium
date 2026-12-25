@@ -1239,11 +1239,10 @@ export const reconcilePanelRows = async (
             : null
           stagedHistoryEffects.push(() =>
             panelHistory.commitUrlNavigation(slot.row.id, currentEntry, blockId, stagedAt))
+          readAheadInPanel(slot.row.id, blockId)
           // The URL's slot context is authoritative for the mode here — the
           // restored VisitState's remembered viewMode is deliberately NOT
           // applied (that happens only on chevron back/forward).
-          // Not awaited: with a single connection these reads wait for this transaction to end.
-          readAheadInPanel(slot.row.id, blockId)
           await writePanelContent(tx, slot.row.id, blockId, restored?.state, {viewMode: target.viewMode})
         } else if (panelViewMode(slot.row) !== target.viewMode) {
           // Same content, different mode — sync the URL's mode onto the row.

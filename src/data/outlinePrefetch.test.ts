@@ -67,17 +67,11 @@ describe('prefetchOutline', () => {
     expect(getAll).toHaveBeenCalledTimes(5)
   })
 
-  it('reads the lists of the surface\'s property display, a row\'s own setting over it', async () => {
-    await createPage({a: {}, b: {view: 'all'}})
+  it('reads the lists of the surface\'s property display, a parent\'s own setting over it', async () => {
+    await createPage({a: {}, b: {view: 'none'}}, {view: 'all'})
     await prefetch({childBacked: true, workspace: 'inherit', panel: 'inherit'})
-    expect([isRead('page', 'non-hidden'), isRead('a', 'non-hidden'), isRead('b', 'all')]).toEqual([true, true, true])
-    expect([isRead('page'), isRead('a'), isRead('b', 'non-hidden')]).toEqual([false, false, false])
-  })
-
-  it('reads the page\'s list under the page\'s own setting', async () => {
-    await createPage({a: {}}, {view: 'all'})
-    await prefetch({childBacked: true, workspace: 'inherit', panel: 'inherit'})
-    expect([isRead('page', 'all'), isRead('page', 'non-hidden')]).toEqual([true, false])
+    const views = (id: string) => (['all', 'non-hidden', 'none'] as const).filter(view => isRead(id, view))
+    expect([views('page'), views('a'), views('b')]).toEqual([['all'], ['non-hidden'], ['none']])
   })
 
   it('reads a collapsed row\'s own list and none below it', async () => {
@@ -92,14 +86,7 @@ describe('prefetchOutline', () => {
     expect(isRead('a')).toBe(true)
   })
 
-  it('stops at the first rows of a long page', async () => {
-    await createPage(flat('row', PREFETCHED_ROWS + 1))
-    await prefetch()
-    expect(isRead(`row${PREFETCHED_ROWS - 1}`)).toBe(true)
-    expect(isRead(`row${PREFETCHED_ROWS}`)).toBe(false)
-  })
-
-  it('counts nested rows, so those below a long branch are not read under', async () => {
+  it('stops at the first rows in document order, nested ones counted', async () => {
     await createPage({long: {children: flat('in', PREFETCHED_ROWS)}, after: {children: {below: {}}}})
     await prefetch()
     expect(isRead(`in${PREFETCHED_ROWS - 2}`)).toBe(true)
@@ -121,6 +108,15 @@ describe('prefetchOutline', () => {
     await renderedChildIds(repo.block('page'), 'none').load()
     await prefetch()
     expect(isRead('a')).toBe(true)
+  })
+
+  it('leaves the tombstone of a deleted page in the cache', async () => {
+    await createPage({a: {}})
+    await repo.load('page')
+    await repo.tx(tx => tx.delete('page'), {scope: ChangeScope.BlockDefault})
+    expect(repo.block('page').peekRaw()?.deleted).toBe(true)
+    await prefetch()
+    expect(repo.block('page').peekRaw()?.deleted).toBe(true)
   })
 
   it('reads no further level once aborted', async () => {

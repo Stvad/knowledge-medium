@@ -52,8 +52,10 @@ export const prefetchOutline = async (
 ): Promise<void> => {
   const listOf: ListOf = parent => renderedChildIds(parent, childrenViewIn(scope, parent.peek() ?? null))
   try {
-    // The root's own display setting is part of which list it asks for.
-    await root.load()
+    // The root's own display setting is part of which list it asks for. Not
+    // for a row known to be deleted: a load drops the cached tombstone, which
+    // tells the layout projection to keep that page out of browser history.
+    if (root.peek() === undefined) await root.load()
     if (isHeld(root, listOf)) return
     const lists = new Map<string, readonly string[]>()
     for (let level = [root]; level.length > 0 && !signal.aborted; level = rowsWithoutList(root, lists)) {

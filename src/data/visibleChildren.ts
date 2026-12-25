@@ -40,7 +40,9 @@ export const visibleChildIds = async (
 
 /** The child-list handle an outline row renders from. One owner, because the
  *  arguments are the handle's identity: a reader that spells them differently
- *  gets, and loads, a second handle. */
+ *  gets, and loads, a second handle. It hydrates, so that a child mounting has
+ *  its row and needs no load of its own; a caller after the ids alone (a count,
+ *  a scan) uses the lean `childIds`. */
 export const renderedChildIds = (parent: Block, propertyChildren: PropertyChildrenView) =>
   parent.repo.query.childIds({id: parent.id, hydrate: true, propertyChildren})
 

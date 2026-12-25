@@ -255,14 +255,7 @@ describe('PanelRenderer', () => {
   const listStatus = (id: string, view: PropertyDisplayMode) => renderedChildIds(env.repo.block(id), view).status()
 
   // `BlockComponent` is mocked here, so no row reads a list for itself.
-  it('reads the rows of the page it is sent to ahead of them', async () => {
-    await createPageWithRow('page-b')
-    renderPanel()
-    await act(() => navigateInPanel(env.panel, 'page-b'))
-    await vi.waitFor(() => { expect(listStatus('page-b-row', 'none')).toBe('ready') })
-  })
-
-  it('reads ahead under its own property display', async () => {
+  it('reads the page it is sent to ahead of its rows, under its own property display', async () => {
     childBacked.current = true
     await createPageWithRow('page-b')
     renderPanel()

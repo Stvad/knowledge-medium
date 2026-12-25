@@ -3,6 +3,8 @@
  *  content says when: before the write that shows the page, since the main
  *  thread is too busy to take answers once the page renders. */
 
+/** Never returns a promise: on a single connection, a caller that awaited these
+ *  reads inside its write transaction would wait for itself. */
 type ReadAhead = (blockId: string) => void
 
 const readAheadByPanel = new Map<string, ReadAhead>()
