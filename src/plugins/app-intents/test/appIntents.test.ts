@@ -4,7 +4,8 @@ import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
 import { getLayoutSessionBlock, getUIStateBlock } from '@/data/stateBlocks'
-import { editorSelection } from '@/data/properties'
+import { activePanelIdProp, editorSelection, isEditingProp, topLevelBlockIdProp } from '@/data/properties'
+import type { Block } from '@/data/block'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo, childIdsOf } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -138,6 +139,51 @@ describe('consumeAppIntent', () => {
     expect(env.repo.block(dailyChildren[0]).peek()?.content).toBe('')
     expect(window.location.search).toBe('')
     expect(acceptShare).not.toHaveBeenCalled()
+  })
+
+  describe('intent=new-daily-block on a note that ends in', () => {
+    /** Any website can navigate here as often as it likes, one page load each. */
+    const openIntent = async (layoutSession: Block) => {
+      __resetAppIntentForTesting()
+      setLocationSearch('?intent=new-daily-block')
+      await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
+    }
+
+    it('a blank block opens that one again, for editing', async () => {
+      const {daily, layoutSession} = await seedLandingLayout()
+      await openIntent(layoutSession)
+      const [blank] = await childIdsOf(env.repo, daily.id)
+      await openIntent(layoutSession)
+      await openIntent(layoutSession)
+
+      expect(await childIdsOf(env.repo, daily.id)).toEqual([blank])
+      const panel = env.repo.block(layoutSession.peekProperty(activePanelIdProp)!)
+      expect(panel.peekProperty(topLevelBlockIdProp)).toBe(blank)
+      expect(panel.peekProperty(isEditingProp)).toBe(true)
+      expect(window.location.search).toBe('')
+    })
+
+    it.each([
+      ['text', async (id: string) => { await env.repo.mutate.setContent({id, content: 'text'}) }],
+      ['a blank block with something under it', async (id: string) => {
+        await env.repo.mutate.createChild({parentId: id, content: 'under'})
+      }],
+    ])('%s appends a new block', async (_ending, fill) => {
+      const {daily, layoutSession} = await seedLandingLayout()
+      await fill(await env.repo.mutate.createChild({parentId: daily.id}))
+      await openIntent(layoutSession)
+      expect(await childIdsOf(env.repo, daily.id)).toHaveLength(2)
+    })
+
+    it.each(['share', 'new-daily-block'])('a blank block still takes shared text as a new block (intent=%s)', async intent => {
+      const {daily, layoutSession} = await seedLandingLayout()
+      await openIntent(layoutSession)
+      __resetAppIntentForTesting()
+      setLocationSearch(`?intent=${intent}&text=Shared`)
+      await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
+      const [, added] = await childIdsOf(env.repo, daily.id)
+      expect(env.repo.block(added).peek()?.content).toBe('Shared')
+    })
   })
 
   it('on share intent appends a block prefilled with shared content and lands cursor at the end', async () => {
