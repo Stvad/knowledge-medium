@@ -128,6 +128,7 @@ import {
 } from './propertyChildrenProcessor'
 import { deleteSubtreeAnnouncedInTx } from '@/data/subtreeDelete'
 import { storedPropertyValue } from '@/data/rowProperty'
+import { replaceNul } from '@/utils/string.js'
 import { replayConflicts, replayTarget } from './replayMerge'
 
 /** Minimal subset of `@powersync/common`'s `LockContext` we actually use.
@@ -160,7 +161,8 @@ const MUTABLE_FIELDS = Object.keys(MUTABLE_COLUMNS) as MutableField[]
 
 /** The part of `patch` that differs from `before`. */
 const effectivePatch = (before: BlockData, patch: BlockDataPatch): BlockDataPatch => {
-  const {content, referenceTargetId, isFieldForm, references, properties} = patch
+  const {referenceTargetId, isFieldForm, references, properties} = patch
+  const content = patch.content === undefined ? undefined : replaceNul(patch.content)
   return {
     ...(content !== undefined && content !== before.content ? {content} : {}),
     ...(referenceTargetId !== undefined && referenceTargetId !== (before.referenceTargetId ?? null)
@@ -1023,7 +1025,7 @@ export class TxImpl implements Tx {
     const after: BlockData = {
       ...beforeData,
       deleted: false,
-      ...(patch?.content !== undefined ? {content: patch.content} : {}),
+      ...(patch?.content !== undefined ? {content: replaceNul(patch.content)} : {}),
       ...(patch?.referenceTargetId !== undefined
         ? {referenceTargetId: patch.referenceTargetId}
         : {}),
@@ -1822,7 +1824,7 @@ export class TxImpl implements Tx {
       referenceTargetId: data.referenceTargetId ?? null,
       isFieldForm: data.isFieldForm ?? false,
       orderKey: data.orderKey,
-      content: data.content ?? '',
+      content: replaceNul(data.content ?? ''),
       properties: data.properties ?? {},
       // Same-tx `core.normalizeReferences` canonicalizes after the
       // user fn returns; empty default is already canonical so the

@@ -1434,6 +1434,32 @@ describe('uploadData — malformed workspace envelopes', () => {
   })
 })
 
+describe('uploadData — a U+0000 queued before content was cleaned on write', () => {
+  let fixture: TestDb
+  beforeAll(async () => { fixture = await createTestDb() })
+  beforeEach(async () => {
+    await resetTestDb(fixture.db)
+    supabaseRef.rpc.mockReset().mockResolvedValue({data: null, error: null})
+  })
+  afterAll(async () => { await fixture.cleanup() })
+
+  // Postgres refuses the character in a jsonb argument, and with it every row of the request.
+  it.each([
+    ['PUT', 'creates'],
+    ['PATCH', 'patches'],
+  ])('is replaced in the content of a %s, and nothing else in the row changes', async (op, argument) => {
+    const data = {workspace_id: 'ws', content: 'a\u0000b', properties_json: JSON.stringify({note: 'c\u0000d'})}
+    await fixture.db.execute('INSERT INTO ps_crud (tx_id, data) VALUES (1, ?)', [
+      JSON.stringify({op, type: 'blocks', id: 'item', data})])
+
+    await createPowerSyncConnector({
+      userId: 'user-a', dbFilename: 'upload-nul', encryption: {getWorkspaceMode: () => 'none', getCek: async () => null},
+    }).uploadData(fixture.db)
+
+    expect(supabaseRef.rpc.mock.calls.map(([, args]) => args)).toEqual([{[argument]: [{id: 'item', ...data, content: 'a\uFFFDb'}]}])
+  })
+})
+
 describe('uploadData — one pass per database at a time', () => {
   /** The upload queue as the connector reads it: completing a transaction
    *  drains it and everything queued before it. */

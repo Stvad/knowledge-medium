@@ -120,6 +120,19 @@ describe('a plaintext workspace', () => {
     })])
   })
 
+  // The rows hold it escaped: stored as anything else, it would not be found
+  // among them, and would be added a second time.
+  it('keeps one row per list member, and the member itself, when it holds a U+0000', async () => {
+    await createOwner({tags: ['x\u0000', 'y']})
+    await repo.awaitProcessors()
+    await write(tx => tx.setProperty(OWNER, tagsSchema, ['x\u0000', 'y', 'z']))
+    await repo.awaitProcessors()
+
+    const members = await liveChildrenOf(derivedFieldRow(PLAINTEXT_NS, TAGS_FIELD))
+    expect(members.map(row => row.content)).toEqual(['"x\\u0000"', 'y', 'z'])
+    expect(repo.block(OWNER).peek()?.properties.tags).toEqual(['x\u0000', 'y', 'z'])
+  })
+
   it('derives them for a property set later in the transaction that created the block', async () => {
     await write(async tx => {
       await tx.create({id: OWNER, workspaceId: WS, parentId: null, orderKey: 'k-owner', content: 'owner'})

@@ -12,6 +12,7 @@ import type { SyncResolver } from '@/sync/keys/resolver.js'
 import { supabase, hasSupabaseAuthConfig, readPersistedSession } from '@/services/supabase.js'
 import { classifyUploadError } from '@/services/uploadErrorClassifier.js'
 import { sessionOfUser } from '@/services/accountSession.js'
+import { replaceNul } from '@/utils/string.js'
 import { withLock } from '@/utils/webLock.js'
 import { encryptUploadColumns, snapshotCekPerCall, type GetCek, type UploadMode } from '@/sync/transform.js'
 
@@ -756,13 +757,23 @@ const crudEntryEnvelope = (entry: CrudEntry): Record<string, unknown> => {
     : {op: opName, type: entry.table, id: entry.id, data}
 }
 
+/** Writes store no U+0000 in `content`, but a row stored or queued before they
+ *  were made to can carry one. */
+const withSendableContent = (op: CompactedBlockOperation): CompactedBlockOperation => {
+  if (op.kind === 'delete' || typeof op.payload.content !== 'string') return op
+  const content = replaceNul(op.payload.content)
+  return op.kind === 'create'
+    ? {...op, payload: {...op.payload, content}}
+    : {...op, payload: {...op.payload, content}}
+}
+
 const prepareBlockUpload = async (entries: readonly CrudEntry[], mode: GetWorkspaceMode, cek: GetCek) => {
   // Compaction merges payloads. A later patch must never supply a missing
   // workspace ID for the earlier transaction that actually needs quarantine.
   for (const entry of entries) {
     if (entry.op !== UpdateType.DELETE) uploadWorkspaceId(entry.opData?.workspace_id)
   }
-  return encryptUploadOps(compactBlockCrudEntries(entries), mode, cek)
+  return encryptUploadOps(compactBlockCrudEntries(entries).map(withSendableContent), mode, cek)
 }
 
 const makeUploadDeps = (
