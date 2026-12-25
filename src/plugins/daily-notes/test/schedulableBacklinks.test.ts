@@ -107,6 +107,9 @@ describe('schedulableBacklinks', () => {
     await vi.waitFor(() => expect(handle.peek()).toEqual(['due-later']))
     await repo.addType(day, DAILY_NOTE_TYPE)
     await vi.waitFor(() => expect(handle.peek()).toEqual([]))
+    // A deleted day keeps its types, and is not a day either.
+    await repo.tx(tx => tx.delete(day), {scope: ChangeScope.BlockDefault})
+    await vi.waitFor(() => expect(handle.peek()).toEqual(['due-later']))
     off()
   })
 

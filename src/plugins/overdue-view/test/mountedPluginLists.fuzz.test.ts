@@ -179,7 +179,9 @@ const BASE: Partial<Shape>[] = [
   {parent: 2, types: [CONTRIBUTOR_TYPE], kind: 'agent'},
   {parent: 4, links: [2]},
   {parent: 2, links: [0], content: CONTENTS.indexOf('[[2026-12-10]]')},
-  {parent: 3, types: [SRS_SM25_TYPE], due: 0, location: 3, creator: 6},
+  // Due the second day and naming the first: a card seen from any page that
+  // is not a day, and only mentioned on the first.
+  {parent: 3, types: [SRS_SM25_TYPE], due: 1, links: [0], location: 3, creator: 6},
 ]
 
 /** `BASE`, with a field here and there drawn at random. */
@@ -263,6 +265,18 @@ const extensions = [
   characterCounterDataExtension,
   blockDateAdapterFacet.of(srsBlockDateAdapter, {source: 'test'}),
 ]
+
+/** Run ahead of the generated cases, by each route: a target stops and starts
+ *  being a day, which random changes seldom do with a card that notices, and
+ *  the watched block's thread is resolved. */
+const SCRIPTED: Case = {
+  shapes: IDS.map((_, block): Shape => ({...PLAIN, ...BASE[block]})) as Case['shapes'],
+  arrived: IDS.map(() => true) as Case['arrived'],
+  arrivals: [false, true].flatMap(local => ([
+    [0, {types: []}], [0, {types: [DAILY_NOTE_TYPE]}], [0, {deleted: true}], [0, {deleted: false}],
+    [4, {status: local ? 'open' : 'resolved'}],
+  ] as const).map(([block, change]) => ({local, edits: [{block, change: change as Partial<Shape>}]}))),
+}
 
 describe('fuzz: mounted plugin lists', () => {
   let sharedDb: TestDb
@@ -390,7 +404,8 @@ describe('fuzz: mounted plugin lists', () => {
   }
 
   it('shows what a cold read does, after every change', async () => {
-    await fc.assert(fc.asyncProperty(caseArb, world => guard.run(null, () => runCase(world))), fuzzParams(5))
+    await fc.assert(fc.asyncProperty(caseArb, world => guard.run(null, () => runCase(world))),
+      {...fuzzParams(5), examples: [[SCRIPTED]]})
     if (isSmokeTier()) {
       const names = Object.keys(VIEWS)
       expect({sync: names.filter(n => !changed.sync.has(n)), local: names.filter(n => !changed.local.has(n))})
