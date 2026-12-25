@@ -1,1 +1,1 @@
-export{EZ as floatingAnchorFromRect,DZ as useAnchoredFloating}from"../../../chunks/app-Cdgyrdq3.js";
+export{EZ as floatingAnchorFromRect,DZ as useAnchoredFloating}from"../../../chunks/app-Dgq3SIGh.js";

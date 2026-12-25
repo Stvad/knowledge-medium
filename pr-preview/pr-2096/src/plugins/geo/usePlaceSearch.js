@@ -1,1 +1,1 @@
-export{Mx as usePlaceSearch}from"../../../chunks/app-Cdgyrdq3.js";
+export{Mx as usePlaceSearch}from"../../../chunks/app-Dgq3SIGh.js";

@@ -1,1 +1,1 @@
-export{_B as BlockChildren,vB as BlockComponent}from"../../chunks/app-Cdgyrdq3.js";
+export{_B as BlockChildren,vB as BlockComponent}from"../../chunks/app-Dgq3SIGh.js";

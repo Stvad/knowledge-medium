@@ -1,1 +1,1 @@
-export{H8 as characterCounterDataExtension}from"../../../chunks/app-Cdgyrdq3.js";
+export{H8 as characterCounterDataExtension}from"../../../chunks/app-Dgq3SIGh.js";

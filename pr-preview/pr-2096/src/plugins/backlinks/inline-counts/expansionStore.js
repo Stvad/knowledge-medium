@@ -1,1 +1,1 @@
-export{Gb as toggleBacklinkExpansion,Kb as useBacklinkExpansion}from"../../../../chunks/app-Cdgyrdq3.js";
+export{Gb as toggleBacklinkExpansion,Kb as useBacklinkExpansion}from"../../../../chunks/app-Dgq3SIGh.js";

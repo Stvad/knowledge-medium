@@ -1,1 +1,1 @@
-export{Fr as keybindingsSettingsDataExtension}from"../../../chunks/app-Cdgyrdq3.js";
+export{Fr as keybindingsSettingsDataExtension}from"../../../chunks/app-Dgq3SIGh.js";

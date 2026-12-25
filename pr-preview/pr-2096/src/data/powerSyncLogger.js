@@ -1,1 +1,1 @@
-export{ret as powerSyncLogger}from"../../chunks/app-Cdgyrdq3.js";
+export{ret as powerSyncLogger}from"../../chunks/app-Dgq3SIGh.js";

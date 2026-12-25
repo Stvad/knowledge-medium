@@ -1,1 +1,1 @@
-export{LO as WorkspaceSwitcher}from"../../../chunks/app-Cdgyrdq3.js";
+export{LO as WorkspaceSwitcher}from"../../../chunks/app-Dgq3SIGh.js";

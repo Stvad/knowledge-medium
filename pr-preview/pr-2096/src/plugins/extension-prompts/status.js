@@ -1,1 +1,1 @@
-export{aR as extensionPromptDiagnosticContribution,oR as extensionPromptDiagnosticSource}from"../../../chunks/app-Cdgyrdq3.js";
+export{aR as extensionPromptDiagnosticContribution,oR as extensionPromptDiagnosticSource}from"../../../chunks/app-Dgq3SIGh.js";
