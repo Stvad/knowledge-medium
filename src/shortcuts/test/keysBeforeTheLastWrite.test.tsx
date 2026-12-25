@@ -131,3 +131,12 @@ it('Backspace leaves the caret at the join when the block above has just grown',
   expect(outline.editor()).toMatchObject({id: 'a'})
   expect(outline.editor()!.view.state.selection.main.head).toBe(3)
 })
+
+it('Backspace leaves the caret at the join when the text above is stored with CRLF', async () => {
+  outline = await openOutline(db.db, ['p\r\nq', 'rs'], 'b')
+  outline.press('backspace')
+  await outline.settle()
+
+  const {view} = outline.editor()!
+  expect(view.state.sliceDoc(view.state.selection.main.head)).toBe('rs')
+})

@@ -8,6 +8,7 @@ import type { ListingSurface } from '@/data/childrenView'
 import { refusesMerge, type DrawnMergeAnchor } from '@/data/structuralEditPolicy'
 import { drawnChildrenOf } from '@/data/visibleChildren'
 import { nestedWriteLocation } from '@/utils/drawnWalk'
+import { storedTextInView } from '@/utils/codemirror'
 import { ensureDeletableThroughUi } from '@/utils/deleteBlockThroughUi'
 
 /** The Roam rule both merge gestures refuse on: `into` and `from` each show
@@ -85,7 +86,7 @@ export const mergeUp = async (
     if (isCurrent?.() === false) return false
     // Read here: a cached length can predate a write to `into` that is queued
     // ahead of this one.
-    joinOffset = (await tx.get(into.id))?.content.length ?? 0
+    joinOffset = storedTextInView((await tx.get(into.id))?.content ?? '').length
     if (deleteLeaf) {
       await tx.run(deleteBlock, {id: from.id})
       return true
