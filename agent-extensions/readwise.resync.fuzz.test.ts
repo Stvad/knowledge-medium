@@ -13,7 +13,7 @@
 //
 // The oracles are the generator's own record of what the user wrote and what
 // was exported, read against the rows.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { fuzzParams, fuzzTestTimeout, isSmokeTier, statefulFuzzGuard } from '@/test/fuzz'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
