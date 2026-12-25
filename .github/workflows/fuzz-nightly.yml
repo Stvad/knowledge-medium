@@ -62,6 +62,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The agent-dispatch suites import agent-cli through its package exports,
+      # which point at `dist`. The PR gate compiles first; this job runs vitest
+      # directly.
+      - name: Build agent packages
+        run: pnpm run compile:packages
+
       # An explicit `shell: bash` already runs `bash -eo pipefail` (GitHub
       # Actions docs, "Exit codes and error action preference"), so a fuzz
       # failure is not masked by `tee`. The `set -o pipefail` below is
