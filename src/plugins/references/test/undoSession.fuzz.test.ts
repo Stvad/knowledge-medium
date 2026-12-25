@@ -322,6 +322,7 @@ const runSession = async ({edits, quick}: Session, childBacked: boolean): Promis
 describe('undo and redo of a session through the references pipeline (fuzz)', () => {
   it.each([
     ['property cells only', false],
+    ['property rows', true],
   ])('returns every block to what it was at each step (%s)', async (_, childBacked) => {
     Object.assign(reached, {pageRestoredUnderNote: 0, pageRemadeByRedo: 0})
     await fc.assert(fc.asyncProperty(sessionArb, ({prngSeed, ...session}) => guard.run(prngSeed, async () => {
