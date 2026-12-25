@@ -1,1 +1,1 @@
-export{F5 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,I5 as backlinksCountForBlockQuery}from"../../../../chunks/app-DOLn07MA.js";
+export{F5 as BACKLINKS_COUNT_FOR_BLOCK_QUERY,I5 as backlinksCountForBlockQuery}from"../../../../chunks/app-CZHZNoWA.js";

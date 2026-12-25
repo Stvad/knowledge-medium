@@ -1,1 +1,1 @@
-export{$M as CompactReferenceLink}from"../../../chunks/app-DOLn07MA.js";
+export{$M as CompactReferenceLink}from"../../../chunks/app-CZHZNoWA.js";

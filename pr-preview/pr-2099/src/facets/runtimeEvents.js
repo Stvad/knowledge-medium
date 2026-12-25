@@ -1,1 +1,1 @@
-export{NQ as appRuntimeUpdateEvent,PQ as refreshAppRuntime}from"../../chunks/app-DOLn07MA.js";
+export{NQ as appRuntimeUpdateEvent,PQ as refreshAppRuntime}from"../../chunks/app-CZHZNoWA.js";
