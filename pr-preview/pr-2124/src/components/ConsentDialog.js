@@ -1,0 +1,1 @@
+export{KR as ConsentDialog,qR as textReview}from"../../chunks/app-CH2VoBym.js";

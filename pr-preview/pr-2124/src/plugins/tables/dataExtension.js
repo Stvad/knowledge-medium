@@ -1,0 +1,1 @@
+export{v1 as tablesDataExtension}from"../../../chunks/app-CH2VoBym.js";

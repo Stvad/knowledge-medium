@@ -1,0 +1,1 @@
+export{i$ as BootFallback}from"../../../chunks/app-CH2VoBym.js";

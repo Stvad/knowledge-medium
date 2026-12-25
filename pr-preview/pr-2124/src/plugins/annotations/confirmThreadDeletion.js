@@ -1,0 +1,1 @@
+export{KP as confirmThreadDeletion}from"../../../chunks/app-CH2VoBym.js";

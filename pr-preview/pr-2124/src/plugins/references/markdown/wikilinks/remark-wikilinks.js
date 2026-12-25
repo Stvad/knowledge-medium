@@ -1,0 +1,1 @@
+export{Zx as remarkWikilinks}from"../../../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{iSt as CHANGE_SCOPE_POLICIES,aSt as ChangeScope,oSt as UI_STATE_SCOPES,sSt as isChangeScope,cSt as isUiStateScope,lSt as policyForScope,uSt as scopeAllowedInReadOnly,dSt as scopeIsUndoable,fSt as scopePoliciesEquivalent,pSt as scopeUploadsToServer,mSt as sourceForScope}from"../../../chunks/app-CH2VoBym.js";

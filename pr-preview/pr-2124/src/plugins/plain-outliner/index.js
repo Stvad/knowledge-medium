@@ -1,0 +1,1 @@
+export{vO as plainOutlinerPlugin}from"../../../chunks/app-CH2VoBym.js";

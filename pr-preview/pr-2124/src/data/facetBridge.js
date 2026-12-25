@@ -1,0 +1,1 @@
+export{btt as FacetBridge}from"../../chunks/app-CH2VoBym.js";

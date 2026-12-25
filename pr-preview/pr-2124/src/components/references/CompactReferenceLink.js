@@ -1,0 +1,1 @@
+export{tN as CompactReferenceLink}from"../../../chunks/app-CH2VoBym.js";

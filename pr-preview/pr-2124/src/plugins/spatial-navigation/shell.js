@@ -1,0 +1,1 @@
+export{UE as spatialNavigationShellDecorator}from"../../../chunks/app-CH2VoBym.js";

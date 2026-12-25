@@ -1,0 +1,1 @@
+export{ql as dataIntegrityPlugin}from"../../../chunks/app-CH2VoBym.js";

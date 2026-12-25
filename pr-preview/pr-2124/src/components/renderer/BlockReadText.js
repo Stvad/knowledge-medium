@@ -1,0 +1,1 @@
+export{PG as BlockReadText}from"../../../chunks/app-CH2VoBym.js";

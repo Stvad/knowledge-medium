@@ -1,0 +1,1 @@
+export{pC as attachmentsPlugin}from"../../../chunks/app-CH2VoBym.js";

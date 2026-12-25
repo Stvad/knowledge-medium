@@ -1,0 +1,1 @@
+export{Tgt as deriveWorkspaceIdNamespace}from"../../../chunks/app-CH2VoBym.js";

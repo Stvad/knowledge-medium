@@ -1,0 +1,1 @@
+export{r1 as staticDataExtensions}from"../../chunks/app-CH2VoBym.js";

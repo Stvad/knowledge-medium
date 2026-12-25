@@ -1,0 +1,1 @@
+export{pQ as propertyShapeLabel}from"../../../chunks/app-CH2VoBym.js";

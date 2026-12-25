@@ -1,0 +1,1 @@
+export{rz as appUpdatePromptExtension}from"../../../chunks/app-CH2VoBym.js";

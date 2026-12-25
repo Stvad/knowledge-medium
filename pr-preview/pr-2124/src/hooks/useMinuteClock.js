@@ -1,0 +1,1 @@
+export{GA as useMinuteClock}from"../../chunks/app-CH2VoBym.js";

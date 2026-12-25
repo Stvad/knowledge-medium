@@ -1,0 +1,1 @@
+export{fO as usePromotableBreadcrumb}from"../../../chunks/app-CH2VoBym.js";

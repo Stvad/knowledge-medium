@@ -1,0 +1,1 @@
+export{Eq as BlockProperties}from"../../chunks/app-CH2VoBym.js";

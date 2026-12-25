@@ -1,0 +1,1 @@
+export{WB as BlockChildren,GB as BlockComponent}from"../../chunks/app-CH2VoBym.js";

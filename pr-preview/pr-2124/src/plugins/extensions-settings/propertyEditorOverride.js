@@ -1,0 +1,1 @@
+export{Wr as extensionsOverridesUi}from"../../../chunks/app-CH2VoBym.js";

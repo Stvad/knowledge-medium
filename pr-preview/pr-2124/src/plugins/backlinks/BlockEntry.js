@@ -1,0 +1,1 @@
+export{lx as LazyBlockEntry}from"../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{bI as adoptTypedBlock,xI as createTypedChild,t_t as derivedBlockId,SI as getOrCreateTypedChild}from"../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{yj as useAncestorCrumbs}from"../../chunks/app-CH2VoBym.js";

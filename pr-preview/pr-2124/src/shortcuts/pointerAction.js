@@ -1,0 +1,1 @@
+export{Dz as dispatchPointerAction,Oz as setPointerActionDispatcher}from"../../chunks/app-CH2VoBym.js";

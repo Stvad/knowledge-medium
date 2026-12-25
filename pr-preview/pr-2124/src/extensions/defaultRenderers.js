@@ -1,0 +1,1 @@
+export{aV as defaultRegistry,oV as defaultRendererContributions,sV as defaultRenderersExtension}from"../../chunks/app-CH2VoBym.js";

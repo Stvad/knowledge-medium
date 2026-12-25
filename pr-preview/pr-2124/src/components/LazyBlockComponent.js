@@ -1,0 +1,1 @@
+export{KB as LazyBlockComponent}from"../../chunks/app-CH2VoBym.js";

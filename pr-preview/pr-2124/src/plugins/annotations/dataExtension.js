@@ -1,0 +1,1 @@
+export{K3 as annotationsDataExtension}from"../../../chunks/app-CH2VoBym.js";

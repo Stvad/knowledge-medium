@@ -1,0 +1,1 @@
+export{Mat as assertAliasClaimable,Nat as claimedAliases}from"../../chunks/app-CH2VoBym.js";

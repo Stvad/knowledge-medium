@@ -1,0 +1,1 @@
+export{r5 as CHAR_COUNTER_TYPE,c5 as RAW_CHARACTER_COUNT_PROFILE_ID,l5 as WORDS_COUNT_PROFILE_ID,o5 as WORD_COUNTER_TYPE,ir as charCountDisplay,u5 as charExcludeProp,d5 as charLimitProp,f5 as charProfileProp,p5 as charScopeProp,Xn as characterCountProfilesFacet,Gn as characterCounterPlugin,er as textCountProfile}from"../../../chunks/app-CH2VoBym.js";

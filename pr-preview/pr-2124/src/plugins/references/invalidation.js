@@ -1,0 +1,1 @@
+export{p0 as REFERENCES_TARGET_INVALIDATION_CHANNEL,m0 as referencesInvalidationRule}from"../../../chunks/app-CH2VoBym.js";

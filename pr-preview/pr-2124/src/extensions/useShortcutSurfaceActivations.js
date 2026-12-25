@@ -1,0 +1,1 @@
+export{KW as useShortcutSurfaceActivations}from"../../chunks/app-CH2VoBym.js";

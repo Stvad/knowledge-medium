@@ -1,0 +1,1 @@
+export{nV as BlockLoadingPlaceholder}from"../../chunks/app-CH2VoBym.js";

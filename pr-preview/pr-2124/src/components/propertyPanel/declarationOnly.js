@@ -1,0 +1,1 @@
+export{vQ as declarationOnlyDefinitionForName,yQ as declarationOnlyStatusText}from"../../../chunks/app-CH2VoBym.js";

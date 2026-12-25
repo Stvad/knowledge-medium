@@ -1,0 +1,1 @@
+export{Qx as blockrefMarkdownExtension}from"../../../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{IO as getOrCreateShortcutsBlock,LO as journalShortcutBlockId,RO as shortcutsBlockId}from"../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{_O as BreadcrumbList}from"../../../chunks/app-CH2VoBym.js";

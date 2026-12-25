@@ -1,0 +1,1 @@
+export{iR as TypeChip}from"../../../chunks/app-CH2VoBym.js";

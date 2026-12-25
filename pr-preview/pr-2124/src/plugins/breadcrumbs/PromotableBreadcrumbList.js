@@ -1,0 +1,1 @@
+export{pO as PromotableBreadcrumbList}from"../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{Tz as gestureBindingDescriptor,Ez as matchesGestureEvent}from"../../chunks/app-CH2VoBym.js";

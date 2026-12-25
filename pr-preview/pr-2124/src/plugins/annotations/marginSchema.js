@@ -1,0 +1,1 @@
+export{o8 as annotationMarginOpenProp,s8 as annotationMarginShareProp}from"../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{gb as BlockMetaCard}from"../../../chunks/app-CH2VoBym.js";

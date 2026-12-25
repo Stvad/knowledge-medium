@@ -1,0 +1,1 @@
+export{vT as videoPlayerPlugin}from"../../../chunks/app-CH2VoBym.js";

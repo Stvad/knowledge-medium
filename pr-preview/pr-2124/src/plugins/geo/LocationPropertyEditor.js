@@ -1,0 +1,1 @@
+export{Ix as LocationPropertyEditor}from"../../../chunks/app-CH2VoBym.js";

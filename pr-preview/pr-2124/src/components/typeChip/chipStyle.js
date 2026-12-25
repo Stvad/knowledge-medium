@@ -1,0 +1,1 @@
+export{aR as chipStyle}from"../../../chunks/app-CH2VoBym.js";

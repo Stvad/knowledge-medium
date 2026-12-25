@@ -1,0 +1,1 @@
+export{fz as checkForAppUpdate,pz as registerServiceWorker}from"../chunks/app-CH2VoBym.js";

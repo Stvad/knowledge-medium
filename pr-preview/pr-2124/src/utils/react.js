@@ -1,0 +1,1 @@
+export{xq as useIsMobile,Sq as usePointerCoarse}from"../../chunks/app-CH2VoBym.js";

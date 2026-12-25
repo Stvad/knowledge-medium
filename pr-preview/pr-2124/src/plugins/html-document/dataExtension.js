@@ -1,0 +1,1 @@
+export{a2 as htmlDocumentDataExtension}from"../../../chunks/app-CH2VoBym.js";

@@ -1,0 +1,1 @@
+export{fg as agentDispatchCompanionPlugin}from"../../../chunks/app-CH2VoBym.js";

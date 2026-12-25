@@ -1,0 +1,1 @@
+export{BT as DEFAULT_VIDEO_NOTES_PANE_RATIO,VT as VIDEO_NOTES_VIEW_MODE,HT as videoNotesPaneRatioProp}from"../../../chunks/app-CH2VoBym.js";

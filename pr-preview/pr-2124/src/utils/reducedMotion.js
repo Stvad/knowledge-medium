@@ -1,0 +1,1 @@
+export{mZ as prefersReducedMotion}from"../../chunks/app-CH2VoBym.js";

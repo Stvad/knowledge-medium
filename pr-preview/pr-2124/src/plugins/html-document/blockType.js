@@ -1,0 +1,1 @@
+export{o2 as htmlDocumentTypeSeed}from"../../../chunks/app-CH2VoBym.js";

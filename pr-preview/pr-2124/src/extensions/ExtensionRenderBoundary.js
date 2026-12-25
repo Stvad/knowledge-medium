@@ -1,0 +1,1 @@
+export{UG as ExtensionRenderBoundary}from"../../chunks/app-CH2VoBym.js";

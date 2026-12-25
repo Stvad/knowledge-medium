@@ -1,0 +1,1 @@
+export{Ott as TypeTagger,ktt as applyTypeTagInTx,Att as prepareTypeTags}from"../../chunks/app-CH2VoBym.js";

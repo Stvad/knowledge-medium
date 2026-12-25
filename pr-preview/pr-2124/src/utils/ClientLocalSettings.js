@@ -1,0 +1,1 @@
+export{Iz as ClientLocalSettings,Lz as clientLocalSettings}from"../../chunks/app-CH2VoBym.js";

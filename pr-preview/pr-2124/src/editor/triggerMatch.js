@@ -1,0 +1,1 @@
+export{g4 as matchCharTrigger}from"../../chunks/app-CH2VoBym.js";

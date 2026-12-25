@@ -1,0 +1,1 @@
+export{Uz as dynamicExtensionsExtension,Wz as isExtensionContribution}from"../../chunks/app-CH2VoBym.js";
