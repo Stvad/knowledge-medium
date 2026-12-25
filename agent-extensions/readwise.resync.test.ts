@@ -8,7 +8,7 @@ import { ChangeScope } from '@/data/api'
 import { aliasesProp } from '@/data/properties.js'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
 import { ensureRoot } from './readwise.tsx'
-import { documentId, highlightId, noteId, openLibrary, WS, type BlockRow } from './readwise.testLibrary.ts'
+import { documentId, highlightId, noteId, openLibrary, sectionId, WS, type BlockRow } from './readwise.testLibrary.ts'
 
 let shared: TestDb
 beforeAll(async () => { shared = await createTestDb() })
@@ -126,4 +126,87 @@ describe.each([false, true])('restoring what was deleted here (child-backed prop
     await ensureRoot(repo, WS)
     expect(await row(rootId)).toMatchObject({deleted: 0, content: 'Readwise Library'})
   })
+})
+
+describe.each([false, true])('text edited here (child-backed properties: %s)', childBacked => {
+  const exported = (text: string, note: string, more: {title?: string; tags?: Array<{name: string}>} = {}) =>
+    ({...book, title: more.title ?? book.title, highlights: [{id: 11, text, note, tags: more.tags ?? []}]})
+
+  it('stays when the service exports the highlight again, and follows the service once the edit is taken back', async () => {
+    const {sync, row, edit} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', 'my note'))
+    await edit(highlightId(11), 'one. See [[Focus]]')
+    await edit(noteId(11), 'my longer note')
+
+    await sync(exported('one', 'my note', {tags: [{name: 'x'}]}))
+    await sync(exported('one, corrected', ''))
+    expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one. See [[Focus]]'})
+    expect(await row(noteId(11))).toMatchObject({deleted: 0, content: 'my longer note'})
+
+    await edit(highlightId(11), 'one')
+    await edit(noteId(11), 'my note')
+    await sync(exported('one, corrected', ''))
+    expect(await row(highlightId(11))).toMatchObject({content: 'one, corrected'})
+    expect(await row(noteId(11))).toMatchObject({deleted: 1})
+  })
+
+  it('keeps a title and the name that goes with it, whatever the service calls the document', async () => {
+    const {repo, sync, row, edit} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', ''))
+    await edit(documentId(1), 'My name for it')
+    await sync(exported('one', '', {title: 'Deeper Work'}))
+
+    expect(await row(documentId(1))).toMatchObject({content: 'My name for it'})
+    expect(repo.block(documentId(1)).peekProperty(aliasesProp)).toEqual(['My name for it'])
+  })
+
+  it.each(['Deep Work', 'My name for it'])('keeps the old name the user left on a renamed document when the service calls it %s', async title => {
+    const {sync, row, edit, setAliases, write, repo} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', ''))
+    await edit(documentId(1), 'My name for it')
+    await setAliases(documentId(1), ['My name for it', 'Deep Work'])
+    const linking = await write(sectionId(1), 'see [[Deep Work]]')
+    await sync(exported('one', '', {title}))
+
+    expect(repo.block(documentId(1)).peekProperty(aliasesProp)).toEqual(['My name for it', 'Deep Work'])
+    expect(await row(linking)).toMatchObject({content: 'see [[Deep Work]]'})
+  })
+
+  it('claims no name for a document whose title was emptied', async () => {
+    const {repo, sync, row, edit, setAliases} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', ''))
+    await edit(documentId(1), '')
+    await setAliases(documentId(1), [])
+    await sync(exported('one', ''))
+
+    expect(await row(documentId(1))).toMatchObject({content: ''})
+    expect(repo.block(documentId(1)).peekProperty(aliasesProp)).toEqual([])
+  })
+
+  it('is assumed where nothing recorded the import, until the block says what the service says', async () => {
+    const {repo, sync, row} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', 'my note'))
+    const importedText = repo.propertySchemas.get('readwise:importedText')!
+    await repo.tx(async tx => {
+      for (const id of [highlightId(11), noteId(11)]) await tx.unsetProperty(id, importedText)
+    }, {scope: ChangeScope.BlockDefault})
+    await repo.awaitProcessors()
+
+    await sync(exported('two', 'my note'))
+    expect(await row(highlightId(11))).toMatchObject({content: 'one'})
+    await sync(exported('one', 'my note'))
+    await sync(exported('two', 'other note'))
+    expect(await row(highlightId(11))).toMatchObject({content: 'two'})
+    expect(await row(noteId(11))).toMatchObject({content: 'other note'})
+  })
+})
+
+it('syncs over an edit that left half an emoji', async () => {
+  const {sync, row, edit} = await openLibrary(shared, {childBacked: false})
+  const one = {...book, highlights: [{id: 11, text: 'one'}, {id: 12, text: 'two'}]}
+  await sync(one)
+  await edit(highlightId(11), 'cut \ud83d')
+  await sync({...one, highlights: [{id: 11, text: 'one'}, {id: 12, text: 'three'}]})
+  expect((await row(highlightId(11)))!.content).toMatch(/^cut /)
+  expect(await row(highlightId(12))).toMatchObject({content: 'three'})
 })
