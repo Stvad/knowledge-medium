@@ -1,0 +1,1 @@
+export{Ytt as applySyncInvalidation}from"../../../../chunks/app-Cdgyrdq3.js";

@@ -1,0 +1,1 @@
+export{qm as annotationsPlugin}from"../../../chunks/app-Cdgyrdq3.js";

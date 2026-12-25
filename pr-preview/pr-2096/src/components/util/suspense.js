@@ -1,0 +1,1 @@
+export{wQ as SuspenseFallback}from"../../../chunks/app-Cdgyrdq3.js";

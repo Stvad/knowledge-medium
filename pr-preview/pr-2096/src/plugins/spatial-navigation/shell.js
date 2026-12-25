@@ -1,0 +1,1 @@
+export{RE as spatialNavigationShellDecorator}from"../../../chunks/app-Cdgyrdq3.js";

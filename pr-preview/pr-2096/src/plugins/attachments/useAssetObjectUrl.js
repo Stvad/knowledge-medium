@@ -1,0 +1,1 @@
+export{uw as useAssetObjectUrl}from"../../../chunks/app-Cdgyrdq3.js";

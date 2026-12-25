@@ -1,0 +1,1 @@
+export{gR as confirmExtensionApproval}from"../../chunks/app-Cdgyrdq3.js";

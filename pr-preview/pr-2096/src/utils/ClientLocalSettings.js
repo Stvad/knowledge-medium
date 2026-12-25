@@ -1,0 +1,1 @@
+export{lz as ClientLocalSettings,uz as clientLocalSettings}from"../../chunks/app-Cdgyrdq3.js";

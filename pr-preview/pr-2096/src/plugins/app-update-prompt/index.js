@@ -1,0 +1,1 @@
+export{AR as appUpdatePromptExtension}from"../../../chunks/app-Cdgyrdq3.js";

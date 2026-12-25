@@ -1,0 +1,1 @@
+export{cC as attachmentsPlugin}from"../../../chunks/app-Cdgyrdq3.js";

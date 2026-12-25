@@ -1,0 +1,1 @@
+export{BA as useMinuteClock}from"../../chunks/app-Cdgyrdq3.js";

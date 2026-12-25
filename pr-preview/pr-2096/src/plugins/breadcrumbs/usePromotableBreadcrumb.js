@@ -1,0 +1,1 @@
+export{sO as usePromotableBreadcrumb}from"../../../chunks/app-Cdgyrdq3.js";

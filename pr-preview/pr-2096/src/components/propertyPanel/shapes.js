@@ -1,0 +1,1 @@
+export{MZ as propertyShapeLabel}from"../../../chunks/app-Cdgyrdq3.js";

@@ -1,0 +1,1 @@
+export{qot as mergeProperties}from"../../chunks/app-Cdgyrdq3.js";

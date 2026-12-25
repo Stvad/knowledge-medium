@@ -1,0 +1,1 @@
+export{S$ as staticDataExtensions}from"../../chunks/app-Cdgyrdq3.js";

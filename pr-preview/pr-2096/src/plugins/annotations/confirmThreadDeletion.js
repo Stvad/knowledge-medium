@@ -1,0 +1,1 @@
+export{VP as confirmThreadDeletion}from"../../../chunks/app-Cdgyrdq3.js";
