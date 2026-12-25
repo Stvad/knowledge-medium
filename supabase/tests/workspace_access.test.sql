@@ -11,7 +11,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO public, extensions;
 \ir act_as.psql
 
-SELECT plan(21);
+SELECT plan(25);
 
 CREATE TEMP TABLE ctx AS
 SELECT
@@ -96,6 +96,21 @@ SELECT is(
   pg_temp.value_as(member_id, 'SELECT count(*) FROM public.list_my_pending_invitations()'),
   '0', 'nobody else sees it') FROM ctx;
 
+-- The member has an open invitation to a second workspace, which no decision
+-- about the shared one withdraws.
+INSERT INTO public.workspace_invitations (id, workspace_id, email, role, invited_by_user_id, create_time)
+SELECT 'other-' || shared_ws, 'anon-' || shared_ws, 'member@access.test', 'editor', anonymous_id, now_ms FROM ctx;
+
+-- ── Only the owner decides who belongs ───────────────────────────────────────
+SELECT is(pg_temp.invite(member_id, shared_ws, 'stranger@access.test', 'editor'),
+  'P0001: Only the workspace owner can invite members', 'an editor cannot invite') FROM ctx;
+SELECT is(
+  pg_temp.value_as(member_id, format('SELECT (public.update_workspace_member_role(%L, %L, ''viewer'')).role', shared_ws, owner_id)),
+  'P0001: Only the workspace owner can change roles', 'an editor cannot change a role') FROM ctx;
+SELECT is(
+  pg_temp.value_as(newcomer_id, format('SELECT ''gone'' FROM public.remove_workspace_member(%L, %L)', shared_ws, member_id)),
+  'P0001: Only the workspace owner or the target user can remove a member', 'nobody else can remove a member') FROM ctx;
+
 -- An open invitation to someone who is already a member, which inviting refuses.
 CREATE FUNCTION pg_temp.leave_open_invitation() RETURNS void LANGUAGE sql AS $$
   INSERT INTO public.workspace_invitations (id, workspace_id, email, role, invited_by_user_id, create_time)
@@ -118,6 +133,7 @@ SELECT matches(
   pg_temp.value_as(member_id, format('SELECT (public.accept_invitation(%L)).role', 'open-' || shared_ws)),
   '^P0001', 'who cannot rejoin with an open invitation') FROM ctx;
 SELECT is(pg_temp.open_invitations(shared_ws), 1, 'the newcomer''s invitation is untouched') FROM ctx;
+SELECT is(pg_temp.open_invitations('anon-' || shared_ws), 1, 'and so is the member''s to another workspace') FROM ctx;
 
 -- ── Block stamps ─────────────────────────────────────────────────────────────
 CREATE FUNCTION pg_temp.write_stamp(p_column text, p_value bigint) RETURNS text LANGUAGE sql AS $$
@@ -130,8 +146,8 @@ SELECT is(pg_temp.write_stamp('user_updated_at', -9007199254740992), '23514', 'u
 SELECT is(pg_temp.write_stamp('created_at', -1), 'ok', 'a date before 1970 is kept');
 SELECT is(
   left(pg_temp.value_as(owner_id, format(
-    'INSERT INTO public.blocks (id, workspace_id, order_key, created_at, updated_at, created_by, updated_by)
-     VALUES (%L, %L, ''a1'', 0, -9223372036854775808, ''x'', ''x'') RETURNING ''ok''', 'low-' || shared_ws, shared_ws)), 5),
+    'INSERT INTO public.blocks (id, workspace_id, order_key, created_at, updated_at, user_updated_at, created_by, updated_by)
+     VALUES (%L, %L, ''a1'', 0, -9223372036854775808, 0, ''x'', ''x'') RETURNING ''ok''', 'low-' || shared_ws, shared_ws)), 5),
   '23514', 'a new row with updated_at below the safe range is refused') FROM ctx;
 
 SELECT * FROM finish();

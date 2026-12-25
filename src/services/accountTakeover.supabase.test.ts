@@ -22,6 +22,12 @@ it('gives no session for the password an account was signed up with', async () =
   expect(signIn.data.session).toBeNull()
 })
 
+it('drops the password of a new account before anything updates it', async () => {
+  const email = `user-${randomUUID()}@example.test`
+  await db.query("insert into auth.users (id, email, encrypted_password) values (gen_random_uuid(), $1, 'hash')", [email])
+  expect(await storedPassword(email)).toEqual({encrypted_password: null})
+})
+
 it('drops a password set after sign-up', async () => {
   const {id, client} = await signedInUser(stack)
 
