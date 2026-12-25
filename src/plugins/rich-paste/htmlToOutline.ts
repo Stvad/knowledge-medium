@@ -259,7 +259,13 @@ const separate = (node: Nodes): Nodes[] => {
     run.some(hasContent) ? [{type: 'paragraph', children: run as PhrasingContent[]}] : []
   const separated = node.type === 'listItem' ? aroundBlocks(children, paragraph) : children
   const kept = separated.filter(child => !isBoundary(child))
-  return [{...node, children: node.type === 'list' ? kept : itemsInLists(kept)} as Nodes]
+  if (node.type === 'list') return [{...node, children: kept} as Nodes]
+  const blocks = itemsInLists(kept)
+  if (node.type !== 'listItem') return [{...node, children: blocks} as Nodes]
+  // Written with no blank line between them, anything but a list would
+  // continue the text above it.
+  const spread = node.spread || blocks.slice(1).some(block => block.type !== 'list')
+  return [{...node, spread, children: blocks} as Nodes]
 }
 
 /** `nodes` with each run of list items put in a list: an `<li>` can stand

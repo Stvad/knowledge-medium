@@ -314,6 +314,14 @@ describe('convertClipboardHtml: content', () => {
     expect(outline('<blockquote><li>a</li><li>b</li></blockquote>')).toEqual(['> - a\n> - b'])
     expect(outline('<blockquote><ol><a href="https://e.com/"><li>a</li><li>b</li></a></ol></blockquote>'))
       .toEqual(['> 1. - a\n>    - b'])
+    expect(outline('<blockquote><li>a</li><p>x</p><li>b</li></blockquote>')).toEqual(['> - a\n>\n> x\n>\n> - b'])
+  })
+
+  it('keeps a table after a list in a quoted list item from continuing the list\'s text', () => {
+    const table = '<table><tr><td>b</td></tr><tr><td>c</td></tr></table>'
+    expect(outline(`<blockquote><ul><li><b><ul><li>a</li></ul>${table}</b></li></ul></blockquote>`))
+      .toEqual(['> - - a\n>\n>   | b |\n>   | - |\n>   | c |'])
+    expect(outline('<blockquote><ul><li>a<ul><li>b</li></ul></li></ul></blockquote>')).toEqual(['> - a\n>   - b'])
   })
 
   it('makes no block of markup with no text in it', () => {
