@@ -1,1 +1,0 @@
-export{gR as confirmExtensionApproval}from"../../chunks/app-Bt4C3crq.js";

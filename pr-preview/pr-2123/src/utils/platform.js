@@ -1,1 +1,0 @@
-export{uX as isIOS,dX as isMacPlatform}from"../../chunks/app-Bt4C3crq.js";

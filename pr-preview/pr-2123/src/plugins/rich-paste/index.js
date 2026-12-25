@@ -1,1 +1,0 @@
-export{iC as richPastePlugin}from"../../../chunks/app-Bt4C3crq.js";

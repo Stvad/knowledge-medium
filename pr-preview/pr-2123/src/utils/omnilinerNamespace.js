@@ -1,1 +1,0 @@
-export{XQ as omnilinerNamespace}from"../../chunks/app-Bt4C3crq.js";

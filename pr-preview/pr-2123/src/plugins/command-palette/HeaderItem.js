@@ -1,1 +1,0 @@
-export{DI as CommandPaletteHeaderItem}from"../../../chunks/app-Bt4C3crq.js";

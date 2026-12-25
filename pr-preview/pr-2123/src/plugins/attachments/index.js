@@ -1,1 +1,0 @@
-export{cC as attachmentsPlugin}from"../../../chunks/app-Bt4C3crq.js";

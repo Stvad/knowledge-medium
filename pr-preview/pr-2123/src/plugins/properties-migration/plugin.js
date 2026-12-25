@@ -1,1 +1,0 @@
-export{Hc as propertiesMigrationPlugin}from"../../../chunks/app-Bt4C3crq.js";

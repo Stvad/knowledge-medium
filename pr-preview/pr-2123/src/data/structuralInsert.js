@@ -1,1 +1,0 @@
-export{AV as insertDrawnBlock}from"../../chunks/app-Bt4C3crq.js";
