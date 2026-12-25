@@ -34,7 +34,7 @@ import {
 } from '@/data/properties.js'
 import { memberMergePlacement } from '@/data/structuralEditPolicy.js'
 import { insertDrawnBlock, type InsertGesture } from '@/data/structuralInsert'
-import { flushPendingEditorContent } from '@/data/pendingEditorContent.js'
+import { writeWithEditor } from '@/editor/writeWithEditor.js'
 import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { insertExampleExtensionsUnder } from '@/extensions/exampleExtensions.js'
 import { selectionStateProp } from '@/data/properties'
@@ -107,83 +107,45 @@ import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
 const isMarkdownEditor = ({editorView}: CodeMirrorEditModeDependencies): boolean =>
   editorView.state.facet(language)?.name === markdownLanguage.name
 
-/** Drop `remove` characters from one end of the editor's text and put `insert` there. */
-interface EditorEndEdit {
-  end: 'start' | 'end'
-  remove: number
-  insert: string
+interface CursorInsert {
+  gesture: InsertGesture
+  /** Where the caret goes in the block the gesture leaves being edited. */
+  selection: () => {start: number} | undefined
 }
 
-/**
- * Apply `edit`, the caret staying beside the text it leaves alone; a caret
- * inside the removed text moves to its edge (at the start, no caller puts one
- * there). Returns the edit that undoes it.
- */
-const applyEndEdit = (editorView: EditorView, edit: EditorEndEdit): EditorEndEdit => {
-  const {doc, selection} = editorView.state
-  const from = edit.end === 'start' ? 0 : doc.length - edit.remove
-  const to = from + edit.remove
-  const head = selection.main.head
-  const removed = doc.sliceString(from, to)
-  editorView.dispatch({
-    changes: {from, to, insert: edit.insert},
-    selection: EditorSelection.cursor(edit.end === 'start'
-      ? Math.max(head, to) - to + edit.insert.length
-      : Math.min(head, from)),
-  })
-  return {end: edit.end, remove: edit.insert.length, insert: removed}
-}
+const insertAtCursor = (editorView: EditorView): CursorInsert => {
+  const {doc, selection: {main: {head}}} = editorView.state
+  if (head === doc.length) return {gesture: {kind: doc.length === 0 ? 'empty-enter' : 'enter'}, selection: () => undefined}
 
-/**
- * Run `write` with the editor showing the text its block holds once `write`
- * lands: its text with `edit` applied. The editor's pending text is saved
- * first, as its own undo step, so undoing `write` restores a row that has it.
- * The editor is re-armed BEFORE `write` runs, so its debounced pushChange
- * can't later flush the old text over what `write` stored. It stays editable
- * while `write` runs, so a `write` that fails undoes `edit` alone and keeps
- * what was typed meanwhile; the debounced write then saves whatever the editor
- * is left showing.
- */
-const writeWithEditorRearmed = async <T>(
-  editorView: EditorView,
-  edit: EditorEndEdit,
-  write: () => Promise<T>,
-): Promise<T> => {
-  flushPendingEditorContent()
-  const undo = applyEndEdit(editorView, edit)
-  let committed = false
-  try {
-    const result = await write()
-    if (result !== null) committed = true
-    return result
-  } finally {
-    if (!committed) {
-      // Text typed into the inserted range stays whole.
-      const {doc} = editorView.state
-      const inserted = undo.end === 'start' ? doc.sliceString(0, undo.remove) : doc.sliceString(doc.length - undo.remove)
-      if (inserted === edit.insert) applyEndEdit(editorView, undo)
-    }
+  const before = doc.sliceString(0, head)
+  const after = doc.sliceString(head)
+  /** Text typed at the caret since the key was pressed belongs after the split.
+   *  Null once the caret or any other text has changed: a view can take its time
+   *  to answer, and a newer edit is not this gesture's to cut up. */
+  const typedSince = (): string | null => {
+    const text = editorView.state.doc.toString()
+    const caret = editorView.state.selection.main.head
+    return caret >= head && text.slice(0, head) === before && text.slice(caret) === after
+      ? text.slice(head, caret)
+      : null
   }
-}
-
-const insertGestureAtCursor = (editorView: EditorView): InsertGesture => {
-  const {doc} = editorView.state
-  const cursorPos = editorView.state.selection.main.head
-  if (cursorPos === doc.length) return {kind: doc.length === 0 ? 'empty-enter' : 'enter'}
-
-  const isCurrent = () => editorView.state.doc === doc && editorView.state.selection.main.head === cursorPos
+  let start = 0
 
   return {
-    kind: 'split',
-    isCurrent,
-    write: async (placement, commit) => {
-      // A view can resolve asynchronously. Keep a newer edit or caret position intact.
-      if (!isCurrent()) return null
-      const before = doc.sliceString(0, cursorPos)
-      const after = doc.sliceString(cursorPos)
-      return writeWithEditorRearmed(editorView, placement === 'firstChild'
-        ? {end: 'end', remove: after.length, insert: ''}
-        : {end: 'start', remove: before.length, insert: ''}, () => commit(before, after))
+    selection: () => ({start}),
+    gesture: {
+      kind: 'split',
+      isCurrent: () => typedSince() !== null,
+      write: (placement, commit) => writeWithEditor(editorView, rewrite => commit(() => {
+        const typed = typedSince()
+        if (typed === null) return null
+        const kept = placement === 'firstChild'
+          ? rewrite({from: head, to: editorView.state.doc.length}, head)
+          : rewrite({from: 0, to: head}, typed.length)
+        if (!kept) return null
+        start = typed.length
+        return {before, after: typed + after}
+      })),
     },
   }
 }
@@ -807,13 +769,13 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         // (acceptCompletionBeforeIOSDefer capture handler, CM's completion
         // keymap, heldCompletionEnter), which swallow the key before it reaches
         // this window-level shortcut. So this shortcut stays completion-unaware and just splits.
-        const gesture = insertGestureAtCursor(editorView)
+        const {gesture, selection} = insertAtCursor(editorView)
         const target = await insertDrawnBlock(block, deps, gesture)
         if (!target) return
         await focusBlock(uiStateBlock, target.id, {
           edit: target.edit ?? true,
           renderScopeId: target.renderScopeId,
-          ...(gesture.kind === 'split' && {selection: {start: 0}}),
+          selection: selection(),
         })
       },
       defaultBinding: {
@@ -1101,42 +1063,30 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
         if (holdsSource(block) || holdsSource(nextVisible)) return
         if (await bothShowIndependentChildren({into: block, from: nextVisible}, surface)) return
 
-        // Ask the deletion guards BEFORE any side effect — the merge destroys
-        // `nextVisible`, so a guarded page must not be folded away. This has to
-        // precede the editor re-arm below: that dispatch is a real doc change,
-        // so CodeMirror's onChange fires and `pushChange` persists the
-        // concatenated text ~300ms later. Guarding after it left the refusal
-        // path writing the merged content while the other block survived —
-        // silent duplication on exactly the blocks the guard protects.
-        // (Nothing is lost by returning before the `preventDefault` below:
-        // block editors pass `defaultKeymap: false`, so Delete has no
-        // CodeMirror command at all, and native forward-delete at the end of
-        // the editing host is a no-op. That call is vestigial anyway — see the
-        // Backspace twin.)
+        // The merge destroys `nextVisible`, so a guarded page must not be folded
+        // away.
         if (!await ensureDeletableThroughUi([nextVisible])) return
 
         trigger.preventDefault()
 
-        // Live content from the editor — SQL may lag (pushChange is debounced).
-        const liveContent = editorView.state.doc.toString()
-        const joinOffset = liveContent.length
-        const fromContent = nextVisible.peek()?.content ?? ''
         const fromId = nextVisible.id
+        let joinOffset = 0
 
-        // The editor shows the merged text (caret parked at the join) while
-        // the merge runs. Unlike Backspace — which hands focus to the previous
-        // block's editor — Delete keeps the caret in *this* editor, so a
-        // pending flush of the pre-merge text would otherwise clobber the
-        // fold core.merge wrote to SQL.
-        // Single tx: flush the editor's live content into `into` first so
-        // core.merge concatenates the latest text, then fold `next` in.
-        const merged = await writeWithEditorRearmed(editorView, {end: 'end', remove: 0, insert: fromContent}, () =>
-          repo.tx(async tx => {
-            if (!await current(tx)) return null
-            await tx.update(block.id, {content: liveContent})
-            await tx.run(mergeMutator, {intoId: block.id, fromId})
-            return true
-          }, {scope: ChangeScope.BlockDefault, description: 'merge next block into current'}))
+        // Unlike Backspace, which hands focus to the previous block's editor,
+        // Delete keeps the caret in THIS editor, so the editor has to show the
+        // merged text too. Text typed since the key was pressed stays before
+        // the join; a caret that has left the end refuses the merge.
+        const merged = await writeWithEditor(editorView, rewrite => repo.tx(async tx => {
+          if (!await current(tx)) return null
+          const from = await tx.get(fromId)
+          if (!from || !cursorIsAtEnd(editorView)) return null
+          const {doc} = editorView.state
+          if (!rewrite({from: doc.length, insert: from.content}, doc.length)) return null
+          joinOffset = doc.length
+          await tx.update(block.id, {content: doc.toString()})
+          await tx.run(mergeMutator, {intoId: block.id, fromId})
+          return true
+        }, {scope: ChangeScope.BlockDefault, description: 'merge next block into current'}))
 
         if (!merged) return
         await focusBlock(uiStateBlock, block.id, {

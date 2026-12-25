@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const grabSoftKeyboard = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/softKeyboardGrab.js', () => ({ grabSoftKeyboard }))
 import { waitFor } from '@testing-library/react'
-import { EditorState, Text } from '@codemirror/state'
+import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import {
   ChangeScope,
@@ -67,6 +67,7 @@ import * as viewTransition from '@/utils/viewTransition'
 import { kernelDataExtension } from '@/data/kernelDataExtension'
 import { disarmCut, getArmedCut } from '@/paste/armedCut'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
+import { editorViewAt } from '@/test/editorView'
 
 const WS = 'ws-1'
 const USER: User = {id: 'user-1'}
@@ -87,55 +88,7 @@ const setup = async (): Promise<Harness> => {
   return {h, repo}
 }
 
-interface FakeEditorDispatchSpec {
-  changes?: {from: number; to: number; insert: string}
-  selection?: unknown
-}
-
-const makeSelection = (from: number, to = from) => ({
-  main: {empty: from === to, from, to, anchor: from, head: to},
-})
-
-const codeMirrorEditorView = (
-  content: string,
-  cursor: number,
-): EditorView => {
-  let doc = Text.of(content.split('\n'))
-  let selection = makeSelection(cursor)
-
-  const view = {
-    dom: document.createElement('div'),
-    dispatch: vi.fn((spec: FakeEditorDispatchSpec) => {
-      if (spec.changes) {
-        const {from, to, insert} = spec.changes
-        doc = doc.replace(from, to, Text.of(insert.split('\n')))
-      }
-
-      const nextSelection = spec.selection
-      if (nextSelection && typeof nextSelection === 'object') {
-        if ('main' in nextSelection) {
-          const main = (nextSelection as {main: {from?: number; to?: number; head?: number}}).main
-          const from = main.from ?? main.head ?? 0
-          selection = makeSelection(from, main.to ?? main.head ?? from)
-        } else if ('anchor' in nextSelection) {
-          const range = nextSelection as {anchor: number; head?: number}
-          selection = makeSelection(range.anchor, range.head ?? range.anchor)
-        }
-      }
-    }),
-  }
-
-  Object.defineProperty(view, 'state', {
-    get: () => ({
-      selection,
-      doc,
-    }),
-  })
-
-  return view as unknown as EditorView
-}
-
-const emptyEditorView = (): EditorView => codeMirrorEditorView('', 0)
+const emptyEditorView = (): EditorView => editorViewAt('', 0)
 
 const childIds = async (parentId: string | null): Promise<string[]> => {
   const rows = parentId === null
@@ -295,7 +248,7 @@ describe('default CodeMirror shortcuts', () => {
 
     const deps = {
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current text', 4), // caret mid-text
+      editorView: editorViewAt('current text', 4), // caret mid-text
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies
@@ -330,7 +283,7 @@ describe('default CodeMirror shortcuts', () => {
 
     const editDeps = {
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 0), // caret at block start
+      editorView: editorViewAt('current', 0), // caret at block start
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies
@@ -372,7 +325,7 @@ describe('default CodeMirror shortcuts', () => {
     const trigger = {preventDefault: vi.fn()} as unknown as ActionTrigger
     await findEditModeAction(env.repo, 'edit.cm.extend_selection_up').handler({
       block: env.repo.block('only'),
-      editorView: codeMirrorEditorView('only', 0), // caret at start
+      editorView: editorViewAt('only', 0), // caret at start
       uiStateBlock,
       scopeRootId: 'only', // focused block IS the surface root → no previous visible block
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -404,7 +357,7 @@ describe('default CodeMirror shortcuts', () => {
     const trigger = {preventDefault: vi.fn()} as unknown as ActionTrigger
     await findEditModeAction(env.repo, 'edit.cm.extend_selection_down').handler({
       block: env.repo.block('last'),
-      editorView: codeMirrorEditorView('last', 'last'.length), // caret at end
+      editorView: editorViewAt('last', 'last'.length), // caret at end
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -664,7 +617,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 'current'.length),
+      editorView: editorViewAt('current', 'current'.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -694,7 +647,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 0),
+      editorView: editorViewAt('current', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1162,7 +1115,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 0),
+      editorView: editorViewAt('current', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1199,7 +1152,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 0),
+      editorView: editorViewAt('current', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1237,7 +1190,7 @@ describe('default CodeMirror shortcuts', () => {
     ]))
 
     const action = findEditModeAction(env.repo, 'merge_next_block_cm')
-    const editorView = codeMirrorEditorView('current', 'current'.length)
+    const editorView = editorViewAt('current', 'current'.length)
     await action.handler({
       block: env.repo.block('current'),
       editorView,
@@ -1268,7 +1221,7 @@ describe('default CodeMirror shortcuts', () => {
     await uiStateBlock.set(topLevelBlockIdProp, 'root')
     await focusBlock(uiStateBlock, 'current')
     const action = findEditModeAction(env.repo, 'merge_next_block_cm')
-    const editorView = codeMirrorEditorView('current', 'current'.length)
+    const editorView = editorViewAt('current', 'current'.length)
     await expect(action.handler({
       block: env.repo.block('current'),
       editorView,
@@ -1307,7 +1260,7 @@ describe('default CodeMirror shortcuts', () => {
     const action = findEditModeAction(env.repo, 'delete_empty_block_cm')
     await action.handler({
       block: env.repo.block('protected'),
-      editorView: codeMirrorEditorView('protected', 0),
+      editorView: editorViewAt('protected', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
@@ -1330,7 +1283,7 @@ describe('default CodeMirror shortcuts', () => {
 
     const action = findEditModeAction(env.repo, 'merge_next_block_cm')
     const trigger = {preventDefault: vi.fn()} as unknown as ActionTrigger
-    const editorView = codeMirrorEditorView('current', 'current'.length)
+    const editorView = editorViewAt('current', 'current'.length)
 
     await action.handler({
       block: env.repo.block('current'),
@@ -1372,7 +1325,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 'current'.length),
+      editorView: editorViewAt('current', 'current'.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1410,7 +1363,7 @@ describe('default CodeMirror shortcuts', () => {
       await focusBlock(uiStateBlock, 'first')
       await findEditModeAction(env.repo, 'split_block_cm').handler({
         block: env.repo.block('first'),
-        editorView: codeMirrorEditorView('first', 2),
+        editorView: editorViewAt('first', 2),
         uiStateBlock,
         scopeRootId: 'root',
       } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
@@ -1426,7 +1379,7 @@ describe('default CodeMirror shortcuts', () => {
       await focusBlock(uiStateBlock, 'second')
       await findEditModeAction(env.repo, 'delete_empty_block_cm').handler({
         block: env.repo.block('second'),
-        editorView: codeMirrorEditorView('second', 0),
+        editorView: editorViewAt('second', 0),
         uiStateBlock,
         scopeRootId: 'root',
       } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
@@ -1439,7 +1392,7 @@ describe('default CodeMirror shortcuts', () => {
     ] as const)('Delete at the end of %s does not join them', async (_name, firstType, secondType) => {
       const uiStateBlock = await seed(firstType, secondType)
       await focusBlock(uiStateBlock, 'first')
-      const editorView = codeMirrorEditorView('first', 'first'.length)
+      const editorView = editorViewAt('first', 'first'.length)
       await findEditModeAction(env.repo, 'merge_next_block_cm').handler({
         block: env.repo.block('first'),
         editorView,
@@ -1469,7 +1422,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('parent'),
-      editorView: codeMirrorEditorView('parent ', 'parent '.length),
+      editorView: editorViewAt('parent ', 'parent '.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1509,7 +1462,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('a'),
-      editorView: codeMirrorEditorView('a', 'a'.length),
+      editorView: editorViewAt('a', 'a'.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1537,7 +1490,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('current', 'current'.length),
+      editorView: editorViewAt('current', 'current'.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1566,7 +1519,7 @@ describe('default CodeMirror shortcuts', () => {
       block: env.repo.block('current'),
       // Caret mid-block, not at the end — CodeMirror's own forward-delete owns
       // this; the merge must stand aside or it would fire on every Delete.
-      editorView: codeMirrorEditorView('current', 3),
+      editorView: editorViewAt('current', 3),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1591,7 +1544,7 @@ describe('default CodeMirror shortcuts', () => {
     const action = findEditModeAction(env.repo, 'merge_next_block_cm')
     const trigger = {preventDefault: vi.fn()} as unknown as ActionTrigger
 
-    const editorView = codeMirrorEditorView('current', 'current'.length)
+    const editorView = editorViewAt('current', 'current'.length)
     // A selection that reaches the block end but is NOT empty — CodeMirror's
     // delete removes the selected range, so the merge must stand aside even
     // though `sel.to === doc.length`.
@@ -1628,7 +1581,7 @@ describe('default CodeMirror shortcuts', () => {
       // absorbing it up into the page/view header is refused (mirror of
       // Backspace refusing to merge the scope root upward).
       block: env.repo.block('root'),
-      editorView: codeMirrorEditorView('', 0),
+      editorView: editorViewAt('', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1658,7 +1611,7 @@ describe('default CodeMirror shortcuts', () => {
       // it (a text editor's Delete on an empty line) — unlike Backspace-on-
       // empty, which deletes the empty block and moves focus up.
       block: env.repo.block('current'),
-      editorView: codeMirrorEditorView('', 0),
+      editorView: editorViewAt('', 0),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1688,7 +1641,7 @@ describe('default CodeMirror shortcuts', () => {
 
     await action.handler({
       block: env.repo.block('parent'),
-      editorView: codeMirrorEditorView('parent ', 'parent '.length),
+      editorView: editorViewAt('parent ', 'parent '.length),
       uiStateBlock,
       scopeRootId: 'root',
     } satisfies CodeMirrorEditModeDependencies, trigger)
@@ -1713,7 +1666,7 @@ describe('default CodeMirror shortcuts', () => {
     await uiStateBlock.set(topLevelBlockIdProp, 'root')
     await focusBlock(uiStateBlock, 'current')
 
-    const editorView = codeMirrorEditorView('left right', 'left '.length)
+    const editorView = editorViewAt('left right', 'left '.length)
     const action = findEditModeAction(env.repo, 'split_block_cm')
 
     await action.handler({
@@ -1763,7 +1716,7 @@ describe('default CodeMirror shortcuts', () => {
     }])
     const uiStateBlock = repo.block('ui')
     await focusBlock(uiStateBlock, 'source')
-    const view = codeMirrorEditorView('left right', 5)
+    const view = editorViewAt('left right', 5)
     const action = findEditModeAction(repo, 'split_block_cm')
     const pending = action.handler({block: repo.block('source'), editorView: view, uiStateBlock, scopeRootId: 'root'},
       {preventDefault: vi.fn()} as unknown as ActionTrigger)
@@ -1793,7 +1746,7 @@ describe('default CodeMirror shortcuts', () => {
     }, {scope: ChangeScope.BlockDefault})
 
     const uiStateBlock = repo.block('ui')
-    const editorView = new EditorView({doc: content, selection: {anchor: content.length}})
+    const editorView = editorViewAt(content, content.length)
     try {
       const pending = findEditModeAction(repo, 'split_block_cm').handler({
         block: repo.block('source'), editorView, uiStateBlock, scopeRootId: 'root',
@@ -1834,7 +1787,7 @@ describe('default CodeMirror shortcuts', () => {
     const action = findEditModeAction(env.repo, 'split_block_cm')
     await action.handler({
       block: env.repo.block('shown'),
-      editorView: codeMirrorEditorView('shown', 'shown'.length),
+      editorView: editorViewAt('shown', 'shown'.length),
       uiStateBlock,
       // The shown block is its own scope root (no children yet).
       scopeRootId: 'shown',
@@ -1864,7 +1817,7 @@ describe('default CodeMirror shortcuts', () => {
     const action = findEditModeAction(env.repo, 'split_block_cm')
     await action.handler({
       block: env.repo.block('shown'),
-      editorView: codeMirrorEditorView('shown', 'shown'.length),
+      editorView: editorViewAt('shown', 'shown'.length),
       uiStateBlock,
       scopeRootId: 'shown',
     } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
@@ -1890,7 +1843,7 @@ describe('default CodeMirror shortcuts', () => {
     const uiStateBlock = env.repo.block('ui')
     await focusBlock(uiStateBlock, 'shown')
 
-    const editorView = codeMirrorEditorView('left right', 'left '.length)
+    const editorView = editorViewAt('left right', 'left '.length)
     const action = findEditModeAction(env.repo, 'split_block_cm')
     await action.handler({
       block: env.repo.block('shown'),
@@ -1915,9 +1868,78 @@ describe('default CodeMirror shortcuts', () => {
     expect(uiStateBlock.peekProperty(editorSelection)).toEqual({blockId: suffixId, start: 0})
   })
 
-  // Each split re-arms the editor with the half its block keeps before the
-  // split's transaction runs, so a refused split must put the rest back, or
-  // the editor's next flush would save only that half.
+  it.each([
+    {what: 'text before the caret was replaced', from: 0, to: 2, insert: 'bbb'},
+    // The same letters read as unchanged text on both sides of the caret.
+    {what: 'text before the caret was deleted', from: 1, to: 2, insert: ''},
+  ])('Enter does nothing if $what since it was pressed', async ({from, to, insert}) => {
+    await env.repo.tx(async tx => {
+      await tx.create({id: 'root', workspaceId: WS, parentId: null, orderKey: 'a0'})
+      await tx.create({id: 'current', workspaceId: WS, parentId: 'root', orderKey: 'a0', content: 'aaa'})
+      await tx.create({id: 'ui', workspaceId: WS, parentId: null, orderKey: 'z0'})
+    }, {scope: ChangeScope.BlockDefault})
+    const editorView = editorViewAt('aaa', 2)
+    const pending = findEditModeAction(env.repo, 'split_block_cm').handler({
+      block: env.repo.block('current'), editorView, uiStateBlock: env.repo.block('ui'), scopeRootId: 'root',
+    }, {preventDefault: vi.fn()} as unknown as ActionTrigger)
+    editorView.dispatch({changes: {from, to, insert}, selection: {anchor: from + insert.length}})
+    await pending
+
+    expect(editorView.state.doc.toString()).toBe(`${insert}${from === 0 ? '' : 'a'}a`)
+    expect(await childIds('root')).toEqual(['current'])
+    expect((await env.repo.load('current'))?.content).toBe('aaa')
+  })
+
+  it('tells a view that inserts on its own that the caret has left the split point', async () => {
+    const {repo} = env
+    await repo.tx(async tx => {
+      await tx.create({id: 'root', workspaceId: WS, parentId: null, orderKey: 'a0'})
+      await tx.create({id: 'source', workspaceId: WS, parentId: 'root', orderKey: 'a0', content: 'left right'})
+      await tx.create({id: 'ui', workspaceId: WS, parentId: null, orderKey: 'z0'})
+    }, {scope: ChangeScope.BlockDefault})
+    const editorView = editorViewAt('left right', 5)
+    const answers: boolean[] = []
+    repo.setRuntimeContributions(childrenViewFacet, 'test.own-insert', [({parent}) => parent.id === 'root' && {
+      id: 'test.own-insert',
+      read: () => ({load: async () => ['source']}),
+      insert: async (_ctx, request) => {
+        const ask = async () => { answers.push(await repo.tx(tx => request.stillCurrent(tx), {scope: ChangeScope.BlockDefault})) }
+        await ask()
+        editorView.dispatch({selection: {anchor: 7}})
+        await ask()
+        return null
+      },
+    }])
+    await findEditModeAction(repo, 'split_block_cm').handler({
+      block: repo.block('source'), editorView, uiStateBlock: repo.block('ui'), scopeRootId: 'root',
+    }, {preventDefault: vi.fn()} as unknown as ActionTrigger)
+
+    expect(answers).toEqual([true, false])
+  })
+
+  it('carries text typed right after Enter into the child a scope-root split makes', async () => {
+    await env.repo.tx(async tx => {
+      await tx.create({id: 'shown', workspaceId: WS, parentId: null, orderKey: 'a0', content: 'left right'})
+      await tx.create({id: 'ui', workspaceId: WS, parentId: null, orderKey: 'z0'})
+    }, {scope: ChangeScope.BlockDefault})
+    const uiStateBlock = env.repo.block('ui')
+    const editorView = editorViewAt('left right', 'left '.length)
+    const pending = findEditModeAction(env.repo, 'split_block_cm').handler({
+      block: env.repo.block('shown'), editorView, uiStateBlock, scopeRootId: 'shown',
+    }, {preventDefault: vi.fn()} as unknown as ActionTrigger)
+    editorView.dispatch(editorView.state.replaceSelection('new '))
+    await pending
+
+    const [child] = await childIds('shown')
+    expect((await env.repo.load('shown'))?.content).toBe('left ')
+    expect((await env.repo.load(child))?.content).toBe('new right')
+    expect(editorView.state.doc.toString()).toBe('left ')
+    expect(uiStateBlock.peekProperty(editorSelection)).toEqual({blockId: child, start: 'new '.length})
+  })
+
+  // A split takes one half out of the editor in its transaction, so one that
+  // fails after that must put it back, or the editor's next flush would save
+  // only the other half.
   it.each([
     ['a mid-text split', 'root'],
     ['a scope-root split', 'current'],
@@ -1935,7 +1957,7 @@ describe('default CodeMirror shortcuts', () => {
 
     const uiStateBlock = env.repo.block('ui')
     await focusBlock(uiStateBlock, 'current')
-    const editorView = codeMirrorEditorView('left right', 'left '.length)
+    const editorView = editorViewAt('left right', 'left '.length)
     const action = findEditModeAction(env.repo, 'split_block_cm')
     await expect(action.handler({
       block: env.repo.block('current'),
@@ -1951,41 +1973,49 @@ describe('default CodeMirror shortcuts', () => {
     expect(await childIds('root')).toEqual(['current'])
   })
 
-  // The editor stays editable while a split's or merge's write runs, so a
-  // write that an alias collision refuses must keep what was typed meanwhile:
-  // the editor's next flush saves whatever it is left showing. Each gesture
-  // renames an aliased block to the name `taken` holds.
+  // The editor stays editable while a split's or merge's transaction runs, so
+  // one that an alias collision refuses must keep what was typed meanwhile, and
+  // nothing else: the editor's next flush saves whatever it is left showing.
+  // Each gesture renames an aliased block to the name `taken` holds.
   it.each([
     {
       shape: 'a scope-root split, typed into', actionId: 'split_block_cm', blockId: 'page', taken: 'Alpha',
-      text: 'Alpha Beta', caret: 'Alpha'.length, rearmed: 'Alpha', typedAt: 'Alpha'.length, typed: '!',
+      text: 'Alpha Beta', caret: 'Alpha'.length, rewritten: 'Alpha', typedAt: 'Alpha'.length, typed: '!',
       restored: 'Alpha! Beta', restoredCaret: 'Alpha!'.length,
     },
     {
       shape: 'a mid-text split, typed into', actionId: 'split_block_cm', blockId: 'current', taken: 'Beta',
-      text: 'Alpha Beta', caret: 'Alpha '.length, rearmed: 'Beta', typedAt: 0, typed: '!',
+      text: 'Alpha Beta', caret: 'Alpha '.length, rewritten: 'Beta', typedAt: 0, typed: '!',
       restored: 'Alpha !Beta', restoredCaret: 'Alpha !'.length,
     },
     {
       shape: 'a Delete merge, typed into at the join', actionId: 'merge_next_block_cm', blockId: 'current', taken: 'Alpha Beta',
-      text: 'Alpha', caret: 'Alpha'.length, rearmed: 'Alpha Beta', typedAt: 'Alpha'.length, typed: '!',
+      text: 'Alpha', caret: 'Alpha'.length, rewritten: 'Alpha Beta', typedAt: 'Alpha'.length, typed: '!',
       restored: 'Alpha!', restoredCaret: 'Alpha!'.length,
     },
-    // Text typed into what the merge pulled in stays whole, in both blocks.
+    // The next block still holds what the merge pulled in: only `!` is new.
     {
       shape: 'a Delete merge, typed into past the join', actionId: 'merge_next_block_cm', blockId: 'current', taken: 'Alpha Beta',
-      text: 'Alpha', caret: 'Alpha'.length, rearmed: 'Alpha Beta', typedAt: 'Alpha B'.length, typed: '!',
-      restored: 'Alpha B!eta', restoredCaret: 'Alpha B!'.length,
+      text: 'Alpha', caret: 'Alpha'.length, rewritten: 'Alpha Beta', typedAt: 'Alpha B'.length, typed: '!',
+      restored: 'Alpha!', restoredCaret: 'Alpha!'.length,
     },
     {
       shape: 'a Delete merge, caret moved past the join', actionId: 'merge_next_block_cm', blockId: 'current', taken: 'Alpha Beta',
-      text: 'Alpha', caret: 'Alpha'.length, rearmed: 'Alpha Beta', typedAt: 'Alpha B'.length, typed: '',
+      text: 'Alpha', caret: 'Alpha'.length, rewritten: 'Alpha Beta', typedAt: 'Alpha B'.length, typed: '',
       restored: 'Alpha', restoredCaret: 'Alpha'.length,
     },
   ])('keeps what the user did while $shape runs, when an alias collision refuses it', async ({
-    actionId, blockId, taken, text, caret, rearmed, typedAt, typed, restored, restoredCaret,
+    actionId, blockId, taken, text, caret, rewritten, typedAt, typed, restored, restoredCaret,
   }) => {
-    env.repo.setRuntimeContributions(sameTxProcessorsFacet, 'test-alias-sync', [...aliasSameTxProcessors])
+    const meanwhile = vi.fn()
+    env.repo.setRuntimeContributions(sameTxProcessorsFacet, 'test-alias-sync', [
+      defineSameTxProcessor({
+        name: 'test.typeMeanwhile',
+        watches: {kind: 'event', events: [CORE_BLOCK_SPLIT_EVENT, CORE_BLOCK_MERGED_EVENT]},
+        apply: async () => { meanwhile() },
+      }),
+      ...aliasSameTxProcessors,
+    ])
     const aliased = async (id: string, title: string, parentId: string | null, orderKey: string) => {
       await env.repo.tx(async tx => {
         await tx.create({id, workspaceId: WS, parentId, orderKey, content: title})
@@ -2001,29 +2031,19 @@ describe('default CodeMirror shortcuts', () => {
     await uiStateBlock.set(topLevelBlockIdProp, 'page')
     await focusBlock(uiStateBlock, blockId)
 
-    // Hold the gesture's write until the user has typed into the editor it
-    // re-armed.
-    let releaseWrite!: () => void
-    const writeReleased = new Promise<void>(resolve => { releaseWrite = resolve })
-    const runTx = env.repo.tx.bind(env.repo)
-    const txSpy = vi.spyOn(env.repo, 'tx').mockImplementationOnce(async (...args: Parameters<Repo['tx']>) => {
-      await writeReleased
-      return runTx(...args)
+    const editorView = editorViewAt(text, caret)
+    meanwhile.mockImplementation(() => {
+      expect(editorView.state.doc.toString()).toBe(rewritten)
+      editorView.dispatch({changes: {from: typedAt, insert: typed}, selection: {anchor: typedAt + typed.length}})
     })
-
-    const editorView = new EditorView({doc: text, selection: {anchor: caret}})
     const gesture = findEditModeAction(env.repo, actionId).handler({
       block: env.repo.block(blockId),
       editorView,
       uiStateBlock,
       scopeRootId: 'page',
     } satisfies CodeMirrorEditModeDependencies, {preventDefault: vi.fn()} as unknown as ActionTrigger)
-    const refused = expect(gesture).rejects.toMatchObject({code: 'alias.collision'})
-    await vi.waitFor(() => expect(txSpy).toHaveBeenCalled())
-    expect(editorView.state.doc.toString()).toBe(rearmed)
-    editorView.dispatch({changes: {from: typedAt, insert: typed}, selection: {anchor: typedAt + typed.length}})
-    releaseWrite()
-    await refused
+    await expect(gesture).rejects.toMatchObject({code: 'alias.collision'})
+    expect(meanwhile).toHaveBeenCalledOnce()
 
     expect(editorView.state.doc.toString()).toBe(restored)
     expect(editorView.state.selection.main.head).toBe(restoredCaret)
@@ -2044,7 +2064,7 @@ describe('default CodeMirror shortcuts', () => {
     const action = findEditModeAction(env.repo, 'edit.cm.indent_block')
     await action.handler({
       block: env.repo.block('shown'),
-      editorView: codeMirrorEditorView('shown', 0),
+      editorView: editorViewAt('shown', 0),
       uiStateBlock,
       // 'shown' is the scope root even though it has a previous sibling
       // ('first') in the real tree — indenting would escape the surface.

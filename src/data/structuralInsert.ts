@@ -9,13 +9,20 @@ import { outdentDrawnBlock } from '@/data/structuralEditPolicy'
 import { drawnChildrenOf } from '@/data/visibleChildren'
 import { nestedWriteLocation } from '@/utils/drawnWalk'
 
+export interface SplitText {
+  before: string
+  after: string
+}
+
 export type InsertGesture =
   | {kind: 'above' | 'below' | 'enter' | 'empty-enter'}
   | {
     kind: 'split'
     isCurrent?: () => boolean
-    /** Save and re-arm the live editor around the transactional split. */
-    write(placement: SplitPlacement, commit: (before: string, after: string) => Promise<string | null>): Promise<string | null>
+    /** Run `commit`, whose transaction calls `cut` after its last check. `cut`
+     *  takes one half out of the editor and returns the block's text on either
+     *  side of the split, or null to refuse. */
+    write(placement: SplitPlacement, commit: (cut: () => SplitText | null) => Promise<string | null>): Promise<string | null>
   }
 
 export type InsertPosition = 'first' | 'last' | 'before' | 'after'
@@ -76,10 +83,12 @@ async function insertInDataOrder(
   if (gesture.kind === 'split') {
     if (position === 'after' || position === 'last') return null
     const placement = position === 'first' ? 'firstChild' : 'siblingBefore'
-    const newId = await gesture.write(placement, (before, after) => repo.tx(async tx => {
+    const newId = await gesture.write(placement, cut => repo.tx(async tx => {
       const current = await currentAtPosition(tx)
       if (!current || hasSourceContent(current)) return null
-      return tx.run(split, {id, before, after, placement, firstChildBeforeId: childAnchorId})
+      const text = cut()
+      if (!text) return null
+      return tx.run(split, {id, ...text, placement, firstChildBeforeId: childAnchorId})
     }, options))
     return newId === null ? null : {id: position === 'first' ? newId : id, renderScopeId}
   }

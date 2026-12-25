@@ -23,10 +23,8 @@
  *    harness re-focuses the first live block first — simulating
  *    PanelFocusRecovery (referenced in delete_block's handler,
  *    blockActions.ts) — so dispatches stay in the UI's contract.
- *  - `editorView`: a headless fake over the block's CURRENT content
- *    with a random caret — the included EDIT_MODE_CM handlers read only
- *    `state.selection.main`/`state.doc` and dispatch changes
- *    (defaultShortcuts.test.ts's `codeMirrorEditorView`).
+ *  - `editorView`: a detached one over the block's CURRENT content with a
+ *    random caret (`editorViewAt`).
  *  - multi-select deps: derived from `selectionStateProp` on the
  *    uiStateBlock, which the extend_selection actions themselves write.
  *
@@ -78,8 +76,6 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { Text } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
 import { fuzzParams, fuzzTestTimeout, statefulFuzzGuard } from '@/test/fuzz'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
@@ -105,6 +101,7 @@ import { resolveFacetRuntimeSync } from '@/facets/facet.js'
 import { getDialogQueue, subscribeDialogs } from '@/utils/dialogs.js'
 import { BULK_DELETE_CONFIRM_THRESHOLD } from '@/utils/deleteBlockThroughUi.js'
 import type { Repo } from '@/data/repo'
+import { editorViewAt } from '@/test/editorView'
 
 const WS = 'ws-1'
 const ROOT = 'root'
@@ -184,38 +181,6 @@ const caseArb = fc.record({
 // Domain rejections legal for incoherent op combinations — via the
 // shared `assertLegalKernelRejection` (`@/data/test/fuzzKernelHarness`),
 // same allowlist as the kernel fuzzer.
-
-// ──── fake editor view (defaultShortcuts.test.ts's harness, trimmed) ────
-
-const makeSelection = (from: number, to = from) => ({
-  main: {empty: from === to, from, to, anchor: from, head: to},
-})
-
-const fakeEditorView = (content: string, cursor: number): EditorView => {
-  let doc = Text.of(content.split('\n'))
-  let selection = makeSelection(Math.min(cursor, content.length))
-  const view = {
-    dom: document.createElement('div'),
-    dispatch: (spec: {changes?: {from: number; to: number; insert: string}; selection?: unknown}) => {
-      if (spec.changes) {
-        const {from, to, insert} = spec.changes
-        doc = doc.replace(from, to, Text.of(insert.split('\n')))
-      }
-      const next = spec.selection
-      if (next && typeof next === 'object' && 'anchor' in next) {
-        const range = next as {anchor: number; head?: number}
-        selection = makeSelection(range.anchor, range.head ?? range.anchor)
-      }
-    },
-  }
-  Object.defineProperty(view, 'state', {
-    get: () => ({
-      selection,
-      doc,
-    }),
-  })
-  return view as unknown as EditorView
-}
 
 // ──── invariant sweep ────
 
@@ -406,7 +371,7 @@ const runCase = async (
         ? {
             ...base,
             block,
-            editorView: fakeEditorView(
+            editorView: editorViewAt(
               (await sharedDb.db.getAll<{content: string}>(
                 'SELECT content FROM blocks WHERE id = ?', [focusedId]))[0]?.content ?? '',
               op.cursorSeed,
@@ -510,7 +475,7 @@ describe('default-action dispatch sequences', () => {
     const split = poolAction('split_block_cm')
     await invokeAction(runtime, {
       action: split,
-      deps: {uiStateBlock, scopeRootId: ROOT, block: repo.block(alpha), editorView: fakeEditorView('alpha', 2)} as BaseShortcutDependencies,
+      deps: {uiStateBlock, scopeRootId: ROOT, block: repo.block(alpha), editorView: editorViewAt('alpha', 2)} as BaseShortcutDependencies,
       trigger,
     })
     await env.fence()

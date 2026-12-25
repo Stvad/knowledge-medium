@@ -170,7 +170,7 @@ const writes: Suite = ({blocks, run: measured}) => withRepo({blocks}, async ({db
       what: `Enter in the middle of a block with ${n} siblings`,
       undo: 1,
       run: () => insertDrawnBlock(repo.block(at), surface, {
-        kind: 'split', write: (_placement, commit) => commit('Before', 'After'),
+        kind: 'split', write: (_placement, commit) => commit(() => ({before: 'Before', after: 'After'})),
       }),
       landed: async () => await childAt(parent, middle + 1) === at && (await row(at)).content === 'After',
     })

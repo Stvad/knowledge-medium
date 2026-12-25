@@ -138,7 +138,7 @@ describe('childrenViewFacet', () => {
     const carrier = {...surfaceIn('elsewhere'), scopeRootId: owner.id}
     const gesture: InsertGesture = kind === 'create'
       ? {kind: 'below'}
-      : {kind: 'split', write: (_placement, commit) => commit('ow', 'ner')}
+      : {kind: 'split', write: (_placement, commit) => commit(() => ({before: 'ow', after: 'ner'}))}
     const inserted = await insertDrawnBlock(owner, carrier, gesture)
 
     // The custom view begins at c, with b hidden and a drawn later.
@@ -151,7 +151,7 @@ describe('childrenViewFacet', () => {
     await repo.mutate.move({id: 'c', parentId: 'other', position: {kind: 'last'}})
     const owner = repo.block('owner')
     const carrier = {...surfaceIn('elsewhere'), scopeRootId: owner.id}
-    const split: InsertGesture = {kind: 'split', write: (_placement, commit) => commit('ow', 'ner')}
+    const split: InsertGesture = {kind: 'split', write: (_placement, commit) => commit(() => ({before: 'ow', after: 'ner'}))}
 
     expect(await insertDrawnBlock(owner, carrier, split)).toBeNull()
     expect(owner.peek()?.content).toBe('owner')
@@ -177,7 +177,7 @@ describe('childrenViewFacet', () => {
     const source = repo.block('a')
     const surface = surfaceIn('outline')
     const create = insertDrawnBlock(source, surface, {kind: 'above'})
-    const split: InsertGesture = {kind: 'split', write: (_placement, commit) => commit('a', '')}
+    const split: InsertGesture = {kind: 'split', write: (_placement, commit) => commit(() => ({before: 'a', after: ''}))}
     const splitWrite = insertDrawnBlock(source, surface, split)
     await ready
     if (change === 'move') {
@@ -238,7 +238,7 @@ describe('childrenViewFacet', () => {
     const write = insertDrawnBlock(source, surfaceIn('outline'), {
       kind: 'split',
       isCurrent: () => current,
-      write: (_placement, commit) => commit('left ', 'right'),
+      write: (_placement, commit) => commit(() => ({before: 'left ', after: 'right'})),
     })
     try {
       if (timing === 'during') {
@@ -332,7 +332,7 @@ describe('structural writes on a custom view', () => {
     await block.setContent(content)
     const before = await structure()
     const gesture: InsertGesture = kind === 'split'
-      ? {kind, write: (_placement, commit) => commit('prefix ', 'tail')}
+      ? {kind, write: (_placement, commit) => commit(() => ({before: 'prefix ', after: 'tail'}))}
       : {kind}
 
     const surface = surfaceIn('outline')
@@ -376,7 +376,7 @@ describe('structural writes on a custom view', () => {
     ['foreign result', 'outline', 'x', 'after', {kind: 'below'}],
     ['own query result', 'query', 'b', 'before', {kind: 'above'}],
     ['foreign result split', 'outline', 'x', 'first', {
-      kind: 'split', write: (_placement, commit) => commit('', 'x'),
+      kind: 'split', write: (_placement, commit) => commit(() => ({before: '', after: 'x'})),
     } satisfies InsertGesture],
   ] as const)('refuses delegated placement for %s', async (_label, order, id, position, gesture) => {
     const insert = vi.fn(async () => ({position}))
