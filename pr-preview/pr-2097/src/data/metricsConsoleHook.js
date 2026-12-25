@@ -1,1 +1,1 @@
-export{CV as ensureMetricsConsoleHook}from"../../chunks/app-D_vWOB6j.js";
+export{EV as ensureMetricsConsoleHook}from"../../chunks/app-BvK9GZVr.js";

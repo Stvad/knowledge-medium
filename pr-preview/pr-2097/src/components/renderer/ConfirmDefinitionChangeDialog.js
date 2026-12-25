@@ -1,1 +1,1 @@
-export{JB as ConfirmDefinitionChangeDialog}from"../../../chunks/app-D_vWOB6j.js";
+export{XB as ConfirmDefinitionChangeDialog}from"../../../chunks/app-BvK9GZVr.js";

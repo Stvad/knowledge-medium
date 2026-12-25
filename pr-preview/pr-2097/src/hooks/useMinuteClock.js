@@ -1,1 +1,1 @@
-export{WA as useMinuteClock}from"../../chunks/app-D_vWOB6j.js";
+export{WA as useMinuteClock}from"../../chunks/app-BvK9GZVr.js";

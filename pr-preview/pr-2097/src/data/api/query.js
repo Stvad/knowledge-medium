@@ -1,1 +1,1 @@
-export{ext as defineQuery}from"../../../chunks/app-D_vWOB6j.js";
+export{rxt as defineQuery}from"../../../chunks/app-BvK9GZVr.js";

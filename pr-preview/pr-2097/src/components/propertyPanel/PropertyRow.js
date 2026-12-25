@@ -1,1 +1,1 @@
-export{rq as PropertyRow,iq as PropertyValueCell}from"../../../chunks/app-D_vWOB6j.js";
+export{oq as PropertyRow,sq as PropertyValueCell}from"../../../chunks/app-BvK9GZVr.js";
