@@ -12,24 +12,17 @@
  * One gate, not two: `materializeStagingRows` already consulted `ps_crud` and
  * compared the row to decide what to write to disk, so `snapshots` only
  * contains rows it actually wrote. The cache write here is `applySyncArrival`:
- * a row the cache neither holds nor watches is left out, and any other goes
- * through `applyIfNewer(after, 'sync')` — the in-memory LWW: it heals a
- * 0-stamped pristine default LIVE for free (any real server value out-stamps
- * 0), takes an EQUAL-stamped row the
- * drain found different (#1163), and REJECTS an older-stamped delivery over a
- * newer local cache value.
+ * a row the cache neither holds nor watches is left out, and any other must
+ * either answer this device's own writes (`SyncSnapshot.answersLocalWrites`)
+ * or win on stamps (`applyIfNewer(after, 'sync')`).
  *
- * That reject is load-bearing: the disk gate is server-monotonic but
- * INDISCRIMINATE toward a strictly-newer local row — it can apply an older
- * server row over a just-acked-not-yet-echoed real edit during a rescan's
- * ack→echo window. Force-applying that onto the cache would surface it as a
- * new→old→new UI flash; keeping the cache LWW masks the transient instead,
- * since disk self-heals on the echo.
- *
- * KNOWN GAP (#526): a client whose clock runs past the trusted-skew cap never
- * receives an out-stamping delivery, so a rejected row there DOES suppress a
- * real user-visible change — indistinguishable here from the masked case,
- * since nothing tracks whether the local clock is ahead of the server's.
+ * Stamps alone cannot decide it. The server's answer to a local write can be
+ * stamped BELOW that write — a create that lost to a row the server already
+ * held, or an edit from a device whose clock leads (#526) — and rejecting it
+ * leaves every open view on the superseded row until reload. But a workspace
+ * rescan re-reads old staged rows, and can put one over an acknowledged edit
+ * on disk until the edit is delivered back; there the stamp reject is what
+ * keeps the edit on screen.
  */
 
 import type { BlockCache } from '@/data/blockCache.js'
@@ -66,9 +59,8 @@ export const applySyncInvalidation = (
 ): ChangeNotification | null => {
   const accepted = new Map<string, ChangeSnapshot>()
   for (const [id, snap] of snapshots) {
-    // `before` is unused here — the gate's decision is already encoded in the
-    // disk write; the cache only guards re-read flicker (see header LWW rule).
-    const changed = cache.applySyncArrival(id, snap.after)
+    const changed = cache.applySyncArrival(
+      id, snap.after, snap.answersLocalWrites ? snap.before : null)
     if (changed) accepted.set(id, snap)
   }
   if (accepted.size === 0) return null

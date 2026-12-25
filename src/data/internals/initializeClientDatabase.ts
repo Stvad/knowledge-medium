@@ -43,6 +43,7 @@ import {
   grandfatherWorkspaceFirstSync,
   ensureBlockUserUpdatedAtColumn,
   ensureClientSchemaStateValueColumn,
+  ensureLocalWriteSinceColumn,
   ensureStagingNeedsApplyColumn,
   ensureUndoGroupIdColumns,
   runAnalyzeIfStale,
@@ -132,6 +133,7 @@ export const initializeClientSchema = async (
   ])
   // The user_updated_at backfill reinstalls a row_events trigger that reads group_id.
   await ensureUndoGroupIdColumns(db)
+  await ensureLocalWriteSinceColumn(db)
   await ensureBlockUserUpdatedAtColumn(db)
   // An upgrading database has the recency index's user_updated_at column only now.
   await runDdl([CREATE_BLOCKS_WORKSPACE_RECENT_INDEX_SQL])

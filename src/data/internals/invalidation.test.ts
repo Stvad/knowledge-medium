@@ -742,19 +742,18 @@ describe('sync observer: sync-applied invalidation', () => {
   // reprocessing across restarts, coalescing re-deliveries — is pinned in
   // observer.test.ts. Local writes never enter the queue, covered above.)
 
-  it('ack-to-echo replay reverts disk transiently but the cache masks it (no flash), then converges with no freeze loop', async () => {
-    // QuickFind-freeze / stale-echo canary, post-split. A local write to A is
-    // acked (not pending). The server-monotonic DISK gate APPLIES a strictly-
-    // newer-local replay (a transient disk revert) and relies on the echo — the
-    // server's authoritative row, stamp floored >= local — to re-assert truth.
-    // The CACHE write is LWW, so it REJECTS the older replay: the transient
-    // stays on disk and never surfaces as a new→old→new UI flash. This pins:
-    //   (a) the replay reverts disk transiently while the cache keeps the local
-    //       value, and the echo converges disk + cache within the same settle,
-    //       and
+  it('a rescan inside the ack-to-echo window reverts disk transiently but the cache masks it (no flash), then converges with no freeze loop', async () => {
+    // A rescan re-reads a staged row whose delivery was consumed long ago, so
+    // it can put that row over an edit acknowledged since. This pins:
+    //   (a) disk reverts while the cache keeps the edit, and the echo converges
+    //       both, and
     //   (b) no repeated handle-wake loop (the freeze signature: cache-rejected
     //       sync rows kicking handles to re-read SQL in a burst).
-    await create('A', {parentId: null, orderKey: 'a0', content: 'local-new'})
+    env.repo.startSyncObserver({throttleMs: 0})
+    await syncApply({id: 'A', parentId: null, orderKey: 'a0', content: 'server-stale', updatedAt: 1})
+    await env.repo.flushSyncObserver()
+    await env.repo.load('A')
+    await env.repo.tx(tx => tx.update('A', {content: 'local-new'}), {scope: ChangeScope.BlockDefault})
     await markUploaded() // acked; not pending
     const localStamp = env.cache.getSnapshot('A')!.updatedAt
 
@@ -773,13 +772,9 @@ describe('sync observer: sync-applied invalidation', () => {
     handle.subscribe((x) => fired.push(x))
     await waitFor(() => expect(fired).toEqual([1]))
 
-    env.repo.startSyncObserver({throttleMs: 0})
-    await env.repo.flushSyncObserver()
-
-    // 1) Stale in-flight replay (older stamp). Disk reverts transiently; the
-    // cache LWW rejects it, so the user-visible value never flashes to stale.
-    await syncApply({id: 'A', parentId: null, orderKey: 'a0', content: 'server-stale', updatedAt: 1})
-    await env.repo.flushSyncObserver()
+    // 1) The rescan. Disk reverts transiently; the user-visible value never
+    // flashes to stale.
+    await env.repo.rematerializeWorkspace('ws-1', {scope: 'all'})
     await Promise.resolve()
     const diskRow = await env.h.db.getAll<{content: string}>('SELECT content FROM blocks WHERE id = ?', ['A'])
     expect(diskRow[0]?.content).toBe('server-stale') // transient revert on disk
@@ -800,6 +795,23 @@ describe('sync observer: sync-applied invalidation', () => {
     await Promise.resolve()
     expect(env.repo.handleStore.metrics.snapshot().invalidations).toBe(invalidationsBefore)
     expect(fired.length).toBe(firedBefore)
+  })
+
+  // The second content is a reference, which the arrival step rewrites the
+  // snapshot for once more.
+  it.each(['edited elsewhere', '((11111111-1111-4111-8111-111111111111))'])(
+    'a row staged after an acked local write replaces it on screen, though stamped below it: %s', async content => {
+    await create('A', {content: 'imported here'})
+    await markUploaded()
+    const seen: (string | undefined)[] = []
+    env.cache.subscribe('A', () => seen.push(env.cache.getSnapshot('A')?.content))
+
+    env.repo.startSyncObserver({throttleMs: 0})
+    await syncApply({id: 'A', orderKey: 'key-A', content, updatedAt: 1})
+    await env.repo.flushSyncObserver()
+
+    expect(env.cache.getSnapshot('A')).toMatchObject({content, updatedAt: 1})
+    expect(seen).toEqual([content])
   })
 
   it('a throwing plugin rule does NOT leave a real handle permanently stale (#191 acceptance)', async () => {

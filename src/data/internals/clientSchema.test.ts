@@ -59,6 +59,7 @@ import {
   backfillBlocksFtsIfEmpty,
   ensureBlockUserUpdatedAtColumn,
   ensureClientSchemaStateValueColumn,
+  ensureLocalWriteSinceColumn,
   ensureUndoGroupIdColumns,
   ANALYZE_OPTIMIZE_SQL,
   runAnalyzeIfStale,
@@ -1786,6 +1787,37 @@ describe('ensureBlockUserUpdatedAtColumn — local migration', () => {
     // blocks already had the column → no backfill, trigger untouched.
     expect(db.executed.some(s => /UPDATE blocks SET user_updated_at/.test(s))).toBe(false)
     expect(db.executed.some(s => /blocks_row_event_update/.test(s))).toBe(false)
+  })
+})
+
+describe('ensureLocalWriteSinceColumn — local migration', () => {
+  it('adds the column to a queue an earlier build left undrained, reading its entries as not written over', async () => {
+    const old = new DatabaseSync(':memory:')
+    // Frozen historical DDL — do not sync with the live constant.
+    old.exec(`
+      CREATE TABLE blocks_synced_changes (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id  TEXT NOT NULL,
+        op  TEXT NOT NULL CHECK (op IN ('upsert', 'delete'))
+      )
+    `)
+    old.exec("INSERT INTO blocks_synced_changes (id, op) VALUES ('b1', 'upsert')")
+    const db = {
+      execute: async (sql: string) => { old.exec(sql) },
+      getAll: async <T,>(sql: string): Promise<T[]> => old.prepare(sql).all() as T[],
+    }
+
+    await ensureLocalWriteSinceColumn(db)
+    await ensureLocalWriteSinceColumn(db) // a second boot finds it there
+
+    expect(old.prepare('SELECT * FROM blocks_synced_changes').all())
+      .toEqual([{seq: 1, id: 'b1', op: 'upsert', local_write_since: 0}])
+  })
+
+  it('skips a database without the table yet', async () => {
+    const db = fakeMigrationDb({})
+    await ensureLocalWriteSinceColumn(db)
+    expect(db.executed.some(s => s.includes('ADD COLUMN'))).toBe(false)
   })
 })
 

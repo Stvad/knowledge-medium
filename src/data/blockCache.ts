@@ -184,13 +184,7 @@ export class BlockCache {
    *  back to the server. 'hydrate' rejects it: a read that started before the
    *  drain rewrote a row at an unchanged stamp carries the pre-rewrite row, and
    *  accepting it would undo the rewrite in memory. An identical snapshot
-   *  dedups to a no-op in `setSnapshot` either way.
-   *
-   *  Accepted, not guarded: a STALE peer version can also sit at an equal stamp
-   *  — staged before a local edit that lands in the same millisecond, and
-   *  drained after that edit's ack but before its echo — and is shown until
-   *  the echo arrives. Telling it from #1163 needs per-row delivery order that
-   *  nothing records. */
+   *  dedups to a no-op in `setSnapshot` either way. */
   applyIfNewer(snapshot: BlockData, source: ApplyIfNewerSource): boolean {
     if (source === 'sync') this.metrics.applyIfNewerSyncCalls++
     else this.metrics.applyIfNewerHydrateCalls++
@@ -217,10 +211,16 @@ export class BlockCache {
    *  would leave a first sync's whole workspace on the heap. It still returns
    *  true — collection handles over it must be invalidated. A removal always
    *  marks the id missing: a lean childIds handle can hold its membership
-   *  without the row ever being cached. */
-  applySyncArrival(id: string, after: BlockData | null): boolean {
+   *  without the row ever being cached.
+   *
+   *  `answered` is the local row `after` replaces whatever their stamps, when
+   *  the caller knows it does (`SyncSnapshot.answersLocalWrites`). A cache
+   *  holding anything else has moved on since the drain read that row — a local
+   *  commit landed in between — so it goes by stamps. */
+  applySyncArrival(id: string, after: BlockData | null, answered: BlockData | null = null): boolean {
     this.recordWrite(id, after)
     if (after === null) return this.markMissing(id)
+    if (answered !== null && isEqual(this.snapshots.get(id), answered)) return this.setSnapshot(after)
     if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
       return this.applyIfNewer(after, 'sync')
     }

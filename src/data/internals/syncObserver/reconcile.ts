@@ -105,10 +105,10 @@ export const localHoldsStagedRow = (
  * the local one at all — is {@link localHoldsStagedRow}'s question. A
  * strictly-newer NON-pending local row is deliberately not protected: a
  * genuinely-newer local edit is either pending (caught here) or already acked,
- * and an acked edit's echo re-asserts it. The cost is a transient revert in
- * rescan paths (drainWorkspace) during the ack-to-echo window, kept OFF the UI
- * by the cache's LWW write (`applySyncInvalidation` → `applyIfNewer`, which
- * rejects the older value).
+ * and an acked edit's echo re-asserts it. The drain itself skips a delivery the
+ * acked edit came after (`local_write_since`), so the cost is a transient
+ * revert in rescan paths (drainWorkspace) during the ack-to-echo window, kept
+ * OFF the UI by the cache's stamp gate (`applySyncInvalidation`).
  *
  * @param materializability how the row's workspace can be materialized
  * @param local             local state for this block id

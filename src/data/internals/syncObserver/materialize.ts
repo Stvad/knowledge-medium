@@ -14,8 +14,9 @@
  *   - apply (copy)     — plaintext workspace: write the row through unchanged.
  *   - defer            — not materializable yet (locked/key-required e2ee, or
  *     encryption-uncertain): leave it in staging for a later drain.
- *   - skip-stale       — materializable, but a pending local edit must not be
- *     clobbered; let the upload echo reconcile.
+ *   - skip-stale       — materializable, but a local edit the row predates must
+ *     not be clobbered: one still uploading, or one acknowledged since the row
+ *     was staged. Let the upload echo reconcile.
  *
  * and, for a row it would apply, writes nothing when `blocks` already holds
  * exactly that row ({@link localHoldsStagedRow}) — the echo of this device's
@@ -267,6 +268,10 @@ export interface StagingChange {
 export interface SyncSnapshot {
   readonly before: BlockData | null
   readonly after: BlockData | null
+  /** The server sent `after` knowing every write this device has made to the
+   *  block, so it replaces `before` even at an older stamp. Absent when that is
+   *  not known. */
+  readonly answersLocalWrites?: boolean
 }
 
 /** Where one pass's wall time went. The three stages are consecutive and cover
@@ -432,6 +437,28 @@ const readStagedNow = async (
     for (const {needs_apply, staging_rowid, ...row} of rows) {
       out.set(row.id, { row, needsApply: needs_apply === 1, rowid: staging_rowid })
     }
+  }
+  return out
+}
+
+/** For each of `ids` the queue still holds a delivery of: has this device
+ *  written the block since the staged version arrived? The newest entry speaks
+ *  for that version. An id with no entry is absent: a workspace rescan
+ *  re-reads rows whose delivery was consumed, and nothing says which came
+ *  first there. */
+const readWrittenOver = async (
+  db: RowsReader, ids: readonly string[], chunkSize: number,
+): Promise<Map<string, boolean>> => {
+  const out = new Map<string, boolean>()
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize)
+    const rows = await db.getAll<{ id: string; local_write_since: number }>(
+      // SQLite takes the bare column from the MAX(seq) row.
+      `SELECT id, local_write_since, MAX(seq) FROM blocks_synced_changes
+        WHERE id IN (${buildInClause(chunk.length)}) GROUP BY id`,
+      chunk,
+    )
+    for (const row of rows) out.set(row.id, row.local_write_since === 1)
   }
   return out
 }
@@ -648,6 +675,9 @@ export const materializeStagingRows = async (
       return now !== undefined && syncedColumnsEqual(now.row, judged)
     }
 
+    // A block with no local row has nothing written over.
+    const writtenOver = await readWrittenOver(tx, [...beforeRowById.keys()], readChunkSize)
+
     const rowsToWrite: BlockRow[] = []
     for (const candidate of candidates) {
       const { plaintext, staged, materializability } = candidate
@@ -657,6 +687,13 @@ export const materializeStagingRows = async (
         // clear the replacement's flag; the replacement's own delivery is
         // queued and re-drives it.
         skippedStale.push(plaintext.id)
+        continue
+      }
+      if (writtenOver.get(plaintext.id)) {
+        // The write's own delivery is still to come. Flagged until then: a
+        // refused upload has none, and this version was never applied.
+        skippedStale.push(plaintext.id)
+        decisions.push({id: plaintext.id, staged, needsApply: true})
         continue
       }
       const beforeRow = beforeRowById.get(plaintext.id) ?? null
@@ -754,7 +791,11 @@ export const materializeStagingRows = async (
         }
       }
       const before = beforeRowById.get(row.id)
-      snapshots.set(row.id, { before: before ? parseBlockRow(before) : null, after })
+      snapshots.set(row.id, {
+        before: before ? parseBlockRow(before) : null,
+        after,
+        answersLocalWrites: writtenOver.get(row.id) === false,
+      })
       applied.push(row.id)
     }
 

@@ -357,6 +357,21 @@ export const CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL = `
   END
 `
 
+/** Mark a queued delivery this device has since written over. A row staged
+ *  before the write cannot contain it, so the drain must not apply that row
+ *  even once the upload is acknowledged; one staged after it does contain it,
+ *  because the core holds every checkpoint cut before an acknowledged upload
+ *  (`writeCheckpointGate.test.ts`). On the upload queue rather than on
+ *  `blocks`, because only a write that uploads has the row delivered again. */
+export const CREATE_PS_CRUD_MARK_WRITTEN_OVER_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS ps_crud_mark_written_over
+  AFTER INSERT ON ps_crud
+  BEGIN
+    UPDATE blocks_synced_changes SET local_write_since = 1
+    WHERE id = json_extract(NEW.data, '$.id');
+  END
+`
+
 // ============================================================================
 // blocks_synced change-capture queue (Layout B, design doc §9.2) — the
 // observer's O(delta) detection signal, replacing an O(N) re-scan of the whole
@@ -394,11 +409,15 @@ export const CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL = `
 // carries no upload routing, so this never enqueues a server write.
 // ============================================================================
 
+/** Set by {@link CREATE_PS_CRUD_MARK_WRITTEN_OVER_TRIGGER_SQL}. */
+const LOCAL_WRITE_SINCE_COLUMN_SQL = 'local_write_since INTEGER NOT NULL DEFAULT 0'
+
 export const CREATE_BLOCKS_SYNCED_CHANGES_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS blocks_synced_changes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id  TEXT NOT NULL,
-    op  TEXT NOT NULL CHECK (op IN ('upsert', 'delete'))
+    op  TEXT NOT NULL CHECK (op IN ('upsert', 'delete')),
+    ${LOCAL_WRITE_SINCE_COLUMN_SQL}
   )
 `
 
@@ -1636,10 +1655,11 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCKS_INSERT_ROW_EVENT_TRIGGER_SQL,
   CREATE_BLOCKS_UPDATE_ROW_EVENT_TRIGGER_SQL,
   CREATE_BLOCKS_DELETE_ROW_EVENT_TRIGGER_SQL,
-  // 2 upload-routing triggers, and the upload queue's checkpoint reset
+  // 2 upload-routing triggers, and the upload queue's own two
   CREATE_BLOCKS_UPLOAD_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL,
   CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL,
+  CREATE_PS_CRUD_MARK_WRITTEN_OVER_TRIGGER_SQL,
   // 3 workspace-invariant triggers
   CREATE_BLOCKS_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL,
@@ -1954,6 +1974,17 @@ export const ensureUndoGroupIdColumns = async (db: {
       await db.execute(`ALTER TABLE ${table} ADD COLUMN group_id TEXT`)
     }
   }
+}
+
+/** Add `local_write_since` to a delivery queue an earlier build created. Its
+ *  entries default to "not written over", as that build treated them. */
+export const ensureLocalWriteSinceColumn = async (db: {
+  execute: (sql: string) => Promise<unknown>
+  getAll: <T>(sql: string) => Promise<T[]>
+}): Promise<void> => {
+  const columns = await db.getAll<{name: string}>('PRAGMA table_info(blocks_synced_changes)')
+  if (columns.length === 0 || columns.some(column => column.name === 'local_write_since')) return
+  await db.execute(`ALTER TABLE blocks_synced_changes ADD COLUMN ${LOCAL_WRITE_SINCE_COLUMN_SQL}`)
 }
 
 /** Live `blocks` row count. Only the manual command uses it, for its toast —

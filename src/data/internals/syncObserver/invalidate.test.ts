@@ -139,13 +139,41 @@ describe('applySyncInvalidation', () => {
     expect(handle.calls).toHaveLength(1)
   })
 
-  it('does NOT clobber a newer local cache value with an older server delivery (no stale-echo flash)', () => {
-    // The flash regression. A real edit (nonzero stamp) is in the cache; a rescan
-    // re-reads a stale pre-echo staging row and the disk gate transiently applies
-    // it (no strictly-newer disk protection), passing the edit as `before`. The
-    // cache LWW must REJECT the older `after` so the UI never flashes new→old→new;
-    // disk self-heals on the echo. (A permanently-rejected edit likewise stays
-    // until reload, when the cache rehydrates from the server-healed disk.)
+  it('shows an older-stamped row that answers this device\'s writes', () => {
+    const cache = new BlockCache()
+    const local = block({ content: 'imported here', updatedAt: 9000 })
+    cache.applyIfNewer(local, 'sync')
+    const handle = target()
+
+    const after = block({ content: 'edited elsewhere', updatedAt: 3000 })
+    const out = applySyncInvalidation(
+      cache, handle, snapshots({ b1: { before: { ...local }, after, answersLocalWrites: true } }),
+    )
+
+    expect(cache.getSnapshot('b1')).toEqual(after)
+    expect(arr(out!.rowIds)).toEqual(['b1'])
+    expect(handle.calls).toHaveLength(1)
+  })
+
+  it('keeps a local commit that landed after the drain read the row the server answered', () => {
+    const cache = new BlockCache()
+    const answered = block({ content: 'imported here', updatedAt: 9000 })
+    cache.applyLocalWrite('b1', block({ content: 'typed since', updatedAt: 9001 }))
+    const handle = target()
+
+    const after = block({ content: 'edited elsewhere', updatedAt: 3000 })
+    const out = applySyncInvalidation(
+      cache, handle, snapshots({ b1: { before: answered, after, answersLocalWrites: true } }),
+    )
+
+    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'typed since' })
+    expect(out).toBeNull()
+  })
+
+  it('does NOT clobber a newer local cache value with an older row of unknown order (no stale-echo flash)', () => {
+    // A rescan re-reads a staged row the edit in the cache came after, and the
+    // disk gate transiently applies it, passing the edit as `before`. Disk
+    // self-heals on the echo; the UI must not flash new→old→new meanwhile.
     const cache = new BlockCache()
     const localEdit = block({ content: 'my edit', updatedAt: 9000 })
     cache.applyIfNewer(localEdit, 'sync')

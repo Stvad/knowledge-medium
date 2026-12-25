@@ -1053,3 +1053,58 @@ describe('materializeStagingRows — dev assertion: arrived references_json must
     expect(out.applied).toEqual(['b1'])
   })
 })
+
+describe('materializeStagingRows — a delivery this device has since written over', () => {
+  const staged = blockData({ content: 'staged first', updatedAt: 1700000000500 })
+  const local = blockData({ content: 'written since', updatedAt: 1700000000100 })
+  const ack = () => env.db.execute('DELETE FROM ps_crud')
+  const pass = (db: PowerSyncDb = env.db) => materializeStagingRows(
+    db, { upserted: ['b1'], removed: [] }, { getMaterializability: constMat('copy'), getCek: noKey })
+
+  it('is skipped once the write is acknowledged, whatever the stamps, and stays flagged', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await queuePendingUpload('b1')
+    await ack()
+
+    const out = await pass()
+
+    expect(out.skippedStale).toEqual(['b1'])
+    expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
+    expect(await needsApply('b1')).toBe(1)
+  })
+
+  it('is skipped when both the write and its ack land after Phase 1 read the row', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+
+    const out = await pass(racingDb(env.db, async () => { await queuePendingUpload('b1'); await ack() }))
+
+    expect(out.skippedStale).toEqual(['b1'])
+    expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
+  })
+
+  it('gives way to a newer delivery, though the old entry is still queued', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await queuePendingUpload('b1')
+    await ack()
+    await stageRow(blockData({ content: 'answer', updatedAt: 1700000000050 }))
+
+    const out = await pass()
+
+    expect(out.applied).toEqual(['b1'])
+    expect(out.snapshots.get('b1')).toMatchObject({ answersLocalWrites: true, after: { content: 'answer' } })
+  })
+
+  it('does not vouch for a row re-read after its delivery was consumed', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await env.db.execute('DELETE FROM blocks_synced_changes')
+
+    const out = await pass()
+
+    expect(out.applied).toEqual(['b1'])
+    expect(out.snapshots.get('b1')!.answersLocalWrites).toBe(false)
+  })
+})

@@ -42,6 +42,9 @@
  *     == the server's rows, every synced column, ordered by id. Also both
  *     `ps_crud` queues empty, both change queues empty, both delivery
  *     cursors at the server version.
+ *     And on each device, every cached row == its row on disk: open views
+ *     render from the cache, and an edit made from a stale one replaces the
+ *     newer text everywhere.
  *  2. No illegal errors: ops may throw the usual domain rejections for
  *     incoherent combinations (`assertLegalKernelRejection`), which sync
  *     interleavings make MORE reachable (op targeting a block the other
@@ -113,7 +116,7 @@ import {
 import { applySyncInvalidation } from '@/data/internals/syncObserver/invalidate.js'
 import { constMat, drainStagingWindowOnce, noKey } from '@/data/internals/syncObserver/test/harness.js'
 import { ChangeScope } from '@/data/api'
-import { BLOCK_STORAGE_COLUMNS } from '@/data/blockSchema'
+import { BLOCK_STORAGE_COLUMNS, parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import type { Repo } from '@/data/repo'
 import type { BlockCache } from '@/data/blockCache'
 
@@ -174,6 +177,14 @@ const upload = async (device: Device, server: FakeSyncServer, rejections: unknow
   )
 }
 
+/** Stage without draining, as a drain running behind the sync stream sees it.
+ *  Holds while an upload is queued, as PowerSync's core does
+ *  (`writeCheckpointGate.test.ts`). */
+const stage = async (device: Device, server: FakeSyncServer): Promise<void> => {
+  if ((await device.db.getAll('SELECT id FROM ps_crud LIMIT 1')).length > 0) return
+  device.cursor = await server.deliverTo(device.db, device.cursor)
+}
+
 const deliverAndDrain = async (device: Device, server: FakeSyncServer): Promise<void> => {
   device.cursor = await server.deliverTo(device.db, device.cursor)
   await drain(device)
@@ -186,6 +197,10 @@ type Step =
   | { kind: 'op'; device: 0 | 1; op: KernelOpSpec }
   | { kind: 'upload'; device: 0 | 1 }
   | { kind: 'deliver'; device: 0 | 1 }
+  | { kind: 'stage'; device: 0 | 1 }
+  | { kind: 'drain'; device: 0 | 1 }
+  /** A create at an id both devices derive, as an importer makes it. */
+  | { kind: 'createShared'; device: 0 | 1; id: string }
   | { kind: 'roundTrip' }
 
 const opSelArb = idSelArb({ pools: 1 })
@@ -197,12 +212,20 @@ const stepArb: fc.Arbitrary<Step> = fc.oneof(
   }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('upload' as const), device: fc.constantFrom(0 as const, 1 as const) }) },
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('deliver' as const), device: fc.constantFrom(0 as const, 1 as const) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant('stage' as const), device: fc.constantFrom(0 as const, 1 as const) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant('drain' as const), device: fc.constantFrom(0 as const, 1 as const) }) },
+  { weight: 1, arbitrary: fc.record({
+    kind: fc.constant('createShared' as const),
+    device: fc.constantFrom(0 as const, 1 as const),
+    id: fc.constantFrom('shared-1', 'shared-2'),
+  }) },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('roundTrip' as const) }) },
 )
 
 const caseArb = fc.record({
   steps: fc.array(stepArb, { minLength: 1, maxLength: 30 }),
   prngSeed: fc.integer({ min: 1, max: 2 ** 31 - 2 }),
+  aheadMs: fc.constantFrom(0, 1_000_000),
 })
 
 let dbA: TestDb
@@ -234,8 +257,9 @@ interface Universe {
 
 /** Two reset devices sharing one ROOT-seeded workspace and one fake server —
  *  the starting state of both the property and the pinned counterexamples
- *  below, so the two cannot drift apart on how the universe is wired. */
-const setUpTwoDevices = async (): Promise<Universe> => {
+ *  below, so the two cannot drift apart on how the universe is wired. Device
+ *  A's clock leads B's by `aheadMs`. */
+const setUpTwoDevices = async ({ aheadMs = 0 }: { aheadMs?: number } = {}): Promise<Universe> => {
   await resetTestDb(dbA.db)
   await resetTestDb(dbB.db)
 
@@ -250,12 +274,14 @@ const setUpTwoDevices = async (): Promise<Universe> => {
 
   const mkDevice = (db: TestDb['db'], tag: 'a' | 'b'): Device => {
     let idCursor = 0
+    let time = 1_700_000_000_000 + (tag === 'a' ? aheadMs : 0)
     const { repo, cache } = createTestRepo({
       db,
+      now: () => ++time,
       user: { id: `user-${tag}` },
       // Distinct per-device id generators — two createTestRepo defaults
-      // would mint COLLIDING gen-* ids (createTestRepo.ts caveat). The
-      // shared default `now` counter (1.7e12+n per repo) is deliberate:
+      // would mint COLLIDING gen-* ids (createTestRepo.ts caveat). Both
+      // `now` counters starting at 1.7e12 (when A does not lead) is deliberate:
       // cross-device stamp coincidences on the same row are the
       // interesting LWW inputs — and they DO reach divergent content at an
       // equal stamp here (#1163, SECOND FIND in the docblock).
@@ -324,6 +350,11 @@ const expectQuiescedAndConverged = async (
   const rowsServer = server.rows()
   expect(rowsA, 'device A == device B after quiescence').toEqual(rowsB)
   expect(rowsA, 'devices == server ground truth after quiescence').toEqual(rowsServer)
+  for (const device of devices) {
+    const onDisk = (await device.db.getAll<BlockRow>('SELECT * FROM blocks ORDER BY id')).map(parseBlockRow)
+    const cached = onDisk.filter(row => device.cache.hasSnapshot(row.id))
+    expect(cached.map(row => device.cache.getSnapshot(row.id)), 'cache == disk after quiescence').toEqual(cached)
+  }
   return { rowsA, rowsB, rowsServer }
 }
 
@@ -349,6 +380,26 @@ const applySteps = async (
       case 'deliver':
         await deliverAndDrain(devices[step.device], server)
         break
+      case 'stage':
+        await stage(devices[step.device], server)
+        break
+      case 'drain':
+        await drain(devices[step.device])
+        await refreshPool(devices[step.device])
+        break
+      case 'createShared': {
+        const { repo, db, pool } = devices[step.device]
+        if (await db.getOptional('SELECT 1 FROM blocks WHERE id = ?', [step.id])) break
+        try {
+          await repo.tx(async tx => {
+            await tx.create({ id: step.id, workspaceId: WS, parentId: ROOT, orderKey: 'a5', content: 'imported' })
+          }, { scope: ChangeScope.BlockDefault })
+          pool.push(step.id)
+        } catch (e) {
+          assertLegalKernelRejection(e, `${JSON.stringify(step)} on device ${step.device}`)
+        }
+        break
+      }
       case 'roundTrip':
         for (const device of devices) await upload(device, server, rejections)
         for (const device of devices) await deliverAndDrain(device, server)
@@ -357,8 +408,8 @@ const applySteps = async (
   }
 }
 
-const runCase = async ({ steps }: { steps: readonly Step[] }): Promise<void> => {
-  const universe = await setUpTwoDevices()
+const runCase = async ({ steps, aheadMs }: { steps: readonly Step[]; aheadMs: number }): Promise<void> => {
+  const universe = await setUpTwoDevices({ aheadMs })
   await applySteps(universe, steps)
 
   // No step above generates work spontaneously — materialize writes are
@@ -372,8 +423,8 @@ const runCase = async ({ steps }: { steps: readonly Step[] }): Promise<void> => 
 describe('two-repo sync convergence (issue #372 Batch 3)', () => {
   it('interleaved mutator sequences with random sync points converge to identical state', async () => {
     await fc.assert(
-      fc.asyncProperty(caseArb, ({ steps, prngSeed }) =>
-        guard.run(prngSeed, () => runCase({ steps }))),
+      fc.asyncProperty(caseArb, ({ steps, prngSeed, aheadMs }) =>
+        guard.run(prngSeed, () => runCase({ steps, aheadMs }))),
       fuzzParams(8),
     )
   }, fuzzTestTimeout())
@@ -455,12 +506,9 @@ describe('two-repo sync convergence — a peer write landing on a stamp the serv
   })
 })
 
-// Non-fuzz pin: in the convergence universe above, per-device id generators
-// (`a-gen-*` / `b-gen-*`) mean createRows never actually collides — the
-// insert-or-TOUCH branch (fakeSyncServer.ts, mirroring apply_block_creates'
-// ON CONFLICT DO UPDATE) is dead code there. This canary exercises it
-// directly so the #244 phantom-reconcile mechanism it exists to model stays
-// covered even though no generated fuzz case can reach it.
+// Non-fuzz pin of the insert-or-TOUCH branch (fakeSyncServer.ts, mirroring
+// apply_block_creates' ON CONFLICT DO UPDATE). The property reaches it through
+// `createShared`; this exercises the #244 phantom-reconcile mechanism directly.
 describe('fakeSyncServer — insert-or-TOUCH canary (issue #244 phantom-reconcile)', () => {
   it('createRows for an existing id preserves content, bumps the version, and re-delivers on the next deliverTo', async () => {
     let serverClock = 1_800_000_000_000
