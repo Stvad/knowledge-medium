@@ -777,7 +777,8 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           if (!mark.isTakenBack()) await enterTarget()
           if (!mark.isTakenBack()) return
           // Backspace came with the insertion written and the caret not moved yet.
-          // Only while it is the last thing done: undo takes back whatever is.
+          // Undo takes back whatever was done last, so only while that is this.
+          // Defence in depth: no test lands another edit in between.
           const {repo} = block
           const isLast = repo.undoManager.peekUndo(ChangeScope.BlockDefault)?.snapshots.has(target.id)
           if (!isLast || !await repo.undo(ChangeScope.BlockDefault)) return enterTarget()
