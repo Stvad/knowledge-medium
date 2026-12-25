@@ -288,9 +288,14 @@ describe('parseQuery errors', () => {
     ['inside one term', '"\\'],
     ['across terms', '\\" '],
   ])('reads many unclosed quotes %s in linear time', (_where, unit) => {
-    const started = performance.now()
-    expect(parse(unit.repeat(50_000)).query).toEqual({})
-    expect(performance.now() - started).toBeLessThan(2000)
+    // Growth, not a time limit, which a loaded machine breaks. Best of three.
+    const fastest = (count: number) => Math.min(...[1, 2, 3].map(() => {
+      const started = performance.now()
+      expect(parse(unit.repeat(count)).query).toEqual({})
+      return performance.now() - started
+    }))
+    // Four times the text: about 4 when linear, 16 when quadratic.
+    expect(fastest(40_000) / Math.max(fastest(10_000), 5)).toBeLessThan(10)
   }, 60_000)
 
   it.each(['due=2026-13-01T00:00:00.000Z', 'created>2026-02-30T00:00:00.000Z'])('refuses an instant that names no moment: %s', text => {

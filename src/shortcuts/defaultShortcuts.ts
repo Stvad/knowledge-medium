@@ -72,9 +72,9 @@ import { AppExtension } from '@/facets/facet.js'
 import { refreshAppRuntime } from '@/facets/runtimeEvents.js'
 import { systemToggle } from '@/facets/togglable.js'
 import { getLayoutSessionBlock, getUserPrefsBlock } from '@/data/stateBlocks.js'
+import { pickImportFile } from '@/utils/importFile.js'
 import { isMobileViewport } from '@/utils/viewport.js'
 import {
-  activeWorkspaceIdPreferringHash,
   navigate,
   navigateFromGlobalCommand,
   resolveActivePanelRow,
@@ -525,40 +525,16 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       description: 'Import document',
       context: ActionContextTypes.GLOBAL,
       handler: () => {
-        const workspaceId = activeWorkspaceIdPreferringHash(repo)
-        if (!workspaceId) {
-          showError('Open a workspace to import a document into.')
-          return
-        }
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = '.json'
-
-        input.onchange = async (e) => {
-          const file = (e.target as HTMLInputElement).files?.[0]
-          if (!file) return
-
-          const reader = new FileReader()
-          reader.onload = async (e) => {
-            const content = e.target?.result
-            if (typeof content !== 'string') return
-
-            try {
-              const data = JSON.parse(content)
-              const blockMap = await importState(data, repo, workspaceId)
-              const block = blockMap.values().next().value
-              if (block) {
-                navigateFromGlobalCommand(repo, {blockId: block.id, workspaceId})
-              }
-            } catch (err) {
-              console.error('Failed to import document:', err)
-              showError(`Couldn't import the document: ${gestureFailureMessage(err)}`)
-            }
+        pickImportFile(repo, {accept: '.json', noWorkspace: 'Open a workspace to import a document into.'}, async (content, workspaceId) => {
+          try {
+            const blockMap = await importState(JSON.parse(content), repo, workspaceId)
+            const block = blockMap.values().next().value
+            if (block) navigateFromGlobalCommand(repo, {blockId: block.id, workspaceId})
+          } catch (err) {
+            console.error('Failed to import document:', err)
+            showError(`Couldn't import the document: ${gestureFailureMessage(err)}`)
           }
-          reader.readAsText(file)
-        }
-
-        input.click()
+        })
       },
     },
     {

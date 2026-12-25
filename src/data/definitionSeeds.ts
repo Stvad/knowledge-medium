@@ -142,17 +142,25 @@ const validSeedKeyForRow = (row: SeedIdentityRow): string | undefined => {
  * the key has property- OR type-declaration grammar and its id satisfies the
  * deterministic equation for that row's own workspace. `seededDefinitionKey`
  * returns that validated key so a caller can distinguish PROPERTY from TYPE
- * provenance by its grammar (`isPropertySeedKey`/`isTypeSeedKey`);
- * `isValidSeededDefinition` is the boolean form.
+ * provenance by its grammar (`isPropertySeedKey`/`isTypeSeedKey`).
  *
- * Reads the bag alone, so a DECLARED seed's row that lost its marker answers
- * undefined; the registries' `seedsByFieldId` / `seedsByBlockId` know that row by
- * its id. */
+ * Reads the bag alone; {@link seedKeyOfRow} answers for a row of an open workspace. */
 export const seededDefinitionKey = (row: SeedIdentityRow): string | undefined =>
   validSeedKeyForRow(row)
 
-export const isValidSeededDefinition = (row: SeedIdentityRow): boolean =>
-  seededDefinitionKey(row) !== undefined
+/** The seed whose row this is, or undefined for a row that is the user's own.
+ *  The one rule for that: the row at a DECLARED seed's id is that seed's,
+ *  whatever its bag says. A seed this client does not declare (a disabled
+ *  plugin's) is known by its bag, through {@link seededDefinitionKey}. */
+export const seedKeyOfRow = (
+  row: SeedIdentityRow,
+  {propertyDefinitions, typeDefinitions}: {
+    propertyDefinitions?: {seedsByFieldId: ReadonlyMap<string, {seedKey: string}>} | null
+    typeDefinitions?: {seedsByBlockId: ReadonlyMap<string, {seedKey: string}>} | null
+  },
+): string | undefined =>
+  (propertyDefinitions?.seedsByFieldId.get(row.id) ?? typeDefinitions?.seedsByBlockId.get(row.id))?.seedKey
+    ?? seededDefinitionKey(row)
 
 /** The one canonical block-property bag for a property seed. All values pass
  * through their metadata schema codecs; a per-schema default key is omitted

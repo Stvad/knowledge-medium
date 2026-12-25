@@ -172,7 +172,7 @@ describe('UserSchemasService.addSchema', () => {
     })
     env.repo.setRuntimeContributions(definitionSeedsFacet, 'test-reserved-name', [reserved])
 
-    expect(env.repo.propertyDefinitions?.seedsByName.get(reserved.name)).toEqual([reserved])
+    expect(env.repo.propertyDefinitions?.seedsByName.get(reserved.name)).toBe(reserved)
     expect(env.repo.block(propertyDefinitionBlockId(WS, reserved.seedKey)).peek()).toBeUndefined()
     await expect(env.service.addSchema({name: reserved.name, presetId: 'string'}))
       .rejects.toThrow(reserved.seedKey)

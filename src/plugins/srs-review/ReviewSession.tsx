@@ -18,9 +18,8 @@ import {
 } from 'lucide-react'
 import type { Block } from '@/data/block'
 import { useRepo } from '@/context/repo.js'
-import { useHandle, useManyParents, useProperty } from '@/hooks/block.js'
+import { useHandle, useManyParents, useProperty, useWorkspaceId } from '@/hooks/block.js'
 import { usePluginUIStateChildBlock } from '@/data/globalState.js'
-import { workspaceOfBlock } from '@/data/workspaceBinding.js'
 import { NestedBlockContextProvider } from '@/context/block.js'
 import { BlockComponent } from '@/components/BlockComponent.js'
 import { Button } from '@/components/ui/button.js'
@@ -127,7 +126,7 @@ const EnrolledCardActions = ({card, busy, onReschedule, onArchive}: {
 
 export const ReviewSession = ({deck, tagName}: {deck: Block; tagName: string}) => {
   const repo = useRepo()
-  const workspaceId = workspaceOfBlock(deck) ?? ''
+  const workspaceId = useWorkspaceId(deck)
   // Due cards followed by blocks tagged for review that aren't enrolled yet.
   // `newIds` is live membership, not a snapshot — see `useReviewDeckCards`.
   const {cards: dueCards, newIds, ready: dueLoaded} = useReviewDeckCards(workspaceId, tagName)

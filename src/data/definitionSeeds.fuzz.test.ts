@@ -158,7 +158,7 @@ const caseArb = fc.record({
   prngSeed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
 
-/** Per-seed model. `bag` is the exact expected properties bag; it is only
+/** Per-seed model. `bag` is the exact expected properties bag; it is
  * `null` only while the row is absent. */
 interface SeedModel {
   status: 'absent' | 'live' | 'tombstone' | 'poisoned'

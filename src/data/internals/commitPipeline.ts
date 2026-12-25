@@ -65,6 +65,7 @@ import {
   propertyDefinitionClaimantsForName,
   type PropertyDefinitionRegistrySnapshot,
 } from '@/data/propertyDefinitionRegistry'
+import { seedKeyOfRow } from '@/data/definitionSeeds'
 import type { TypeDefinitionRegistrySnapshot } from '@/data/typeDefinitionRegistry'
 
 const NO_OUTLINE_SKIPPED_FIELD_IDS: ReadonlySet<string> = new Set()
@@ -819,9 +820,10 @@ export const runTx = async <R>(params: RunTxParams<R>): Promise<TxResult<R>> => 
     // Replaying it restores that snapshot verbatim, which can transiently
     // restore an earlier bag. Schema migrations must clear undo history;
     // blocking replays outright would break undo atomicity.
-    if (!isReplay) assertNoSeedDefinitionWrites(snapshots, scope, ({id, workspaceId}) =>
-      (propertyDefinitionRegistryForWorkspace(workspaceId)?.seedsByFieldId.get(id)
-        ?? typeDefinitionsForWorkspace(workspaceId)?.seedsByBlockId.get(id))?.seedKey)
+    if (!isReplay) assertNoSeedDefinitionWrites(snapshots, scope, row => seedKeyOfRow(row, {
+      propertyDefinitions: propertyDefinitionRegistryForWorkspace(row.workspaceId),
+      typeDefinitions: typeDefinitionsForWorkspace(row.workspaceId),
+    }))
 
     // Step 4: write command_events row — one per repo.tx invocation
     // (per §4.4). workspace_id is the pinned value (or NULL on

@@ -515,13 +515,19 @@ const chunkBlockUpserts = (
 const UPLOAD_REQUEST_TIMEOUT_MS = 30_000
 const uploadRequestDeadline = (): AbortSignal => AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS)
 
-/** The Authorization header one upload request carries. Read per request, not
+/** Sends one upload request as `userId`. The session is read per request, not
  *  per pass: another account can sign in while a pass runs. The error has no
  *  code or status, so it classifies transient and the edits stay queued. */
-const uploadAuthorization = async (client: SupabaseClient, userId: string): Promise<string> => {
+const sendUpload = async <R>(userId: string, request: (client: SupabaseClient) => UploadRequest<R>): Promise<R> => {
+  const client = assertSupabase()
   const session = await sessionOfUser(client, userId)
   if (!session) throw new Error('Not signed in to the account these changes belong to')
-  return `Bearer ${session.access_token}`
+  return request(client)
+    .setHeader('Authorization', `Bearer ${session.access_token}`)
+    .abortSignal(uploadRequestDeadline())
+}
+interface UploadRequest<R> {
+  setHeader(name: string, value: string): {abortSignal(signal: AbortSignal): PromiseLike<R>}
 }
 
 /** Ships every PATCH in the compacted batch as a single
@@ -543,18 +549,13 @@ const applyBlockPatchesRpc = async (
   patches: ReadonlyArray<{id: string; payload: Record<string, unknown>}>,
 ) => {
   if (patches.length === 0) return
-  const client = assertSupabase()
 
   // Chunk so one RPC never runs more than MAX_PATCHES_PER_SUPABASE_RPC
   // server-side UPDATEs in a single statement (see the constant for why).
   for (const batch of chunk(patches, MAX_PATCHES_PER_SUPABASE_RPC)) {
-    const authorization = await uploadAuthorization(client, userId)
     console.debug('[powersync] PATCH batch', batch.length)
     const payload = batch.map(patch => ({id: patch.id, ...patch.payload}))
-    const {error, status} = await client
-      .rpc('apply_block_patches', {patches: payload})
-      .setHeader('Authorization', authorization)
-      .abortSignal(uploadRequestDeadline())
+    const {error, status} = await sendUpload(userId, client => client.rpc('apply_block_patches', {patches: payload}))
 
     if (error) {
       throwWithHttpStatus(error, status)
@@ -563,17 +564,9 @@ const applyBlockPatchesRpc = async (
 }
 
 const applyBlockDelete = async (userId: string, id: string) => {
-  const client = assertSupabase()
-
-  const authorization = await uploadAuthorization(client, userId)
   console.debug('[powersync] DELETE', id)
   // eslint-disable-next-line no-restricted-syntax -- programmatic delete: Supabase query builder, not a Block
-  const {error, status} = await client
-    .from('blocks')
-    .delete()
-    .eq('id', id)
-    .setHeader('Authorization', authorization)
-    .abortSignal(uploadRequestDeadline())
+  const {error, status} = await sendUpload(userId, client => client.from('blocks').delete().eq('id', id))
 
   if (error) {
     throwWithHttpStatus(error, status)
@@ -596,18 +589,13 @@ const applyBlockDelete = async (userId: string, id: string) => {
 // self-heal outbox. See the migration for the full rationale + trigger analysis.
 const applyBlockCreates = async (userId: string, rows: readonly BlockUploadPayload[]) => {
   if (rows.length === 0) return
-  const client = assertSupabase()
 
   // Chunk for the same reason apply_block_patches does (see
   // MAX_CREATES_PER_SUPABASE_RPC): keep each RPC's per-row INSERT count under the
   // statement timeout. How the chunks are cut is `chunkBlockUpserts`'s.
   for (const batch of chunkBlockUpserts(rows, MAX_CREATES_PER_SUPABASE_RPC)) {
-    const authorization = await uploadAuthorization(client, userId)
     console.debug('[powersync] CREATE batch', batch.length)
-    const {error, status} = await client
-      .rpc('apply_block_creates', {creates: batch})
-      .setHeader('Authorization', authorization)
-      .abortSignal(uploadRequestDeadline())
+    const {error, status} = await sendUpload(userId, client => client.rpc('apply_block_creates', {creates: batch}))
 
     if (error) {
       throwWithHttpStatus(error, status)
@@ -697,14 +685,19 @@ const recordRejectionToTable = async (
   // Atomic + idempotent: the whole set runs in one writeTransaction, so a
   // mid-loop INSERT failure rolls back cleanly (never a partial record), and
   // each entry replaces its own earlier record, so a re-run changes nothing.
-  // Its own only: `retryRejectedUpload` can leave other records of this
-  // transaction behind, and they are the only copy of what they hold. Without that,
-  // a failure between recording and the caller's complete() — which is a
-  // separate step — would re-insert duplicate rows for this tx on the next
-  // upload pass (the tx isn't drained, so it's quarantined again).
+  // Without that, a failure between recording and the caller's complete() —
+  // which is a separate step — would re-insert duplicate rows for this tx on the
+  // next upload pass (the tx isn't drained, so it's quarantined again). Its own
+  // only: `retryRejectedUpload` can leave other records of this transaction
+  // behind, and they are the only copy of what they hold.
   await database.writeTransaction(async tx => {
+    // One statement: only `tx_id` is indexed, so a delete per entry would walk
+    // the transaction's records once for each of them.
+    await tx.execute(
+      `DELETE FROM ps_crud_rejected WHERE tx_id = ? AND original_id IN (SELECT value FROM json_each(?))`,
+      [txId, JSON.stringify(transaction.crud.map(entry => entry.clientId))],
+    )
     for (const entry of transaction.crud) {
-      await tx.execute(`DELETE FROM ps_crud_rejected WHERE tx_id = ? AND original_id = ?`, [txId, entry.clientId])
       await tx.execute(
         `INSERT INTO ps_crud_rejected
            (original_id, tx_id, data, error_code, error_message, rejected_at)

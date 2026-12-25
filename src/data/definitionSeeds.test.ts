@@ -7,7 +7,7 @@ import {
   canonicalTypeSeedProperties,
   awaitPropertySeedMaterializationAccess,
   DEFINITION_SEED_NS,
-  isValidSeededDefinition,
+  seededDefinitionKey,
   materializePropertySeeds,
   materializeTypeSeeds,
   propertyDefinitionBlockId,
@@ -192,41 +192,41 @@ describe('property definition identity and payload', () => {
     const id = propertyDefinitionBlockId(WS, seed.seedKey)
     expect(propertyDefinitionBlockId(WS, seed.seedKey)).toBe(id)
     expect(propertyDefinitionBlockId(OTHER_WS, seed.seedKey)).not.toBe(id)
-    expect(isValidSeededDefinition({
+    expect(seededDefinitionKey({
       id,
       workspaceId: WS,
       properties: {[seedKeyProp.name]: seed.seedKey},
-    })).toBe(true)
-    expect(isValidSeededDefinition({
+    })).toBeDefined()
+    expect(seededDefinitionKey({
       id: 'wrong-id',
       workspaceId: WS,
       properties: {[seedKeyProp.name]: seed.seedKey},
-    })).toBe(false)
+    })).toBeUndefined()
     // A row whose id DOES satisfy the deterministic formula for its stored key,
     // yet the key isn't valid seed grammar — must still be rejected on the
     // grammar gate, not the id-equation. `propertyDefinitionBlockId` now throws
     // on a non-`/property/` key, so compute the formula id directly to stand in
     // for such a row arriving via sync/corruption.
-    expect(isValidSeededDefinition({
+    expect(seededDefinitionKey({
       id: uuidv5(`${WS}:malformed-key`, DEFINITION_SEED_NS),
       workspaceId: WS,
       properties: {[seedKeyProp.name]: 'malformed-key'},
-    })).toBe(false)
+    })).toBeUndefined()
   })
 
   it('validates a /type/-grammar seed row by the same equation, and rejects one at the wrong id', () => {
     const typeSeedKey = 'system:kernel-data/type/page'
     const id = typeDefinitionBlockId(WS, typeSeedKey)
-    expect(isValidSeededDefinition({
+    expect(seededDefinitionKey({
       id,
       workspaceId: WS,
       properties: {[seedKeyProp.name]: typeSeedKey},
-    })).toBe(true)
-    expect(isValidSeededDefinition({
+    })).toBeDefined()
+    expect(seededDefinitionKey({
       id: 'wrong-id',
       workspaceId: WS,
       properties: {[seedKeyProp.name]: typeSeedKey},
-    })).toBe(false)
+    })).toBeUndefined()
   })
 
   it('throws on a non-property seed key (grammar invariant enforced at the call site)', () => {
@@ -795,7 +795,7 @@ describe('scheduled seed materialization (Repo wiring, §4.3)', {timeout: 30_000
     // A dynamic type seed (a `seedType` contribution that appears post-bootstrap).
     repo.setRuntimeContributions(typeSeedsFacet, 'test-type-seed', [typeSeed])
     await waitFor(() => {
-      expect(repo.typeDefinitions?.seedsByKey.has(typeSeed.seedKey)).toBe(true)
+      expect(repo.typeDefinitions?.seedsByKey.has(typeSeed.seedKey)).toBeDefined()
     })
 
     // Drive ONLY the wiring path (no direct materializeTypeSeeds call): the one
@@ -1402,7 +1402,7 @@ describe('type definition materialization', () => {
     const id = typeDefinitionBlockId(WS, typeSeed.seedKey)
     const bag = canonicalTypeSeedProperties(typeSeed, WS)
 
-    expect(isValidSeededDefinition({id, workspaceId: WS, properties: bag})).toBe(true)
+    expect(seededDefinitionKey({id, workspaceId: WS, properties: bag})).toBeDefined()
     expect(blockTypeLabelProp.codec.decode(bag[blockTypeLabelProp.name])).toBe(typeSeed.label)
     expect(blockTypeTypeIdProp.codec.decode(bag[blockTypeTypeIdProp.name])).toBe(typeSeed.id)
     expect(seedKeyProp.codec.decode(bag[seedKeyProp.name])).toBe(typeSeed.seedKey)

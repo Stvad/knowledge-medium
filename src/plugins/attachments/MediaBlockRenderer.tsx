@@ -113,8 +113,7 @@ export const MediaBlockRenderer: BlockRenderer = (props: BlockRendererProps) => 
 
 // Gate on a LOADED snapshot, as the other peek()-based renderers do:
 // `useRenderer` runs every renderer's canRender for every block during its
-// loading window, where `block.hasType()` throws, and a throw here costs a
-// block of any type its render.
+// loading window, where `block.hasType()` throws.
 MediaBlockRenderer.canRender = ({ block }: BlockRendererProps) => {
   const row = block.peek()
   return row ? hasBlockType(row, MEDIA_TYPE) : false

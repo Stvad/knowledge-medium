@@ -80,7 +80,7 @@ export interface PropertyDefinitionRegistrySnapshot {
    *  identity: a row of this workspace at one of these ids IS that seed's row,
    *  whatever its bag says. */
   readonly seedsByFieldId: ReadonlyMap<string, AnyPropertySeedDeclaration>
-  readonly seedsByName: ReadonlyMap<string, readonly AnyPropertySeedDeclaration[]>
+  readonly seedsByName: ReadonlyMap<string, AnyPropertySeedDeclaration>
 }
 
 /**
@@ -108,9 +108,8 @@ export const propertyDefinitionClaimantsForName = (
     claimants.push(fieldId)
   }
   for (const definition of snapshot.definitionsByName.get(name) ?? []) push(definition.fieldId)
-  for (const seed of snapshot.seedsByName.get(name) ?? []) {
-    push(propertyDefinitionBlockId(snapshot.workspaceId, seed.seedKey))
-  }
+  const seed = snapshot.seedsByName.get(name)
+  if (seed) push(propertyDefinitionBlockId(snapshot.workspaceId, seed.seedKey))
   return claimants
 }
 
@@ -128,7 +127,7 @@ const pushGrouped = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 
 const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
   const byKey = new Map<string, AnyPropertySeedDeclaration>()
-  const byName = new Map<string, AnyPropertySeedDeclaration[]>()
+  const byName = new Map<string, AnyPropertySeedDeclaration>()
   for (const seed of seeds) {
     if (byKey.has(seed.seedKey)) {
       throw new Error(`[property definitions] duplicate seed key ${JSON.stringify(seed.seedKey)}`)
@@ -145,13 +144,13 @@ const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
     if (existing) {
       console.error(
         `[property definitions] dropping seed ${JSON.stringify(seed.seedKey)}: its name ` +
-        `${JSON.stringify(seed.name)} collides with ${JSON.stringify(existing[0]!.seedKey)}; ` +
+        `${JSON.stringify(seed.name)} collides with ${JSON.stringify(existing.seedKey)}; ` +
         `property names must be unique — namespace plugin seeds, e.g. "myplugin:name"`,
       )
       continue
     }
     byKey.set(seed.seedKey, seed)
-    pushGrouped(byName, seed.name, seed)
+    byName.set(seed.name, seed)
   }
   return {byKey, byName}
 }
@@ -167,11 +166,7 @@ const indexSeeds = (seeds: readonly AnyPropertySeedDeclaration[]) => {
 export const resolveSeedsByName = (
   seeds: readonly AnyPropertySeedDeclaration[],
 ): ReadonlyMap<string, AnyPropertySeedDeclaration> => {
-  const resolved = new Map<string, AnyPropertySeedDeclaration>()
-  for (const namedSeeds of indexSeeds(seeds).byName.values()) {
-    if (namedSeeds.length === 1) resolved.set(namedSeeds[0]!.name, namedSeeds[0]!)
-  }
-  return resolved
+  return indexSeeds(seeds).byName
 }
 
 /** Stage-0 behavioral registry used before a workspace is pinned. It exposes
@@ -346,18 +341,7 @@ export const buildPropertyDefinitionRegistry = (
       ? winnerSchema
       : {...winnerSchema, name})
   }
-  for (const [name, namedSeeds] of seedsByName) {
-    const winner = definitionsByNameMutable.get(name)?.[0]
-    const seed = winner
-      ? namedSeeds.find(candidate =>
-        propertyDefinitionBlockId(args.workspaceId, candidate.seedKey) === winner.fieldId)
-      : namedSeeds.length === 1 ? namedSeeds[0] : undefined
-    // With synced state, publish only its selected deterministic declaration.
-    // With zero rows, a unique effective name is required; contribution order
-    // never selects between ambiguous declarations.
-    if (!seed) continue
-    schemas.set(name, name === seed.name ? seed : {...seed, name})
-  }
+  for (const [name, seed] of seedsByName) schemas.set(name, seed)
 
   return {
     workspaceId: args.workspaceId,
@@ -391,8 +375,8 @@ export const resolveDefinitionSource = (
     const winner = definitions.definitionsByName.get(name)?.[0]
     if (winner) return winner
     // No winner yet: only an unambiguous single seed declaration names it.
-    const seeds = definitions.seedsByName.get(name)
-    if (seeds !== undefined) return seeds.length === 1 ? seeds[0] : undefined
+    const seed = definitions.seedsByName.get(name)
+    if (seed) return seed
   }
   return schema !== undefined && isPropertySeedDeclaration(schema) ? schema : undefined
 }

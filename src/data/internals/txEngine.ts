@@ -72,7 +72,6 @@ import {
   normalizeReferences,
   scopePoliciesEquivalent,
 } from '@/data/api'
-import { seededDefinitionKey } from '@/data/definitionSeeds'
 import { isPropertySeedKey } from '@/data/propertySeeds'
 import { propertyHideInOutlineProp } from '@/data/properties'
 import { assertCanonicalBlockId, type BlockIdPolicy } from '@/data/blockId'
@@ -223,10 +222,9 @@ const isEditableSeedPreference = (seedKey: string, row: BlockData, name: string)
 export const assertNoSeedDefinitionWrites = (
   snapshots: SnapshotsMap,
   scope: ChangeScope,
-  declaredSeedKey: (row: BlockData) => string | undefined,
+  seedKeyOf: (row: BlockData) => string | undefined,
 ): void => {
   if (scope !== ChangeScope.BlockDefault) return
-  const seedKeyOf = (row: BlockData): string | undefined => declaredSeedKey(row) ?? seededDefinitionKey(row)
   for (const [id, {before, after}] of snapshots) {
     const seedKey = before === null ? undefined : seedKeyOf(before)
     if (before === null || seedKey === undefined) {

@@ -612,6 +612,16 @@ describe('materializeStagingRows — quarantine (unusable JSON)', () => {
     expect(await needsApply('bad')).toBe(1)
   })
 
+  it('leaves no gap for a refused deletion of a block this device never had', async () => {
+    const tombstone = blockData({ id: 'bad', deleted: true })
+    await stageRow(tombstone, stagingCiphertextParams(tombstone, {
+      content: 'x', properties_json: '{}', references_json: '[{"id":"t"}]',
+    }))
+    const out = await materializeStagingRows(env.db, { upserted: ['bad'], removed: [] }, copyDeps)
+    expect(out.quarantined).toEqual(['bad'])
+    expect(await needsApply('bad')).toBe(0)
+  })
+
   it('keeps the local version, and reports the flag it raises on an already-settled row', async () => {
     await seedLocalBlock(blockData({ id: 'bad', content: 'good version' }))
     await stageWithProperties(blockData({ id: 'bad', content: 'x', updatedAt: 1700000000001 }), '{')

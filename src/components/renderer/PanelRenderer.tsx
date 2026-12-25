@@ -220,14 +220,11 @@ export function PanelRenderer({block}: BlockRendererProps) {
   // top-level. The panel block holds focusedBlockLocationProp and
   // panelViewModeProp; scroll lives in the DOM and we read it from the ref.
   useEffect(() => {
-    return panelHistory.registerSnapshotter(block.id, () => {
-      const row = block.peek()
-      return {
-        focusedLocation: peekFocusedBlockLocation(block),
-        scrollTop: scrollRef.current?.scrollTop,
-        viewMode: row ? panelRowViewMode(row) : undefined,
-      }
-    })
+    return panelHistory.registerSnapshotter(block.id, () => ({
+      focusedLocation: peekFocusedBlockLocation(block),
+      scrollTop: scrollRef.current?.scrollTop,
+      viewMode: panelRowViewMode(block.peek()),
+    }))
   }, [block])
 
   // Consume any pending restore queued by goBackInPanel /

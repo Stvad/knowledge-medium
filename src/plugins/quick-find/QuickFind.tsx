@@ -353,17 +353,15 @@ function OpenQuickFind() {
 
   return (
     <Suspense fallback={null}>
-      <QuickFindResources open workspaceId={workspaceId} onOpenChange={quickFindToggle.set}/>
+      <QuickFindResources workspaceId={workspaceId} onOpenChange={quickFindToggle.set}/>
     </Suspense>
   )
 }
 
 function QuickFindResources({
-  open,
   workspaceId,
   onOpenChange,
 }: {
-  open: boolean
   workspaceId: string | null
   onOpenChange: (open: boolean) => void
 }) {
@@ -376,7 +374,6 @@ function QuickFindResources({
 
   return (
     <QuickFindDialog
-      open={open}
       workspaceId={workspaceId}
       onOpenChange={onOpenChange}
       quickFindUIStateBlock={quickFindUIStateBlock}
@@ -386,13 +383,11 @@ function QuickFindResources({
 }
 
 function QuickFindDialog({
-  open,
   workspaceId,
   onOpenChange,
   quickFindUIStateBlock,
   layoutSessionBlock,
 }: {
-  open: boolean
   workspaceId: string | null
   onOpenChange: (open: boolean) => void
   quickFindUIStateBlock: Block
@@ -442,7 +437,7 @@ function QuickFindDialog({
   const rowContext = {crumbsByBlockId: blockCrumbs, typeRegistry}
 
   useEffect(() => {
-    if (!open || !workspaceId) return
+    if (!workspaceId) return
     // Empty-query path: no fetch is needed. The displayed `aliases` /
     // `blocks` are derived from the result query so stale rows stay
     // hidden without clearing state here.
@@ -493,10 +488,9 @@ function QuickFindDialog({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, workspaceId, trimmedQuery, dateValues, repo, recentIds])
+  }, [workspaceId, trimmedQuery, dateValues, repo, recentIds])
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
     const ids = recentIds ?? []
     const load = async () => {
@@ -512,7 +506,7 @@ function QuickFindDialog({
     return () => {
       cancelled = true
     }
-  }, [open, recentIds, repo])
+  }, [recentIds, repo])
 
   const navigateToBlock = (blockId: string, target: QuickFindOpenTarget) => {
     pushRecentBlockId(quickFindUIStateBlock, blockId)
@@ -680,7 +674,7 @@ function QuickFindDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="top-[12vh] translate-y-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">Quick find</DialogTitle>
         <DialogDescription className="sr-only">

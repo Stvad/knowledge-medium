@@ -119,6 +119,20 @@ describe('SupabaseLogin bootstrap', () => {
     })
   })
 
+  it('starts a new page for another account, and only for another', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    await renderLogin()
+    emit('SIGNED_OUT', null)
+    emit('SIGNED_IN', fakeSession)
+    expect(screen.getByText('APP CONTENT')).toBeTruthy()
+    expect(reload).not.toHaveBeenCalled()
+
+    emit('SIGNED_OUT', null)
+    emit('SIGNED_IN', {...fakeSession, user: {id: 'user-2'}} as unknown as Session)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(screen.queryByText('APP CONTENT')).toBeNull()
+  })
+
   it('clears the session on an explicit SIGNED_OUT', async () => {
     await renderLogin()
     expect(screen.getByText('APP CONTENT')).toBeInTheDocument()

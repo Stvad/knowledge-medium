@@ -98,7 +98,8 @@ const upsertBlocksSql = (count: number): string => `
 /** Whether the JSON columns, as parsed, have the shape every reader assumes. A
  *  same-tx processor reads rows it did not write, so one that throws on a
  *  misshapen row refuses the edits of others. Asked of the parsed value and not
- *  of the text in SQL: the two read a repeated key differently. */
+ *  of the text in SQL: the two read a repeated key differently. Accepted: a
+ *  misshapen deletion is refused too, and a block it deletes stays shown. */
 const hasBlockShape = ({properties, references}: BlockData): boolean =>
   typeof properties === 'object' && properties !== null && !Array.isArray(properties)
   && Array.isArray(references)
@@ -163,7 +164,8 @@ export const STORED_CHILD_ELSEWHERE_SQL = `
  *  filter by workspace, and the workspace of a row decides whether its upload is
  *  sealed. The server's foreign key promises the same, but the server is not
  *  trusted with an encrypted workspace. A parent not stored yet is allowed; the
- *  edge is judged again when it arrives. */
+ *  edge is judged again when it arrives. Accepted: an id hard-deleted in one
+ *  workspace and reused in another within one window waits for its next delivery. */
 const crossWorkspaceRowIds = async (
   tx: RowsReader, arriving: readonly BlockRow[], localById: ReadonlyMap<string, BlockRow>,
 ): Promise<Set<string>> => {
@@ -720,8 +722,11 @@ export const materializeStagingRows = async (
       for (const id of await upsertReadableRows(tx, allowedRows.slice(i, i + ROWS_PER_UPSERT))) setAside.add(id)
     }
     for (const id of setAside) {
-      // Undo the flag decision above for a row that was then not written.
       quarantined.push(id)
+      // The same answer as for an undecryptable row: a deletion of a block this
+      // device never had shows nothing, so it leaves no gap to wait for.
+      if (blocksAlreadyReflects(stagedNow.get(id)!.row, beforeRowById.get(id))) continue
+      // Undo the flag decision above for a row that was then not written.
       const cleared = resolved.indexOf(id)
       if (cleared >= 0) resolved.splice(cleared, 1)
       else reflagged.push(id)

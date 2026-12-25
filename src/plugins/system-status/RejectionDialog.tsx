@@ -186,7 +186,7 @@ export function RejectionDialog({open, onOpenChange}: Props) {
                       onClick={() => handleDismiss(row)}
                       title={onlyCopies.has(row.id)
                         ? 'Remove from this list. The block is no longer on this device, so this discards the only copy of the change here'
-                        : 'Remove from this list (does not affect local data)'}
+                        : 'Discard the refused version. The block on this device stays as it is'}
                     >
                       <Trash2 className="mr-1 h-3.5 w-3.5"/>
                       Dismiss

@@ -4,9 +4,9 @@ import {
   ActionConfig,
   ActionContextTypes,
 } from '@/shortcuts/types.js'
-import { activeWorkspaceIdPreferringHash } from '@/utils/navigation.js'
+import { pickImportFile } from '@/utils/importFile.js'
 import { importRoam } from './import.ts'
-import { showError, showProgress } from '@/utils/toast.js'
+import { showProgress } from '@/utils/toast.js'
 import { CATCHUP_DEEP_IDLE, scheduleDeepIdle } from '@/utils/scheduleIdle.js'
 import { runAnalyzeIfStale } from '@/data/maintenance'
 import { installedAnalyzeArmingProbes } from '@/data/localSchema.js'
@@ -44,57 +44,36 @@ export const importRoamAction = ({repo}: {repo: Repo}): ActionConfig => ({
   description: 'Import Roam JSON export',
   context: ActionContextTypes.GLOBAL,
   handler: () => {
-    const workspaceId = activeWorkspaceIdPreferringHash(repo)
-    if (!workspaceId) {
-      showError('Open a workspace to import the Roam export into.')
-      return
-    }
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = '.json,application/json'
-
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0]
-      if (!file) return
-
-      const reader = new FileReader()
-      reader.onload = async (loadEvent) => {
-        const content = loadEvent.target?.result
-        if (typeof content !== 'string') return
-
-        const banner = showProgress('Roam import: parsing JSON…')
-        try {
-          const parsed = JSON.parse(content) as RoamExport
-          if (!Array.isArray(parsed)) {
-            console.error('[roam-import] expected top-level JSON array of pages')
-            banner.fail('Roam import failed: expected top-level JSON array of pages')
-            return
-          }
-
-          banner.update('Roam import: planning…')
-          const summary = await importRoam(parsed, repo, {
-            workspaceId,
-            currentUserId: repo.user.id,
-            onProgress: msg => {
-              console.log(`[roam-import] ${msg}`)
-              banner.update(`Roam import: ${msg}`)
-            },
-          })
-          console.log('[roam-import] done', summary)
-          banner.done(
-            `Roam import complete: ${summary.pagesCreated} new pages, ` +
-            `${summary.pagesMerged} merged, ${summary.pagesDaily} daily, ` +
-            `${summary.blocksWritten} blocks (${(summary.durationMs / 1000).toFixed(1)}s)`,
-          )
-          scheduleImportAnalyze(repo)
-        } catch (err) {
-          console.error('[roam-import] failed:', err)
-          banner.fail(`Roam import failed: ${gestureFailureMessage(err)}`)
+    pickImportFile(repo, {accept: '.json,application/json', noWorkspace: 'Open a workspace to import the Roam export into.'}, async (content, workspaceId) => {
+      const banner = showProgress('Roam import: parsing JSON…')
+      try {
+        const parsed = JSON.parse(content) as RoamExport
+        if (!Array.isArray(parsed)) {
+          console.error('[roam-import] expected top-level JSON array of pages')
+          banner.fail('Roam import failed: expected top-level JSON array of pages')
+          return
         }
-      }
-      reader.readAsText(file)
-    }
 
-    input.click()
+        banner.update('Roam import: planning…')
+        const summary = await importRoam(parsed, repo, {
+          workspaceId,
+          currentUserId: repo.user.id,
+          onProgress: msg => {
+            console.log(`[roam-import] ${msg}`)
+            banner.update(`Roam import: ${msg}`)
+          },
+        })
+        console.log('[roam-import] done', summary)
+        banner.done(
+          `Roam import complete: ${summary.pagesCreated} new pages, ` +
+          `${summary.pagesMerged} merged, ${summary.pagesDaily} daily, ` +
+          `${summary.blocksWritten} blocks (${(summary.durationMs / 1000).toFixed(1)}s)`,
+        )
+        scheduleImportAnalyze(repo)
+      } catch (err) {
+        console.error('[roam-import] failed:', err)
+        banner.fail(`Roam import failed: ${gestureFailureMessage(err)}`)
+      }
+    })
   },
 })

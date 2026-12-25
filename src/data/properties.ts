@@ -173,8 +173,8 @@ export const normalizeViewMode = (value: string | undefined): string | undefined
 
 /** The view mode stored on a panel row. Lenient, like `isPanelRowMaximized`:
  *  a malformed one costs the pane its mode, not its render or its navigation. */
-export const panelRowViewMode = (row: Pick<BlockData, 'properties'>): string | undefined =>
-  normalizeViewMode(safeDecodeRowProperty(row, panelViewModeProp))
+export const panelRowViewMode = (row: Pick<BlockData, 'properties'> | null | undefined): string | undefined =>
+  row ? normalizeViewMode(safeDecodeRowProperty(row, panelViewModeProp)) : undefined
 
 /** Editor-selection state for the active block. Object-typed; the
  *  `unsafeIdentity` codec is appropriate because the shape is engine-
@@ -489,7 +489,7 @@ export const blockTypeColorProp = seedProperty({
  *  preserving the block-id = type-id rule for user-defined types. Seeded
  *  kernel/plugin types set it to their constant (`'page'`, `'todo'`, …). A value
  *  DIFFERING from the block's own id is honored only when the row passes the
- *  deterministic seeded-id check (`isValidSeededDefinition`); on any other block
+ *  deterministic seeded-id check (`seededDefinitionKey`); on any other block
  *  the claim is ignored and the type projects under its block id
  *  (schema-unification §9 type-id claim rule). */
 export const blockTypeTypeIdProp = seedProperty({
