@@ -288,13 +288,13 @@ describe('block reference / embed rendering through the unified pipeline', () =>
   it.each([
     ['references', (id: string) => `((${id}))`],
     ['embeds', (id: string) => `!((${id}))`],
-  ])('mounts a chain of %s three deep, then links to the next block instead of mounting it', async (_form, markFor) => {
-    const chainId = (n: number) => `c0000000-0000-4000-8000-00000000000${n}`
+  ])('mounts a chain of %s eight deep, then links to the next block instead of mounting it', async (_form, markFor) => {
+    const chainId = (n: number) => `c0000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
     await repo.tx(async tx => {
-      for (let n = 1; n <= 6; n++) {
+      for (let n = 1; n <= 10; n++) {
         await tx.create({
-          id: chainId(n), workspaceId: 'ws-1', parentId: null, orderKey: `b${n}`,
-          content: `level ${n} ${n < 6 ? markFor(chainId(n + 1)) : 'end'}`,
+          id: chainId(n), workspaceId: 'ws-1', parentId: null, orderKey: `b${chainId(n).slice(-2)}`,
+          content: `level ${n} ${n < 10 ? markFor(chainId(n + 1)) : 'end'}`,
         })
       }
       await tx.update('source', {content: markFor(chainId(1))})
@@ -303,16 +303,16 @@ describe('block reference / embed rendering through the unified pipeline', () =>
 
     renderInSource(<MarkdownContentRenderer block={repo.block('source')}/>)
 
-    await screen.findByText(/level 3/)
+    await screen.findByText(/level 8/)
     const link = await waitFor(() => {
-      const found = document.querySelector(`a.blockref[data-block-id="${chainId(4)}"]`)
+      const found = document.querySelector(`a.blockref[data-block-id="${chainId(9)}"]`)
       expect(found).not.toBeNull()
       return found!
     })
     // Its text as written: the reference in it is not followed.
-    expect(link).toHaveTextContent('level 4')
-    expect(link).toHaveTextContent('c0000000-0000-4000-8000-000000000005')
-    expect(document.body.textContent).not.toContain('level 5')
+    expect(link).toHaveTextContent('level 9')
+    expect(link).toHaveTextContent(chainId(10))
+    expect(document.body.textContent).not.toContain('level 10')
   })
 
   it('shows the unresolved placeholder for a not-loaded / missing target', async () => {
