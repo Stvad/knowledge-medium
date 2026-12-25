@@ -1,1 +1,1 @@
-export{tT as ASSETS_ROOT,nT as InMemoryByteStore,rT as OpfsByteStore,iT as assetPathSegments,aT as createByteStore,oT as decodeSegment,sT as getByteStore,cT as workspacePathSegments}from"../../../chunks/app-CKxQNUF4.js";
+export{nT as ASSETS_ROOT,rT as InMemoryByteStore,iT as OpfsByteStore,aT as assetPathSegments,oT as createByteStore,sT as decodeSegment,cT as getByteStore,lT as workspacePathSegments}from"../../../chunks/app-B-qi3z0T.js";

@@ -1,1 +1,1 @@
-export{m2 as groupedBacklinksDataExtension}from"../../../chunks/app-CKxQNUF4.js";
+export{x2 as groupedBacklinksDataExtension}from"../../../chunks/app-B-qi3z0T.js";

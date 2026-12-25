@@ -1,1 +1,1 @@
-export{lV as gfmMarkdownExtension,uV as isExternalHref}from"../../chunks/app-CKxQNUF4.js";
+export{uV as gfmMarkdownExtension,dV as isExternalHref}from"../../chunks/app-B-qi3z0T.js";
