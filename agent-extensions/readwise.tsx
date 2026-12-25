@@ -38,6 +38,7 @@ import { dueByDailyNoteRef } from '@/plugins/daily-notes/dueQuery.js'
 import { useStartOfToday } from '@/plugins/daily-notes/today.js'
 import { BLOCK_TYPE_TYPE, PAGE_TYPE } from '@/data/blockTypes.js'
 import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp } from '@/data/properties.js'
+import { deleteSubtreeAnnouncedInTx } from '@/data/subtreeDelete.js'
 import { createOrRestoreTargetBlock, ensureAliasTarget, partitionClaimableAliases } from '@/data/targets.js'
 import {
   addDaysIso, dailyNoteBlockId, getOrCreateDailyNote, todayIso,
@@ -1950,6 +1951,19 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
+/** Whether anything sits under a synced block besides its own property rows,
+ *  which are all the sync puts there. A property value is a block too, so the
+ *  user can write under one. */
+const hasBlocksWrittenUnder = async (tx: any, blockId: string): Promise<boolean> => {
+  if ((await tx.childrenOf(blockId, undefined, { propertyChildren: 'none' })).length) return true
+  for (const field of await tx.childrenOf(blockId)) {
+    for (const value of await tx.childrenOf(field.id)) {
+      if (await tx.hasChildren(value.id)) return true
+    }
+  }
+  return false
+}
+
 /** Exported for `readwise.aliasConflict.test.tsx`, which drives one book through
  *  the real writer against a real repo — the alias fallback only means anything
  *  as the state it leaves in the DB. */
@@ -2093,7 +2107,9 @@ export const syncBookToBlocks = async (
         const extraLines = [noteText, ...noteLines].filter(s => s && s.trim().length)
         const noteBlock = await tx.get(noteId)
         if (extraLines.length === 0) {
-          if (noteBlock) await tx.delete(noteId)
+          if (noteBlock && !noteBlock.deleted && !await hasBlocksWrittenUnder(tx, noteId)) {
+            await deleteSubtreeAnnouncedInTx(tx, noteId)
+          }
         } else {
           const noteContent = extraLines.join('\n')
           if (!noteBlock || noteBlock.deleted) {
