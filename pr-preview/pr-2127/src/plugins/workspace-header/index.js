@@ -1,1 +1,0 @@
-export{SO as WorkspaceSwitcherSidebarSection,CO as pendingInvitationsHeaderItem,wO as workspaceHeaderPlugin,TO as workspaceSwitcherSidebarSection}from"../../../chunks/app-BOY9sU9T.js";

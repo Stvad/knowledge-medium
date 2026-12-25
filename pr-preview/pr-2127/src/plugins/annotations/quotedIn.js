@@ -1,1 +1,0 @@
-export{Zm as quotedInFooterContribution}from"../../../chunks/app-BOY9sU9T.js";

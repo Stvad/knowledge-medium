@@ -1,1 +1,0 @@
-export{yO as BreadcrumbList}from"../../../chunks/app-BOY9sU9T.js";

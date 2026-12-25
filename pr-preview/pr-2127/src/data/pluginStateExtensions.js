@@ -1,1 +1,0 @@
-export{f7 as pluginPrefsExtension,p7 as pluginUIStateExtension}from"../../chunks/app-BOY9sU9T.js";

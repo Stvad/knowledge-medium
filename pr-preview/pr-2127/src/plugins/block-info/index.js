@@ -1,1 +1,0 @@
-export{gb as blockInfoPlugin}from"../../../chunks/app-BOY9sU9T.js";

@@ -1,1 +1,0 @@
-export{set as SYNCED_TABLES,cet as syncedWriteTarget,let as writeTargets}from"../../chunks/app-BOY9sU9T.js";

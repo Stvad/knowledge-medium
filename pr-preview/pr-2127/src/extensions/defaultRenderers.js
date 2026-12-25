@@ -1,1 +1,0 @@
-export{sV as defaultRegistry,cV as defaultRendererContributions,lV as defaultRenderersExtension}from"../../chunks/app-BOY9sU9T.js";

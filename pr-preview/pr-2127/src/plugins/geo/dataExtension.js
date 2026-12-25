@@ -1,1 +1,0 @@
-export{Q2 as geoDataExtension}from"../../../chunks/app-BOY9sU9T.js";

@@ -1,1 +1,0 @@
-export{wQ as usePropertySchemas}from"../../chunks/app-BOY9sU9T.js";

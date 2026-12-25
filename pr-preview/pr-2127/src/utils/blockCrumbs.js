@@ -1,1 +1,0 @@
-export{yj as CRUMB_ELLIPSIS,bj as CRUMB_MAX_CHARS,xj as CRUMB_MAX_SEGMENTS,Sj as collapseCrumbs,Cj as crumbsFromAncestors}from"../../chunks/app-BOY9sU9T.js";
