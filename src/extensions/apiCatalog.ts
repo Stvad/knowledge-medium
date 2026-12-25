@@ -140,6 +140,13 @@ export const extensionApiCatalog: ApiModuleGroup[] = [
       'ShortcutSurfaceContext',
     ],
   },
+  {
+    category: 'block-interaction',
+    importPath: '@/extensions/blockLinkDecorators.js',
+    description: 'Wrap the anchor of every internal link.',
+    exports: ['blockLinkDecoratorsFacet'],
+    types: ['BlockLinkAnchorProps', 'BlockLinkDecorator', 'BlockLinkDecoratorProps', 'BlockLinkTarget'],
+  },
 
   // --- Markdown -------------------------------------------------------------
   {
