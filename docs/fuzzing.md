@@ -147,7 +147,13 @@ one.
   permutation + parents-first + exactly-one-reversed-edge-per-cycle.
 - `src/paste/test/operations.fuzz.test.ts` — paste planners: selection
   clamping, branch-exact prefix/suffix reconstruction, parsed-content
-  conservation, fenced-code body preservation, chord-intent totality.
+  conservation, fenced-code body preservation, the first pasted line and
+  every pasted word against the generator's own record, chord-intent totality.
+- `src/plugins/rich-paste/test/renderedText.fuzz.test.ts` — what a rich
+  paste shows, read back with the app's renderer: word boundaries against
+  the tree a spec parser builds, and exact characters for text that looks
+  like markdown. It hands the converter parse5's tree, because happy-dom's
+  parser builds trees no browser does.
 - `src/data/orderKeyPlacement.fuzz.test.ts` — tie-breaking placement
   via a fake-Tx harness: strictly-ascending keys, minimal re-key with
   no id dropped/duplicated, new ids contiguously adjacent to the anchor
