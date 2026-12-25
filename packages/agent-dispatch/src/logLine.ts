@@ -2,7 +2,7 @@
  *  not an ASCII/C1 control byte: C0 (0x00–0x1F), DEL (0x7F) and C1
  *  (0x80–0x9F) are excluded, since their ANSI/OSC escape sequences could
  *  clear or spoof a terminal tailing the daemon log. */
-export const isLoggable = (ch: string): boolean => {
+const isLoggable = (ch: string): boolean => {
   const code = ch.codePointAt(0) ?? 0
   return code > 0x1f && code !== 0x7f && !(code >= 0x80 && code <= 0x9f)
 }

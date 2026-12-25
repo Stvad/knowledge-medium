@@ -13,6 +13,7 @@
  */
 import { runJsonlProcess, type SpawnImpl } from './execProcess.js'
 import type { ClaudeEffort, CodexApprovalPolicy, CodexApprovalsReviewer, CodexSandbox } from './config.js'
+import { claudeToolName } from './config.js'
 
 export const THINKING_ACTIVITY = 'Thinking'
 
@@ -175,7 +176,7 @@ const reportedToolNames = new Map([['Agent', 'Task'], ['KillShell', 'TaskStop']]
 
 /** Init and tool-use events can use different names for the same requested tool. */
 const claudeToolSet = (options: AgentRunOptions) => {
-  const requested = [...new Set(options.allowedTools.map(rule => rule.trim().split('(', 1)[0])
+  const requested = [...new Set(options.allowedTools.map(claudeToolName)
     .filter(name => !name.startsWith('mcp__')))]
   const reported = requested.map(name => reportedToolNames.get(name) ?? name)
   return {

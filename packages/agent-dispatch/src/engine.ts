@@ -12,7 +12,6 @@ import type { BacklinksWatcher, DaemonConfig, QueryWatcher, Watcher } from './co
 import { PROPS } from './config.js'
 import type { BlockData, BlockView, Graph, MemoryScope, ReplyWriter } from './graph.js'
 import { formatRunUsage, THINKING_ACTIVITY, type AgentRunOptions, type AgentRunResult, type RunEvent } from './runner.js'
-import { isLoggable } from './logLine.js'
 import { resumeOptionsForRun } from './resumeCommand.js'
 import type { QueryRow } from './queryDiff.js'
 import type { StateStore } from './state.js'
@@ -117,13 +116,10 @@ const truncate = (value: string, max = 500): string =>
 /** One-line, bounded, log-safe quote of a block's text for the daemon
  *  log, so a claimed block is identifiable at a glance (a bare id isn't).
  *  Content can be synced or imported from an external source, so it is
- *  collapsed to one line, stripped of control bytes ({@link isLoggable})
- *  and JSON-encoded, leaving an embedded quote or backslash unambiguous. */
+ *  collapsed to one line and JSON-encoded, leaving an embedded quote or
+ *  backslash unambiguous. */
 const logPreview = (content: string | null | undefined): string => {
-  const cleaned = [...(content ?? '').replace(/\s+/g, ' ')]
-    .filter(isLoggable)
-    .join('')
-    .trim()
+  const cleaned = (content ?? '').replace(/\s+/g, ' ').trim()
   return cleaned ? JSON.stringify(truncate(cleaned, 100)) : '(empty)'
 }
 

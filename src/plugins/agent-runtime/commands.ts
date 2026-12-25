@@ -39,7 +39,6 @@ import { readMedia } from './readMedia.ts'
 import { blockIdField, blockPositionField, resolveAgentTarget, resolveBlockId } from './targets.ts'
 import { buildCommentsView, runAddComment } from './commentsCommands.ts'
 import { THREAD_IDS_FOR_BLOCK_QUERY } from '@/plugins/annotations/queries.js'
-import { assertActiveWorkspace } from './workspaceGuard.ts'
 import { appendMarkdown, contentEcho, createPage, editBlock, parseAgentMarkdown, renderAppendView } from './writeCommands.ts'
 import { blockHistory, recentChanges } from './changeHistory.ts'
 import { keyAtEnd, keyBetween } from '@/data/orderKey.js'
@@ -2314,14 +2313,25 @@ export const createAgentRuntimeContext = ({
   return context
 }
 
+/** The writes placed by a name, a date or the root, which this tab looks up in
+ *  the workspace it has open. A write to a block id is refused by the
+ *  transaction when the block is elsewhere; anything else acts on the tab. */
+const PLACED_IN_OPEN_WORKSPACE: ReadonlySet<string> = new Set<KnownAgentCommand['type']>([
+  'append-markdown', 'create-page', 'create-block',
+  'install-extension', 'enable-extension', 'disable-extension', 'uninstall-extension',
+])
+
 /** The bridge falls back to the most recently focused tab when none has the
- *  named workspace open, and a page, date or root target resolves in whichever
- *  workspace this tab shows. `watch-events` is exempt: it writes no note, and a
- *  pinned daemon registers and clears watchers whatever the tab shows. */
+ *  named workspace open, so the tab itself must refuse to place a write there. */
 const assertNamedWorkspaceOpen = (repo: Repo, command: KnownAgentCommand): void => {
-  if (command.type === 'watch-events') return
+  if (!PLACED_IN_OPEN_WORKSPACE.has(command.type)) return
   const named = assertedWorkspaceOverride(command.workspaceId) ?? namedWorkspaceId(command)
-  if (named !== null) assertActiveWorkspace(repo, named)
+  if (named !== undefined && named !== null && named !== repo.activeWorkspaceId) {
+    throw new Error(
+      `Workspace ${named} is not the one open in the app tab (${repo.activeWorkspaceId ?? 'none'}), `
+      + 'and this write goes to the open one. Open that workspace in the app and retry.',
+    )
+  }
 }
 
 export const executeCommand = async (
@@ -2330,7 +2340,7 @@ export const executeCommand = async (
 ) => {
   const enabled = contributorsEnabled(context)
   const readOnly = isReadOnlyAgentCommand(command)
-  if (!readOnly) assertNamedWorkspaceOpen(context.repo, command)
+  assertNamedWorkspaceOpen(context.repo, command)
   if (enabled && !readOnly && command.type !== 'create-contributor') {
     if (command.contributorId !== undefined && command.contributorId !== null) {
       const id = requireString(command.contributorId, 'contributorId')

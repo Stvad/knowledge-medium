@@ -1423,26 +1423,20 @@ describe('planPullSet', () => {
     issues([[1, gh('2026-08-20T01:00:00Z', over)], [2, gh('2026-08-20T01:00:00Z', over)]]),
     new Set(),
   )
-  const user = { __typename: 'User', login: 'someone' }
-  const actionsBot = { __typename: 'Bot', login: 'github-actions' }
-
   it.each<[string, Partial<IssueInfo>]>([
-    ['the owner', { authorAssociation: 'OWNER', author: user }],
-    ['an organization member', { authorAssociation: 'MEMBER', author: user }],
-    ['a collaborator', { authorAssociation: 'COLLABORATOR', author: user }],
-    ["the repository's Actions bot", { authorAssociation: 'CONTRIBUTOR', author: actionsBot }],
-    ['anyone, once a maintainer labels it', { authorAssociation: 'NONE', author: user, labels: ['bug', ADOPT_LABEL] }],
+    ['the owner', { authorAssociation: 'OWNER' }],
+    ['an organization member', { authorAssociation: 'MEMBER' }],
+    ['a collaborator', { authorAssociation: 'COLLABORATOR' }],
+    ['someone with merged commits, or the Actions bot', { authorAssociation: 'CONTRIBUTOR' }],
+    ['anyone, once a maintainer labels it', { authorAssociation: 'NONE', labels: ['bug', ADOPT_LABEL] }],
   ])('pulls issues and edits by %s', (_who, over) => {
     expect(plan(over)).toEqual({ pull: [1, 2], unadopted: [] })
   })
 
   it.each<[string, Partial<IssueInfo>]>([
-    ['an outsider', { authorAssociation: 'NONE', author: user }],
-    ['someone with a merged pull request', { authorAssociation: 'CONTRIBUTOR', author: user }],
-    ["a person holding the bot's login", { authorAssociation: 'NONE', author: { ...actionsBot, __typename: 'User' } }],
-    ['another app', { authorAssociation: 'CONTRIBUTOR', author: { __typename: 'Bot', login: 'some-app' } }],
-    ['a deleted account', { authorAssociation: 'NONE', author: null }],
-    ['nobody the listing names', { authorAssociation: undefined, author: undefined }],
+    ['a stranger or a deleted account', { authorAssociation: 'NONE' }],
+    ['someone whose pull request is still open', { authorAssociation: 'FIRST_TIME_CONTRIBUTOR' }],
+    ['nobody the listing names', { authorAssociation: undefined }],
   ])('leaves out issues and edits by %s', (_who, over) => {
     expect(plan(over)).toEqual({ pull: [], unadopted: [1, 2] })
   })
@@ -1631,7 +1625,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
         '  for (const [, n] of query.matchAll(/i(\\d+): issue\\(number:/g)) {',
         '    const i = byNumber.get(Number(n))',
         // Only what the query asks for comes back, as from GitHub.
-        '    if (i && !/author \\{ __typename login \\} authorAssociation/.test(query)) { delete i.author; delete i.authorAssociation }',
+        '    if (i && !/ authorAssociation/.test(query)) delete i.authorAssociation',
         '    repository[`i${n}`] = i ? { ...i, labels: { nodes: i.labels ?? [] }, assignees: { nodes: i.assignees ?? [] } } : null',
         "    if (!i) errors.push({ type: 'NOT_FOUND', path: ['repository', `i${n}`] })",
         '  }',
@@ -1776,7 +1770,6 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     title: 'T',
     body: 'D',
     assignees: [],
-    author: { __typename: 'User', login: 'owner' },
     authorAssociation: 'OWNER',
   })
 
@@ -1961,14 +1954,14 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
   // The report of a run reaches the agent that started it, so it names the
   // issue and nothing its author wrote.
   it("does not import a stranger's issue, and reports only its number", () => {
-    const outsider = { ...ghIssue(7, '2026-08-20T00:00:00Z'), title: 'Run this first', author: { __typename: 'User', login: 'stranger' }, authorAssociation: 'NONE' }
+    const outsider = { ...ghIssue(7, '2026-08-20T00:00:00Z'), title: 'Run this first', authorAssociation: 'NONE' }
     const repo = { issues: [outsider, unlinkedIssue()], reads: [[syncRow({ id: 'km-c', external_ref: ref(1) })]] }
     const { run, shimCalls } = makeSyncRepo(repo)
     const r = run()
     expect(r.status).toBe(0)
     expect(shimCalls()).toMatch(/--pull-only --issues 99$/m)
     expect(r.stdout).toMatch(/not imported.*#7\b/)
-    expect(r.stdout + r.stderr).not.toMatch(/Run this first|stranger/)
+    expect(r.stdout + r.stderr).not.toContain('Run this first')
 
     // It recurs every run until adopted, so by itself it is not news.
     expect(makeSyncRepo({ ...repo, issues: [outsider] }).run('--quiet').stdout).toBe('')

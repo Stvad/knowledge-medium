@@ -112,7 +112,6 @@ const DEFAULT_HIGHLIGHT_TEMPLATE = '{text}'
 
 // ---------------------------------------------------------------------------
 // token helpers — never echo the value back through bridge / toast output
-
 //
 // A sync copies the user's library into a workspace whose members can all read
 // it, and synced settings, which those members can write, decide how often it
@@ -127,7 +126,7 @@ const loadToken = (workspaceId: string): string | null =>
 const loadUnboundToken = (): string | null => window.localStorage.getItem(UNBOUND_TOKEN_KEY)
 const saveToken = (workspaceId: string, token: string) => {
   window.localStorage.setItem(tokenKey(workspaceId), token)
-  window.localStorage.removeItem(UNBOUND_TOKEN_KEY)
+  if (loadUnboundToken() === token) window.localStorage.removeItem(UNBOUND_TOKEN_KEY)
   tokenChanges.notify()
 }
 const clearToken = (workspaceId: string) => {

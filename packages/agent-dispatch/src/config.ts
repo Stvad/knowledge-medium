@@ -99,6 +99,9 @@ const claudeToolRulesSchema = z.array(z.string().trim().refine(isSingleClaudeToo
   message: 'Expected one Claude tool rule per entry, such as Read or Bash(git *).',
 }))
 
+/** The tool a rule is about: `Bash` for `Bash(git *)`. */
+export const claudeToolName = (rule: string): string => rule.trim().split('(', 1)[0]!
+
 const claudeRunnerSchema = z.strictObject({
   executor: z.literal('claude'),
   ...runnerBase,
@@ -106,10 +109,8 @@ const claudeRunnerSchema = z.strictObject({
   effort: claudeEffortSchema.optional(),
   /** EXTRA --allowedTools entries beyond the km MCP graph tools and
    *  defaultAllowedTools. Empty by default, so mention tasks add no Bash
-   *  and are graph-only when defaultAllowedTools is empty. `Write` and
-   *  `Edit` need `Read` beside them: without it the run denies Read, which
-   *  Claude applies to them too. `Read` also lets note text attach local
-   *  files (README, "Security posture"). */
+   *  and are graph-only when defaultAllowedTools is empty. `Read` also
+   *  lets note text attach local files (README, "Security posture"). */
   allowedTools: claudeToolRulesSchema.default([]),
   /** Non-builtin plugins this watcher's runs may load, as the
    *  `name@marketplace` source Claude reports (the `enabledPlugins` key in
@@ -405,6 +406,17 @@ const rawConfigSchema = z.strictObject({
         path: ['watchers', index, 'delivery'],
         message: 'delivery="channel" requires runner.executor="claude"; Codex has no channel transport',
       })
+    }
+    if (watcher.runner.executor === 'claude') {
+      const tools = [...config.defaultAllowedTools, ...watcher.runner.allowedTools].map(claudeToolName)
+      const writer = tools.find(tool => tool === 'Write' || tool === 'Edit')
+      if (writer && !tools.includes('Read')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['watchers', index, 'runner', 'allowedTools'],
+          message: `${writer} needs Read beside it: a run without Read is started with a rule that denies it, and Claude then refuses ${writer} too`,
+        })
+      }
     }
   })
 })

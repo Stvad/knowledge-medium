@@ -9,7 +9,6 @@ export interface PostBlock {
 
 export interface ProcessedBlock {
   id: string
-  raw: string
   text: string
   mediaUrls: string[]
 }

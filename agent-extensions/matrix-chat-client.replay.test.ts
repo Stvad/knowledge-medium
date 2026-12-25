@@ -190,6 +190,7 @@ it.each([
   {name: 'an object body', patch: {content: {msgtype: 'm.text', body: unprintable}}, stored: 'm.text'},
   {name: 'an object url behind an empty body', patch: {content: {msgtype: 'm.text', body: '', url: unprintable}}, stored: 'm.text'},
   {name: 'an object image label', patch: {content: {msgtype: 'm.image', body: unprintable, filename: unprintable, url: 'mxc://matrix.test/a'}}, stored: '![image](https://matrix.test/_matrix/media/v3/download/matrix.test/a?allow_redirect=true)'},
+  {name: 'an id no link can encode', patch: {event_id: '$\ud800'}, stored: 'bad'},
   {name: 'content that is not an object', patch: {content: null}, stored: 'm.room.message'},
   ...DATE_OUT_OF_RANGE.map(ts => ({name: `timestamp ${ts}`, patch: {origin_server_ts: ts}, stored: 'bad'})),
 ])('ingests $name and the message after it', async ({patch, stored}) => {

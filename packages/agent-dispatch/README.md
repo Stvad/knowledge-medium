@@ -45,8 +45,8 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 
 0.9.19 requires `@knowledge-medium/agent-cli` 0.17.1. Upgrade both packages, restart the bridge as described in the agent-cli README's [Upgrading](https://github.com/Stvad/knowledge-medium/tree/master/packages/agent-cli#upgrading) section, then restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`.
 
-- **Claude runs no longer attach files named in notes.** The `claude` CLI attaches the file behind an `@path` in a prompt even when the run has no file tools, so anyone who could write in the watched workspace could name a file on this machine. A run whose `allowedTools` does not name `Read` now denies it. If a watcher names `Write` or `Edit` without `Read`, add `Read`: Claude refuses both under that rule. A custom `prompt` that uses `@file` itself needs it as well. See [Security posture](#security-posture) for what allowing `Read` means.
-- **Control characters in the log are written as `\xNN`**, newlines included, so every entry is one line.
+- **Claude runs no longer attach files named in notes.** A run whose `allowedTools` does not name `Read` now denies it, so an `@path` in a note attaches nothing ([Security posture](#security-posture)). Add `Read` to a watcher that names `Write` or `Edit`, which the daemon now requires, and where a custom `prompt` or a skill uses `@file` itself.
+- **Control characters in the log are written as `\xNN`**, newlines included.
 - **Watcher SQL starting with `EXPLAIN`** must explain a read.
 
 ## Upgrade to 0.9.17

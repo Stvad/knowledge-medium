@@ -110,6 +110,13 @@ describe('the proxy that receives the tokens', () => {
   it('is never taken from the synced settings', async () => {
     await landSyncedProxy()
     await landDraft('hello')
+    const publish = await openPublish('all')
+    expect(publish.disabled).toBe(true)
+    expect(screen.getByText(new RegExp(`no CORS proxy yet.*${HOSTILE_PROXY}`))).toBeInTheDocument()
+  })
+
+  it('is not asked for when no proxy is set anywhere', async () => {
+    await landDraft('hello')
     await userEvent.click(await openPublish('all'))
     await waitFor(() => expect(requests).toHaveLength(4))
     expect(requests.map(request => new URL(request.url).host).sort())
@@ -185,8 +192,8 @@ describe('what a draft may quote, and what is posted', () => {
     await landRow('quoted-block', WS, null, 'quoted words')
     await landDraft('Intro ![((quoted-block))](https://img.test/a.png) [((quoted-block))](https://host.test)')
     const publish = await openPublish('lesswrong')
-    expect(screen.getByText('quoted words — https://img.test/a.png')).toBeInTheDocument()
     const shown = screen.getByTestId('lesswrong-html').textContent
+    expect(shown).toContain('alt="quoted words"')
 
     // The quoted block changes while the dialog is open.
     await repo.mutate.setContent({id: 'quoted-block', content: 'swapped words'})
@@ -194,6 +201,13 @@ describe('what a draft may quote, and what is posted', () => {
     await waitFor(() => expect(requests).toHaveLength(1))
     expect(postedHtml()).toBe(shown)
     expect(postedHtml()).toContain('alt="quoted words"')
+  })
+
+  it('refuses a post with more images than X takes, instead of dropping some', async () => {
+    window.localStorage.setItem(BUFFER_TOKEN_KEY, 'buffer-secret')
+    await landDraft(Array.from({length: 5}, (_, n) => `![](https://img.test/${n}.png)`).join(' '))
+    expect((await openPublish('twitter')).disabled).toBe(true)
+    expect(screen.getByText('Post 1 has 5 images; X / Twitter takes 4')).toBeInTheDocument()
   })
 
   it('counts a quoted block of this workspace only', async () => {

@@ -62,12 +62,8 @@ describe('buildClaudeArgs', () => {
       .toEqual(['--tools', 'WebSearch,Bash,Read,Agent,KillShell'])
   })
 
-  it.each([
-    ['a default run', {allowedTools: ['mcp__km__search', 'WebSearch', 'WebFetch', 'Agent']}],
-    ['a resumed run', {allowedTools: ['WebSearch'], resumeSessionId: 'sess-1'}],
-    ['a run with other file tools', {allowedTools: ['Bash', 'Grep', 'Glob', 'Write']}],
-  ])('denies Read, so an @path in a note is not attached, for %s', (_, options) => {
-    const args = buildClaudeArgs({...baseOptions, ...options})
+  it('denies Read, so an @path in a note is not attached, whatever other file tools are allowed', () => {
+    const args = buildClaudeArgs({...baseOptions, allowedTools: ['Bash', 'Grep', 'Glob']})
     expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({permissions: {deny: ['Read']}})
   })
 

@@ -29,9 +29,9 @@ A withheld bead is reported, along with any fields that also differ on GitHub. T
 
 ### Issues from outside contributors
 
-The repo is public and a bead shows no author, so an agent reads every bead as work the maintainers filed. The pull therefore takes an issue, or a later edit to a linked one, only when its author is the owner, a member or a collaborator, or is the repository's Actions bot (the nightly fuzz job files as it). The run lists the numbers of the others, without their titles, since the report reaches agents too.
+The repo is public and a bead shows no author, so an agent reads every bead as work the maintainers filed. The pull therefore takes an issue, or a later edit to a linked one, only when its author is the owner, a member, a collaborator, or has a commit on master, which someone reviewed and merged. That last group includes the repository's Actions bot, which files the nightly fuzz issues. The run lists the numbers of the others, without their titles, since the report reaches agents too.
 
-To let one in, read it and add the `beads:adopt` label, which takes triage rights. Its author can still edit it afterwards, and those edits are imported while the label is on; without the label, carry them over by hand. (To withdraw it, remove it from the bead as well, or the bead's next push puts it back.) Never put the label in an issue template: a template applies its labels for anyone.
+To let one in, read it and add the `beads:adopt` label, which takes triage rights (`pnpm bd:labels` creates it). Its author can still edit it afterwards, and those edits are imported while the label is on; without the label, carry them over by hand. (To withdraw it, remove it from the bead as well, or the bead's next push puts it back.) Never put the label in an issue template: a template applies its labels for anyone.
 
 ### Version gate, reopen, comments
 

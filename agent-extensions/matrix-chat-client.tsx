@@ -597,7 +597,8 @@ const readMatrixMessage = (event: any): MatrixMessage | null => {
   if (typeof event.event_id !== 'string' || !event.event_id) return null
   const ts = event.origin_server_ts
   return {
-    eventId: event.event_id,
+    // Ids and links are derived from it, and neither takes a lone surrogate.
+    eventId: event.event_id.toWellFormed(),
     sender: typeof event.sender === 'string' ? event.sender : '',
     timestamp: typeof ts === 'number' && ts >= 0 && ts < TIMESTAMP_LIMIT ? ts : Date.now(),
     content: Object.fromEntries(

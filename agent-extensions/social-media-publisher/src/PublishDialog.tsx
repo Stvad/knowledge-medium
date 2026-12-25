@@ -18,6 +18,7 @@ import {
 import {
   configuredPlatforms,
   loadConfig,
+  loadSyncedProxySuggestion,
   platformsForTarget,
 } from './credentials'
 import {
@@ -27,7 +28,6 @@ import {
   SendIcon,
 } from './icons'
 import {loadDraft} from './draft'
-import {htmlImages} from './markdownHtml'
 import {annotateParent} from './publishHistory'
 import {
   countForPlatform,
@@ -71,6 +71,7 @@ export const PublishDialog = ({
 }: DialogContextProps<boolean> & PublishDialogProps) => {
   const [draft, setDraft] = useState<Draft>({posts: [], lessWrongHtml: '', errors: []})
   const [config, setConfig] = useState<PlatformConfig | null>(null)
+  const [suggestedProxyUrl, setSuggestedProxyUrl] = useState('')
   const [selected, setSelected] = useState<Set<PlatformId>>(new Set())
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -85,9 +86,11 @@ export const PublishDialog = ({
       try {
         const nextConfig = await loadConfig(repo)
         const nextDraft = await loadDraft(repo, blockId)
+        const suggestion = await loadSyncedProxySuggestion(repo)
         if (cancelled) return
         setConfig(nextConfig)
         setDraft(nextDraft)
+        setSuggestedProxyUrl(suggestion)
         setSelected(new Set(platformsForTarget(target, nextConfig)))
       } catch (error) {
         if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error))
@@ -116,9 +119,14 @@ export const PublishDialog = ({
       }
       errors.push(...validateThread(draft.posts, platform))
     }
+    // Buffer and LessWrong refuse a browser's direct request, so posting without
+    // the proxy would fail there after Bluesky had already posted.
+    if (suggestedProxyUrl && !config?.corsProxyUrl && (selected.has('twitter') || selected.has('lesswrong'))) {
+      errors.push(`This device has no CORS proxy yet. This workspace's settings suggest ${suggestedProxyUrl}: confirm it in the credentials dialog, or clear the setting to publish without one`)
+    }
     if (selected.size === 0) errors.push('No platform selected')
     return errors
-  }, [config, draft, selected])
+  }, [config, draft, selected, suggestedProxyUrl])
 
   const togglePlatform = (platform: PlatformId): void => {
     setSelected(prev => {
@@ -215,11 +223,6 @@ export const PublishDialog = ({
               <div className='grid gap-1 text-xs text-muted-foreground'>
                 <div>LessWrong receives this HTML:</div>
                 <pre data-testid='lesswrong-html' className='max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border p-2'>{draft.lessWrongHtml}</pre>
-                {htmlImages(draft.lessWrongHtml).map(({alt, src}, index) => (
-                  <div key={index} className='break-all'>
-                    Image {index + 1}: <span>{alt || '(no text)'} — {src}</span>
-                  </div>
-                ))}
               </div>
             )}
 

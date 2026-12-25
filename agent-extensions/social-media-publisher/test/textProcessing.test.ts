@@ -81,13 +81,11 @@ describe('Twitter publishing', () => {
       [
         {
           id: 'first',
-          raw: 'first',
           text: 'first',
           mediaUrls: ['https://images.test/first.jpg'],
         },
         {
           id: 'second',
-          raw: 'second',
           text: 'second',
           mediaUrls: [],
         },
@@ -140,7 +138,6 @@ describe('Twitter publishing', () => {
       [
         {
           id: 'only',
-          raw: 'only text',
           text: 'only text',
           mediaUrls: [],
         },

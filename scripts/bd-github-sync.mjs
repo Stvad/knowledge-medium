@@ -1753,7 +1753,7 @@ const graphqlRepository = async (fields, env, verb) => {
 const LIST_CHUNK = 100
 const LIST_READS_AT_ONCE = 8
 const LISTING_VERB = 'gh api graphql (listing)'
-const ISSUE_FIELDS = 'number state updatedAt title body labels(first: 100) { nodes { name } } assignees(first: 1) { nodes { login } } author { __typename login } authorAssociation'
+const ISSUE_FIELDS = 'number state updatedAt title body labels(first: 100) { nodes { name } } assignees(first: 1) { nodes { login } } authorAssociation'
 const fetchIssues = async (env, numbers = null) => {
   if (!numbers) {
     const newest = connection => `${connection}(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number } }`
@@ -1785,7 +1785,6 @@ const fetchIssues = async (env, numbers = null) => {
           body: i.body,
           // bd reads REST's singular `assignee`, which is the first of these.
           assignee: i.assignees.nodes[0]?.login ?? '',
-          author: i.author,
           authorAssociation: i.authorAssociation,
         },
       ]),
@@ -1799,11 +1798,11 @@ const fetchIssues = async (env, numbers = null) => {
 // once someone with triage rights puts this label on the issue; GitHub lets
 // nobody else label one. Never set it from an issue template, which would.
 export const ADOPT_LABEL = 'beads:adopt'
-const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
-// fuzz-nightly.yml files as this bot, whose association is only CONTRIBUTOR.
-const isActionsBot = author => author?.__typename === 'Bot' && author.login === 'github-actions'
+// CONTRIBUTOR is anyone with a commit on the default branch, which someone
+// reviewed and merged. The Actions bot, whose fuzz-nightly.yml files issues, is one.
+const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR'])
 const mayImport = issue =>
-  TRUSTED_ASSOCIATIONS.has(issue.authorAssociation) || isActionsBot(issue.author) || issue.labels.includes(ADOPT_LABEL)
+  TRUSTED_ASSOCIATIONS.has(issue.authorAssociation) || issue.labels.includes(ADOPT_LABEL)
 
 // Issues to hand the pull, BY IDENTIFIER (header 5 says why):
 //   - an issue with no bead yet: the GitHub→beads direction, where a

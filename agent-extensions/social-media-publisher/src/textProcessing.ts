@@ -14,7 +14,7 @@ export const INLINE_CODE_REGEX = /`([^`]+)`/g
 
 /** The text a stored block contributes to a post, with its block references
  *  already replaced. */
-export const processBlockText = (content: string): Omit<ProcessedBlock, 'id' | 'raw'> => {
+export const processBlockText = (content: string): Omit<ProcessedBlock, 'id'> => {
   const mediaUrls: string[] = []
 
   let text = content.replace(IMAGE_REGEX, (_match, url) => {
@@ -41,6 +41,5 @@ export const processBlockText = (content: string): Omit<ProcessedBlock, 'id' | '
 export const processBlocks = (blocks: PostBlock[]): ProcessedBlock[] =>
   blocks.map(block => ({
     id: block.id,
-    raw: block.content,
     ...processBlockText(block.content),
   }))

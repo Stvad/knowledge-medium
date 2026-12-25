@@ -93,8 +93,9 @@ export type CommandPayload = z.infer<typeof commandPayloadSchema>
  *  pinned client leaves alone. */
 export const namedWorkspaceId = (payload: object): string | null => {
   const named = (value: unknown) => typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-  const {workspaceId, data} = payload as {workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
-  return named(workspaceId) ?? named(data?.workspaceId)
+  const {type, workspaceId, data} = payload as {type?: unknown, workspaceId?: unknown, data?: {workspaceId?: unknown} | null}
+  // `data` on another verb is the caller's own: an eval's, say.
+  return named(workspaceId) ?? (type === 'create-block' ? named(data?.workspaceId) : null)
 }
 
 // ---------- Known command discriminated union ----------

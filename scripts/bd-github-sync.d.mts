@@ -78,7 +78,6 @@ export interface IssueInfo {
   title?: string
   body?: string
   assignee?: string
-  author?: { __typename: string; login: string } | null
   authorAssociation?: string
 }
 export declare const ADOPT_LABEL: string

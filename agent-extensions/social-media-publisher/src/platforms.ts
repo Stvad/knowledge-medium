@@ -88,7 +88,7 @@ export const postToTwitter = async (
   try {
     const channelId = await resolveTwitterChannelId(config.bufferToken, config.corsProxyUrl)
     const buildAssets = (mediaUrls: string[]): BufferImageAssets =>
-      mediaUrls.slice(0, 4).map(url => ({
+      mediaUrls.map(url => ({
         image: {
           url,
           metadata: {altText: 'Image from Knowledge Medium'},
@@ -149,7 +149,7 @@ const uploadBlueskyImages = async (
   corsProxyUrl: string,
 ): Promise<BlueskyImageEmbed | null> => {
   if (mediaUrls.length === 0) return null
-  const images = await Promise.all(mediaUrls.slice(0, 4).map(async url => {
+  const images = await Promise.all(mediaUrls.map(async url => {
     const blob = await fetchImageAsBlob(url, corsProxyUrl)
     const bytes = new Uint8Array(await blob.arrayBuffer())
     const {data} = await agent.uploadBlob(bytes, {

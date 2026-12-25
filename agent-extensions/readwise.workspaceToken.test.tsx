@@ -174,9 +174,12 @@ it('saves a pasted token for the workspace the dialog was used in, even if the u
     return new Response(null, {status: 204})
   })
   renderSettings()
+  window.localStorage.setItem(OLD_TOKEN_KEY, 'another')
   await userEvent.click(screen.getByRole('button', {name: 'Connect…'}))
   await userEvent.type(await screen.findByLabelText('Access token'), 'pasted')
   await userEvent.click(screen.getByRole('button', {name: 'Save'}))
   await waitFor(() => expect(window.localStorage.getItem(tokenKey(SHARED))).toBe('pasted'))
   expect(window.localStorage.getItem(tokenKey(HOME))).toBeNull()
+  // A different token is still waiting for the workspace it belongs to.
+  expect(window.localStorage.getItem(OLD_TOKEN_KEY)).toBe('another')
 })
