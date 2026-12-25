@@ -1997,6 +1997,16 @@ export const syncBookToBlocks = async (
   await repo.undoGroup(async (repo: any) => {
     await repo.tx(async (tx: any) => {
       await releaseCoClaimedFallback(tx, bookId, workspaceId)
+      // Before the title: a page this mints claims the author's name, and the
+      // document has to see that name taken when its title is the same.
+      const authorPageId = await lookupOrCreateAuthorPage(
+        tx,
+        repo,
+        workspaceId,
+        book.author,
+        authorPageTypeIds,
+        typeSnapshot,
+      )
       // 1. document page
       const existing = await tx.get(bookId)
       if (!existing || existing.deleted) {
@@ -2021,14 +2031,6 @@ export const syncBookToBlocks = async (
       await repo.addTypeInTx(tx, bookId, PAGE_TYPE, {}, typeSnapshot)
       await repo.addTypeInTx(tx, bookId, READWISE_DOCUMENT_TYPE, {}, typeSnapshot)
       await addConfiguredTypes(tx, repo, bookId, documentPageTypeIds, typeSnapshot)
-      const authorPageId = await lookupOrCreateAuthorPage(
-        tx,
-        repo,
-        workspaceId,
-        book.author,
-        authorPageTypeIds,
-        typeSnapshot,
-      )
       await applyManagedProperties(tx, bookId, DOCUMENT_PROPERTY_SCHEMAS, documentPropertyEntries(book, authorPageId))
 
       // 2. supplemental template children. Property-backed template lines are

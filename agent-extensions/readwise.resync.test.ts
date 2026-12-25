@@ -4,8 +4,9 @@
 // each sync runs over blocks the user has since written around, linked to and
 // moved. These are the named cases; `readwise.resync.fuzz.test.ts` draws them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { aliasesProp } from '@/data/properties.js'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
-import { documentId, noteId, openLibrary } from './readwise.testLibrary.ts'
+import { documentId, highlightId, noteId, openLibrary } from './readwise.testLibrary.ts'
 
 let shared: TestDb
 beforeAll(async () => { shared = await createTestDb() })
@@ -55,4 +56,20 @@ it('keeps a cleared note when the user wrote under one of its property values', 
   await sync({...book, highlights: [{id: 11, text: 'one'}]})
   expect(await row(noteId(11))).toMatchObject({deleted: 0})
   expect(await row(mine)).toMatchObject({deleted: 0})
+})
+
+it('syncs a document re-titled to the name of an author it gives a page to', async () => {
+  const {sync, row} = await openLibrary(shared, {childBacked: false})
+  await sync({...book, title: null, author: null, highlights: []})
+  await sync({...book, title: 'Cal', author: 'Cal', highlights: [{id: 11, text: 'one'}]})
+
+  const document = await row(documentId(1))
+  expect(document).toMatchObject({content: 'Cal'})
+  const properties = JSON.parse(document!.properties_json) as Record<string, unknown>
+  // Named as any document whose title is already a page name is.
+  expect(properties[aliasesProp.name]).toEqual(['Cal (Readwise)'])
+  const author = await row(properties['readwise:author'] as string)
+  expect(author).toMatchObject({deleted: 0, content: 'Cal'})
+  expect(author!.id).not.toBe(documentId(1))
+  expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
 })
