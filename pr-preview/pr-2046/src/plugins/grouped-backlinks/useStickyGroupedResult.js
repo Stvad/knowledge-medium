@@ -1,0 +1,1 @@
+export{Rb as useStickyGroupedResult}from"../../../chunks/app-C9t6FPa6.js";

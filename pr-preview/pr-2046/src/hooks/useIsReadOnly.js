@@ -1,1 +1,1 @@
-export{TT as useIsReadOnly}from"../../chunks/app-B4-oA6-S.js";
+export{iE as useIsReadOnly}from"../../chunks/app-C9t6FPa6.js";

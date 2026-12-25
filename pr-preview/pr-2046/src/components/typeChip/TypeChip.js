@@ -1,1 +1,1 @@
-export{uL as TypeChip}from"../../../chunks/app-B4-oA6-S.js";
+export{oR as TypeChip}from"../../../chunks/app-C9t6FPa6.js";

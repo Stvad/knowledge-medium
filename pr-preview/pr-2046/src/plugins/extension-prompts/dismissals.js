@@ -1,1 +1,1 @@
-export{HL as ExtensionPromptDismissalStore,UL as extensionPromptDismissals,WL as useExtensionPromptDismissals}from"../../../chunks/app-B4-oA6-S.js";
+export{RR as ExtensionPromptDismissalStore,zR as extensionPromptDismissals,BR as useExtensionPromptDismissals}from"../../../chunks/app-C9t6FPa6.js";
