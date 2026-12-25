@@ -17,8 +17,10 @@ import type { Repo } from '@/data/repo'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { seedWorkspaceRow, storeWorkspaceKey, stubLocalStorage } from '@/data/test/e2eeFixtures'
 import { releaseTestRepos } from '@/data/test/testRepoScope'
 import { createTypedChild } from '@/data/typedRecords'
+import { setModePin } from '@/sync/keys/modePin'
 import { dailyNoteTitle } from '@/plugins/daily-notes/dailyNotes'
 import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension'
 import { referencesDataExtension } from '@/plugins/references/dataExtension'
@@ -57,8 +59,15 @@ const writtenDay = (row: BlockData): string | undefined =>
 const isOccurrence = (row: BlockData) => hasBlockType(row, OCCURRENCE_TYPE)
 
 const pick = fc.nat(11)
+const otherRule = fc.integer({min: 1, max: RULES.length - 1})
 const opArb = fc.oneof(
-  {weight: 3, arbitrary: fc.record({op: fc.constant('rule' as const), rule: fc.nat(RULES.length - 1)})},
+  // `first`: what happens to the app's line just before the rule changes.
+  {weight: 4, arbitrary: fc.record({
+    op: fc.constant('rule' as const), shift: otherRule,
+    first: fc.constantFrom('nothing' as const, 'its day comes' as const, 'it is checked off' as const),
+  })},
+  // Skip one occurrence, then change the rule and change it back.
+  {weight: 2, arbitrary: fc.record({op: fc.constant('skip' as const), shift: otherRule})},
   {weight: 2, arbitrary: fc.record({op: fc.constant('notice' as const), days: fc.constantFrom(undefined, 0, 3, 14, 40)})},
   // A day back is another device's clock behind this one's.
   {weight: 5, arbitrary: fc.record({op: fc.constant('days' as const), by: fc.constantFrom(-1, 1, 2, 7, 31)})},
@@ -74,13 +83,28 @@ const opArb = fc.oneof(
   {weight: 2, arbitrary: fc.record({op: fc.constant('line' as const), ahead: fc.option(fc.nat(9), {freq: 2})})},
 )
 const caseArb = fc.record({
-  propertiesAs: fc.constantFrom('cells' as const, 'children' as const),
+  // An encrypted workspace keys its line ids.
+  workspace: fc.constantFrom('cells' as const, 'children' as const, 'encrypted' as const),
   rule: fc.nat(RULES.length - 2),
   notice: fc.constantFrom(undefined, 3, 14, 14, 40, 40),
   ops: fc.array(opArb, {minLength: 2, maxLength: 12, size: 'max'}),
   seed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
 type Case = typeof caseArb extends fc.Arbitrary<infer T> ? T : never
+
+/** Cases random runs seldom build, each with a reminder, run ahead of the
+ *  generated ones. `rule` indexes `RULES`. */
+const EXAMPLES: [Case][] = ([
+  {rule: 0, ops: [{op: 'rule', shift: 1, first: 'its day comes'}]},
+  {rule: 0, ops: [{op: 'rule', shift: 1, first: 'it is checked off'}]},
+  {rule: 0, ops: [{op: 'skip', shift: 1}]},
+  {rule: 0, ops: [{op: 'line', ahead: null}]},
+  {rule: 0, ops: [{op: 'redate', pick: 0, by: 4}, {op: 'rule', shift: 1, first: 'nothing'}]},
+  // Yearly on Mar 12 to weekly on Friday: Mar 12th 2027 is a Friday.
+  {rule: 4, ops: [{op: 'rule', shift: 4, first: 'nothing'}]},
+  {workspace: 'encrypted', rule: 0, ops: [{op: 'drag', pick: 0}]},
+] satisfies (Pick<Case, 'rule' | 'ops'> & Partial<Case>)[])
+  .map(c => [{workspace: 'cells', notice: 3, seed: 1, ...c}])
 
 describe('fuzz: recurring events pass', () => {
   let shared: TestDb
@@ -97,11 +121,14 @@ describe('fuzz: recurring events pass', () => {
     wroteReminder: 0,
     movedReminder: 0,
     keptHandledReminder: 0,
+    keptTodays: 0,
+    keptCheckedOff: 0,
+    keptSkipped: 0,
   }
 
   const runCase = async (c: Case): Promise<void> => {
     await resetTestDb(shared.db)
-    if (c.propertiesAs === 'children') {
+    if (c.workspace === 'children') {
       await shared.db.execute(
         `INSERT INTO workspaces (id, name, owner_user_id, create_time, update_time, encryption_mode, properties_migration)
          VALUES (?, 'ws', 'user', 1, 1, 'none', 'children')`, [WS])
@@ -111,6 +138,12 @@ describe('fuzz: recurring events pass', () => {
       extensions: [dailyNotesDataExtension, referencesDataExtension, todoDataExtension, recurringEventsDataExtension],
     })
     try {
+      if (c.workspace === 'encrypted') {
+        stubLocalStorage()
+        await seedWorkspaceRow(shared.db, WS, repo.user.id, 'e2ee')
+        await storeWorkspaceKey(repo.user.id, WS)
+        setModePin(repo.user.id, WS, 'e2ee')
+      }
       repo.setActiveWorkspaceId(WS)
       await vi.waitFor(() =>
         expect(repo.propertySchemaResolverFor(WS).resolve(writtenDayProp.name).status).toBe('resolved'))
@@ -130,6 +163,8 @@ describe('fuzz: recurring events pass', () => {
 
       /** Lines the person checked off. */
       const checked = new Set<string>()
+      /** The day each occurrence line was first written for. */
+      const firstWritten = new Map<string, string>()
       /** Occurrence lines that have had a reminder: each gets one, for good. */
       const reminded = new Set<string>()
 
@@ -186,10 +221,26 @@ describe('fuzz: recurring events pass', () => {
           expect(hasBlockType(row, isOccurrence(row) ? OCCURRENCE_TYPE : TODO_TYPE), why).toBe(true)
         }
 
+        for (const row of added.filter(isOccurrence)) {
+          // A day is written once, wherever that line is now. Accepted: a line
+          // re-dated to the day and then taken away is written again.
+          expect([...before.values()].filter(old => isOccurrence(old) && writtenDay(old) === writtenDay(row) &&
+            firstWritten.get(old.id) === writtenDay(row)), `written twice: ${why}`).toEqual([])
+        }
         const mine = day === null ? [] : liveChildren(after, event)
           .filter(row => isOccurrence(row) && writtenDay(row) === day)
         expect(mine.length, why).toBeLessThanOrEqual(1)
         const line = mine[0]
+        /** Lines of another day of the old rule that the pass could mistake for movable. */
+        const offRule = liveChildren(before, event).filter(row => isOccurrence(row) && day !== null &&
+          firstDayFrom(rule, writtenDay(row) ?? today) !== writtenDay(row) && linkedDay(row.content) === writtenDay(row))
+        const skipped = day !== null && [...before.values()].some(row =>
+          row.deleted && row.parentId === event && isOccurrence(row) && writtenDay(row) === day)
+        if (offRule.some(row => writtenDay(row) === today && !checked.has(row.id))) reached.keptTodays++
+        if (offRule.some(row => writtenDay(row)! > today && checked.has(row.id))) reached.keptCheckedOff++
+        if (skipped && offRule.some(row => writtenDay(row)! > today && !checked.has(row.id))) reached.keptSkipped++
+        // A skipped day is not filled by moving another line onto it.
+        if (skipped) expect(rewritten.filter(isOccurrence), why).toEqual([])
         if (!line) {
           expect([added, rewritten], why).toEqual([[], []])
           if (day !== null) {
@@ -223,7 +274,11 @@ describe('fuzz: recurring events pass', () => {
             .filter(id => id !== line.id && id !== now?.id), why).toEqual([])
         }
         for (const row of after.values()) {
-          if (writtenDay(row) !== undefined && !isOccurrence(row) && row.parentId) reminded.add(row.parentId)
+          const written = writtenDay(row)
+          if (written === undefined) continue
+          if (isOccurrence(row)) {
+            if (!firstWritten.has(row.id)) firstWritten.set(row.id, written)
+          } else if (row.parentId) reminded.add(row.parentId)
         }
 
         const state = async () => (await shared.db.getAll<BlockRow>('SELECT * FROM blocks ORDER BY id'))
@@ -244,11 +299,37 @@ describe('fuzz: recurring events pass', () => {
         const from = step.op === 'restore' ? gone : step.op === 'redate' ? dated : lines
         const target = 'pick' in step ? from[step.pick % Math.max(1, from.length)] : undefined
         if ('pick' in step && !target) continue
+        const next = firstDayFrom(rule, today)
+        const nextLine = liveChildren(rows, event)
+          .find(row => isOccurrence(row) && writtenDay(row) === next)
+        const checkOff = async (id: string) => {
+          checked.add(id)
+          await write(async tx => {
+            await repo.addTypeInTx(tx, id, TODO_TYPE)
+            await tx.setProperty(id, statusProp, 'done')
+          })
+        }
+        const setRule = async (to: RuleSpec) => {
+          rule = to
+          await write(tx => tx.setProperty(event, ruleProp, ruleText(to)))
+        }
+        const shifted = (by: number) => RULES[(RULES.indexOf(rule) + by) % RULES.length]!
         switch (step.op) {
           case 'rule':
-            rule = RULES[step.rule]!
-            await write(tx => tx.setProperty(event, ruleProp, ruleText(rule)))
+            if (step.first === 'its day comes' && next) today = next
+            if (step.first === 'it is checked off' && nextLine) await checkOff(nextLine.id)
+            await setRule(shifted(step.shift))
             break
+          case 'skip': {
+            if (!nextLine) continue
+            const kept = rule
+            await write(tx => tx.run(deleteBlock, {id: nextLine.id}))
+            await setRule(shifted(step.shift))
+            await repo.awaitProcessors()
+            await pass('the other rule')
+            await setRule(kept)
+            break
+          }
           case 'notice':
             notice = step.days
             await write(tx => tx.setProperty(event, noticeDaysProp, step.days))
@@ -259,13 +340,7 @@ describe('fuzz: recurring events pass', () => {
               .replace(link(linkedDay(target!.content)!), link(plusDays(today, step.by)))}))
             break
           case 'append': await write(tx => tx.update(target!.id, {content: `${target!.content}${APPENDED}`})); break
-          case 'check':
-            checked.add(target!.id)
-            await write(async tx => {
-              await repo.addTypeInTx(tx, target!.id, TODO_TYPE)
-              await tx.setProperty(target!.id, statusProp, 'done')
-            })
-            break
+          case 'check': await checkOff(target!.id); break
           case 'delete': await write(tx => tx.run(deleteBlock, {id: target!.id})); break
           case 'restore':
             // Only under a live parent, as the app's undo and trash do.
@@ -277,7 +352,6 @@ describe('fuzz: recurring events pass', () => {
             await write(tx => createTypedChild(repo, tx, {parentId: target!.id, content: 'a note', types: []}))
             break
           case 'line': {
-            const next = firstDayFrom(rule, today)
             const following = step.ahead === null && next ? firstDayFrom(rule, plusDays(next, 1)) : null
             const day = following ?? plusDays(today, step.ahead ?? 0)
             await write(tx => createTypedChild(repo, tx, {parentId: event, content: link(day), types: []}))
@@ -290,13 +364,14 @@ describe('fuzz: recurring events pass', () => {
       }
     } finally {
       await releaseTestRepos([repo])
+      vi.unstubAllGlobals()
     }
   }
 
   it('writes the next day once and leaves what a person did', async () => {
     await fc.assert(
       fc.asyncProperty(caseArb, c => guard.run(c.seed, () => runCase(c))),
-      fuzzParams(10),
+      {...fuzzParams(EXAMPLES.length + 3), examples: EXAMPLES},
     )
     if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())

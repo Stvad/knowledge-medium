@@ -81,4 +81,18 @@ describe('fuzz: recurrence rules', () => {
     }), fuzzParams(150))
     if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
+
+  it('refuses a rule that names no day or counts nothing', () => {
+    const unreadable = fc.oneof(
+      fc.tuple(ruleArb, fc.constantFrom('not ', 'on ', 'x')).map(([rule, lead]) => `${lead}${ruleText(rule)}`),
+      fc.tuple(ruleArb, fc.constantFrom(' and 2', ' or so', ',')).map(([rule, tail]) => `${ruleText(rule)}${tail}`),
+      fc.integer({min: 32, max: 99}).map(day => `monthly on ${day}`),
+      fc.nat(11).map(month => `yearly on ${MONTH_NAMES[month]} ${daysInMonth(2000, month) + 1}`),
+      fc.constantFrom('day', 'week', 'month', 'year').map(unit => `every 0 ${unit}s from 2026-03-02`),
+      fc.constantFrom('2027-02-29', '2027-04-31', '2027-13-01', 'tomorrow').map(from => `every 2 days from ${from}`),
+    )
+    fc.assert(fc.property(unreadable, text => {
+      expect(parseRule(text)).toBeNull()
+    }), fuzzParams(60))
+  }, fuzzTestTimeout())
 })
