@@ -2109,7 +2109,7 @@ export const syncBookToBlocks = async (
         const extraLines = [noteText, ...noteLines].filter(s => s && s.trim().length)
         const noteBlock = await tx.get(noteId)
         if (extraLines.length === 0) {
-          if (noteBlock && !noteBlock.deleted && !await hasBlocksWrittenUnder(tx, noteId)) {
+          if (noteBlock && !await hasBlocksWrittenUnder(tx, noteId)) {
             await deleteSubtreeAnnouncedInTx(tx, noteId)
           }
         } else {
