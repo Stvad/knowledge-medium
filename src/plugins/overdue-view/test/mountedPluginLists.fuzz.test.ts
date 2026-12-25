@@ -372,7 +372,7 @@ describe('fuzz: mounted plugin lists', () => {
       const {repo, cache} = openRepo()
       const mounted = answers(repo)
       for (const [, handle] of mounted) unsubscribes.push(handle.subscribe(() => {}))
-      let previous = await Promise.all(mounted.map(async ([, handle]) => JSON.stringify(await handle.load())))
+      const previous = await Promise.all(mounted.map(async ([, handle]) => JSON.stringify(await handle.load())))
       const rules = repo.facetRuntime!.read(invalidationRulesFacet)
       const isDay = (block: number) => {
         const shape = world.get(block)
