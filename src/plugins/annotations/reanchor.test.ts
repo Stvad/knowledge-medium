@@ -7,8 +7,9 @@ import {referencesDataExtension} from '@/plugins/references/dataExtension.js'
 import {captureAnchor, resolveAnchor, type RangeAnchor} from './anchor'
 import {annotationsDataExtension} from './dataExtension'
 import {confirmedAnchor, reanchorThread} from './reanchor'
-import {annotationQuotePrefixProp, annotationQuoteStartProp, annotationQuoteSuffixProp, threadAnchorOf} from './schema'
-import {AnchorChangedError, createThread, InvalidQuoteError} from './threads'
+import {annotationQuotePrefixProp, annotationQuoteStartProp, annotationQuoteSuffixProp, annotationTargetProp, threadAnchorOf} from './schema'
+import {acceptSuggestion} from './suggestions'
+import {AnchorChangedError, createThread, InvalidQuoteError, UnannotatableTargetError} from './threads'
 
 const WS = 'ws'
 const TEXT = 'Ship the fix, then test the fix.'
@@ -106,6 +107,20 @@ describe('reanchorThread', () => {
     const other = await createThread(repo, {targetId: 'B', anchor: null, comment: 'y'})
     await repo.tx(tx => tx.delete('B'), opts)
     await expect(reanchorThread(repo, other.threadId, null)).rejects.toThrow('Block B is missing or deleted.')
+  })
+
+  it('refuses a thread whose target is in another workspace, copying none of its text', async () => {
+    const secret = 'The launch is cancelled.'
+    await repo.tx(tx => tx.create({id: 'P', workspaceId: 'ws-private', parentId: null, orderKey: 'a0', content: secret}), {...opts, allowUnloadedWorkspace: true})
+    const {threadId} = await createThread(repo, {targetId: 'B', anchor: anchorAt(TEXT, 'the'), replacement: 'a'})
+    await repo.tx(tx => tx.setProperty(threadId, annotationTargetProp, 'P'), opts)
+    const before = await rootOf(threadId)
+
+    await expect(reanchorThread(repo, threadId, anchorAt(secret, 'launch'))).rejects.toBeInstanceOf(UnannotatableTargetError)
+    await expect(reanchorThread(repo, threadId, null)).rejects.toThrow()
+    await expect(acceptSuggestion(repo, threadId)).rejects.toBeInstanceOf(UnannotatableTargetError)
+    const {content, properties} = await rootOf(threadId)
+    expect({content, properties}).toEqual({content: before.content, properties: before.properties})
   })
 
   it('refuses a block that is not a thread root', async () => {

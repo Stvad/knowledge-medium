@@ -1,11 +1,13 @@
-import { Fragment, ReactNode } from 'react'
+import { Fragment, ReactNode, useState } from 'react'
 import { BlockRendererProps } from '@/types.js'
 import Markdown from 'react-markdown'
 import type { Components } from 'react-markdown'
 import { useBlockContext } from '@/context/block.js'
 import { useHandle } from '@/hooks/block.js'
+import { Button } from '@/components/ui/button.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { markdownExtensionsFacet, type MarkdownRenderData } from '@/markdown/extensions.js'
+import { isTooLongToFormat } from '@/markdown/formatLimit.js'
 import { MarkdownSourceContext, useMarkdownInput } from '@/markdown/context.js'
 import { rehypeDrawSourceLines } from '@/markdown/sourceLines.js'
 import { BlockReadText } from './BlockReadText.js'
@@ -18,6 +20,19 @@ import { BlockReadText } from './BlockReadText.js'
 // the unified raw-content path shares one inline-markdown definition.)
 const inlineComponents: Components = {
   p: ({children}: {children?: ReactNode}) => <Fragment>{children}</Fragment>,
+}
+
+/** Says why the text after it is unformatted. `onFormat` is absent on an inline
+ *  surface: it can sit inside a link, which must hold no button. */
+const UnformattedNotice = ({onFormat}: {onFormat?: () => void}) => {
+  const notice = 'Long text, shown without formatting.'
+  if (!onFormat) return <span className="text-xs text-muted-foreground">{notice} </span>
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground" data-block-interaction="ignore">
+      {notice}
+      <Button type="button" variant="outline" size="sm" className="h-6 px-2" onClick={onFormat}>Format</Button>
+    </div>
+  )
 }
 
 interface MarkdownContentRendererProps extends BlockRendererProps {
@@ -47,6 +62,8 @@ export function MarkdownContentRenderer({
   const blockContext = useBlockContext()
   const input = useMarkdownInput()
   const runtime = useAppRuntime()
+  // The text itself, so a later edit by anyone is not parsed on the strength of this request.
+  const [formatAnyway, setFormatAnyway] = useState<string>()
   if (!renderData) return null
 
   // Inline flow is a property of the rendering surface, not a synthetic flag:
@@ -68,6 +85,18 @@ export function MarkdownContentRenderer({
   const spanContainer = Container === 'span'
   const className = spanContainer ? 'markdown-content markdown-content-inline' : 'markdown-content'
 
+  const content = contentTransform ? contentTransform(renderData.content) : renderData.content
+  const layoutClassName = containerClassName ?? (inline ? '' : undefined)
+
+  if (isTooLongToFormat(content) && content !== formatAnyway) {
+    return (
+      <BlockReadText block={block} as={Container} className={className} layoutClassName={layoutClassName}>
+        <UnformattedNotice onFormat={spanContainer ? undefined : () => setFormatAnyway(content)}/>
+        {content}
+      </BlockReadText>
+    )
+  }
+
   const resolveMarkdownConfig = runtime.read(markdownExtensionsFacet)
   // Pass the reactive `renderData` as `data` so the (React-Compiler-memoized)
   // resolver recomputes when the snapshot changes. Reading mutable state via
@@ -81,10 +110,9 @@ export function MarkdownContentRenderer({
   const components = inline
     ? {...markdownConfig.components, ...inlineComponents}
     : markdownConfig.components
-  const content = contentTransform ? contentTransform(renderData.content) : renderData.content
 
   return (
-    <BlockReadText block={block} as={Container} className={className} layoutClassName={containerClassName ?? (inline ? '' : undefined)}>
+    <BlockReadText block={block} as={Container} className={className} layoutClassName={layoutClassName}>
       <MarkdownSourceContext value={{block, workspaceId: renderData.workspaceId}}>
         <Markdown
           remarkPlugins={markdownConfig.remarkPlugins}

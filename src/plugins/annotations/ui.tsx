@@ -485,10 +485,10 @@ const ActionButton = ({onClick, children, title, bordered = false}: {
   </button>
 )
 
-const TargetLink = ({targetId}: {targetId: string}) => {
+const TargetLink = ({targetId, workspaceId}: {targetId: string; workspaceId: string}) => {
   const repo = useRepo()
   const target = repo.block(targetId)
-  const excerpt = useHandle(target, {selector: data => truncate(firstLine(data?.content ?? ''), 80)})
+  const excerpt = useHandle(target, {selector: data => data?.workspaceId === workspaceId ? truncate(firstLine(data.content), 80) : ''})
   return <ReferenceLink block={target}>{excerpt || 'a block'}</ReferenceLink>
 }
 
@@ -632,7 +632,7 @@ const ThreadElsewhere = ({block, root}: {block: Block; root: RootFields}) => {
   return (
     <div className="line-clamp-3 text-sm text-muted-foreground">
       <span>on </span>
-      {targetId ? <TargetLink targetId={targetId}/> : <span>a missing block</span>}
+      {targetId ? <TargetLink targetId={targetId} workspaceId={root.workspaceId}/> : <span>a missing block</span>}
       <span> · </span>
       <ThreadQuote block={block} root={root}/>
       {showsAnchorState(root) && state !== 'exact' && <span className="ml-1 rounded bg-muted px-1 text-xs">{ANCHOR_BADGES[state]}</span>}

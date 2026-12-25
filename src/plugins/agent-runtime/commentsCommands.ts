@@ -102,10 +102,11 @@ export const excerptOf = (content: string, range: {from: number; to: number} | n
 
 interface TargetRow {id: string; content: string; deleted: number}
 
-const loadTargets = async (repo: Repo, ids: readonly string[]): Promise<Map<string, TargetRow>> => {
+/** The `ids` that are blocks of `workspaceId`: a hand-made thread can name any id. */
+const loadTargets = async (repo: Repo, ids: readonly string[], workspaceId: string): Promise<Map<string, TargetRow>> => {
   const rows = ids.length === 0 ? [] : await repo.db.getAll<TargetRow>(
-    'SELECT b.id, b.content, b.deleted FROM json_each(?) j CROSS JOIN blocks b ON b.id = j.value',
-    [JSON.stringify([...new Set(ids)])],
+    'SELECT b.id, b.content, b.deleted FROM json_each(?) j CROSS JOIN blocks b ON b.id = j.value WHERE b.workspace_id = ?',
+    [JSON.stringify([...new Set(ids)]), workspaceId],
   )
   return new Map(rows.map(row => [row.id, row]))
 }
@@ -168,7 +169,7 @@ export const buildCommentsView = async (
   const allComments = [...commentRows.values()].flatMap(rows => rows.slice(0, MAX_COMMENTS_PER_THREAD))
   const targetIds = page.flatMap(root => threadTargetIdOf(root) ?? [])
   const [targets, authors, crumbs] = await Promise.all([
-    loadTargets(repo, targetIds),
+    loadTargets(repo, targetIds, workspaceId),
     authorsOf(repo, allComments),
     loadCrumbs(repo, targetIds, workspaceId),
   ])

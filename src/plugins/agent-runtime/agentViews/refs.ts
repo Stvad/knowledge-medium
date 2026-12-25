@@ -12,6 +12,7 @@ import type { Repo } from '@/data/repo'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import { visit } from 'unist-util-visit'
+import { isTooLongToFormat } from '@/markdown/formatLimit.js'
 import { isPageEmbed, parseBlockRefs, parseOutermostReferences } from '@/plugins/references/referenceParser.js'
 import { loadBlocks, loadContentHeads, visibleChildCounts } from './context.ts'
 import { ellipsize, formatCount, oneLine } from './text.ts'
@@ -53,9 +54,11 @@ const withoutCode = (content: string): string => {
   return out + content.slice(cursor)
 }
 
-/** Distinct marks in the order they appear. */
+/** Distinct marks in the order they appear. None in content too long to
+ *  format: the renderer shows it as plain text, and parsing it could hold the
+ *  tab this runs in. */
 export const contentMarks = (content: string): ContentMark[] => {
-  if (!MAYBE_MARK.test(content)) return []
+  if (isTooLongToFormat(content) || !MAYBE_MARK.test(content)) return []
   const text = withoutCode(content)
   const found: Array<{at: number, mark: ContentMark, key: string}> = []
   for (const ref of parseBlockRefs(text)) {

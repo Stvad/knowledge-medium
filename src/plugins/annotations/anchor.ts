@@ -184,9 +184,30 @@ const contextAgreement = (content: string, anchor: RangeAnchor, start: number): 
   return before + after
 }
 
+/** Every start of `quote` in `content`, overlapping ones included, in time
+ *  linear in both (Knuth–Morris–Pratt). `indexOf` compares the quote afresh at
+ *  each position, so a long repetitive quote, which any member can store,
+ *  takes it quadratic time. */
+function* occurrences(content: string, quote: string): Generator<number> {
+  // borders[i]: the length of the longest proper prefix of quote[0..i] that also ends it.
+  const borders = new Uint32Array(quote.length)
+  for (let i = 1, matched = 0; i < quote.length; i++) {
+    while (matched > 0 && quote[i] !== quote[matched]) matched = borders[matched - 1]
+    if (quote[i] === quote[matched]) matched++
+    borders[i] = matched
+  }
+  for (let i = 0, matched = 0; i < content.length; i++) {
+    while (matched > 0 && content[i] !== quote[matched]) matched = borders[matched - 1]
+    if (content[i] === quote[matched]) matched++
+    if (matched === quote.length) {
+      yield i + 1 - matched
+      matched = borders[matched - 1]
+    }
+  }
+}
+
 export const resolveAnchor = (content: string, anchor: RangeAnchor): AnchorResolution => {
-  // An empty quote occurs everywhere, and `indexOf('', n)` never moves past
-  // the end, so the search below would never finish.
+  // An empty quote occurs everywhere, so it names no place.
   if (anchor.quote === '') return {state: 'stale'}
   const length = anchor.quote.length
   if (anchor.quoteStart !== undefined && isExactAt(content, anchor, anchor.quoteStart)) {
@@ -195,7 +216,7 @@ export const resolveAnchor = (content: string, anchor: RangeAnchor): AnchorResol
   const required = Math.min(MIN_CONTEXT_AGREEMENT, anchor.prefix.length + anchor.suffix.length)
   const hint = anchor.quoteStart ?? 0
   let best: {start: number; agreement: number} | null = null
-  for (let start = content.indexOf(anchor.quote); start >= 0; start = content.indexOf(anchor.quote, start + 1)) {
+  for (const start of occurrences(content, anchor.quote)) {
     const agreement = contextAgreement(content, anchor, start)
     if (agreement < required) continue
     if (
