@@ -52,7 +52,7 @@ const keysAmongFixed = (lower: string | null, upper: string | null, n: number): 
     // Past the last fixed key: among the library keys, or at the end.
     keys = generateNJitteredKeysBetween(above?.fixed ? null : lower, upper, n)
   } else {
-    const fixed = above?.fixed ?? (below.library === null ? ABOVE_FIXED_KEYS : below.fixed)
+    const fixed = above?.fixed ?? ABOVE_FIXED_KEYS
     const until = fixed === below.fixed ? below.library : null
     keys = generateNJitteredKeysBetween(above?.library ?? null, until, n).map(key => fixed + key)
   }

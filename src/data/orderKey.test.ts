@@ -115,6 +115,13 @@ describe('orderKey helpers', () => {
       expect(keyBetween(null, older) < newer).toBe(true)
     })
 
+    it('fits between blocks of two fixed keys when the lower one has left the list', () => {
+      const [lower, upper] = [`${newer}a5`, `${older}a0`]
+      const key = keyBetween(lower, upper)
+      expect([lower, key, upper].toSorted()).toEqual([lower, key, upper])
+      expect(key.startsWith(newer)).toBe(true)
+    })
+
     it('refuses bounds out of order rather than answering with a key outside them', () => {
       expect(() => keyBetween(older, newer)).toThrow(/no order key fits/)
       expect(() => keyBetween('a0', newer)).toThrow()
