@@ -34,24 +34,24 @@ const importedInto = async () => (await shared.db.getAll<{workspace_id: string}>
 )).map(row => row.workspace_id)
 
 it('imports into the workspace the import was started in', async () => {
-  const choose = await openPicker()
-  choose(DOCUMENT)
+  const {choose} = openPicker()
+  choose(new File([DOCUMENT], 'import.json'))
   await vi.waitFor(async () => expect(await importedInto()).toEqual(['ws-a']))
 })
 
 it('refuses, and says so, when another workspace was opened while the picker was up', async () => {
   const failed = vi.spyOn(toast, 'error')
-  const choose = await openPicker()
+  const {choose} = openPicker()
   repo.setActiveWorkspaceId('ws-b')
-  choose(DOCUMENT)
+  choose(new File([DOCUMENT], 'import.json'))
   await vi.waitFor(() => expect(failed).toHaveBeenCalled())
   expect(failed.mock.calls[0]![0]).toContain('switched workspaces')
   expect(await importedInto()).toEqual([])
 })
 
-it('opens no picker without a workspace to import into', async () => {
+it('opens no picker without a workspace to import into', () => {
   repo.setActiveWorkspaceId(null)
   const failed = vi.spyOn(toast, 'error')
-  await expect(openPicker()).rejects.toThrow('no file picker was opened')
+  expect(openPicker).toThrow('no file picker was opened')
   expect(failed).toHaveBeenCalled()
 })

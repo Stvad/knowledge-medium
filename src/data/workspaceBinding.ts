@@ -9,6 +9,11 @@
  */
 
 import { WorkspaceRegistryUnavailableError } from '@/data/api'
+import type { Block } from '@/data/block'
+
+/** The workspace `block` lives in, or null when its row is deleted or not
+ *  loaded. On null, refuse: the open workspace is not a fallback for it. */
+export const workspaceOfBlock = (block: Block): string | null => block.peek()?.workspaceId ?? null
 
 /** What to tell the user when a gesture bound to a workspace failed. `fallback`
  *  replaces the error's own message for a cause other than a switch. */
