@@ -196,6 +196,21 @@ const rowIdsByBlock = async (): Promise<Map<string, string>> =>
     .filter((entry): entry is readonly [string, string] => Boolean(entry[0])))
 
 describe('applyCurrentLayoutUrl', () => {
+  it('leaves the open panes alone, writing nothing, for a hash with too many', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await createPanelRows(['page-a', 'page-b'])
+    const before = (await layoutSessionRows(layoutSessionBlock()).load()).map(row => row.id)
+    const tx = vi.spyOn(env.repo, 'tx')
+
+    await applyCurrentLayoutUrl({
+      repo: env.repo, workspaceId: WS, layoutSessionBlock: layoutSessionBlock(), hash: `#${'/a'.repeat(101)}`,
+    })
+
+    expect(tx).not.toHaveBeenCalled()
+    vi.restoreAllMocks()
+    expect((await layoutSessionRows(layoutSessionBlock()).load()).map(row => row.id)).toEqual(before)
+  })
+
   it('creates panel rows for an explicit layout URL', async () => {
     const result = await applyUrl('#ws-1/a/b')
 
