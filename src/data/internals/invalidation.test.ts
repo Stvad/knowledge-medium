@@ -797,10 +797,9 @@ describe('sync observer: sync-applied invalidation', () => {
     expect(fired.length).toBe(firedBefore)
   })
 
-  // The second content is a reference, which the arrival step rewrites the
-  // snapshot for once more.
-  it.each(['edited elsewhere', '((11111111-1111-4111-8111-111111111111))'])(
-    'a row staged after an acked local write replaces it on screen, though stamped below it: %s', async content => {
+  it('a row staged after an acked local write replaces it on screen, though stamped below it', async () => {
+    // A reference, so that both of the arrival step's snapshot rewrites run.
+    const content = '((11111111-1111-4111-8111-111111111111))'
     await create('A', {content: 'imported here'})
     await markUploaded()
     const seen: (string | undefined)[] = []

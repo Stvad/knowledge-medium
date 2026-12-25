@@ -144,9 +144,7 @@ const materializeDeps = { getMaterializability: constMat('copy'), getCek: noKey 
 const drain = async (device: Device): Promise<void> => {
   const outcome = await drainStagingWindowOnce(device.db, materializeDeps)
   if (outcome === null) return
-  // Production pairing (observer.ts:167-172): every materialize window is
-  // followed by the LWW cache write + handle invalidation, so the repo's
-  // cache/handles never go stale against the sync-applied rows.
+  // Production pairing: `applyOutcome` in observer.ts follows every window with this.
   applySyncInvalidation(device.cache, device.repo.handleStore, outcome.snapshots, [])
 }
 
@@ -492,16 +490,10 @@ describe('two-repo sync convergence — a peer write landing on a stamp the serv
       expect(localRoot[column], `A's ${column} is not the server's`).not.toEqual(serverRoot[column])
 
       await quiesce(universe)
+      // The cache gate saw the same equal stamp, and the oracle compares only
+      // cached rows with disk.
+      expect(a.cache.hasSnapshot(ROOT), 'ROOT is cached on A').toBe(true)
       await expectQuiescedAndConverged(universe)
-
-      // Disk is not enough: the in-memory cache gate saw the same equal stamp,
-      // and an open view of ROOT renders from the cache.
-      const cached = a.cache.getSnapshot(ROOT)
-      expect(cached, 'ROOT is cached on A').toBeDefined()
-      expect(cached!.updatedAt).toBe(serverRoot.updated_at)
-      expect(cached!.content, "A's cached ROOT shows the server's content").toBe(rootOf(server.rows()).content)
-      expect(cached!.userUpdatedAt, "A's cached ROOT shows the server's display stamp")
-        .toBe(rootOf(server.rows()).user_updated_at)
     })
   })
 })

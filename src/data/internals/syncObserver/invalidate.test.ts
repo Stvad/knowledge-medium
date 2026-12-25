@@ -104,21 +104,6 @@ describe('applySyncInvalidation', () => {
     expect(arr(out!.parentIds)).toEqual(['parent-1'])
   })
 
-  it('does not invalidate a row the cache rejects as stale (LWW gate)', () => {
-    const cache = new BlockCache()
-    cache.applyIfNewer(block({ content: 'newer', updatedAt: 5000 }), 'sync')
-    const handle = target()
-
-    // The in-memory LWW rejects the older delivery.
-    const stale = block({ content: 'older', updatedAt: 2000 })
-    const out = applySyncInvalidation(cache, handle, snapshots({ b1: { before: null, after: stale } }))
-
-    // Cache keeps the newer value; nothing dispatched.
-    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'newer' })
-    expect(out).toBeNull()
-    expect(handle.calls).toHaveLength(0)
-  })
-
   it('heals a 0-stamped pristine default LIVE (server out-stamps the 0 sentinel)', () => {
     // The deterministic-id shadow heal in-session, post 0-sentinel. The cache
     // holds a 0-stamped pristine default; the real server value out-stamps 0, so

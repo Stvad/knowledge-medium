@@ -27,9 +27,8 @@ export interface TxWriteOpts {
  *  born as a speculative engine default, never *promoted* into one by a
  *  later update — so `tx.update(..., {systemMint})` is a type error by
  *  construction. When set, the inserted row stamps `updated_at = 0` (the
- *  pristine sentinel the reconcile gate's stamp-0 exemption lets yield to the
- *  server); `created_by` / `updated_by` stay the REAL user (authorship is no
- *  longer the discriminator). Same-tx follow-up writes HOLD `updated_at` at 0
+ *  pristine sentinel any real server value out-stamps); `created_by` /
+ *  `updated_by` stay the REAL user (authorship is not the discriminator). Same-tx follow-up writes HOLD `updated_at` at 0
  *  rather than advancing it — so the `addTypeInTx` / `setProperty` shaping
  *  every deterministic-id mint does uploads as one pristine default. The first
  *  real edit in a LATER tx ratchets the row-version off 0. Ignored alongside

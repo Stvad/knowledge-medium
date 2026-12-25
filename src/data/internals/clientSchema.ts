@@ -1984,7 +1984,7 @@ export const ensureLocalWriteSinceColumn = async (db: {
   getAll: <T>(sql: string) => Promise<T[]>
 }): Promise<void> => {
   const columns = await db.getAll<{name: string}>('PRAGMA table_info(blocks_synced_changes)')
-  if (columns.length === 0 || columns.some(column => column.name === 'local_write_since')) return
+  if (columns.some(column => column.name === 'local_write_since')) return
   await db.execute(`ALTER TABLE blocks_synced_changes ADD COLUMN ${LOCAL_WRITE_SINCE_COLUMN_SQL}`)
 }
 

@@ -59,7 +59,6 @@ import {
   backfillBlocksFtsIfEmpty,
   ensureBlockUserUpdatedAtColumn,
   ensureClientSchemaStateValueColumn,
-  ensureLocalWriteSinceColumn,
   ensureUndoGroupIdColumns,
   ANALYZE_OPTIMIZE_SQL,
   runAnalyzeIfStale,
@@ -1787,14 +1786,6 @@ describe('ensureBlockUserUpdatedAtColumn — local migration', () => {
     // blocks already had the column → no backfill, trigger untouched.
     expect(db.executed.some(s => /UPDATE blocks SET user_updated_at/.test(s))).toBe(false)
     expect(db.executed.some(s => /blocks_row_event_update/.test(s))).toBe(false)
-  })
-})
-
-describe('ensureLocalWriteSinceColumn — local migration', () => {
-  it('skips a database without the table yet', async () => {
-    const db = fakeMigrationDb({})
-    await ensureLocalWriteSinceColumn(db)
-    expect(db.executed.some(s => s.includes('ADD COLUMN'))).toBe(false)
   })
 })
 

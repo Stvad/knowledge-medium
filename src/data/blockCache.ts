@@ -32,12 +32,11 @@ export class BlockCacheMetrics {
   setSnapshotDedupHits = 0
   /** `setSnapshot` calls that actually wrote and notified. */
   setSnapshotDedupMisses = 0
-  /** `applyIfNewer(_, 'sync')` calls — rows delivered through the
-   *  PowerSync row_events tail. */
+  /** `applyIfNewer(_, 'sync')` calls — materialized rows judged on stamps.
+   *  A row taken as the answer to a local write is not one (`applySyncArrival`). */
   applyIfNewerSyncCalls = 0
   /** `applyIfNewer(_, 'sync')` rejections (incoming `updatedAt <`
-   *  cached). High counts indicate echoes of local writes returning
-   *  via the sync stream or other LWW losers. */
+   *  cached): see `applyIfNewer` for what causes one. */
   applyIfNewerSyncRejected = 0
   /** Sync arrivals for a row the cache neither held nor watched, left out of
    *  the cache (`applySyncArrival`). */
@@ -171,10 +170,10 @@ export class BlockCache {
    *    - `Repo.hydrateRows` / `repo.load` (`source: 'hydrate'`) for
    *      kernel queries re-reading rows from SQL.
    *
-   *  Both reject a STRICTLY OLDER `updatedAt` than the cached one: PowerSync
-   *  can deliver an older row state during the upload window while the local
-   *  commit pipeline has already advanced the cache, and a query that read SQL
-   *  before a commit can land after it.
+   *  Both reject a STRICTLY OLDER `updatedAt` than the cached one: a workspace
+   *  rescan can put an old staged row over an acknowledged edit, a local commit
+   *  can land between the drain's transaction and its cache write, and a query
+   *  that read SQL before a commit can land after it.
    *
    *  They differ at an EQUAL stamp. 'sync' accepts it: the drain writes a row
    *  only when it differs from the one on disk, so an equal-stamp delivery is a

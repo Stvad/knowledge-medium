@@ -301,10 +301,6 @@ describe('materializeStagingRows — skip-stale (local edit must win)', () => {
     expect((await allBlocks())[0]!.content).toBe('local edit')
   })
 
-  // (The "non-pending strictly-newer local row" case is now split by write
-  //  provenance — heal vs replay-protect — and covered at DB level in the
-  //  "provenance gate" describe below, and exhaustively in reconcile.test.ts.)
-
   it('skips a pending-protected e2ee row WITHOUT decrypting it (undecryptable ciphertext cannot abort the batch)', async () => {
     const key = await importWorkspaceKey(generateWorkspaceKeyBytes())
     const getCek: GetCek = async () => key
@@ -456,7 +452,7 @@ describe('materializeStagingRows — batched gate (mixed outcomes, chunked)', ()
 describe('materializeStagingRows — stamp-0 sentinel (deterministic-id shadow)', () => {
   // The headline fix. A deterministic-id default minted on read-as-absent is
   // stamped updated_at = 0 (the pristine sentinel); the server's authoritative
-  // row is nonzero. The gate yields the 0-stamped local row to the server.
+  // row is nonzero, and replaces it.
 
   it('heals: a 0-stamped pristine local default yields to the server row', async () => {
     await seedLocalBlock(blockData({ content: 'local default', updatedAt: 0 }))
@@ -470,20 +466,6 @@ describe('materializeStagingRows — stamp-0 sentinel (deterministic-id shadow)'
 
     expect(out.applied).toEqual(['b1'])
     expect((await allBlocks())[0]!.content).toBe('real synced config')
-  })
-
-  it('applies the server row over a strictly-newer NONZERO local row written before it was staged', async () => {
-    await seedLocalBlock(blockData({ content: 'my edit', updatedAt: 500 }))
-    await stageRow(blockData({ content: 'stale server', updatedAt: 200 }))
-
-    const out = await materializeStagingRows(
-      env.db,
-      { upserted: ['b1'], removed: [] },
-      { getMaterializability: constMat('copy'), getCek: noKey },
-    )
-
-    expect(out.applied).toEqual(['b1'])
-    expect((await allBlocks())[0]!.content).toBe('stale server')
   })
 })
 
@@ -838,10 +820,10 @@ describe('materializeStagingRows — Phase-1/Phase-2 TOCTOU re-gate', () => {
   // The Phase-1 reads run outside the write tx, so the local row or the staged
   // row can change between them and the lock. These cover the race the second
   // phase exists to close — Phase 1 judges one state, something changes in the
-  // window, and the in-tx re-gate decides on what is there NOW: a pending
-  // upload wins, a local row that has become the staged one needs no write, and
-  // a staged row replaced in the window is left for its own delivery. A
-  // strictly newer local row that is NOT pending gets no protection here.
+  // window, and the in-tx re-gate decides on what is there NOW: an
+  // upload queued in the window wins, acknowledged or not, a local row that has
+  // become the staged one needs no write, and a staged row replaced in the
+  // window is left for its own delivery.
 
   it('skips a candidate when a local edit is queued for upload in the window', async () => {
     await seedLocalBlock(blockData({ content: 'local v1', updatedAt: 200 }))

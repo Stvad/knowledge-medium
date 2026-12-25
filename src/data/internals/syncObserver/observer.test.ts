@@ -86,8 +86,7 @@ describe('blocksSyncedObserver — server overrides a non-pending local row (dis
     await put(data({ content: 'real synced config', updatedAt: 3000 }))
     await observer.flush()
 
-    // Disk: the server value replaced the pristine default via the stamp-0
-    // exemption.
+    // Disk: the server value replaced the pristine default.
     expect(await blocks()).toEqual([{ id: 'b1', content: 'real synced config' }])
     // Cache (in-session): plain LWW accepts the server row because it out-stamps
     // the 0 sentinel — the LIVE heal, no reload, no force-heal needed.

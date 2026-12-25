@@ -81,7 +81,7 @@
  *     (stage → 'upsert', removeStaging → 'delete'; last write wins per id, exactly
  *     like the real `opById` dedup in `drainQueueOnce`, ../observer.ts:204-208).
  *     `blocks_synced_changes_delete` is an AFTER-DELETE trigger on `blocks_synced`
- *     (clientSchema.ts:362-368) — it fires only for rows the DELETE actually
+ *     (clientSchema.ts) — it fires only for rows the DELETE actually
  *     matched, so `removeStaging` on an id with no staging row is a real no-op:
  *     no trigger fire, no queue entry. The model mirrors this (only records
  *     'delete' when `staged` actually had the row) — the smoke tier caught the
@@ -97,9 +97,9 @@
  * the REAL `decideStagingRow` (defer, or skip-stale for a pending upload — no
  * stamps involved); then, on `apply`, GARBAGE → quarantine (mirror unchanged);
  * then a written-over delivery, or a staged row identical to the mirrored local
- * row (same stamp, content, deleted) → skip-stale, local unchanged, at ANY stamp including 0; else
- * `mirror.local` takes the staged row's values and it counts as applied. For each 'delete' id: if `staged` has
- * no row for it, materialize hard-deletes UNCONDITIONALLY — even with no local
+ * row (same stamp, content, deleted) → skip-stale, local unchanged, at ANY stamp
+ * including 0; else `mirror.local` takes the staged row's values and it counts
+ * as applied. For each 'delete' id: if `staged` has no row for it, materialize hard-deletes UNCONDITIONALLY — even with no local
  * row (`../materialize.ts` Phase-2 removed loop, ~L392-399: `deleted.push(id)`
  * runs before checking whether a `beforeRow` existed) — so the model does the
  * same and drops any local entry; if `staged` still has the row, no-op (an
@@ -436,7 +436,7 @@ const runCase = async ({ ops, readChunkSize }: {
         break
       case 'removeStaging': {
         // `blocks_synced_changes_delete` is an AFTER-DELETE-ON-blocks_synced
-        // trigger (clientSchema.ts:362-368) — it only fires for rows the
+        // trigger (clientSchema.ts) — it only fires for rows the
         // DELETE actually matched. Deleting an id with no staging row is a
         // real no-op: no trigger fire, no queue entry, no staged-state change.
         const id = blockId(op.ws, op.idIdx)

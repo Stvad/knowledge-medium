@@ -4865,13 +4865,9 @@ export class Repo {
    * un-shadowing the server's value on disk. It reads every staged row, or only
    * the flagged ones under {@link RECONCILE_FLAGS_TRUSTED_MARKER_PREFIX}.
    *
-   * No special mode is needed anymore: with server-enforced `updated_at`
-   * monotonicity, the sole gate already lets the server win on any
-   * non-equal-non-pending row, and a 0-stamped pristine shadow yields via the
-   * stamp-0 exemption. (This replaced the old `healing`-mode rescan, which
-   * existed because the legacy strict gate would PROTECT a real-user-stamped
-   * shadow as if it were an edit.) The pending + equal-nonzero-stamp guards
-   * still hold, so an unsent edit is never lost.
+   * No special mode is needed: the drain applies any staged row that differs
+   * from the local one, whatever their stamps, unless an unsent local edit of
+   * the block is queued.
    *
    * Marker-gated to run at most once per (workspace, client); deferred off the
    * open path; windowed + resumable and idempotent (a settled workspace

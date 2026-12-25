@@ -170,7 +170,7 @@ const quiesce = async (devices: readonly Device[], server: FakeSyncServer) => {
 /** Like `setup`, but the SERVER clock sits BELOW both devices and A runs an
  *  hour and a half ahead of it — past the trusted-skew cap. That makes the
  *  future-clamp live (the default `setup` deliberately keeps it quiet), which
- *  is the region the two tests at the bottom of this file are about. */
+ *  is the region the far-ahead-clock test below is about. */
 const setupFarAheadClock = async () => {
   await resetTestDb(dbA.db)
   await resetTestDb(dbB.db)
@@ -200,25 +200,6 @@ const setupFarAheadClock = async () => {
   for (const device of [a, b]) await deliverAndDrain(device, server)
 
   return { a, b, server }
-}
-
-/** The contended edit both far-ahead-clock tests share: B changes content and
- *  lands first; A, which has not seen B's edit, changes a different column.
- *  Resolves to the stamp A gave its own edit. */
-const contendOnTarget = async (a: Device, b: Device, server: FakeSyncServer) => {
-  await b.repo.tx(async tx => {
-    await tx.update(TARGET, { content: 'B-content' })
-  }, { scope: ChangeScope.BlockDefault })
-  await upload(b, server)
-
-  await a.repo.tx(async tx => {
-    await tx.update(TARGET, { properties: { color: 'red' } })
-  }, { scope: ChangeScope.BlockDefault })
-  const written = a.cache.getSnapshot(TARGET)!.updatedAt
-  await upload(a, server)
-
-  await quiesce([a, b], server)
-  return written
 }
 
 describe('concurrent edits on one row converge (issue #381)', () => {
@@ -287,7 +268,7 @@ describe('concurrent edits on one row converge (issue #381)', () => {
     expect(await readRow(a, TARGET)).toEqual(await readRow(b, TARGET))
   })
 
-  it('converges when the contending author\'s clock runs past the trusted-skew cap', async () => {
+  it('converges, on disk and on screen, when the contending author\'s clock runs past the trusted-skew cap', async () => {
     // Smoke coverage for a region nothing else in JS reaches: both this file's
     // `setup` and the two-repo fuzzer pin the server clock ~1e11 ms AHEAD of
     // both devices so the future-clamp never fires. Here the server clock sits
@@ -302,21 +283,24 @@ describe('concurrent edits on one row converge (issue #381)', () => {
     // The cap boundary is pinned by the model-level test below (and pgTAP 9);
     // this one guards against the far-ahead-clock case diverging some other way.
     const { a, b, server } = await setupFarAheadClock()
-    await contendOnTarget(a, b, server)
 
-    expect(await readRow(a, TARGET), 'the far-ahead author still learns the merged content')
-      .toMatchObject({ content: 'B-content' })
-    expect(await readRow(a, TARGET)).toEqual(await readRow(b, TARGET))
-  })
-
-  it('the far-ahead author\'s cache follows disk to the merged row (#526)', async () => {
-    const { a, b, server } = await setupFarAheadClock()
-    const written = await contendOnTarget(a, b, server)
+    // B lands first; A, which has not seen B's edit, changes a different column.
+    await b.repo.tx(async tx => {
+      await tx.update(TARGET, { content: 'B-content' })
+    }, { scope: ChangeScope.BlockDefault })
+    await upload(b, server)
+    await a.repo.tx(async tx => {
+      await tx.update(TARGET, { properties: { color: 'red' } })
+    }, { scope: ChangeScope.BlockDefault })
+    const written = a.cache.getSnapshot(TARGET)!.updatedAt
+    await quiesce([a, b], server)
 
     const disk = await readRow(a, TARGET)
-    expect(disk, 'disk converged').toMatchObject({ content: 'B-content' })
-    expect(written, 'precondition: the merged row is stamped below what A wrote')
-      .toBeGreaterThan(disk!.updated_at)
+    expect(disk, 'the far-ahead author still learns the merged content')
+      .toMatchObject({ content: 'B-content' })
+    expect(disk).toEqual(await readRow(b, TARGET))
+    // The view too, though the merged row is stamped below what A wrote (#526).
+    expect(written).toBeGreaterThan(disk!.updated_at)
     expect(a.cache.getSnapshot(TARGET)).toMatchObject({
       content: 'B-content', properties: { color: 'red' }, updatedAt: disk!.updated_at,
     })

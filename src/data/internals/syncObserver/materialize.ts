@@ -313,11 +313,9 @@ export interface MaterializeOutcome {
   /** Ids hard-deleted from `blocks`. */
   readonly deleted: readonly string[]
   /** Ids whose `needs_apply` flag this pass CLEARED — rows that arrived flagged
-   *  and that it decided leave `blocks` correct: applied, skip-staled (a pending
-   *  local edit wins, or `blocks` already holds the row), or already reflected
-   *  by `blocks` even though the drain could not apply it
-   *  (`blocksAlreadyReflects`). The rows it
-   *  did NOT clear are the durable gap `WORKSPACE_UNAPPLIED_SQL` reports.
+   *  and that it decided leave `blocks` correct: applied, skip-staled
+   *  (`skippedStale`), or already reflected by `blocks` even though the drain
+   *  could not apply it (`blocksAlreadyReflects`). The rows it did NOT clear are the durable gap `WORKSPACE_UNAPPLIED_SQL` reports.
    *
    *  A row that was ALREADY clear is not here, however the pass decided it. The
    *  flag moving is the whole claim — a re-pass over a settled workspace
@@ -812,8 +810,8 @@ export const materializeStagingRows = async (
     // here. This guard stays as defense-in-depth: if such a 'delete' ever
     // arrives, deleting the local row would be wrong — its still-present staging
     // row proves the row is alive, and any trailing upsert is gated (skip-stale
-    // on a pending local edit / newer local stamp), so the block would vanish
-    // and an unsent edit be lost. Only hard-delete ids whose staging row is
+    // on a local edit the row predates), so the block would vanish and the
+    // edit be lost. Only hard-delete ids whose staging row is
     // truly gone; the upsert (this window or a later one) reconciles the rest
     // through the gate.
     const removedStillStaged = await readExistingStagingIds(tx, change.removed, readChunkSize)
