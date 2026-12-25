@@ -520,6 +520,12 @@ interface MatrixClient {
   get: (path: string, query: Record<string, string>, signal: AbortSignal) => Promise<any>
 }
 
+/** fetch and its body readers report a lost connection as a bare TypeError, the
+ *  same class as a bug in our own code, so it is marked here, where it is known. */
+const markNetworkFailure = (error: unknown): never => {
+  throw error instanceof TypeError ? Object.assign(new Error(error.message), {networkFailure: true}) : error
+}
+
 const createMatrixClient = (config: MatrixConfig): MatrixClient => ({
   async get(path, query, signal) {
     const url = new URL(`/_matrix/client/v3${path}`, config.baseUrl)
@@ -530,7 +536,7 @@ const createMatrixClient = (config: MatrixConfig): MatrixClient => ({
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       cache: 'no-cache',
-    })
+    }).catch(markNetworkFailure)
     if (!response.ok) {
       const body = await response.json().catch(() => null)
       const details = [body?.errcode, body?.error].filter(part => typeof part === 'string' && part)
@@ -539,7 +545,7 @@ const createMatrixClient = (config: MatrixConfig): MatrixClient => ({
         {httpStatus: response.status},
       )
     }
-    return response.json()
+    return response.json().catch(markNetworkFailure)
   },
 })
 
@@ -574,16 +580,37 @@ const fetchGapEvents = async (
   return events.reverse()
 }
 
-const eventTimestamp = (event: any): number => {
-  const ts = event?.origin_server_ts
-  return typeof ts === 'number' && Number.isFinite(ts) ? ts : Date.now()
+/** The day before year 10000 (UTC): a daily note needs a four-digit year in every time zone. */
+const TIMESTAMP_LIMIT = Date.UTC(9999, 11, 31)
+
+interface MatrixMessage {
+  eventId: string
+  sender: string
+  timestamp: number
+  content: Partial<Record<string, string>>
+}
+
+/** The one place a raw event is read. Its author controls every field's type,
+ *  and an event that throws holds the cursor for good, so nothing past here
+ *  sees a value of the wrong type or a time no daily note can have. */
+const readMatrixMessage = (event: any): MatrixMessage | null => {
+  if (typeof event.event_id !== 'string' || !event.event_id) return null
+  const ts = event.origin_server_ts
+  return {
+    eventId: event.event_id,
+    sender: typeof event.sender === 'string' ? event.sender : '',
+    timestamp: typeof ts === 'number' && ts >= 0 && ts < TIMESTAMP_LIMIT ? ts : Date.now(),
+    content: Object.fromEntries(
+      Object.entries(event.content ?? {}).filter((field): field is [string, string] => typeof field[1] === 'string'),
+    ),
+  }
 }
 
 // ---------------------------------------------------------------------------
 // message text → markdown
 
-const unwrapLinks = (value: unknown): string =>
-  String(value ?? '').replace(
+const unwrapLinks = (value: string): string =>
+  value.replace(
     /\[(.*?)]\(https:\/\/roamresearch\.com\/#\/app\/[^/]+\/page\/[a-zA-Z-_0-9]+?\)/g,
     '$1',
   )
@@ -601,12 +628,11 @@ export const mxcToHttpUrl = (mxcUrl: unknown, baseUrl: string): string => {
   return new URL(`/_matrix/media/v3/download/${path}?allow_redirect=true`, baseUrl).href
 }
 
-const getMediaLabel = (content: any, fallback: string): string =>
-  String(content.body || content.filename || fallback).trim() || fallback
+const getMediaLabel = (content: MatrixMessage['content'], fallback: string): string =>
+  (content.body || content.filename || fallback).trim() || fallback
 
-const getMessageText = (event: any, baseUrl: string): string => {
-  const content = event.content && typeof event.content === 'object' ? event.content : {}
-  const msgtype = typeof content.msgtype === 'string' ? content.msgtype : 'm.room.message'
+const getMessageText = (content: MatrixMessage['content'], baseUrl: string): string => {
+  const msgtype = content.msgtype ?? 'm.room.message'
 
   if (msgtype === 'm.audio') {
     return `{{[[audio]]: ${mxcToHttpUrl(content.url, baseUrl)} }}`
@@ -620,7 +646,7 @@ const getMessageText = (event: any, baseUrl: string): string => {
     return `[${getMediaLabel(content, msgtype)}](${mxcToHttpUrl(content.url, baseUrl)})`
   }
 
-  if (msgtype === 'm.emote') return `* ${unwrapLinks(content.body)}`
+  if (msgtype === 'm.emote') return `* ${unwrapLinks(content.body ?? '')}`
   return unwrapLinks(content.body || content.url || msgtype)
 }
 
@@ -818,12 +844,12 @@ const nestTopLevelBlocksUnderFirst = (blocks: BlockDef[]): BlockDef[] => {
 const flattenBlockDefs = (blocks: BlockDef[]): BlockDef[] =>
   blocks.flatMap(block => [block, ...flattenBlockDefs(block.children ?? [])])
 
-const createBlocksFromEvent = (
-  event: any,
+const createBlocksFromMessage = (
+  message: MatrixMessage,
   baseUrl: string,
   repo: any,
 ): {tree: MessageNode[]; diagnostics: string[]} => {
-  const text = getMessageText(event, baseUrl)
+  const text = getMessageText(message.content, baseUrl)
   const walk: PromotionWalk = {
     options: matrixPromotionOptions(repo),
     bubbled: new Set<string>(),
@@ -939,12 +965,13 @@ const handledEvent = (
 export const appendMatrixMessage = async (
   repo: any, config: MatrixConfig, event: any, verifyWorkspace: () => void,
 ): Promise<void> => {
-  const eventId = typeof event.event_id === 'string' ? event.event_id : null
-  if (!eventId) return
+  const message = readMatrixMessage(event)
+  if (!message) return
+  const {eventId} = message
   const {workspaceId} = config
   verifyWorkspace()
   if (await handledEvent(repo.db, workspaceId, eventId)) return
-  const iso = todayIso(new Date(eventTimestamp(event)))
+  const iso = todayIso(new Date(message.timestamp))
 
   // Promotion INVENTS property names from message text (`key:: value`), so no
   // code seed can declare them. Mint their definitions BEFORE the write:
@@ -952,7 +979,7 @@ export const appendMatrixMessage = async (
   // key that lands definition-less is skipped by property migration forever
   // (#501). Built out here so the same tree is registered and then written.
   const {tree: messageTree, diagnostics: promotionDiagnostics} =
-    createBlocksFromEvent(event, config.baseUrl, repo)
+    createBlocksFromMessage(message, config.baseUrl, repo)
   for (const note of promotionDiagnostics) console.warn('[matrix] promotion:', note)
   verifyWorkspace()
   const promotionNotes = await ensurePromotedPropertySchemas(repo, flattenBlockDefs(messageTree))
@@ -979,8 +1006,8 @@ export const appendMatrixMessage = async (
         [eventIdProp.name]: eventId,
         [eventRoomProp.name]: config.roomId,
         [eventUrlProp.name]: matrixEventUrl(config.roomId, eventId),
-        [eventAuthorProp.name]: typeof event.sender === 'string' ? event.sender : '',
-        [eventTimestampProp.name]: eventTimestamp(event),
+        [eventAuthorProp.name]: message.sender,
+        [eventTimestampProp.name]: message.timestamp,
       },
     )
   }, {scope: ChangeScope.BlockDefault, description: 'matrix message ingest'})
@@ -1036,16 +1063,12 @@ const migrateLegacyConfig = async (repo: any): Promise<void> => {
 // This covers network blips and server-side conditions that the
 // long-poll naturally rides out (429 rate-limit, 5xx). Actionable errors —
 // a bad/expired token, a malformed request — fall through to the loud path.
-const RETRYABLE_MESSAGE_RE = /failed to fetch|fetch failed|network ?error|load failed/i
-
 const isRetryableError = (error: unknown): boolean => {
-  if (error instanceof TypeError) return true
+  if ((error as {networkFailure?: unknown})?.networkFailure) return true
   const name = (error as {name?: unknown})?.name
   if (name === 'AbortError') return true
   const status = (error as {httpStatus?: unknown})?.httpStatus
-  if (typeof status === 'number') return status === 429 || status >= 500
-  const message = error instanceof Error ? error.message : String(error)
-  return RETRYABLE_MESSAGE_RE.test(message)
+  return typeof status === 'number' && (status === 429 || status >= 500)
 }
 
 export const pollLoop = async (repo: any, config: MatrixConfig, signal: AbortSignal, matrixClient = createMatrixClient(config)): Promise<void> => {

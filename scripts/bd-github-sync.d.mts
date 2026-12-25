@@ -78,7 +78,10 @@ export interface IssueInfo {
   title?: string
   body?: string
   assignee?: string
+  author?: { __typename: string; login: string } | null
+  authorAssociation?: string
 }
+export declare const ADOPT_LABEL: string
 export declare const pullWouldWrite: (bead: BeadRow, issue: IssueInfo) => boolean
 export declare const bdVersion: (out: string | null | undefined) => string | null
 export declare const SYNC_RUN_LOG: string
@@ -106,7 +109,7 @@ export declare const planPullSet: (
   beads: BeadRow[],
   issueByNumber: Map<number, IssueInfo>,
   excludedIds: Set<string>,
-) => number[]
+) => { pull: number[]; unadopted: number[] }
 export declare const planCloseReconciliation: (
   beads: BeadRow[],
   issueByNumber: Map<number, IssueInfo>,

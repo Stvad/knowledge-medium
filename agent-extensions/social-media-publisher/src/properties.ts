@@ -12,6 +12,9 @@ export const blueskyHandleProp = seedProperty({
   changeScope: ChangeScope.UserPrefs,
 })
 
+/** Not a setting: `loadSyncedProxySuggestion` offers the stored value to the
+ *  user, and the proxy in use is device-local. Stays declared so that stored
+ *  values keep a reader and no later seed can claim the name. */
 export const corsProxyUrlProp = seedProperty({
   seedKey: extensionPropertySeedKey('cors-proxy-url'),
   revision: 1,

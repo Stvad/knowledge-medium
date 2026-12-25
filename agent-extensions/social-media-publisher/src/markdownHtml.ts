@@ -1,37 +1,30 @@
 import type {PostBlock} from './types'
 import {
-  BLOCK_REF_REGEX,
   BUTTON_REGEX,
   HASHTAG_PAGE_REF_REGEX,
   PAGE_REF_REGEX,
-  replaceAsync,
-  resolveBlockReference,
 } from './textProcessing'
 
-export const normalizeBlockMarkdownForHtml = async (
-  raw: string,
-  repo: any,
-): Promise<string> => {
-  let text = raw
+export const normalizeBlockMarkdownForHtml = (content: string): string =>
+  content
+    .replace(BUTTON_REGEX, '')
+    .replace(HASHTAG_PAGE_REF_REGEX, (_match, pageName) => String(pageName))
+    .replace(PAGE_REF_REGEX, (_match, pageName) => String(pageName))
+    .trim()
 
-  text = await replaceAsync(text, BLOCK_REF_REGEX, async (_match, id) =>
-    resolveBlockReference(repo, id))
-  text = text.replace(BUTTON_REGEX, '')
-  text = text.replace(HASHTAG_PAGE_REF_REGEX, (_match, pageName) => String(pageName))
-  text = text.replace(PAGE_REF_REGEX, (_match, pageName) => String(pageName))
-  return text.trim()
-}
-
-export const blockToHtml = async (raw: string, repo: any): Promise<string> => {
-  const markdown = await normalizeBlockMarkdownForHtml(raw, repo)
+const blockToHtml = async (content: string): Promise<string> => {
+  const markdown = normalizeBlockMarkdownForHtml(content)
   if (!markdown) return ''
   const {renderMarkdownHtml} = await import('@/markdown/renderMarkdownHtml.js')
   return renderMarkdownHtml(markdown, {mode: 'external'})
 }
 
-export const blocksToHtml = async (blocks: PostBlock[], repo: any): Promise<string> => {
-  const htmlBlocks = await Promise.all(blocks.map(async block => {
-    return blockToHtml(block.content, repo)
+export const blocksToHtml = async (blocks: PostBlock[]): Promise<string> =>
+  (await Promise.all(blocks.map(block => blockToHtml(block.content)))).filter(Boolean).join('\n')
+
+/** The text and address of every image in posted HTML. */
+export const htmlImages = (html: string): Array<{alt: string; src: string}> =>
+  Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('img'), image => ({
+    alt: image.getAttribute('alt') ?? '',
+    src: image.getAttribute('src') ?? '',
   }))
-  return htmlBlocks.filter(Boolean).join('\n')
-}
