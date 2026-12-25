@@ -1,0 +1,1 @@
+export{V8 as contributorsDataExtension}from"../../../chunks/app-Dui9r9pK.js";

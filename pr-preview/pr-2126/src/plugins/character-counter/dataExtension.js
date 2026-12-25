@@ -1,0 +1,1 @@
+export{l5 as characterCounterDataExtension}from"../../../chunks/app-Dui9r9pK.js";

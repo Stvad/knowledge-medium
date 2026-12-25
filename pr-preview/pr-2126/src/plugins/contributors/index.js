@@ -1,0 +1,1 @@
+export{ng as contributorsPlugin}from"../../../chunks/app-Dui9r9pK.js";

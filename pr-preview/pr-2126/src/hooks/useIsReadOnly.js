@@ -1,0 +1,1 @@
+export{rE as useIsReadOnly}from"../../chunks/app-Dui9r9pK.js";

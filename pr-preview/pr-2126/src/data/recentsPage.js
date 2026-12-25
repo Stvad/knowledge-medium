@@ -1,0 +1,1 @@
+export{Qat as getOrCreateRecentsPage,$at as recentsPageBlockId,eot as recentsPageSpec}from"../../chunks/app-Dui9r9pK.js";

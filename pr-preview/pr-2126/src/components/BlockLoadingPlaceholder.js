@@ -1,0 +1,1 @@
+export{rV as BlockLoadingPlaceholder}from"../../chunks/app-Dui9r9pK.js";

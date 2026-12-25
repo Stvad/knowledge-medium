@@ -1,0 +1,1 @@
+export{Fq as BlockProperties}from"../../chunks/app-Dui9r9pK.js";

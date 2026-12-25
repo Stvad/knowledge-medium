@@ -1,0 +1,1 @@
+export{WL as BlockEmbed}from"../../../chunks/app-Dui9r9pK.js";

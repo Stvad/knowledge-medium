@@ -1,0 +1,1 @@
+export{tot as onFirstSync,not as onSyncSettled}from"../../../chunks/app-Dui9r9pK.js";
