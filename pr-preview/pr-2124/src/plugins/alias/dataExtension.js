@@ -1,1 +1,1 @@
-export{U7 as aliasDataExtension}from"../../../chunks/app-CH2VoBym.js";
+export{U7 as aliasDataExtension}from"../../../chunks/app-CF_RimDH.js";

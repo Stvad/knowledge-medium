@@ -1,1 +1,1 @@
-export{o2 as htmlDocumentTypeSeed}from"../../../chunks/app-CH2VoBym.js";
+export{o2 as htmlDocumentTypeSeed}from"../../../chunks/app-CF_RimDH.js";

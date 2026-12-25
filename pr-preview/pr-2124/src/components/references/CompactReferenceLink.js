@@ -1,1 +1,1 @@
-export{tN as CompactReferenceLink}from"../../../chunks/app-CH2VoBym.js";
+export{tN as CompactReferenceLink}from"../../../chunks/app-CF_RimDH.js";

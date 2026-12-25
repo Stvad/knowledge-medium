@@ -1,1 +1,1 @@
-export{ug as useCommentAuthor}from"../../../chunks/app-CH2VoBym.js";
+export{ug as useCommentAuthor}from"../../../chunks/app-CF_RimDH.js";

@@ -1,1 +1,1 @@
-export{Lx as usePlaceSearch}from"../../../chunks/app-CH2VoBym.js";
+export{Lx as usePlaceSearch}from"../../../chunks/app-CF_RimDH.js";

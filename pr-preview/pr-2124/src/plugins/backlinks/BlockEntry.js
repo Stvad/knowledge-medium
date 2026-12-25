@@ -1,1 +1,1 @@
-export{lx as LazyBlockEntry}from"../../../chunks/app-CH2VoBym.js";
+export{lx as LazyBlockEntry}from"../../../chunks/app-CF_RimDH.js";

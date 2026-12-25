@@ -1,1 +1,1 @@
-export{Eq as BlockProperties}from"../../chunks/app-CH2VoBym.js";
+export{Eq as BlockProperties}from"../../chunks/app-CF_RimDH.js";

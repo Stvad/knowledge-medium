@@ -1,1 +1,1 @@
-export{CQ as adoptOrCreatePropertySchema}from"../../chunks/app-CH2VoBym.js";
+export{CQ as adoptOrCreatePropertySchema}from"../../chunks/app-CF_RimDH.js";

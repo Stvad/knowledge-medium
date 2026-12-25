@@ -1,1 +1,1 @@
-export{PG as BlockReadText}from"../../../chunks/app-CH2VoBym.js";
+export{PG as BlockReadText}from"../../../chunks/app-CF_RimDH.js";

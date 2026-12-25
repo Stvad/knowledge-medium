@@ -1,1 +1,1 @@
-export{DR as editorAutocompleteExtension}from"../../chunks/app-CH2VoBym.js";
+export{DR as editorAutocompleteExtension}from"../../chunks/app-CF_RimDH.js";

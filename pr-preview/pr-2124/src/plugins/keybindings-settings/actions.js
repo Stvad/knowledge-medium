@@ -1,1 +1,1 @@
-export{CI as openKeybindingsSettingsAction}from"../../../chunks/app-CH2VoBym.js";
+export{CI as openKeybindingsSettingsAction}from"../../../chunks/app-CF_RimDH.js";

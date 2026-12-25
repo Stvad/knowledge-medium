@@ -1,1 +1,1 @@
-export{M8 as contributorsDataExtension}from"../../../chunks/app-CH2VoBym.js";
+export{M8 as contributorsDataExtension}from"../../../chunks/app-CF_RimDH.js";

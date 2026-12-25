@@ -1,1 +1,1 @@
-export{Ox as useFacetValue}from"../../chunks/app-CH2VoBym.js";
+export{Ox as useFacetValue}from"../../chunks/app-CF_RimDH.js";

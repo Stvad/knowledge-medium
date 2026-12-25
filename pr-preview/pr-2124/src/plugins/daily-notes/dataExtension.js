@@ -1,1 +1,1 @@
-export{K4 as dailyNotesDataExtension}from"../../../chunks/app-CH2VoBym.js";
+export{K4 as dailyNotesDataExtension}from"../../../chunks/app-CF_RimDH.js";

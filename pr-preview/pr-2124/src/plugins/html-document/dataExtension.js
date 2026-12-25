@@ -1,1 +1,1 @@
-export{a2 as htmlDocumentDataExtension}from"../../../chunks/app-CH2VoBym.js";
+export{a2 as htmlDocumentDataExtension}from"../../../chunks/app-CF_RimDH.js";

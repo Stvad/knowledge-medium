@@ -1,1 +1,1 @@
-export{rz as appUpdatePromptExtension}from"../../../chunks/app-CH2VoBym.js";
+export{rz as appUpdatePromptExtension}from"../../../chunks/app-CF_RimDH.js";

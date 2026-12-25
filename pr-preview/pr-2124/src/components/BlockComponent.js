@@ -1,1 +1,1 @@
-export{WB as BlockChildren,GB as BlockComponent}from"../../chunks/app-CH2VoBym.js";
+export{WB as BlockChildren,GB as BlockComponent}from"../../chunks/app-CF_RimDH.js";

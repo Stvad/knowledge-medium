@@ -1,1 +1,1 @@
-export{pC as attachmentsPlugin}from"../../../chunks/app-CH2VoBym.js";
+export{pC as attachmentsPlugin}from"../../../chunks/app-CF_RimDH.js";

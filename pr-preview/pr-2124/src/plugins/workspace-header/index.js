@@ -1,1 +1,1 @@
-export{bO as WorkspaceSwitcherSidebarSection,xO as pendingInvitationsHeaderItem,SO as workspaceHeaderPlugin,CO as workspaceSwitcherSidebarSection}from"../../../chunks/app-CH2VoBym.js";
+export{bO as WorkspaceSwitcherSidebarSection,xO as pendingInvitationsHeaderItem,SO as workspaceHeaderPlugin,CO as workspaceSwitcherSidebarSection}from"../../../chunks/app-CF_RimDH.js";

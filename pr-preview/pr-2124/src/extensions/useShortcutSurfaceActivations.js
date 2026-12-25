@@ -1,1 +1,1 @@
-export{KW as useShortcutSurfaceActivations}from"../../chunks/app-CH2VoBym.js";
+export{KW as useShortcutSurfaceActivations}from"../../chunks/app-CF_RimDH.js";

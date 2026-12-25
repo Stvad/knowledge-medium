@@ -1,1 +1,1 @@
-export{d_ as extensionsOverridesProp,f_ as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-CH2VoBym.js";
+export{d_ as extensionsOverridesProp,f_ as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-CF_RimDH.js";

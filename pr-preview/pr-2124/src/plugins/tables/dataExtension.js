@@ -1,1 +1,1 @@
-export{v1 as tablesDataExtension}from"../../../chunks/app-CH2VoBym.js";
+export{v1 as tablesDataExtension}from"../../../chunks/app-CF_RimDH.js";

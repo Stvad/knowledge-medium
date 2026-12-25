@@ -1,1 +1,1 @@
-export{rat as loadTypeIdsByBlock}from"../../chunks/app-CH2VoBym.js";
+export{rat as loadTypeIdsByBlock}from"../../chunks/app-CF_RimDH.js";

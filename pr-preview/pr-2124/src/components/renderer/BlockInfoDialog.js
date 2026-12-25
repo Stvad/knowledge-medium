@@ -1,1 +1,1 @@
-export{rW as BlockInfoDialog}from"../../../chunks/app-CH2VoBym.js";
+export{rW as BlockInfoDialog}from"../../../chunks/app-CF_RimDH.js";

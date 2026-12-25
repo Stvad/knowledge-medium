@@ -1,1 +1,1 @@
-export{lQ as usePropertySchemas}from"../../chunks/app-CH2VoBym.js";
+export{lQ as usePropertySchemas}from"../../chunks/app-CF_RimDH.js";

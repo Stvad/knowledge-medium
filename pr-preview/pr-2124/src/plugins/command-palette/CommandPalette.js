@@ -1,1 +1,1 @@
-export{RI as CommandPalette}from"../../../chunks/app-CH2VoBym.js";
+export{RI as CommandPalette}from"../../../chunks/app-CF_RimDH.js";

@@ -1,1 +1,1 @@
-export{Qq as AddPropertyForm}from"../../../chunks/app-CH2VoBym.js";
+export{Qq as AddPropertyForm}from"../../../chunks/app-CF_RimDH.js";
