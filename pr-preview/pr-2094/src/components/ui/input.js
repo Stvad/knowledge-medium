@@ -1,1 +1,1 @@
-export{ntt as Input}from"../../../chunks/app-DK7lXm_P.js";
+export{ttt as Input}from"../../../chunks/app-BWN59S4f.js";

@@ -1,1 +1,1 @@
-export{DE as consumeFollowOnDispatch,OE as forgetFollow,kE as isFollowedLocation,AE as keepFollowOnlyAt,jE as rememberFollow}from"../../../chunks/app-DK7lXm_P.js";
+export{DE as consumeFollowOnDispatch,OE as forgetFollow,kE as isFollowedLocation,AE as keepFollowOnlyAt,jE as rememberFollow}from"../../../chunks/app-BWN59S4f.js";

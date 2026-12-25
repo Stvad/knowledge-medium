@@ -1,1 +1,1 @@
-export{VR as appUpdate,HR as useAppUpdateAvailable}from"../chunks/app-DK7lXm_P.js";
+export{VR as appUpdate,HR as useAppUpdateAvailable}from"../chunks/app-BWN59S4f.js";
