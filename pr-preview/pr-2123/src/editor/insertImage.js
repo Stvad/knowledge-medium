@@ -1,1 +1,1 @@
-export{VC as INSERT_IMAGE_ACTION_ID,HC as INSERT_IMAGE_NORMAL_MODE_ACTION_ID,UC as insertReferences,WC as pickAndInsertImages,GC as pickImagesIntoBlock}from"../../chunks/app-BgfWsxWS.js";
+export{VC as INSERT_IMAGE_ACTION_ID,HC as INSERT_IMAGE_NORMAL_MODE_ACTION_ID,UC as insertReferences,WC as pickAndInsertImages,GC as pickImagesIntoBlock}from"../../chunks/app-Bt4C3crq.js";

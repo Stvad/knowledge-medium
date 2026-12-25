@@ -1,1 +1,1 @@
-export{ng as contributorMentionCandidates,rg as contributorMentionSource,ig as loadContributorMentionCandidates}from"../../../chunks/app-BgfWsxWS.js";
+export{ng as contributorMentionCandidates,rg as contributorMentionSource,ig as loadContributorMentionCandidates}from"../../../chunks/app-Bt4C3crq.js";

@@ -1,1 +1,1 @@
-export{AB as defaultRegistry,OB as refreshRendererRegistry,kB as useRenderer}from"../../chunks/app-BgfWsxWS.js";
+export{AB as defaultRegistry,OB as refreshRendererRegistry,kB as useRenderer}from"../../chunks/app-Bt4C3crq.js";

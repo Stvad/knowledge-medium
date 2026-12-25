@@ -1,1 +1,1 @@
-export{gR as confirmExtensionApproval}from"../../chunks/app-BgfWsxWS.js";
+export{gR as confirmExtensionApproval}from"../../chunks/app-Bt4C3crq.js";

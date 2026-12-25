@@ -1,1 +1,1 @@
-export{zE as SpatialNavigationShellDecorator}from"../../../chunks/app-BgfWsxWS.js";
+export{zE as SpatialNavigationShellDecorator}from"../../../chunks/app-Bt4C3crq.js";

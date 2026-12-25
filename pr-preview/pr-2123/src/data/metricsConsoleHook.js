@@ -1,1 +1,1 @@
-export{yV as ensureMetricsConsoleHook}from"../../chunks/app-BgfWsxWS.js";
+export{yV as ensureMetricsConsoleHook}from"../../chunks/app-Bt4C3crq.js";

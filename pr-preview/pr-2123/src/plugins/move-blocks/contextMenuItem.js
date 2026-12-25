@@ -1,1 +1,1 @@
-export{jS as MOVE_BLOCKS_CONTEXT_MENU_ITEM_ID,MS as moveBlocksContextMenuItem}from"../../../chunks/app-BgfWsxWS.js";
+export{jS as MOVE_BLOCKS_CONTEXT_MENU_ITEM_ID,MS as moveBlocksContextMenuItem}from"../../../chunks/app-Bt4C3crq.js";
