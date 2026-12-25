@@ -85,6 +85,43 @@ describe('orderKey helpers', () => {
     for (const k of samples) expect(k).toMatch(/^[0-9A-Za-z]+$/)
   })
 
+  describe('beside fixed keys, which are written by their owner', () => {
+    const newer = '7973-06-20'
+    const older = '7973-06-21'
+
+    it.each([
+      ['above the first', null, newer],
+      ['between two', newer, older],
+      ['below the last', older, null],
+      ['below the last and before an ordinary key', older, 'a0'],
+    ])('places a run %s', (_, lower, upper) => {
+      const run = [lower, ...keysBetween(lower, upper, 3), upper].filter(key => key !== null)
+      expect(run).toEqual([...new Set(run)].toSorted())
+    })
+
+    it('keeps inserting at both ends of a run without growing the keys', () => {
+      let [first, last] = [keyBetween(newer, older), keyBetween(newer, older)].toSorted() as [string, string]
+      for (let i = 0; i < 50; i++) {
+        const [before, after] = [keyBetween(newer, first), keyBetween(last, older)]
+        expect([newer, before, first].toSorted()).toEqual([newer, before, first])
+        expect([last, after, older].toSorted()).toEqual([last, after, older])
+        ;[first, last] = [before, after]
+      }
+      expect(Math.max(first.length, last.length)).toBeLessThan(newer.length + 12)
+    })
+
+    it('a fixed key added later goes below a block already placed above it', () => {
+      expect(keyBetween('7973-06-19', older) < newer).toBe(true)
+      expect(keyBetween(null, older) < newer).toBe(true)
+    })
+
+    it('refuses bounds out of order rather than answering with a key outside them', () => {
+      expect(() => keyBetween(older, newer)).toThrow(/no order key fits/)
+      expect(() => keyBetween('a0', newer)).toThrow()
+      expect(() => keyBetween(older, older)).toThrow()
+    })
+  })
+
   it('jittering reduces collisions: 100 concurrent inserts at the same slot collide rarely', () => {
     const a = keyBetween(null, null)
     const b = keyBetween(a, null)
