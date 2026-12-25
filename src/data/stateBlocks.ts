@@ -280,16 +280,19 @@ export const ensureUserPageInTx = async (
 }
 
 /** `row`'s properties without the aliases another live page holds, which would
- *  abort a restore. Everything else stays as stored, whatever its shape: the
- *  alias index claims the strings one level down in any JSON value. A `null`
- *  bag, which the write would trip over, is an empty one. */
+ *  abort a restore. The alias index claims every string one level down in any
+ *  JSON value, and a nested list or object there by its JSON text as SQLite
+ *  prints it, which can't be matched here: no nested value is kept, as none is
+ *  an alias. The rest stays as stored, but for a `null` bag, which the write
+ *  would trip over. */
 const withoutTakenAliases = async (tx: Tx, row: BlockData): Promise<BlockData['properties']> => {
   const properties = (row.properties as BlockData['properties'] | null) ?? {}
+  const isNested = (value: unknown) => typeof value === 'object' && value !== null
   const stored = properties[aliasesProp.name]
-  const held: unknown[] = typeof stored === 'object' && stored !== null ? Object.values(stored) : [stored]
+  const held: unknown[] = isNested(stored) ? Object.values(stored as object) : [stored]
   const free = await partitionClaimableAliases(
     tx, row.id, held.filter(value => typeof value === 'string'), row.workspaceId)
-  const kept = held.filter(value => typeof value !== 'string' || free.includes(value))
+  const kept = held.filter(value => typeof value === 'string' ? free.includes(value) : !isNested(value))
   return kept.length === held.length ? properties : {...properties, [aliasesProp.name]: kept}
 }
 

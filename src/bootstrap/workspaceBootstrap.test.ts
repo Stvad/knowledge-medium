@@ -255,6 +255,19 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
     expect((JSON.parse(await storedProperties(userPage)) as {alias?: unknown} | null)?.alias).toEqual(kept)
   })
 
+  it('opens when a nested value on the deleted user page collides with an alias by its JSON text', async () => {
+    const {id: landing} = await open()
+    const userPage = userPageBlockId(WS, 'user-1')
+    await repo.awaitProcessors()
+    const taken = '["x",1.0]'
+    await sharedDb.db.writeTransaction(tx =>
+      tx.execute(`UPDATE blocks SET properties_json = json_set(properties_json, '$.alias', json_array(?)) WHERE id = ?`, [taken, landing]))
+    await plantAndReload(userPage, `{"alias":["Mine",${taken}],"types":"x"}`, 1)
+
+    expect((await open()).id).toBeTruthy()
+    expect((JSON.parse(await storedProperties(userPage)) as {alias: unknown}).alias).toEqual(['Mine'])
+  })
+
   it('leaves a deleted user page that another workspace holds deleted', async () => {
     await open()
     const userPage = userPageBlockId(WS, 'user-1')
