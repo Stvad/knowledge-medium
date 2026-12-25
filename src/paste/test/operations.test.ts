@@ -754,6 +754,30 @@ describe('pasteEditModeMultilineText', () => {
   })
 })
 
+describe('planEditModeMultilinePaste: the first pasted line', () => {
+  const pasteAt = (pasted: string) => {
+    const plan = planEditModeMultilinePaste(pasted, 'see now', {from: 'see '.length})!
+    return {target: plan.targetContent, blocks: plan.parsed.map(block => block.content)}
+  }
+
+  it('drops the marker of an empty first bullet', () => {
+    expect(pasteAt('- \n  - child')).toEqual({target: 'see ', blocks: ['', 'child']})
+    expect(pasteAt('+\n\n')).toEqual({target: 'see now', blocks: ['']})
+  })
+
+  it('drops the marker of a bullet holding a Unicode line separator', () => {
+    expect(pasteAt('- x\u2028y\nnext').target).toBe('see x\u2028y')
+  })
+
+  it('ends the first line at a lone carriage return', () => {
+    expect(pasteAt('a\rb\n')).toEqual({target: 'see a', blocks: ['a', 'b']})
+  })
+
+  it('keeps the spaces around a line pasted as text', () => {
+    expect(pasteAt(' and \n').target).toBe('see  and now')
+  })
+})
+
 describe('pasteChordIntent', () => {
   const key = (over: Partial<KeyboardEvent>): Parameters<typeof pasteChordIntent>[0] => ({
     metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, key: 'v', ...over,
