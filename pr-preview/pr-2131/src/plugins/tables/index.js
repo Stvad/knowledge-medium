@@ -1,1 +1,1 @@
-export{vo as tablesPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{vo as tablesPlugin}from"../../../chunks/app-d-4-1-1_.js";

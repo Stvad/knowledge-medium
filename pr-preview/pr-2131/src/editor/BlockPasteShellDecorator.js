@@ -1,1 +1,1 @@
-export{vR as BlockPasteShellDecorator,yR as blockPasteShellDecorator}from"../../chunks/app-HrfDPsyq.js";
+export{vR as BlockPasteShellDecorator,yR as blockPasteShellDecorator}from"../../chunks/app-d-4-1-1_.js";

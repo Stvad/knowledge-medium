@@ -1,1 +1,1 @@
-export{St as installIdleCallbackPolyfill}from"../../chunks/app-HrfDPsyq.js";
+export{St as installIdleCallbackPolyfill}from"../../chunks/app-d-4-1-1_.js";

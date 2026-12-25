@@ -1,1 +1,1 @@
-export{lL as SwipeActionMenu}from"../../../chunks/app-HrfDPsyq.js";
+export{lL as SwipeActionMenu}from"../../../chunks/app-d-4-1-1_.js";

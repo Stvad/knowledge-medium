@@ -1,1 +1,1 @@
-export{eK as ExtensionRenderBoundary}from"../../chunks/app-HrfDPsyq.js";
+export{eK as ExtensionRenderBoundary}from"../../chunks/app-d-4-1-1_.js";

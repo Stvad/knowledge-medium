@@ -1,1 +1,1 @@
-export{hC as attachmentsPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{hC as attachmentsPlugin}from"../../../chunks/app-d-4-1-1_.js";

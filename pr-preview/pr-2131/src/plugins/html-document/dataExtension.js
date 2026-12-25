@@ -1,1 +1,1 @@
-export{y2 as htmlDocumentDataExtension}from"../../../chunks/app-HrfDPsyq.js";
+export{y2 as htmlDocumentDataExtension}from"../../../chunks/app-d-4-1-1_.js";

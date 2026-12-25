@@ -1,1 +1,1 @@
-export{Gz as dynamicExtensionsExtension,Kz as isExtensionContribution}from"../../chunks/app-HrfDPsyq.js";
+export{Gz as dynamicExtensionsExtension,Kz as isExtensionContribution}from"../../chunks/app-d-4-1-1_.js";

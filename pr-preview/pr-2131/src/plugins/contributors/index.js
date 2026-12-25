@@ -1,1 +1,1 @@
-export{ng as contributorsPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{ng as contributorsPlugin}from"../../../chunks/app-d-4-1-1_.js";

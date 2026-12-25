@@ -1,1 +1,1 @@
-export{Not as agree,Pot as pluralize}from"../../chunks/app-HrfDPsyq.js";
+export{Not as agree,Pot as pluralize}from"../../chunks/app-d-4-1-1_.js";

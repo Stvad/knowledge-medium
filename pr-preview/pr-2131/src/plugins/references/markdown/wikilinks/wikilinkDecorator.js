@@ -1,1 +1,1 @@
-export{jM as isWikilinkDisplayParts,MM as resolveWikilinkDisplay,NM as wikilinkDisplayDecoratorFacet}from"../../../../../chunks/app-HrfDPsyq.js";
+export{jM as isWikilinkDisplayParts,MM as resolveWikilinkDisplay,NM as wikilinkDisplayDecoratorFacet}from"../../../../../chunks/app-d-4-1-1_.js";

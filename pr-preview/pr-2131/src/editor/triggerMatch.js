@@ -1,1 +1,1 @@
-export{M4 as matchCharTrigger}from"../../chunks/app-HrfDPsyq.js";
+export{M4 as matchCharTrigger}from"../../chunks/app-d-4-1-1_.js";

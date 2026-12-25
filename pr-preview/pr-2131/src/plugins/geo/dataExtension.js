@@ -1,1 +1,1 @@
-export{Q2 as geoDataExtension}from"../../../chunks/app-HrfDPsyq.js";
+export{Q2 as geoDataExtension}from"../../../chunks/app-d-4-1-1_.js";

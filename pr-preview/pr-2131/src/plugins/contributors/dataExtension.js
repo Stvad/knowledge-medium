@@ -1,1 +1,1 @@
-export{J8 as contributorsDataExtension}from"../../../chunks/app-HrfDPsyq.js";
+export{J8 as contributorsDataExtension}from"../../../chunks/app-d-4-1-1_.js";

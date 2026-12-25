@@ -1,1 +1,1 @@
-export{eN as CompactReferenceLink}from"../../../chunks/app-HrfDPsyq.js";
+export{eN as CompactReferenceLink}from"../../../chunks/app-d-4-1-1_.js";

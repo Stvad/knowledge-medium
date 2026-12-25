@@ -1,1 +1,1 @@
-export{Uq as BlockProperties}from"../../chunks/app-HrfDPsyq.js";
+export{Uq as BlockProperties}from"../../chunks/app-d-4-1-1_.js";

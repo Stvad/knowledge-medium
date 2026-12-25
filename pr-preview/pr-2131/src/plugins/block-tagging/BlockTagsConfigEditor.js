@@ -1,1 +1,1 @@
-export{_p as BlockTagsConfigEditor}from"../../../chunks/app-HrfDPsyq.js";
+export{_p as BlockTagsConfigEditor}from"../../../chunks/app-d-4-1-1_.js";

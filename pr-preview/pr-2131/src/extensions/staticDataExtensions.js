@@ -1,1 +1,1 @@
-export{v1 as staticDataExtensions}from"../../chunks/app-HrfDPsyq.js";
+export{v1 as staticDataExtensions}from"../../chunks/app-d-4-1-1_.js";

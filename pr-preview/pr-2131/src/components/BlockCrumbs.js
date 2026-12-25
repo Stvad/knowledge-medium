@@ -1,1 +1,1 @@
-export{_j as BlockCrumbs}from"../../chunks/app-HrfDPsyq.js";
+export{_j as BlockCrumbs}from"../../chunks/app-d-4-1-1_.js";

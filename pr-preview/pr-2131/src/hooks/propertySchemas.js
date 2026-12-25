@@ -1,1 +1,1 @@
-export{wQ as usePropertySchemas}from"../../chunks/app-HrfDPsyq.js";
+export{wQ as usePropertySchemas}from"../../chunks/app-d-4-1-1_.js";

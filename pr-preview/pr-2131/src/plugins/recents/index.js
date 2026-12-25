@@ -1,1 +1,1 @@
-export{KA as OPEN_RECENTS_ACTION_ID,NA as openRecentsAction,PA as recentsHeaderItem,FA as recentsPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{KA as OPEN_RECENTS_ACTION_ID,NA as openRecentsAction,PA as recentsHeaderItem,FA as recentsPlugin}from"../../../chunks/app-d-4-1-1_.js";

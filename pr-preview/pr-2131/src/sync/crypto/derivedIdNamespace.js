@@ -1,1 +1,1 @@
-export{Q_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-HrfDPsyq.js";
+export{Q_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-d-4-1-1_.js";

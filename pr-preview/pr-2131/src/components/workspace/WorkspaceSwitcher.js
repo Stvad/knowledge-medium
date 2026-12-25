@@ -1,1 +1,1 @@
-export{WO as WorkspaceSwitcher}from"../../../chunks/app-HrfDPsyq.js";
+export{WO as WorkspaceSwitcher}from"../../../chunks/app-d-4-1-1_.js";

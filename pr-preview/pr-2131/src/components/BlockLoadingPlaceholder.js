@@ -1,1 +1,1 @@
-export{iV as BlockLoadingPlaceholder}from"../../chunks/app-HrfDPsyq.js";
+export{iV as BlockLoadingPlaceholder}from"../../chunks/app-d-4-1-1_.js";

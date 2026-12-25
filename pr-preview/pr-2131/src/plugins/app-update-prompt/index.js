@@ -1,1 +1,1 @@
-export{az as appUpdatePromptExtension}from"../../../chunks/app-HrfDPsyq.js";
+export{az as appUpdatePromptExtension}from"../../../chunks/app-d-4-1-1_.js";

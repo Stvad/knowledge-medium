@@ -1,1 +1,1 @@
-export{Cn as useFrameThemeCss}from"../../../chunks/app-HrfDPsyq.js";
+export{Cn as useFrameThemeCss}from"../../../chunks/app-d-4-1-1_.js";

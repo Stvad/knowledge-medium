@@ -1,1 +1,1 @@
-export{iE as useIsReadOnly}from"../../chunks/app-HrfDPsyq.js";
+export{iE as useIsReadOnly}from"../../chunks/app-d-4-1-1_.js";

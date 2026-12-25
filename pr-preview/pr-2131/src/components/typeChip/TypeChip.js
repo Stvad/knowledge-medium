@@ -1,1 +1,1 @@
-export{oR as TypeChip}from"../../../chunks/app-HrfDPsyq.js";
+export{oR as TypeChip}from"../../../chunks/app-d-4-1-1_.js";

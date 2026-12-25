@@ -1,1 +1,1 @@
-export{Xk as usePendingInvitations}from"../../chunks/app-HrfDPsyq.js";
+export{Xk as usePendingInvitations}from"../../chunks/app-d-4-1-1_.js";

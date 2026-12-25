@@ -1,1 +1,1 @@
-export{g5 as characterCounterDataExtension}from"../../../chunks/app-HrfDPsyq.js";
+export{g5 as characterCounterDataExtension}from"../../../chunks/app-d-4-1-1_.js";

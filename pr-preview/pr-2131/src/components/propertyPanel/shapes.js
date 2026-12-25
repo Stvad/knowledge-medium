@@ -1,1 +1,1 @@
-export{OQ as propertyShapeLabel}from"../../../chunks/app-HrfDPsyq.js";
+export{OQ as propertyShapeLabel}from"../../../chunks/app-d-4-1-1_.js";

@@ -1,1 +1,1 @@
-export{ei as openExtensionsSettingsAction}from"../../../chunks/app-HrfDPsyq.js";
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-d-4-1-1_.js";

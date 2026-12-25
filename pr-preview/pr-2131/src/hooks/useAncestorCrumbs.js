@@ -1,1 +1,1 @@
-export{vj as useAncestorCrumbs}from"../../chunks/app-HrfDPsyq.js";
+export{vj as useAncestorCrumbs}from"../../chunks/app-d-4-1-1_.js";

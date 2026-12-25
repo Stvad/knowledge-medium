@@ -1,1 +1,1 @@
-export{XL as BlockLink}from"../../../chunks/app-HrfDPsyq.js";
+export{XL as BlockLink}from"../../../chunks/app-d-4-1-1_.js";

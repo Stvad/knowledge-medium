@@ -1,1 +1,1 @@
-export{Jm as annotationsPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{Jm as annotationsPlugin}from"../../../chunks/app-d-4-1-1_.js";

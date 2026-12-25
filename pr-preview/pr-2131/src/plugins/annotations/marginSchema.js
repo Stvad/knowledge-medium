@@ -1,1 +1,1 @@
-export{S8 as annotationMarginOpenProp,C8 as annotationMarginShareProp}from"../../../chunks/app-HrfDPsyq.js";
+export{S8 as annotationMarginOpenProp,C8 as annotationMarginShareProp}from"../../../chunks/app-d-4-1-1_.js";

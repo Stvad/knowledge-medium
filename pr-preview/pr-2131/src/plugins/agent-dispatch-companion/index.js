@@ -1,1 +1,1 @@
-export{pg as agentDispatchCompanionPlugin}from"../../../chunks/app-HrfDPsyq.js";
+export{pg as agentDispatchCompanionPlugin}from"../../../chunks/app-d-4-1-1_.js";
