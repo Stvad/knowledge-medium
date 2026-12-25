@@ -254,6 +254,11 @@ describe('convertClipboardHtml: content', () => {
       .toEqual(['# T', '  ~~struck~~ **a _b_**'])
   })
 
+  it('joins marks of one kind left touching by a nested one it unwraps', () => {
+    // `~~a~~~~b~~` would show the tildes in the middle.
+    expect(outline('<h1>T</h1><p><i><del>a</del><i><del>b</del></i></i></p>')).toEqual(['# T', '  *~~ab~~*'])
+  })
+
   it('escapes text left touching by what it drops, as one text', () => {
     // Escaped apart, `1` and `. Install` would read back as a list item.
     expect(outline('<h1>T</h1><p>1<img src="data:image/png;base64,AAAA">. Install</p><p>2<b></b>) Run</p>'))

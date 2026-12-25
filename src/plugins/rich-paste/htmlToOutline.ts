@@ -377,15 +377,15 @@ const withoutLineEdgeSpaces = (nodes: readonly Nodes[], endsAreLineEnds: boolean
 }
 
 /** `nodes` as markdown can spell them: touching text joined, touching code
- *  spans too, and empty code spans dropped. The serializer escapes each text
+ *  spans and marks of one kind too, and empty code spans dropped. The serializer escapes each text
  *  on its own, so syntax that forms only across two goes unescaped (`1` and
  *  `. Install` read back as a list item); an empty code span writes as two
  *  literal backticks (two in a row open a code fence); and `` `a``b` `` reads
- *  back as one span holding the backticks. In a link, code that would end a
+ *  back as one span holding the backticks, as `~~a~~~~b~~` shows its tildes. In a link, code that would end a
  *  definition's label becomes a text of its own — checked once spans are
  *  joined, as `]:` can form across two. */
 const spellable = (inLink: boolean, nodes: Nodes[]): Nodes[] => {
-  const joined = joinTouching(nodes)
+  const joined = joinTouching(inLink, nodes)
   if (!inLink) return joined
   return joined.map((node): Nodes => endsDefinitionLabel(node) ? {type: 'text', value: node.value} : node)
 }
@@ -396,18 +396,23 @@ const spellable = (inLink: boolean, nodes: Nodes[]): Nodes[] => {
 const endsDefinitionLabel = (node: Nodes): node is InlineCode =>
   node.type === 'inlineCode' && node.value.includes(']:')
 
-const joinTouching = (nodes: readonly Nodes[]): Nodes[] => {
+const joinTouching = (inLink: boolean, nodes: readonly Nodes[]): Nodes[] => {
   const kept: Nodes[] = []
   for (const node of nodes) {
     if (node.type === 'inlineCode' && node.value === '') continue
     const previous = kept.at(-1)
-    if (joinable(node) && previous && joinable(previous) && previous.type === node.type) previous.value += node.value
-    else kept.push(node)
+    if (previous?.type !== node.type) kept.push(node)
+    else if (joinable(node) && joinable(previous)) previous.value += node.value
+    else if (isMark(node) && isMark(previous)) {
+      previous.children = spellable(inLink, [...previous.children, ...node.children]) as PhrasingContent[]
+    } else kept.push(node)
   }
   return kept
 }
 
 const joinable = (node: Nodes): node is InlineCode | Text => node.type === 'inlineCode' || node.type === 'text'
+
+const isMark = (node: Nodes): node is Delete | Emphasis | Strong => isInlineMarkup(node) && node.type !== 'link'
 
 type InlineMarkup = Delete | Emphasis | Link | Strong
 
