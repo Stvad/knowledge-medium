@@ -88,6 +88,14 @@ describe('posted text is what the block shows', () => {
     ['{{[[video]]: https://youtu.be/x}} cap', 'cap'],
     ['## A *title* ##', '## A title ##'],
     ['- *one*\n- two\n\n| `a` | **b** |\n|---|---|\n| c | d |', '- one\n- two\n\n| a | b |\n|---|---|\n| c | d |'],
+    ['> <a\n> href="x">', '> <a\n> href="x">'],
+    ['[label]() x', 'label x'],
+    [`[](((${ID})))`, 'Target text'],
+    ['![x]() y', 'y'],
+    ['Title\n=====', 'Title\n====='],
+    ['\uFEFFab *c*', 'ab c'],
+    ['| a |  |\n|---|---|\n|  |  |', '| a |  |\n|---|---|\n|  |  |'],
+    ['| a | b |\n|---|---|\n| c | *d* \\|', '| a | b |\n|---|---|\n| c | d |'],
   ])('posts %j', async (markdown, text) => {
     expect((await post(markdown)).text).toBe(text)
   })
@@ -101,6 +109,10 @@ describe('posted text is what the block shows', () => {
 
     expect(result.mediaUrls).toEqual([url])
     expect(result.text).not.toContain('png')
+  })
+
+  it('attaches nothing for an image without an address', async () => {
+    expect((await post('![x]() y')).mediaUrls).toEqual([])
   })
 
   it('renders a referenced block the same way, images and nested refs included', async () => {
