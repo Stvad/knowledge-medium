@@ -391,7 +391,7 @@ describe('fuzz: recurring events pass', () => {
     if (isSmokeTier()) expect(Object.entries(reached).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())
 
-  // Open: the pass takes any child with a written day for the reminder.
+  // The reminder is found by its id, not as the first dated child.
   it.each(['cells', 'children'] as const)(
     'leaves the day of an earlier line dragged under the next one (%s)',
     workspace => guard.run(1, () => runCase({

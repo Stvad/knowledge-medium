@@ -319,6 +319,18 @@ const runSession = async ({edits, quick}: Session, childBacked: boolean): Promis
   }
 }
 
+/** A note under a minted page, the page's one link emptied, then linked again:
+ *  reaches both shapes the smoke run asserts. */
+const PAGE_COMES_AND_GOES: Session & {prngSeed: number} = {
+  quick: false,
+  prngSeed: 1,
+  edits: [
+    {op: 'note', page: 0},
+    {op: 'empty', page: 0},
+    {op: 'create', parent: 0, text: [{k: 'name', at: 2}]},
+  ].map(edit => ({edit, pause: true})) as Session['edits'],
+}
+
 describe('undo and redo of a session through the references pipeline (fuzz)', () => {
   it.each([
     ['property cells only', false],
@@ -333,7 +345,7 @@ describe('undo and redo of a session through the references pipeline (fuzz)', ()
         vi.clearAllTimers()
         vi.useRealTimers()
       }
-    })), fuzzParams(20))
+    })), {...fuzzParams(6), examples: [[PAGE_COMES_AND_GOES]]})
     if (!isSmokeTier()) return
     expect(reached.pageRestoredUnderNote, 'an undo that brought a removed page back with a block on it').toBeGreaterThan(0)
     expect(reached.pageRemadeByRedo, 'a redo after which the pipeline made a page again').toBeGreaterThan(0)

@@ -225,9 +225,9 @@ one.
   there yet and cross-workspace edges. Its docblock lists the two changes
   the grouped view accepts not following.
 - `src/shortcuts/test/defaultActions.fuzz.test.ts` — the interaction
-  layer (jsdom): random default-action dispatches (normal-mode
-  structural actions, edit-mode CM actions over a headless fake editor
-  view, multi-select wrappers, undo/redo) through `invokeAction` with
+  layer (happy-dom): random default-action dispatches (normal-mode
+  structural actions, edit-mode CM actions over a real detached editor,
+  multi-select wrappers, undo/redo) through `invokeAction` with
   UI-shaped deps; oracles = structural invariants + scope-root
   boundary protection.
 - `src/shortcuts/test/activeContextsOwnership.fuzz.test.tsx` — shortcut
@@ -914,15 +914,6 @@ pinned test:
   serializer encodes beside every attention marker, GFM's `~` included,
   and the escape listed only `*` and `_`.
 
-A second suite, `renderedText.fuzz.test.ts`, compares what the paste
-shows with what a browser would: letters-in-order cannot see two words run
-together, nor syntax showing as text. It found, each fixed with a pinned
-test: markup left touching its own kind once a nested one is unwrapped
-(`~~a~~~~b~~`); a backslash before a pipe in a table cell's code, which GFM
-drops; and, inside a quote, a list item in no list, blocks of an item
-joined without the blank line between them, and an empty list taking the
-place of an item's text.
-
 The oracle reads each block's markdown back rather than matching the raw
 string, because the serializer spells a letter beside such emphasis as a
 character reference (`&#x41;**!**`) so the emphasis can still form; its
@@ -936,6 +927,15 @@ document alive until the current task ends, and a synchronous property
 never ends it. Its properties now let a task end every few hundred
 cases. A suite that parses a document per case in a DOM environment
 needs the same.
+
+A second suite, `renderedText.fuzz.test.ts`, compares what the paste
+shows with what a browser would: letters-in-order cannot see two words run
+together, nor syntax showing as text. It found, each fixed with a pinned
+test: markup left touching its own kind once a nested one is unwrapped
+(`~~a~~~~b~~`); a backslash before a pipe in a table cell's code, which GFM
+drops; and, inside a quote, a list item in no list, blocks of an item
+joined without the blank line between them, and an empty list taking the
+place of an item's text.
 
 The 2026-12-24 round built the suites the 2026-12-03 survey had only filed, and
 six new ones. Each of these is fixed with a pinned test:
@@ -961,14 +961,10 @@ six new ones. Each of these is fixed with a pinned test:
   double-counted a respelled day value; a formatted link display rendered as
   markup; two Recents entries shared a key.
 
-The undo suites beside another writer and through the pipeline found, each fixed
-with a pinned test: undoing a list edit took another writer's member out of view;
-a deletion that let the cleanup remove a page could not be undone, nor anything
-before it; and a redo pressed right behind another one ran before the pipeline
-had brought back the page it was about, and answered that it had worked. The
-first fix read every cell of the entry off its rows again, which emptied a value
-stored before the workspace kept rows: undo restores a cell as it was unless
-something was written since.
+The session undo suite found, each fixed with a pinned test: a deletion that let
+the cleanup remove a page could not be undone, nor anything before it; and a redo
+pressed right behind another one ran before the pipeline had brought back the
+page it was about, and answered that it had worked.
 
 ## Adding a suite
 

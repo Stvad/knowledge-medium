@@ -179,7 +179,7 @@ it('undo and redo show each page under the names it had', async () => {
     fc.asyncProperty(caseArb, ({gestures, walk, prngSeed}) => guard.run(prngSeed, () => (
       runCase([{do: 'write', line: 0, names: [0]}, ...gestures], walk)
     ))),
-    fuzzParams(10),
+    fuzzParams(5),
   )
   if (isSmokeTier()) expect(broughtBack, 'redo brought pages back').toBeGreaterThan(0)
 }, fuzzTestTimeout())

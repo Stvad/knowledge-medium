@@ -415,6 +415,14 @@ const derivedWrite = Symbol('derived property write')
 type EngineWriteOpts = TxWriteOpts & {[derivedWrite]?: true}
 type EngineInsertOpts = TxInsertOpts & EngineWriteOpts
 
+/** One row of a replay: `target` is what it is driven to, and `from`, the entry's other
+ *  side, which tells what the entry changed. */
+export interface ReplayRow {
+  readonly id: string
+  readonly target: BlockData | null
+  readonly from: BlockData | null
+}
+
 export class TxImpl implements Tx {
   readonly meta: TxMeta
   get readDb(): Tx['readDb'] { return this.ctx.txDb }
@@ -1545,9 +1553,9 @@ export class TxImpl implements Tx {
    *  changed (`replayConflicts`): such an entry restores its far side whole.
    *  Read before the replay writes anything. */
   async replayEntryConflicts(
-    rows: ReadonlyArray<readonly [id: string, target: BlockData | null, from: BlockData | null]>,
+    rows: readonly ReplayRow[],
   ): Promise<boolean> {
-    for (const [id, target, from] of rows) {
+    for (const {id, target, from} of rows) {
       if (target === null) continue
       const current = await this.get(id)
       if (current !== null && replayConflicts(current, from, target)) return true
@@ -1560,10 +1568,10 @@ export class TxImpl implements Tx {
    *  owner's cell, in a transaction the entry does not hold. Read before the
    *  replay writes anything. */
   async replayRowsResolvedSince(
-    rows: ReadonlyArray<readonly [id: string, from: BlockData | null]>,
+    rows: readonly ReplayRow[],
   ): Promise<BlockData[]> {
     const resolved: BlockData[] = []
-    for (const [id, from] of rows) {
+    for (const {id, from} of rows) {
       if (from === null) continue
       const current = await this.get(id)
       if (current !== null && current.content === from.content

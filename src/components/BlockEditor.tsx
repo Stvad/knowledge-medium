@@ -97,7 +97,7 @@ export const BlockEditor = ({
       return
     }
     // The view differs from what was saved without the user having typed: a
-    // paste shows its text ahead of its own transaction.
+    // rewrite (`writeWithEditor`) shows its text before its transaction commits.
     if (live !== lastCommittedContent.current) return
     view.dispatch({
       ...changeDocTo(view.state, stored),

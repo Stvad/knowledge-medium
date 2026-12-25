@@ -2,10 +2,10 @@
 /**
  * Interaction fuzz suite: random sequences of DEFAULT ACTION dispatches
  * (the handler layer between keystrokes and mutators) against a real
- * test repo. See `src/test/fuzz.ts` for tier mechanics. jsdom (not
- * node) because the fake editor view and a few handlers touch DOM
- * globals — same environment as defaultShortcuts.test.ts, whose
- * harness (fake CodeMirror view, uiStateBlock wiring) this reuses.
+ * test repo. See `src/test/fuzz.ts` for tier mechanics. happy-dom
+ * (not node) because the detached editor (`editorViewAt`) and a few
+ * handlers touch DOM globals — same environment as
+ * defaultShortcuts.test.ts, whose uiStateBlock wiring this reuses.
  *
  * What this exercises that repoMutators.fuzz.test.ts (raw mutator
  * sequences) cannot: the HANDLER layer — structural edit boundaries,

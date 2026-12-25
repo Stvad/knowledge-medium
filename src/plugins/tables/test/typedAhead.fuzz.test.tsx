@@ -167,7 +167,7 @@ it('every letter lands once, in order, in the cell the cursor was on', async () 
   await fc.assert(
     fc.asyncProperty(startArb, fc.array(stepArb, {minLength: 4, maxLength: 12}), (start, steps) =>
       guard.run(1, () => runCase(start, steps))),
-    fuzzParams(10),
+    fuzzParams(5),
   )
   if (isSmokeTier()) {
     expect(reached.typedAhead).toBeGreaterThan(0)

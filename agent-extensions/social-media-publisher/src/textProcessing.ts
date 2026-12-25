@@ -128,7 +128,7 @@ const renderRegion = async (
   const renderChildren = async (children: MarkdownNode[]): Promise<string> => {
     let out = ''
     for (const child of children) {
-      let shown = await render(child)
+      const shown = await render(child)
       // `#[[Page]]` is one hashtag, not two hashes.
       if ((child.type === 'wikilink' || child.type === 'pageembed') && out.endsWith('#')) {
         kept[kept.length - 1] = kept[kept.length - 1].replace(/^#/, '')

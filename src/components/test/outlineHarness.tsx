@@ -2,12 +2,12 @@
  *  edit-mode actions, for tests that press keys while earlier writes are still
  *  in flight. Timers are faked while it is open, so a debounce fires only when
  *  the test says so. A file using it mocks `@/components/Login.tsx` to return
- *  `USER`. */
+ *  `USER` of `blockEditorHarness`. */
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import { expect, vi } from 'vitest'
-import { ChangeScope, type User } from '@/data/api'
+import { ChangeScope } from '@/data/api'
 import type { TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
@@ -23,8 +23,8 @@ import { useChildIds } from '@/hooks/block'
 import { CodeMirrorContentRenderer } from '@/components/renderer/CodeMirrorContentRenderer'
 import { getDefaultActions } from '@/shortcuts/defaultShortcuts'
 import { ActionContextTypes, type ActionConfig, type ActionTrigger } from '@/shortcuts/types'
+import { ignoreSelectionChange, USER } from './blockEditorHarness'
 
-export const USER: User = {id: 'user-1', name: 'Alice'}
 export const ROOT = 'root'
 const WS = 'ws-1'
 const PANEL = 'panel'
@@ -99,10 +99,6 @@ export interface OpenOutline {
   close: () => Promise<void>
 }
 
-/** happy-dom fires selectionchange synchronously from the DOM selection
- *  CodeMirror writes mid-update, which re-enters that update. */
-const swallowSelectionChange = (event: Event) => event.stopImmediatePropagation()
-
 /** Open an outline with one top-level row per entry of `contents`, ids `a`,
  *  `b`, … in order, editing `editing` with the caret at its start. */
 export const openOutline = async (
@@ -115,7 +111,7 @@ export const openOutline = async (
     idOf?: (ix: number) => string
   } = {},
 ): Promise<OpenOutline> => {
-  window.addEventListener('selectionchange', swallowSelectionChange, true)
+  const stopIgnoring = ignoreSelectionChange()
   const {repo} = createTestRepo({db, user: USER, extensions})
   repo.setActiveWorkspaceId(WS)
   await repo.tx(async tx => {
@@ -229,7 +225,7 @@ export const openOutline = async (
       release()
       vi.useRealTimers()
       cleanup()
-      window.removeEventListener('selectionchange', swallowSelectionChange, true)
+      stopIgnoring()
       await Promise.all(running)
       await repo.tx(async () => {}, {scope: ChangeScope.UiState})
     },

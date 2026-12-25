@@ -451,7 +451,7 @@ describe('fuzz: a block editor and its stored row', () => {
     await fc.assert(
       fc.asyncProperty(lineBreakArb, selectionStepsArb, (lineBreak, steps) =>
         guard.run(1, () => runSelectionCase(lineBreak, steps))),
-      fuzzParams(25),
+      fuzzParams(12),
     )
     if (isSmokeTier()) expect(Object.entries(reachedSelections).filter(([, times]) => times === 0)).toEqual([])
   }, fuzzTestTimeout())

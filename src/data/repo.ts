@@ -141,7 +141,7 @@ import { replayApplicationOrder } from './internals/txSnapshots'
 import { CallbackSet } from '@/utils/callbackSet'
 import { scheduleDeepIdle, CATCHUP_DEEP_IDLE } from '@/utils/scheduleIdle'
 import { ClientContext, type ClientContextReader, type LayoutSessionRouter, type PreferencesPage } from './clientContext'
-import type { TxDb, TxImpl } from './internals/txEngine'
+import type { ReplayRow, TxDb, TxImpl } from './internals/txEngine'
 import { SUBTREE_SQL } from './internals/treeQueries'
 import { ancestorWalk } from './internals/ancestorBatch'
 import { childRows, liveBlockRow } from './internals/blockReads'
@@ -2591,14 +2591,12 @@ export class Repo {
       // replay). A full pass with zero progress first drops what
       // `releaseUntouchedAliasSeats` may and brings back what `reapedSeatRows`
       // finds, else rethrows, failing the gesture rather than forcing it.
-      const ordered = replayApplicationOrder(replaying.snapshots, direction)
-      const fromOf = (id: string): BlockData | null => {
+      const entryRows = replayApplicationOrder(replaying.snapshots, direction).map(([id, target]): ReplayRow => {
         const snap = replaying.snapshots.get(id)!
-        return direction === 'before' ? snap.after : snap.before
-      }
-      const resolvedSince = await txImpl.replayRowsResolvedSince(ordered.map(([id]) => [id, fromOf(id)] as const))
-      const merge = !await txImpl.replayEntryConflicts(ordered.map(([id, target]) => [id, target, fromOf(id)] as const))
-      type ReplayRow = {id: string; target: BlockData | null; from: BlockData | null}
+        return {id, target, from: direction === 'before' ? snap.after : snap.before}
+      })
+      const resolvedSince = await txImpl.replayRowsResolvedSince(entryRows)
+      const merge = !await txImpl.replayEntryConflicts(entryRows)
       // Asked once per page: one that cannot come back stays the refusal.
       const askedToRestore = new Set<string>()
       const restoreReaped = async (id: string): Promise<ReplayRow[]> => {
@@ -2607,11 +2605,10 @@ export class Repo {
         return (await reapedSeatRows(txImpl, this, id)).map(from => ({id: from.id, target: {...from, deleted: false}, from}))
       }
       let pending: ReplayRow[] = []
-      for (const [id, target] of ordered) {
-        const from = fromOf(id)
+      for (const row of entryRows) {
         // An edit of the page itself lands on the page, not on its tombstone.
-        if (target?.deleted === false && from?.deleted === false) pending.unshift(...await restoreReaped(id))
-        pending.push({id, target, from})
+        if (row.target?.deleted === false && row.from?.deleted === false) pending.unshift(...await restoreReaped(row.id))
+        pending.push(row)
       }
       while (pending.length > 0) {
         const deferred: ReplayRow[] = []

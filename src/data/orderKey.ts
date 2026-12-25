@@ -62,7 +62,7 @@ const keysAmongFixed = (lower: string | null, upper: string | null, n: number): 
   return keys
 }
 
-const hasFixedPart = (key: string | null): boolean => key !== null && !/^[A-Za-z]/.test(key)
+const hasFixedPart = (key: string | null): boolean => key !== null && splitFixedKey(key).fixed !== ''
 
 /** A new key strictly between `lower` and `upper`. Pass `null` for the
  *  end of the list.

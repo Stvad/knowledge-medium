@@ -4,6 +4,7 @@
  *
  *  A file that uses it mocks `useUser` of `@/components/Login.tsx`. */
 import { Suspense } from 'react'
+import { ignoreSelectionChange } from '@/components/test/blockEditorHarness'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
 import { expect, vi } from 'vitest'
@@ -58,13 +59,10 @@ export const TAGS = 2
 /** One macrotask: what separates two input events at the least. */
 export const turn = () => new Promise<void>(resolve => { setTimeout(resolve) })
 
-/** happy-dom fires selectionchange inside CodeMirror's own update. */
-const swallowSelectionChange = (event: Event) => event.stopImmediatePropagation()
-
 export type MountedGrid = Awaited<ReturnType<typeof mountGrid>>
 
 export const mountGrid = async (db: TestDb) => {
-  window.addEventListener('selectionchange', swallowSelectionChange, true)
+  const stopIgnoring = ignoreSelectionChange()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -242,7 +240,7 @@ export const mountGrid = async (db: TestDb) => {
       // An unmounted cell editor finishes its edit on a timer.
       await turn()
       await settleInTurn()
-      window.removeEventListener('selectionchange', swallowSelectionChange, true)
+      stopIgnoring()
       vi.unstubAllGlobals()
     },
   }
