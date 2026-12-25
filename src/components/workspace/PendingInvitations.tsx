@@ -82,6 +82,9 @@ function PendingInvitationsInner() {
             <li key={inv.id} className="px-2 py-2 text-sm space-y-2">
               <div className="space-y-0.5">
                 <div className="font-medium truncate">{inv.workspaceName ?? inv.workspaceId}</div>
+                <div className="text-xs text-muted-foreground break-words">
+                  Invited by <span className="font-medium">{inv.invitedByEmail ?? 'someone whose account has no email or no longer exists'}</span>
+                </div>
                 <div className="text-xs text-muted-foreground">
                   Joining as <span className="font-medium">{inv.role}</span>
                 </div>
