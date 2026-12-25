@@ -294,6 +294,14 @@ kill $(lsof -t -iTCP:8787 -sTCP:LISTEN)
 
 Use the port from `AGENT_RUNTIME_URL` if you set one. Restart MCP clients that launch `km-mcp` too; an `npx` launch can reuse a cached copy, so name the version to be sure (`npx -y -p @knowledge-medium/agent-cli@0.9.0 km-mcp`).
 
+### Upgrade to 0.17.1
+
+Restart the bridge (above) and any MCP client.
+
+- **Read-only SQL judges an `EXPLAIN` by the statement after it.** `EXPLAIN SELECT` still works. `EXPLAIN` of a write or of a `PRAGMA` other than `table_info` is refused, because SQLite applies many pragmas while preparing them. `pragma_optimize` is refused too. This covers read-only tokens, `sql_query`, and watcher SQL.
+- **The bridge answers an unparseable request path with 400** and writes nothing of the request to its log.
+- **A write that names a workspace the app tab does not have open is refused** by an app at this version, with or without a contributor. Before this, with contributor `none`, an append to a page or date, a new page or a root block went to whatever workspace the tab showed.
+
 ### Upgrade to 0.17.0
 
 - **`enable-extension` needs `--hash` for source this device has not approved.** The hash is `sourceHash` in the `install-extension` result, and its hint prints the whole command. The command refuses when the stored source is a different one. Before this, it approved whatever the block held, which another workspace member can change. An app at this version refuses an older CLI's bare `enable-extension` on a first install.

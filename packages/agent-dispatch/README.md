@@ -41,6 +41,14 @@ By default a watcher runs `claude`. Configure `"runner": {"executor": "codex"}` 
 - **Tools:** the km MCP server is injected into the codex run via `-c mcp_servers.*` config overrides (not a config file), alongside codex's own built-in tools. Claude's `runner.allowedTools` and the top-level `defaultAllowedTools` are **claude-only** and are ignored for a codex watcher — there's no equivalent allowlist gate at the codex CLI layer today.
 - **Sessions don't cross executors:** `agent:session` ids are executor-scoped — codex thread ids are stored as `codex:<id>`, claude session ids bare (matching every pre-executor session). A follow-up whose nearest thread session belongs to the *other* executor starts a **fresh** thread instead of forwarding the foreign id to `--resume`/`resume` (which would fail the run outright). Switching a watcher's `runner.executor` therefore drops thread continuity, never mixes histories, and never burns retries on doomed resumes.
 
+## Upgrade to 0.9.19
+
+0.9.19 requires `@knowledge-medium/agent-cli` 0.17.1. Upgrade both packages, restart the bridge as described in the agent-cli README's [Upgrading](https://github.com/Stvad/knowledge-medium/tree/master/packages/agent-cli#upgrading) section, then restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`.
+
+- **Claude runs no longer attach files named in notes.** The `claude` CLI attaches the file behind an `@path` in a prompt even when the run has no file tools, so anyone who could write in the watched workspace could name a file on this machine. A run whose `allowedTools` does not name `Read` now denies it. If a watcher names `Write` or `Edit` without `Read`, add `Read`: Claude refuses both under that rule. A custom `prompt` that uses `@file` itself needs it as well. See [Security posture](#security-posture) for what allowing `Read` means.
+- **Control characters in the log are written as `\xNN`**, newlines included, so every entry is one line.
+- **Watcher SQL starting with `EXPLAIN`** must explain a read.
+
 ## Upgrade to 0.9.17
 
 0.9.17 requires `@knowledge-medium/agent-cli` 0.16.0. Upgrade both packages and restart the daemon: `launchctl kickstart -k gui/$(id -u)/org.knowledge-medium.agent-dispatch`. A run's `get_block`, `subtree`, `search` and backlink tools now take `targetProperties`, which reads named properties off each ref's target in JSON output. For example, `daily-note:date` gives a ref to a daily note its day. Before this, the published 0.9.16 resolved agent-cli to 0.15.x, which lacks that argument.
