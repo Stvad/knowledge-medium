@@ -379,6 +379,12 @@ describe('convertClipboardHtml: content', () => {
       .toEqual(['> | a b |\n> | --- |\n> | c   |'])
   })
 
+  it('escapes a heading\'s closing hash, which would read back as its closing marker', () => {
+    expect(outline('<h2>foo #</h2>')).toEqual(['## foo \\#'])
+    expect(outline('<h2>foo ##</h2>')).toEqual(['## foo \\##'])
+    expect(outline('<h2>In C#</h2>')).toEqual(['## In C#'])
+  })
+
   it('drops the space a dropped image leaves at the edge of a line', () => {
     const icon = '<img src="data:image/png;base64,AAAA">'
     expect(outline(`<h2>${icon} Title</h2><p>${icon} one<br>${icon} two</p>`)).toEqual(['## Title', '  one\ntwo'])

@@ -130,7 +130,8 @@ const walkFlow = (nodes: readonly RootContent[], indent: number, tokens: Outline
   for (const node of nodes) {
     switch (node.type) {
       case 'heading': {
-        const inline = phrasing(node.children)
+        // A `#` run after a space at the end would read back as the heading's closing marker.
+        const inline = phrasing(node.children).replace(/([ \t])(#+)$/, '$1\\$2')
         if (inline) tokens.push({kind: 'heading', level: node.depth, indent, content: `${'#'.repeat(node.depth)} ${inline}`})
         break
       }
