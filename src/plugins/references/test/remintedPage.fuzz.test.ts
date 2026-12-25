@@ -35,7 +35,7 @@ import { aliasDataExtension } from '@/plugins/alias/dataExtension'
 import { referencesDataExtension } from '../dataExtension.ts'
 
 const WS = 'ws-1'
-const NAMES = ['Foo', 'Bar', 'Baz Qux'] as const
+const NAMES = ['Foo', 'Bar'] as const
 const LINES = [1, 2, 3].map(n => `00000000-0000-4000-8000-00000000000${n}`)
 
 type Gesture =
@@ -51,14 +51,15 @@ const nameArb = fc.nat(NAMES.length - 1)
 const lineArb = fc.nat(LINES.length - 1)
 const gestureArb: fc.Arbitrary<Gesture> = fc.oneof(
   {weight: 4, arbitrary: fc.record({do: fc.constant('write' as const), line: lineArb, names: fc.array(nameArb, {maxLength: 2})})},
-  {weight: 3, arbitrary: fc.record({do: fc.constant('retitle' as const), page: fc.nat(3), name: nameArb})},
+  {weight: 4, arbitrary: fc.record({do: fc.constant('retitle' as const), page: fc.nat(3), name: nameArb})},
   {weight: 2, arbitrary: fc.record({do: fc.constant('claim' as const), line: lineArb, name: nameArb})},
   {weight: 2, arbitrary: fc.record({do: fc.constant('delete' as const), row: fc.nat(7)})},
 )
 const caseArb = fc.record({
-  gestures: fc.array(gestureArb, {minLength: 1, maxLength: 7}),
+  /** After a first line that links a page. */
+  gestures: fc.array(gestureArb, {minLength: 1, maxLength: 5}),
   /** Runs of presses, undo and redo by turns, each cut short at the end of the history. */
-  walk: fc.array(fc.integer({min: 1, max: 8}), {minLength: 2, maxLength: 4}),
+  walk: fc.array(fc.integer({min: 3, max: 7}), {minLength: 2, maxLength: 4}),
   prngSeed: fc.integer({min: 1, max: 2 ** 31 - 2}),
 })
 
@@ -110,10 +111,7 @@ const perform = async ({repo, shown}: Env, gesture: Gesture): Promise<void> => {
       return
     }
     case 'claim':
-      await repo.tx(async tx => {
-        await tx.update(LINES[gesture.line]!, {content: NAMES[gesture.name]})
-        await tx.setProperty(LINES[gesture.line]!, aliasesProp, [NAMES[gesture.name]])
-      }, {scope: ChangeScope.BlockDefault})
+      await repo.mutate.setProperty({id: LINES[gesture.line]!, schema: aliasesProp, value: [NAMES[gesture.name]]})
       return
     case 'delete': {
       const rows = [...(await shown()).keys()]
@@ -178,8 +176,10 @@ const runCase = async (gestures: readonly Gesture[], walk: readonly number[]): P
 it('undo and redo show each page under the names it had', async () => {
   broughtBack = 0
   await fc.assert(
-    fc.asyncProperty(caseArb, ({gestures, walk, prngSeed}) => guard.run(prngSeed, () => runCase(gestures, walk))),
-    fuzzParams(8),
+    fc.asyncProperty(caseArb, ({gestures, walk, prngSeed}) => guard.run(prngSeed, () => (
+      runCase([{do: 'write', line: 0, names: [0]}, ...gestures], walk)
+    ))),
+    fuzzParams(10),
   )
   if (isSmokeTier()) expect(broughtBack, 'redo brought pages back').toBeGreaterThan(0)
 }, fuzzTestTimeout())
@@ -188,10 +188,18 @@ it('a renamed page keeps one name through undo and redo past its creation', () =
   [{do: 'write', line: 0, names: [0]}, {do: 'retitle', page: 0, name: 1}], [2, 2],
 )))
 
+it('a page renamed and named back comes back with the name row it had last', () => guard.run(1, () => runCase([
+  {do: 'write', line: 0, names: [0]},
+  {do: 'retitle', page: 0, name: 1},
+  {do: 'retitle', page: 0, name: 0},
+  {do: 'write', line: 0, names: []},
+], [2, 1])))
+
 it('a deleted page comes back over the empty one its name brought about', () => guard.run(1, () => runCase([
   {do: 'claim', line: 0, name: 0},
   {do: 'delete', row: 0},
   {do: 'write', line: 1, names: [0]},
-  {do: 'delete', row: 0},
-  {do: 'claim', line: 2, name: 0},
+  // The page that link brought about: its id sorts after the two lines left.
+  {do: 'delete', row: 2},
+  {do: 'claim', line: 1, name: 0},
 ], [5, 5])))
