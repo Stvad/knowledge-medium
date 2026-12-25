@@ -36,6 +36,7 @@ import {
   processBlocks,
   readChildBlocks,
 } from './textProcessing'
+import {proxyHost} from './url'
 import type {
   PlatformConfig,
   PlatformId,
@@ -214,6 +215,13 @@ export const PublishDialog = ({
                 </div>
               ))}
             </div>
+
+            {config?.corsProxyUrl && (
+              <div className='text-xs text-muted-foreground'>
+                Requests to Buffer and LessWrong, tokens included, go through the
+                proxy <code>{proxyHost(config.corsProxyUrl)}</code>.
+              </div>
+            )}
 
             {validations.length > 0 && (
               <div className='rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive'>
