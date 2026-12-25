@@ -2,6 +2,8 @@
 // writer: what the re-sync suites share. Not a test file itself.
 import { expect, vi } from 'vitest'
 import { ChangeScope } from '@/data/api/index.js'
+import { PAGE_TYPE } from '@/data/blockTypes.js'
+import { aliasesProp } from '@/data/properties.js'
 import type { Repo } from '@/data/repo.js'
 import type { AppExtension } from '@/facets/facet.js'
 import { resetTestDb, type TestDb } from '@/data/test/createTestDb.js'
@@ -58,6 +60,9 @@ export interface Library {
   sync: (book: ExportedBook) => Promise<void>
   /** A block the user writes last under `parentId`; returns its id. */
   write: (parentId: string, content: string) => Promise<string>
+  /** A page of the user's own, by that name. */
+  addPage: (name: string) => Promise<string>
+  setAliases: (id: string, aliases: readonly string[]) => Promise<void>
   edit: (id: string, content: string) => Promise<void>
   remove: (id: string) => Promise<void>
   row: (id: string) => Promise<BlockRow | null>
@@ -111,6 +116,19 @@ export const openLibrary = async (
       await repo.mutate.createChild({parentId, id, content})
       await repo.awaitProcessors()
       return id
+    },
+    addPage: async name => {
+      const id = newId()
+      await repo.tx(async tx => {
+        await tx.create({id, workspaceId: WS, parentId: null, orderKey: `a1${minted}V`, content: name})
+        await repo.addTypeInTx(tx, id, PAGE_TYPE, {[aliasesProp.name]: [name]}, repo.snapshotTypeRegistries())
+      }, {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
+      return id
+    },
+    setAliases: async (id, aliases) => {
+      await repo.tx(tx => tx.setProperty(id, aliasesProp, aliases), {scope: ChangeScope.BlockDefault})
+      await repo.awaitProcessors()
     },
     edit: async (id, content) => {
       await repo.tx(tx => tx.update(id, {content}), {scope: ChangeScope.BlockDefault})

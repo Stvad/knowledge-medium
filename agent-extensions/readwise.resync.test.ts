@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { aliasesProp } from '@/data/properties.js'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
-import { documentId, highlightId, noteId, openLibrary } from './readwise.testLibrary.ts'
+import { ensureRoot } from './readwise.tsx'
+import { documentId, highlightId, noteId, openLibrary, WS, type BlockRow } from './readwise.testLibrary.ts'
 
 let shared: TestDb
 beforeAll(async () => { shared = await createTestDb() })
@@ -74,14 +75,42 @@ it('syncs a document re-titled to the name of an author it gives a page to', asy
   expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
 })
 
-it('syncs a document deleted here and re-titled to a taken name', async () => {
-  const {sync, row, remove} = await openLibrary(shared, {childBacked: false})
-  await sync({...book, title: 'Deep Work', author: 'Cal', highlights: []})
-  await remove(documentId(1))
-  await sync({...book, title: 'Cal', author: 'Cal', highlights: [{id: 11, text: 'one'}]})
+describe.each([false, true])('restoring what was deleted here (child-backed properties: %s)', childBacked => {
+  const aliasesOf = (row: BlockRow | null) =>
+    (JSON.parse(row!.properties_json) as Record<string, unknown>)[aliasesProp.name]
 
-  const document = await row(documentId(1))
-  expect(document).toMatchObject({deleted: 0, content: 'Cal'})
-  expect((JSON.parse(document!.properties_json) as Record<string, unknown>)[aliasesProp.name]).toEqual(['Cal (Readwise)'])
-  expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
+  it('gives a document re-titled to a taken name a free one', async () => {
+    const {sync, row, remove} = await openLibrary(shared, {childBacked})
+    await sync({...book, author: 'Cal', highlights: []})
+    await remove(documentId(1))
+    await sync({...book, title: 'Cal', author: 'Cal', highlights: [{id: 11, text: 'one'}]})
+
+    const document = await row(documentId(1))
+    expect(document).toMatchObject({deleted: 0, content: 'Cal'})
+    expect(aliasesOf(document)).toEqual(['Cal (Readwise)'])
+    expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
+  })
+
+  it('restores a document whose name another page took, with the other names it had', async () => {
+    const {sync, row, remove, addPage, setAliases} = await openLibrary(shared, {childBacked})
+    await sync({...book, highlights: []})
+    await setAliases(documentId(1), ['Deep Work', 'my name for it'])
+    await remove(documentId(1))
+    await addPage('Deep Work')
+    await sync({...book, highlights: [{id: 11, text: 'one'}]})
+
+    const document = await row(documentId(1))
+    expect(document).toMatchObject({deleted: 0, content: 'Deep Work'})
+    expect(aliasesOf(document)).toEqual(['my name for it'])
+    expect(await row(highlightId(11))).toMatchObject({deleted: 0, content: 'one'})
+  })
+
+  it('restores the library root when another page took its name', async () => {
+    const {repo, rootId, row, remove, addPage, setAliases} = await openLibrary(shared, {childBacked})
+    await setAliases(rootId, ['Readwise Library'])
+    await remove(rootId)
+    await addPage('Readwise Library')
+    await ensureRoot(repo, WS)
+    expect(await row(rootId)).toMatchObject({deleted: 0, content: 'Readwise Library'})
+  })
 })
