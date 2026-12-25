@@ -57,8 +57,8 @@ interface Target {
 interface ReadCase {
   id: string
   what: string
-  /** Fewer repetitions for a case that costs tens of milliseconds. */
-  heavy?: boolean
+  /** 15 when left out; fewer for a slower case. */
+  reps?: 5 | 1
   /** Also measured without planner statistics. */
   unanalyzed?: boolean
   /** Resolves to how much was found: blocks, rows, groups. */
@@ -141,7 +141,7 @@ const CASES: ReadCase[] = [
     run: ({repo, graph}) => size(repo.query.childIds({id: graph.longPage, hydrate: true, propertyChildren: DEFAULT_PROPERTY_DISPLAY_MODE}).load())},
   {id: 'page/subtree', what: 'Subtree of an ordinary page without property rows',
     run: ({repo, graph}) => size(repo.query.subtree({id: graph.page, propertyChildren: 'none'}).load())},
-  {id: 'page/subtree-long', what: 'Subtree of the long page without property rows', heavy: true,
+  {id: 'page/subtree-long', what: 'Subtree of the long page without property rows', reps: 5,
     run: ({repo, graph}) => size(repo.query.subtree({id: graph.longPage, propertyChildren: 'none'}).load())},
   {id: 'page/breadcrumbs', what: 'Ancestor chains of 50 blocks at once',
     run: async ({repo, todos}) => (await Promise.all(todos.slice(0, 50).map(id => repo.query.ancestors({id}).load())))
@@ -167,7 +167,7 @@ const CASES: ReadCase[] = [
   {id: 'hub-row/comment-links', what: 'Comments that link the most referenced page, of which there are none',
     run: t => commentLinks(t, [t.graph.hubLarge]), expect: 0},
 
-  {id: 'lists/recents', what: 'First page of Recents, with ancestor chains', heavy: true,
+  {id: 'lists/recents', what: 'First page of Recents, with ancestor chains', reps: 5,
     run: ({repo, graph}) => size(repo.query.recentActivity({workspaceId: graph.workspaceId, limit: RECENTS_PAGE}).load()),
     expect: RECENTS_PAGE},
   {id: 'lists/open-todos', what: 'Rows of a table over the open todos', unanalyzed: true, run: openTodos},
@@ -182,28 +182,28 @@ const CASES: ReadCase[] = [
   {id: 'lists/deck-count', what: 'Cards due in a deck, by the tag of the card or of a block above it', unanalyzed: true,
     run: t => dueCount(t, t.graph.areas[0])},
   {id: 'lists/due-count', what: 'Cards due in all decks', run: t => dueCount(t)},
-  {id: 'lists/overdue', what: 'The overdue view over 60 days', heavy: true, run: overdue},
-  {id: 'lists/live-blocks', what: 'The count of all blocks that a performance sample records', heavy: true,
+  {id: 'lists/overdue', what: 'The overdue view over 60 days', reps: 5, run: overdue},
+  {id: 'lists/live-blocks', what: 'The count of all blocks that a performance sample records', reps: 5,
     run: ({repo, graph}) => countLiveBlocks(repo, graph.workspaceId)},
 
   {id: 'backlinks/small', what: 'Backlinks of an ordinary page', run: t => backlinks(t, t.graph.page)},
-  {id: 'backlinks/hub', what: 'Backlinks of the most referenced page', heavy: true, run: t => backlinks(t, t.graph.hubLarge)},
+  {id: 'backlinks/hub', what: 'Backlinks of the most referenced page', reps: 5, run: t => backlinks(t, t.graph.hubLarge)},
   {id: 'backlinks/grouped-small', what: 'Grouped backlinks of an ordinary page', unanalyzed: true, run: t => grouped(t, t.graph.page)},
-  {id: 'backlinks/grouped-hub', what: 'Grouped backlinks of the most referenced page', heavy: true,
+  {id: 'backlinks/grouped-hub', what: 'Grouped backlinks of the most referenced page', reps: 1,
     run: t => grouped(t, t.graph.hubLarge)},
 
   {id: 'search/two-letters', what: 'Quick Find for "to", below the content search minimum', run: t => quickFind(t, 'to')},
-  {id: 'search/common', what: 'Quick Find for a word one block in eight holds', heavy: true, run: t => quickFind(t, 'draft')},
+  {id: 'search/common', what: 'Quick Find for a word one block in eight holds', reps: 5, run: t => quickFind(t, 'draft')},
   {id: 'search/rare', what: 'Quick Find for the title of one page', run: t => quickFind(t, 'Long page')},
   {id: 'search/none', what: 'Quick Find for text no block holds',
     run: t => quickFind(t, 'zqxjkv'), expect: 0},
-  {id: 'search/find-replace', what: 'Find and replace for the title of one page', heavy: true,
+  {id: 'search/find-replace', what: 'Find and replace for the title of one page', reps: 5,
     run: async ({repo, graph}) => (await repo.query[FIND_REPLACE_SEARCH_CONTENT_QUERY](
       {workspaceId: graph.workspaceId, query: 'Long page'}).load()).matches.length},
 
   {id: 'complete/wikilink-common', what: 'Page completion after "[[top", which most page names match', run: t => wikilink(t, 'top')},
   {id: 'complete/wikilink-rare', what: 'Page completion after "[[hub"', run: t => wikilink(t, 'hub')},
-  {id: 'complete/block', what: 'Block completion after "((draft"', heavy: true,
+  {id: 'complete/block', what: 'Block completion after "((draft"', reps: 5,
     run: ({repo, graph}) => size(searchBlocksAcrossSources(repo,
       {workspaceId: graph.workspaceId, query: 'draft', limit: BLOCK_PICKER_LIMIT})),
     expect: BLOCK_PICKER_LIMIT},
@@ -253,13 +253,13 @@ const runCases = ({run: measured}: Bench, cases: readonly ReadCase[], {suffix, b
     const work = new WorkProbe(dir, sql)
     try {
       const target: Target = {repo, graph: manifest, todos: await openTodoIds(db), rows: await rowsUnder(repo, manifest.typicalPage)}
-      for (const {id, what, heavy, run, expect} of cases) {
+      for (const {id, what, reps = 15, run, expect} of cases) {
         let answer = 0
         await measured({
           id: `${id}${suffix}`,
           what,
-          reps: heavy ? 5 : 15,
-          warmup: heavy ? 1 : 3,
+          reps,
+          warmup: Math.floor(reps / 5),
           probes: [work, {start: () => { answer = 0 }, stop: () => ({answer})}],
           prepare: () => repo.handleStore.clear(),
           run: async () => { answer = await run(target) },
