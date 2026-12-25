@@ -94,7 +94,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
   const {SrsSignal} = await import('@/plugins/srs-rescheduling/scheduler.js')
   const {writeInteractionSample} = await import('@/plugins/interaction-metrics/record.js')
   const {createAgentRuntimeContext, executeCommand} = await import('@/plugins/agent-runtime/commands.js')
-  const {activatePanelRow, applyCurrentLayoutUrl, deletePanelRow} = await import('@/utils/panelLayoutProjection.js')
+  const {activatePanelRow, deletePanelRow} = await import('@/utils/panelLayoutProjection.js')
   const {navigate} = await import('@/utils/navigation.js')
 
   const [today, todayId] = days[days.length - 1]
@@ -207,19 +207,20 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     run: closeSide,
     landed: async () => (await panelsShowing(elsewhere)).length === 0,
   })
-  const applyUrl = async (right: string): Promise<void> => {
-    // Raises no event, so that only the call below applies it.
+  const goBackTo = async (right: string): Promise<void> => {
     window.history.replaceState(null, '', `#${[workspaceId, typicalPage, right].join('/')}`)
-    await applyCurrentLayoutUrl({repo, workspaceId, layoutSessionBlock: session})
+    // Browsers raise it beside the `hashchange` that happy-dom raises above.
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    while ((await panelsShowing(right)).length === 0) await new Promise(resolve => setTimeout(resolve, 1))
   }
   await gesture({
     id: 'layout-from-url',
     what: 'Go back to a URL with another page in the second panel',
-    prepare: () => applyUrl(todayId),
-    run: () => applyUrl(elsewhere),
+    prepare: () => goBackTo(todayId),
+    run: () => goBackTo(elsewhere),
     landed: async () => (await panelsShowing(elsewhere)).length === 1,
   })
-  await applyUrl(todayId)
+  await goBackTo(todayId)
 
   // ── Blocks of the page on screen ──
 
