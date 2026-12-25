@@ -122,7 +122,8 @@ const ensureReminder = async (
   if (notice === undefined || !Number.isInteger(notice) || notice <= 0) return
   const planned = addDaysIso(day, -Math.min(notice, MAX_NOTICE_DAYS))
 
-  const reminder = (await liveLines(tx, occurrenceId)).find(line => writtenDay(line) !== undefined)
+  const reminder = (await liveLines(tx, occurrenceId)).find(line =>
+    writtenDay(line) !== undefined && !hasBlockType(line, OCCURRENCE_TYPE))
   if (!reminder) {
     if (day <= today) return
     // One per occurrence line, for good: a deleted or dragged-away one still holds the id.
