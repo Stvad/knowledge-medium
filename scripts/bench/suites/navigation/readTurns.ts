@@ -35,10 +35,10 @@ export interface Wait {
  *  that asks for it starts. */
 const SLACK_MS = 0.5
 
-/** The reads that led up to `at`, first one first: the last to be answered by
- *  then, the last answered before that one was asked for, and so on back to
- *  `from`. One of them need not have caused the next: it is the longest chain
- *  there can be, not a proof of one. */
+/** A chain of reads up to `at`, first one first: the read released last by then,
+ *  the one released last before that one was asked for, and so on back to
+ *  `from`. One of them need not have caused the next, and another chain may
+ *  hold more reads. */
 export const chainTo = (turns: readonly ReadTurn[], from: number, at: number): ReadTurn[] => {
   const chain: ReadTurn[] = []
   for (let until = at; ;) {

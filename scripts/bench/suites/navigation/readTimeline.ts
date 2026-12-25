@@ -152,6 +152,9 @@ export class ReadTimeline implements Probe {
   private report({startedAt, paintMs, locks}: PageWork, turns: readonly ReadTurn[], resolves: readonly Resolve[]): void {
     const start = startedAt ?? turns[0]?.asked ?? 0
     const badges = resolves.filter(({name}) => BADGE_QUERIES.includes(name))
+    // A query renamed or no longer asked would report a wait of nothing.
+    if (!resolves.some(({name}) => name === CHILDREN_QUERY)) throw new Error(`No ${CHILDREN_QUERY} ran`)
+    if (badges.length === 0) throw new Error(`None of ${BADGE_QUERIES.join(', ')} ran`)
     const badgesAt = badges.reduce((last, {to}) => Math.max(last, to), start)
     const before = turns.filter(({asked}) => asked <= badgesAt)
     const held = before.reduce((sum, {granted, released}) => sum + released - granted, 0)
