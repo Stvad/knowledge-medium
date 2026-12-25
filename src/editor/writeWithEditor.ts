@@ -29,6 +29,17 @@ interface CaretMark {
   typedTo: number
   /** Whether any other text has been edited since. */
   editedAround: boolean
+  /** Whether Backspace has undone the key while it waited. */
+  takenBack: boolean
+}
+
+/** What a gesture sees of its {@link CaretMark}. */
+export interface GestureMark {
+  /** Null once the caret has left the mark, or text other than what was typed
+   *  there has been edited: that is newer than the gesture, and not the
+   *  gesture's to cut up. */
+  read(): {pos: number; caret: number} | null
+  isTakenBack(): boolean
 }
 
 /** On the transaction a rewrite is dispatched in. */
@@ -78,25 +89,37 @@ export const editorRewriteHost = Facet.define<EditorRewriteHost, EditorRewriteHo
 })
 
 /** Run `gesture` with the place of the caret now, kept in step with the text
- *  while it runs. Reading the mark gives null once the caret has left it, or once
- *  text other than what was typed there has been edited: that is newer than the
- *  gesture, and not the gesture's to cut up. */
+ *  while it runs. */
 export const withCaretMarked = async <T>(
   editorView: EditorView,
-  gesture: (mark: () => {pos: number; caret: number} | null) => Promise<T>,
+  gesture: (mark: GestureMark) => Promise<T>,
 ): Promise<T> => {
   const {head} = editorView.state.selection.main
-  const mark: CaretMark = {pos: head, typedTo: head, editedAround: false}
+  const mark: CaretMark = {pos: head, typedTo: head, editedAround: false, takenBack: false}
   const marks = editorView.plugin(pendingRewrites)?.marks
   marks?.add(mark)
   try {
-    return await gesture(() => {
-      const caret = editorView.state.selection.main.head
-      return mark.editedAround || caret < mark.pos || caret > mark.typedTo ? null : {pos: mark.pos, caret}
+    return await gesture({
+      read: () => {
+        const caret = editorView.state.selection.main.head
+        return mark.editedAround || caret < mark.pos || caret > mark.typedTo ? null : {pos: mark.pos, caret}
+      },
+      isTakenBack: () => mark.takenBack,
     })
   } finally {
     marks?.delete(mark)
   }
+}
+
+/** Backspace pressed right after an Enter that is still waiting: take that Enter
+ *  back. Left to the editor, it would delete the character before the caret,
+ *  which it would not have had the Enter landed. False when there is none. */
+export const takeBackLastGesture = (editorView: EditorView): boolean => {
+  const {empty, head} = editorView.state.selection.main
+  const mark = [...editorView.plugin(pendingRewrites)?.marks ?? []].at(-1)
+  if (!mark || !empty || mark.takenBack || mark.editedAround || mark.pos !== head || mark.typedTo !== head) return false
+  mark.takenBack = true
+  return true
 }
 
 /** Apply `changes`, leaving the caret at `caret`. False, and the caller must

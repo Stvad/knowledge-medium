@@ -201,3 +201,22 @@ it.each([0, 1, 3, 6])('an auto-closed bracket typed %i turns after Enter goes af
   expect(await contents()).toEqual(['r', '()s'])
   expect(outline.editor()!.view.state.selection.main.head).toBe(1)
 })
+
+// In the app the editor deletes the character before the caret unless the action
+// prevents it, so that is what an unprevented Backspace does here.
+it.each([
+  ['mid-text', 'rs', 1],
+  ['at the end', 'rs', 2],
+] as const)('Backspace while Enter %s is waiting takes the Enter back', async (_, text, caret) => {
+  outline = await openOutline(db.db, [text, 'tu'], 'a')
+  outline.caret(caret)
+  outline.hold()
+  outline.press('enter')
+  await outline.turns(3)
+  outline.press('backspace', {orDelete: true})
+  await outline.settle()
+
+  expect(await contents()).toEqual([text, 'tu'])
+  expect(outline.editor()).toMatchObject({id: 'a'})
+  expect(outline.editor()!.view.state.selection.main.head).toBe(caret)
+})

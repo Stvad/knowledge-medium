@@ -15,7 +15,7 @@ export interface SplitText {
 }
 
 export type InsertGesture =
-  | {kind: 'above' | 'below' | 'enter' | 'empty-enter'}
+  | {kind: 'above' | 'below' | 'enter' | 'empty-enter'; isCurrent?: () => boolean}
   | {
     kind: 'split'
     isCurrent?: () => boolean
@@ -94,7 +94,7 @@ async function insertInDataOrder(
   }
 
   const newId = await repo.tx(async tx => {
-    if (!await currentAtPosition(tx)) return null
+    if (!await currentAtPosition(tx) || gesture.isCurrent?.() === false) return null
     if (childPosition) return tx.run(createChild, {parentId: id, position: childPosition, revealParent: true})
     return tx.run(position === 'before' ? createSiblingAbove : createSiblingBelow, {siblingId: id})
   }, options)
@@ -108,7 +108,7 @@ async function insertWithView(parent: Block, surface: ListingSurface, request: O
   const view = childrenViewFor(ctx)
   const sameScopeQuery = view.order === 'query' && surface.renderScopeId === request.surface.renderScopeId
   const needsExplicitPlacement = (position: InsertPosition) => gesture.kind === 'split' || position === 'before' || position === 'after'
-  if (view.insert && gesture.kind === 'split' && gesture.isCurrent?.() === false) return null
+  if (view.insert && gesture.isCurrent?.() === false) return null
   const answer = await view.insert?.(ctx, request)
   if (answer === undefined && sameScopeQuery && needsExplicitPlacement(request.position)) return null
   if (typeof answer === 'string') return {id: answer, renderScopeId: request.surface.renderScopeId}
@@ -142,7 +142,7 @@ export async function insertDrawnBlock(block: Block, carrier: SurfaceCarrier, ge
   const showsChildren = children.length > 0 && !block.peekProperty(isCollapsedProp)
   const position = positionFor(gesture.kind, isScopeRoot, showsChildren)
   const occurrence = captureOccurrenceEdge(block.id, data.parentId, declaration).currentRow
-  const isCurrent = gesture.kind === 'split' ? gesture.isCurrent : undefined
+  const {isCurrent} = gesture
   const request: OccurrenceRequest = {
     block, data, surface, gesture: gesture.kind, position, occurrence,
     stillCurrent: async tx => !!await occurrence(tx) && isCurrent?.() !== false,

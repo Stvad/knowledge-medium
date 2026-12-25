@@ -5,6 +5,7 @@
  *  `USER` of `blockEditorHarness`. */
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
+import { deleteCharBackward } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { expect, vi } from 'vitest'
 import { ChangeScope } from '@/data/api'
@@ -73,7 +74,11 @@ export interface OpenOutline {
   editor: () => {id: string; view: EditorView} | null
   /** Press `key` in the open editor. Resolves once the action is done; not
    *  awaiting it is how a test presses the next key early. */
-  press: (key: Key) => Promise<void>
+  press: (key: Key, options?: {
+    /** Delete the character before the caret unless the action prevents it, as
+     *  the editor does with a Backspace. */
+    orDelete?: boolean
+  }) => Promise<void>
   /** Insert `text` at the caret, as typing does. */
   type: (text: string) => void
   paste: (text: string) => void
@@ -169,16 +174,18 @@ export const openOutline = async (
   return {
     repo,
     editor,
-    press: key => {
+    press: (key, {orDelete = false} = {}) => {
       const open = editor()
       if (!open) return Promise.resolve()
       let pressed!: Promise<void>
+      const preventDefault = vi.fn()
       act(() => {
         pressed = Promise.resolve(actionFor(key).handler(
           {block: repo.block(open.id), editorView: open.view, uiStateBlock: panel, scopeRootId: ROOT, renderScopeId: SCOPE},
-          {preventDefault: vi.fn()} as unknown as ActionTrigger,
+          {preventDefault} as unknown as ActionTrigger,
         )).then(() => {})
         run(pressed)
+        if (orDelete && !preventDefault.mock.calls.length) deleteCharBackward(open.view)
       })
       return pressed
     },

@@ -34,7 +34,7 @@ import {
 } from '@/data/properties.js'
 import { memberMergePlacement } from '@/data/structuralEditPolicy.js'
 import { insertDrawnBlock, type InsertGesture } from '@/data/structuralInsert'
-import { withCaretMarked, writeWithEditor } from '@/editor/writeWithEditor.js'
+import { takeBackLastGesture, withCaretMarked, writeWithEditor, type GestureMark } from '@/editor/writeWithEditor.js'
 import { outlineSurfaceOf } from '@/data/outlineSurface'
 import { insertExampleExtensionsUnder } from '@/extensions/exampleExtensions.js'
 import { selectionStateProp } from '@/data/properties'
@@ -115,19 +115,24 @@ interface CursorInsert {
 
 /** What Enter does at `mark`, the caret's place when it was pressed. Text typed
  *  there since goes after the split. */
-const insertAtCursor = (editorView: EditorView, mark: () => {pos: number; caret: number} | null): CursorInsert => {
+const insertAtCursor = (editorView: EditorView, mark: GestureMark): CursorInsert => {
   const {doc, selection: {main: {head}}} = editorView.state
-  if (head === doc.length) return {gesture: {kind: doc.length === 0 ? 'empty-enter' : 'enter'}, selection: () => undefined}
+  if (head === doc.length) {
+    return {
+      gesture: {kind: doc.length === 0 ? 'empty-enter' : 'enter', isCurrent: () => !mark.isTakenBack()},
+      selection: () => undefined,
+    }
+  }
 
   let start = 0
   return {
     selection: () => ({start}),
     gesture: {
       kind: 'split',
-      isCurrent: () => mark() !== null,
+      isCurrent: () => !mark.isTakenBack() && mark.read() !== null,
       write: (placement, commit) => writeWithEditor(editorView, rewrite => commit(() => {
-        const at = mark()
-        if (!at) return null
+        const at = mark.read()
+        if (!at || mark.isTakenBack()) return null
         const {doc} = editorView.state
         const kept = placement === 'firstChild'
           ? rewrite({from: at.pos, to: doc.length}, at.pos)
@@ -929,6 +934,10 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
       handler: async (deps: CodeMirrorEditModeDependencies, trigger: ActionTrigger) => {
         const {block, editorView, uiStateBlock} = deps
         if (!block || !uiStateBlock || !editorView) return
+        if (takeBackLastGesture(editorView)) {
+          trigger.preventDefault()
+          return
+        }
 
         // Only act when the cursor is at position 0 with no selection;
         // otherwise codemirror's default backspace handles it.
