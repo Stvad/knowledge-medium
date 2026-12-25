@@ -1,1 +1,0 @@
-export{T1 as tablesDataExtension}from"../../../chunks/app-Dui9r9pK.js";

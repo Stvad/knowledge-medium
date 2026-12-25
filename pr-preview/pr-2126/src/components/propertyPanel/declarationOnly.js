@@ -1,1 +1,0 @@
-export{TQ as declarationOnlyDefinitionForName,EQ as declarationOnlyStatusText}from"../../../chunks/app-Dui9r9pK.js";

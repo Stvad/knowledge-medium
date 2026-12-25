@@ -1,1 +1,0 @@
-export{T4 as matchCharTrigger}from"../../chunks/app-Dui9r9pK.js";
