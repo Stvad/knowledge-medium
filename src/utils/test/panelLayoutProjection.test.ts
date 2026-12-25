@@ -42,6 +42,7 @@ import {
 } from '@/data/properties'
 import { buildLayoutFromSlots } from '@/utils/routing'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent'
+import { registerPanelReadAhead } from '@/utils/panelReadAhead'
 import { panelRenderScopeId } from '@/utils/renderScope'
 import {
   PanelLayoutProjection,
@@ -824,6 +825,69 @@ describe('applyCurrentLayoutUrl', () => {
 
     expect(result.kind).toBe('ignored')
     expect(panelBlockIds(await rows())).toEqual([])
+  })
+})
+
+describe('reading a page ahead of the write that shows it', () => {
+  /** What is asked of `row`'s read-ahead, and what the panel showed then. */
+  const recordReadAhead = (row: string) => {
+    const asked: {blockId: string; shown: string | undefined}[] = []
+    const unregister = registerPanelReadAhead(row, blockId => {
+      asked.push({blockId, shown: env.repo.block(row).peekProperty(topLevelBlockIdProp)})
+    })
+    return {asked, unregister}
+  }
+
+  it('starts before the transaction of a navigation, of Back and of Forward', async () => {
+    await seedBlocks(['a', 'b'])
+    await createPanelRows(['a'])
+    const row = await rowFor('a')
+    const tx = vi.spyOn(env.repo, 'tx')
+    const asked: {blockId: string; transactionsBefore: number}[] = []
+    const unregister = registerPanelReadAhead(row, blockId => {
+      asked.push({blockId, transactionsBefore: tx.mock.calls.length})
+    })
+    try {
+      await navigateInPanel(env.repo.block(row), 'b')
+      await goBackInPanel(env.repo.block(row))
+      await goForwardInPanel(env.repo.block(row))
+      expect(asked).toEqual([
+        {blockId: 'b', transactionsBefore: 0},
+        {blockId: 'a', transactionsBefore: 1},
+        {blockId: 'b', transactionsBefore: 2},
+      ])
+    } finally {
+      unregister()
+      tx.mockRestore()
+      panelHistory.clear(row)
+    }
+  })
+
+  it('starts for the panel a URL gives another page, and for no other', async () => {
+    await createPanelRows(['a', 'b'])
+    const kept = recordReadAhead(await rowFor('a'))
+    const swapped = recordReadAhead(await rowFor('b'))
+    try {
+      await applyUrl('#ws-1/a/x')
+      expect(kept.asked).toEqual([])
+      expect(swapped.asked).toEqual([{blockId: 'x', shown: 'b'}])
+    } finally {
+      kept.unregister()
+      swapped.unregister()
+    }
+  })
+
+  it('keeps a remounted panel\'s registration when the outgoing mount leaves', async () => {
+    await createPanelRows(['a'])
+    const row = await rowFor('a')
+    const outgoing = recordReadAhead(row)
+    const remounted = recordReadAhead(row)
+    outgoing.unregister()
+    await navigateInPanel(env.repo.block(row), 'b')
+    remounted.unregister()
+    await navigateInPanel(env.repo.block(row), 'c')
+    panelHistory.clear(row)
+    expect([outgoing.asked.length, remounted.asked.map(({blockId}) => blockId)]).toEqual([0, ['b']])
   })
 })
 

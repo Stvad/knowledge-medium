@@ -39,6 +39,7 @@ import { getAliases } from '@/data/properties.js'
 import { decodeRowProperty } from '@/data/rowProperty'
 import { Block } from '../data/block'
 import type { Repo } from '@/data/repo'
+import { renderedChildIds } from '@/data/visibleChildren'
 import { useRepo } from '@/context/repo.js'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import {
@@ -427,7 +428,7 @@ export const useChildIds = (block: Block): string[] =>
 
 /** {@link useChildIds} for a caller that already resolved the mode. */
 export const useChildIdsForMode = (block: Block, mode: PropertyDisplayMode): string[] => {
-  const ids = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: mode}), {
+  const ids = useHandle(renderedChildIds(block, mode), {
     selector: ids => ids,
   })
   return ids ?? loadedListOfAnotherView(block, mode)
@@ -444,7 +445,7 @@ const loadedListOfAnotherView = (block: Block, view: PropertyChildrenView): stri
   if (view === 'none') return EMPTY_STRING_ARRAY as string[]
   const others: readonly PropertyChildrenView[] = view === 'non-hidden' ? ['all', 'none'] : ['non-hidden', 'none']
   for (const other of others) {
-    const ids = block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: other}).peek()
+    const ids = renderedChildIds(block, other).peek()
     if (ids) return ids
   }
   return EMPTY_STRING_ARRAY as string[]
@@ -491,7 +492,7 @@ export const useChildren = (block: Block): Block[] => {
  *  parent in lockstep and there's nothing to gain by splitting them. */
 export const useHasChildren = (block: Block): boolean => {
   const mode = usePropertyDisplayMode(block)
-  const hasChildren = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: mode}), {
+  const hasChildren = useHandle(renderedChildIds(block, mode), {
     selector: ids => ids === undefined ? undefined : ids.length > 0,
   })
   return hasChildren ?? loadedListOfAnotherView(block, mode).length > 0

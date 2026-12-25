@@ -1,4 +1,4 @@
-import type { BlockData, Tx } from '@/data/api'
+import type { BlockData, PropertyChildrenView, Tx } from '@/data/api'
 import type { Block } from '@/data/block'
 import { childrenViewFor, type DrawnChild, type ListingSurface } from '@/data/childrenView'
 import { childrenViewIn, type PropertyDisplayScopeLevels } from '@/data/propertyDisplayMode'
@@ -37,6 +37,12 @@ export const visibleChildIds = async (
   surface: ListingSurface,
 ): Promise<string[]> =>
   (await drawnChildrenOf(parent, surface)).filter((child): child is string => typeof child === 'string')
+
+/** The child-list handle an outline row renders from. One owner, because the
+ *  arguments are the handle's identity: a reader that spells them differently
+ *  gets, and loads, a second handle. */
+export const renderedChildIds = (parent: Block, propertyChildren: PropertyChildrenView) =>
+  parent.repo.query.childIds({id: parent.id, hydrate: true, propertyChildren})
 
 /** The transaction-local property-display list for writes without a drawn anchor. */
 export const visibleChildrenOf = async (

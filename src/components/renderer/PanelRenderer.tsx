@@ -1,4 +1,5 @@
 import { BlockComponent } from '@/components/BlockComponent.js'
+import { PanelReadAhead } from '@/components/PanelReadAhead'
 import { BlockRendererProps } from '@/types.js'
 import { NestedBlockContextProvider, useBlockContext } from '@/context/block.js'
 import { PropertyDisplayScope } from '@/components/propertyDisplay/PropertyDisplayScope'
@@ -403,6 +404,7 @@ export function PanelRenderer({block}: BlockRendererProps) {
       {/* Around the whole panel, not only the outline: the multi-select
           context and the panel mounts dispatch gestures over that outline. */}
       <PropertyDisplayScope>
+        <PanelReadAhead panelId={block.id}/>
         {isActivePanel && <PanelMultiSelectActionContext scopeRootId={topLevelBlockId}/>}
         {/* Keeps this panel's focused row mounted even when it's still a lazy
             placeholder — see the component. Renders null. */}
