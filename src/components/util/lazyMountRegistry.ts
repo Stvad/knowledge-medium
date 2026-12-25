@@ -85,16 +85,12 @@ const wantedKeys = new Map<string, number>()
 export const registerPendingLazyMount = (
   cacheKey: string,
   mount: () => void,
-  /** The block this row renders, when the caller's key isn't
-   *  `lazyBlockCacheKey(blockId)`. Adds a second registration under the
-   *  canonical key so a caller holding only a focused location can still
-   *  reach the row — see the surface-key bullet above. */
-  blockId?: string,
+  /** The blocks whose rows `mount` brings into existence. Each adds a
+   *  registration under its canonical key so a caller holding only a focused
+   *  location can still reach the row — see the surface-key bullet above. */
+  blockIds: readonly string[] = [],
 ): (() => void) => {
-  const canonical = blockId === undefined ? undefined : lazyBlockCacheKey(blockId)
-  const keys = canonical === undefined || canonical === cacheKey
-    ? [cacheKey]
-    : [cacheKey, canonical]
+  const keys = [...new Set([cacheKey, ...blockIds.map(lazyBlockCacheKey)])]
 
   if (keys.some(key => wantedKeys.has(key))) {
     // Someone is already waiting — mount rather than defer.

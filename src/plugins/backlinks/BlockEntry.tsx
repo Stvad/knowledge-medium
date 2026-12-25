@@ -30,8 +30,8 @@ import { backlinkRenderScopeId } from '@/utils/renderScope.js'
  *  rather than becoming a prop. */
 const NESTED_OVERRIDES = {layoutBoundary: false, isNestedSurface: true, isBacklink: true}
 const BREADCRUMB_OVERRIDES = {...NESTED_OVERRIDES, isBreadcrumb: true}
-const ENTRY_ESTIMATED_HEIGHT_PX = 96
-const ENTRY_OVERSCAN_PX = 600
+export const ENTRY_ESTIMATED_HEIGHT_PX = 96
+export const ENTRY_OVERSCAN_PX = 600
 const ENTRY_BLOCK_PLACEHOLDER_HEIGHT_PX = 32
 
 // Roam-style: breadcrumbs are the chain ABOVE the currently-shown block.

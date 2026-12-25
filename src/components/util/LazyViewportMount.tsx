@@ -61,6 +61,10 @@ interface LazyViewportMountProps {
    *  `lazyMountRegistry`. Optional was tried and immediately drifted: the
    *  recents rows shipped without it. */
   blockId: string
+  /** For content that holds many rows: every block in it, `blockId` the first.
+   *  Wanting any of them mounts this, and its own wrapper mounts the row. Keep
+   *  the array's identity while its ids are the same. */
+  groupBlockIds?: readonly string[]
   /** The render scope the row WILL have once it mounts. Optional, and only
    *  worth passing when the wrapper renders the row in the scope it already
    *  sits in — `LazyBlockComponent` does; a surface that mints a new scope
@@ -88,6 +92,7 @@ export function LazyViewportMount({
   children,
   renderPlaceholder,
   blockId,
+  groupBlockIds,
   renderScopeId,
 }: LazyViewportMountProps) {
   const [mounted, setMounted] = useState(
@@ -143,8 +148,8 @@ export function LazyViewportMount({
   // pull this row into existence — rationale in `lazyMountRegistry`.
   useEffect(() => {
     if (mounted) return
-    return registerPendingLazyMount(cacheKey, () => setMounted(true), blockId)
-  }, [mounted, cacheKey, blockId])
+    return registerPendingLazyMount(cacheKey, () => setMounted(true), groupBlockIds ?? [blockId])
+  }, [mounted, cacheKey, blockId, groupBlockIds])
 
   useEffect(() => {
     if (!mounted) return

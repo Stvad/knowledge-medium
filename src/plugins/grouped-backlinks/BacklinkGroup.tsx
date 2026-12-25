@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { Block } from '@/data/block'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { LazyBlockEntry } from '@/plugins/backlinks/BlockEntry.js'
+import { LazyBlockEntryList } from '@/plugins/backlinks/LazyBlockEntryList.js'
 import { groupedBacklinksGroupHeaderActionsFacet, type GroupHeaderActionScope } from './facet.ts'
 import { GroupHeaderAction } from './GroupHeaderAction.tsx'
 import type { GroupedBacklinkGroup } from './grouping.ts'
@@ -62,15 +63,20 @@ export const BacklinkGroup = ({group, parentsBySourceId, actionScope, view, open
         )}
       </div>
       {open && (
-        <div className="mt-1 flex flex-col gap-2">
-          {sourceBlocks.map(source => (
-            <LazyBlockEntry
-              key={source.id}
-              block={source}
-              scopeId={`${view}:${group.groupId}:${source.id}`}
-              initialParents={parentsBySourceId.get(source.id)}
-            />
-          ))}
+        <div className="mt-1">
+          <LazyBlockEntryList
+            blocks={sourceBlocks}
+            listKey={`${view}:${group.groupId}`}
+            className="flex flex-col gap-2"
+            renderEntry={source => (
+              <LazyBlockEntry
+                key={source.id}
+                block={source}
+                scopeId={`${view}:${group.groupId}:${source.id}`}
+                initialParents={parentsBySourceId.get(source.id)}
+              />
+            )}
+          />
         </div>
       )}
     </div>
