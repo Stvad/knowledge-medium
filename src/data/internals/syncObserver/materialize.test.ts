@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { materializeStagingRows } from './materialize.js'
+import { materializeStagingRows, STORED_CHILD_ELSEWHERE_SQL, STORED_PARENT_ELSEWHERE_SQL } from './materialize.js'
 import { encodeForWire, type GetCek } from '@/sync/transform.js'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey.js'
 import type { BlockData } from '@/data/api'
@@ -651,6 +651,81 @@ describe('materializeStagingRows — quarantine (unusable JSON)', () => {
     expect(await allBlocks()).toEqual([])
     expect(await needsApply('a')).toBe(1)
     expect(await needsApply('b')).toBe(1)
+  })
+})
+
+describe('materializeStagingRows — no parent edge crosses workspaces', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const drain = async (...rows: BlockData[]) => {
+    for (const row of rows) await stageRow(row)
+    return materializeStagingRows(
+      env.db, { upserted: rows.map(row => row.id), removed: [] },
+      { getMaterializability: constMat('copy'), getCek: noKey },
+    )
+  }
+  const storedWorkspaces = async () => Object.fromEntries((await env.db.getAll<{ id: string; workspace_id: string }>(
+    'SELECT id, workspace_id FROM blocks ORDER BY id',
+  )).map(row => [row.id, row.workspace_id]))
+
+  const parent = blockData({ id: 'parent', workspaceId: 'ws-1' })
+  const child = blockData({ id: 'child', workspaceId: 'ws-2', parentId: 'parent' })
+  const sibling = blockData({ id: 'sibling', workspaceId: 'ws-1', parentId: 'parent' })
+
+  it('sets aside a child arriving under a stored parent of another workspace', async () => {
+    await drain(parent)
+    const out = await drain(child, sibling)
+    expect(out.quarantined).toEqual(['child'])
+    expect(out.applied).toEqual(['sibling'])
+    expect(out.resolved).toEqual(['sibling'])
+    expect(await needsApply('child')).toBe(1)
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+  })
+
+  it.each([
+    ['a live child', false],
+    ['a tombstoned child', true],
+  ])('sets aside a parent arriving over %s stored in another workspace', async (_, deleted) => {
+    await drain({ ...child, deleted })
+    const out = await drain(parent, blockData({ id: 'other', workspaceId: 'ws-1' }))
+    expect(out.quarantined).toEqual(['parent'])
+    expect(await storedWorkspaces()).toEqual({ child: 'ws-2', other: 'ws-1' })
+  })
+
+  it.each([
+    ['parent first', [parent, child, sibling]],
+    ['child first', [child, sibling, parent]],
+  ])('sets aside the child when both arrive in one window, %s', async (_, rows) => {
+    const out = await drain(...rows)
+    expect(out.quarantined).toEqual(['child'])
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+  })
+
+  it('leaves a stored block in its workspace, and judges its new children by that one', async () => {
+    await drain(parent)
+    const out = await drain(
+      { ...parent, workspaceId: 'ws-2', content: 'replaced', updatedAt: parent.updatedAt + 1 }, child, sibling,
+    )
+    expect([...out.quarantined].sort()).toEqual(['child', 'parent'])
+    expect(await storedWorkspaces()).toEqual({ parent: 'ws-1', sibling: 'ws-1' })
+    expect(await env.db.get('SELECT content FROM blocks WHERE id = ?', ['parent'])).toEqual({ content: 'hello' })
+  })
+
+  // Per arrived row, inside the write lock: a scan here would be a scan of the
+  // whole graph for every window of a first sync.
+  it.each([
+    ['parent', STORED_PARENT_ELSEWHERE_SQL], ['child', STORED_CHILD_ELSEWHERE_SQL],
+  ])('looks the stored %s up by index', async (alias, sql) => {
+    const plan = (await env.db.getAll<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ['[]'])).map(row => row.detail)
+    expect(plan.some(detail => detail.startsWith(`SEARCH ${alias} USING INDEX`))).toBe(true)
+    expect(plan.filter(detail => detail.startsWith('SCAN'))
+      .every(detail => /json_each|arrived/.test(detail)), plan.join(' | ')).toBe(true)
+  })
+
+  it('applies a same-workspace child before its parent, and the parent after it', async () => {
+    expect((await drain(sibling)).applied).toEqual(['sibling'])
+    expect((await drain(parent)).applied).toEqual(['parent'])
   })
 })
 

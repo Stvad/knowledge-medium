@@ -755,10 +755,12 @@ export const CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL = `
 `
 
 // ============================================================================
-// Workspace-invariant triggers (2) — gate on `source IS NOT NULL`, so they
-// fire ONLY for writes made through repo.tx. Sync-applied writes leave
-// source = NULL and bypass these checks (the server FK + composite-FK shape
-// already validated those). Raw out-of-band writes (forbidden by §4.2's
+// Workspace-invariant triggers (3) — `blocks` never holds a parent edge
+// between two workspaces. They gate on `source IS NOT NULL`, so they fire ONLY
+// for writes made through repo.tx. Sync-applied writes leave source = NULL; for
+// those the materializer enforces the rule and sets the row aside
+// (`crossWorkspaceRowIds`). It does not rest on the server's foreign key: an
+// encrypted workspace does not trust its server. Raw out-of-band writes (forbidden by §4.2's
 // discipline rule) also leave source = NULL and would bypass — that's why
 // the rule is "no third write path"; this trigger is not a safety net for
 // raw writes.
@@ -797,6 +799,24 @@ export const CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL = `
       SELECT 1 FROM blocks
       WHERE id = NEW.parent_id
         AND workspace_id = NEW.workspace_id
+    );
+  END
+`
+
+/** The other end of the edge: a synced child can precede its parent, so the id
+ *  being created may already have one. */
+export const CREATE_BLOCKS_CHILD_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL = `
+  CREATE TRIGGER IF NOT EXISTS blocks_child_workspace_check_insert
+  BEFORE INSERT ON blocks
+  WHEN (SELECT source FROM tx_context WHERE id = 1) IS NOT NULL
+  BEGIN
+    SELECT RAISE(ABORT, 'a child in another workspace points at this id')
+    WHERE EXISTS (
+      SELECT 1 FROM blocks
+      WHERE parent_id = NEW.id AND deleted = 0 AND workspace_id <> NEW.workspace_id
+    ) OR EXISTS (
+      SELECT 1 FROM blocks
+      WHERE parent_id = NEW.id AND deleted = 1 AND workspace_id <> NEW.workspace_id
     );
   END
 `
@@ -1620,9 +1640,10 @@ const CLIENT_SCHEMA_BASE_STATEMENTS: readonly string[] = [
   CREATE_BLOCKS_UPLOAD_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_UPLOAD_UPDATE_TRIGGER_SQL,
   CREATE_PS_CRUD_FORGET_SEEN_CHECKPOINT_TRIGGER_SQL,
-  // 2 workspace-invariant triggers
+  // 3 workspace-invariant triggers
   CREATE_BLOCKS_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_WORKSPACE_INVARIANT_UPDATE_TRIGGER_SQL,
+  CREATE_BLOCKS_CHILD_WORKSPACE_INVARIANT_INSERT_TRIGGER_SQL,
   // 2 parent-not-deleted triggers
   CREATE_BLOCKS_PARENT_NOT_DELETED_INSERT_TRIGGER_SQL,
   CREATE_BLOCKS_PARENT_NOT_DELETED_UPDATE_TRIGGER_SQL,

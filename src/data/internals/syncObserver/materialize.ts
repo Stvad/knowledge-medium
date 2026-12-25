@@ -139,6 +139,61 @@ const upsertUsableRows = async (
   }
 }
 
+/** Each binds one JSON list: `[id, parent id, workspace id]` of rows, and
+ *  `[id, workspace id]` of rows. CROSS JOIN keeps the list as the outer loop, so
+ *  an entry costs an index seek. Two arms because the `parent_id` indexes are
+ *  partial on `deleted`. */
+export const STORED_PARENT_ELSEWHERE_SQL = `
+  WITH arrived(id, parent_id, workspace_id) AS (
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM json_each(?)
+  )
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS parent ON parent.id = arrived.parent_id
+   WHERE parent.workspace_id <> arrived.workspace_id`
+export const STORED_CHILD_ELSEWHERE_SQL = `
+  WITH arrived(id, workspace_id) AS (
+    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
+  )
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS child ON child.parent_id = arrived.id AND child.deleted = 0
+   WHERE child.workspace_id <> arrived.workspace_id
+  UNION ALL
+  SELECT arrived.id FROM arrived CROSS JOIN blocks AS child ON child.parent_id = arrived.id AND child.deleted = 1
+   WHERE child.workspace_id <> arrived.workspace_id`
+
+/** Ids of the `arriving` rows that would move a stored block to another
+ *  workspace, or join a parent and child of two workspaces.
+ *
+ *  `blocks` never holds either, and that is what keeps one workspace's text out
+ *  of another: child listings, and the projections built from them, do not
+ *  filter by workspace, and the workspace of a row decides whether its upload is
+ *  sealed. The server's foreign key promises the same, but the server is not
+ *  trusted with an encrypted workspace. A parent not stored yet is allowed; the
+ *  edge is judged again when it arrives. */
+const crossWorkspaceRowIds = async (
+  tx: RowsReader, arriving: readonly BlockRow[], localById: ReadonlyMap<string, BlockRow>,
+): Promise<Set<string>> => {
+  const workspaceById = new Map(arriving.map(row =>
+    [row.id, localById.get(row.id)?.workspace_id ?? row.workspace_id]))
+  const crossing = new Set<string>()
+  const underStored: string[][] = []
+  const newHere: string[][] = []
+  for (const {id, parent_id: parentId, workspace_id: workspaceId} of arriving) {
+    if (workspaceById.get(id) !== workspaceId) crossing.add(id)
+    // Only new ids, for cost: a stored block's children were judged already.
+    if (!localById.has(id)) newHere.push([id, workspaceId])
+    if (parentId === null) continue
+    const arrivingParentWorkspace = workspaceById.get(parentId)
+    if (arrivingParentWorkspace === undefined) underStored.push([id, parentId, workspaceId])
+    else if (arrivingParentWorkspace !== workspaceId) crossing.add(id)
+  }
+  for (const [sql, rows] of [
+    [STORED_PARENT_ELSEWHERE_SQL, underStored], [STORED_CHILD_ELSEWHERE_SQL, newHere],
+  ] as const) {
+    if (rows.length === 0) continue
+    for (const {id} of await tx.getAll<{id: string}>(sql, [JSON.stringify(rows)])) crossing.add(id)
+  }
+  return crossing
+}
+
 const DELETE_BLOCK_SQL = 'DELETE FROM blocks WHERE id = ?'
 
 const setNeedsApplySql = (value: 0 | 1, count: number): string =>
@@ -245,8 +300,9 @@ export interface MaterializeOutcome {
    *  exactly the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
-   *  well-formed-but-invalid), or whose JSON is unusable
-   *  ({@link upsertUsableRows}). Left staged; deliberately do NOT wedge the
+   *  well-formed-but-invalid), whose JSON is unusable
+   *  ({@link upsertUsableRows}), or that cross workspaces
+   *  ({@link crossWorkspaceRowIds}). Left staged; deliberately do NOT wedge the
    *  drain so the rest of the batch still materializes. */
   readonly quarantined: readonly string[]
   /** Ids hard-deleted from `blocks`. */
@@ -653,11 +709,15 @@ export const materializeStagingRows = async (
 
     // Keep per-row triggers, ordering, and the authoritative in-tx gates, but
     // send several rows per SQLite worker round trip under the bind ceiling.
-    const unusable: string[] = []
-    for (let i = 0; i < rowsToWrite.length; i += ROWS_PER_UPSERT) {
-      unusable.push(...await upsertUsableRows(tx, rowsToWrite.slice(i, i + ROWS_PER_UPSERT)))
+    const setAside = await crossWorkspaceRowIds(tx, rowsToWrite, beforeRowById)
+    for (const id of setAside) {
+      console.warn(`[materializeStagingRows] quarantined block ${id}, it crosses workspaces`)
     }
-    for (const id of unusable) {
+    const allowedRows = rowsToWrite.filter(row => !setAside.has(row.id))
+    for (let i = 0; i < allowedRows.length; i += ROWS_PER_UPSERT) {
+      for (const id of await upsertUsableRows(tx, allowedRows.slice(i, i + ROWS_PER_UPSERT))) setAside.add(id)
+    }
+    for (const id of setAside) {
       // Undo the flag decision above for a row that was then not written.
       quarantined.push(id)
       const cleared = resolved.indexOf(id)
@@ -666,9 +726,8 @@ export const materializeStagingRows = async (
       await tx.execute(setNeedsApplySql(1, 1), [stagedNow.get(id)!.rowid])
     }
 
-    const notWritten = new Set(unusable)
-    for (const row of rowsToWrite) {
-      if (notWritten.has(row.id)) continue
+    for (const row of allowedRows) {
+      if (setAside.has(row.id)) continue
       const after = parseBlockRow(row)
       if (devAssertionsEnabled()) {
         // Arrived `references_json` is trusted canonical: every writer
