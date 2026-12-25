@@ -66,10 +66,13 @@ const repeatedReadsProbe = (sql: SqlProbe): Probe => {
   }
 }
 
-type Gesture<T> = Pick<MeasureOptions<T>, 'id' | 'what' | 'prepare' | 'run' | 'steady'> & {
+type Gesture<T, R> = Pick<MeasureOptions<T>, 'id' | 'what' | 'prepare' | 'steady'> & {
   /** Whether the repetition takes an undo to put back. */
   undo?: boolean
-  landed: (prepared: T) => Promise<boolean>
+  run: (prepared: T) => R
+  /** `result` is what `run` gave: the evidence for a gesture that leaves the
+   *  blocks as they were. */
+  landed: (prepared: T, result: Awaited<R>) => Promise<boolean>
 }
 
 /** An outline of `blocks` blocks, sections of five with a link in each. */
@@ -106,16 +109,18 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     if (!undone && !await repo.undo()) throw new Error('Nothing to undo')
     undone = true
   }
-  const gesture = async <T = void>({undo = false, prepare, landed, ...options}: Gesture<T>): Promise<void> => {
+  const gesture = async <T = void, R = unknown>({undo = false, prepare, run: act, landed, ...options}: Gesture<T, R>): Promise<void> => {
+    let result: Awaited<R>
     const ran = await run<T>({
       ...options, reps: 4, warmup: 1, settle, probes: watching,
       prepare: async rep => {
         await takeBack()
         return await prepare?.(rep) as T
       },
+      run: async prepared => { result = await act(prepared) },
       landed: async prepared => {
         undone = !undo
-        return landed(prepared)
+        return landed(prepared, result)
       },
     })
     if (ran) {
@@ -149,7 +154,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     what: 'Press in the panel that is active already',
     prepare: async () => { await activate(left) },
     run: () => activate(left),
-    landed: () => isActive(left.id),
+    landed: async (_, activated) => activated === true && await isActive(left.id),
   })
   await gesture({
     id: 'activate-other-panel',
@@ -169,7 +174,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     run: () => crossPanelFocus(left, right.id, {blockId: first, renderScopeId: panelRenderScopeId(right.id, todayId)}),
     landed: async () => JSON.stringify((await stored(right.id)).properties[focusedBlockLocationProp.name]).includes(first),
   })
-  await gesture<number>({
+  await gesture<number, unknown>({
     id: 'store-caret',
     what: 'Store where the caret is in the focused block, as each pause in moving it does',
     prepare: async rep => {
@@ -207,7 +212,11 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     window.history.replaceState(null, '', `#${[workspaceId, typicalPage, right].join('/')}`)
     // Browsers raise it beside the `hashchange` that happy-dom raises above.
     window.dispatchEvent(new PopStateEvent('popstate'))
-    while ((await panelsShowing(right)).length === 0) await new Promise(resolve => setTimeout(resolve, 1))
+    const deadline = performance.now() + 10_000
+    while ((await panelsShowing(right)).length === 0) {
+      if (performance.now() > deadline) throw new Error('The URL was not applied')
+      await new Promise(resolve => setTimeout(resolve, 1))
+    }
   }
   await gesture({
     id: 'layout-from-url',
@@ -250,7 +259,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     run: () => act(actions.moveBlockUp, below),
     landed: async () => (await places())[0] === below.id,
   })
-  await gesture<string>({
+  await gesture<string, unknown>({
     id: 'undo-edit',
     what: 'Undo a change to the text of a row on screen',
     prepare: async rep => {
@@ -299,10 +308,8 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
   await gesture({
     id: 'metrics-sample',
     what: 'Store one more sample of this session’s own timings',
-    run: async () => {
-      if (!await writeInteractionSample(repo, workspaceId)) throw new Error('No sample was stored')
-    },
-    landed: async () => true,
+    run: () => writeInteractionSample(repo, workspaceId),
+    landed: async (_, sample) => typeof sample === 'string',
   })
 
   // ── An agent's commands ──
@@ -318,9 +325,9 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
   const [distant] = await rowsOf(elsewhere)
 
   for (const [where, id] of [['on-screen', note.id], ['elsewhere', distant]] as const) {
-    await gesture<string>({
+    await gesture<string, unknown>({
       id: `agent-update-${where}`,
-      what: `update-block: new text for a block ${where === 'on-screen' ? 'on screen' : 'no open page shows'}`,
+      what: `update-block: a first edit, giving new text to a block ${where === 'on-screen' ? 'on screen' : 'no open page shows'}`,
       undo: true,
       prepare: async rep => `Rewritten ${rep}`,
       run: content => command({type: 'update-block', id, content}),
@@ -332,7 +339,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     what: 'update-block with the text the block has',
     prepare: async () => note.peek()!.content,
     run: content => command({type: 'update-block', id: note.id, content}),
-    landed: async content => (await stored(note.id)).content === content,
+    landed: async (content, block) => (block as {id?: string} | undefined)?.id === note.id && (await stored(note.id)).content === content,
   })
   await gesture({
     id: 'agent-create-block',
@@ -346,7 +353,7 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
   })
   await gesture({
     id: `agent-reply-${REPLY}`,
-    what: `reconcile-markdown-subtree: an agent's reply of ${REPLY} blocks under a row on screen`,
+    what: `reconcile-markdown-subtree: an agent's untagged reply of ${REPLY} blocks under a row on screen`,
     undo: true,
     run: () => reply(REPLY, true),
     landed: async () => await under(first, 'Reply') === REPLY,
@@ -364,7 +371,8 @@ const measureDay = async ({blocks, run}: Bench, calls: Probe): Promise<void> => 
     id: 'agent-reply-same',
     what: `The same command again with nothing new in its ${REPLY - 1} blocks`,
     run: () => reply(REPLY - 1),
-    landed: async () => await under(first, 'Reply') === REPLY - 1,
+    landed: async (_, written) =>
+      (written as {ids?: string[]} | undefined)?.ids?.length === REPLY - 1 && await under(first, 'Reply') === REPLY - 1,
   })
   await gesture({
     id: `agent-append-${REPORT}`,
