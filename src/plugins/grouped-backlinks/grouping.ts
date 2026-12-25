@@ -47,6 +47,8 @@ interface CandidateGroup {
   groupId: string
   label: string
   sourceIds: Set<string>
+  /** How many of `sourceIds` no emitted group has taken. */
+  unclaimed: number
   priority: GroupPriority
   kind: GroupedBacklinkCandidate['kind']
 }
@@ -110,25 +112,11 @@ const priorityRank = (priority: GroupPriority): number => {
   }
 }
 
-const orderedMembers = (
-  group: CandidateGroup,
-  sourceOrder: readonly string[],
-  consumed: ReadonlySet<string>,
-): string[] => sourceOrder.filter(id => group.sourceIds.has(id) && !consumed.has(id))
-
-const pickLargestGroup = (
-  groups: readonly CandidateGroup[],
-  sourceOrder: readonly string[],
-  consumed: ReadonlySet<string>,
-  minSize: number,
-): { group: CandidateGroup; members: string[] } | null => {
-  let best: { group: CandidateGroup; members: string[] } | null = null
+/** The group with the most unclaimed sources, the first of them on a tie. */
+const largestUnclaimed = (groups: Iterable<CandidateGroup>, minSize: number): CandidateGroup | null => {
+  let best: CandidateGroup | null = null
   for (const group of groups) {
-    const members = orderedMembers(group, sourceOrder, consumed)
-    if (members.length < minSize) continue
-    if (!best || members.length > best.members.length) {
-      best = {group, members}
-    }
+    if (group.unclaimed >= minSize && group.unclaimed > (best?.unclaimed ?? 0)) best = group
   }
   return best
 }
@@ -165,6 +153,7 @@ export const buildGroupedBacklinks = ({
     const existing = groups.get(candidate.groupId)
     if (existing) {
       existing.sourceIds.add(candidate.sourceId)
+      existing.unclaimed = existing.sourceIds.size
       if (priorityRank(priority) > priorityRank(existing.priority)) {
         existing.priority = priority
       }
@@ -174,12 +163,33 @@ export const buildGroupedBacklinks = ({
       groupId: candidate.groupId,
       label: candidate.groupLabel,
       sourceIds: new Set([candidate.sourceId]),
+      unclaimed: 1,
       priority,
       kind: candidate.kind,
     })
   }
 
+  const position = new Map(sourceOrder.map((id, index) => [id, index]))
+  const inSourceOrder = (ids: Iterable<string>): string[] =>
+    [...ids].sort((a, b) => position.get(a)! - position.get(b)!)
+
+  // Claiming a source updates only the groups that hold it. A page can have a
+  // thousand groups, most of them emitted, so recounting the rest each time
+  // costs groups squared times sources.
+  const groupsOf = new Map<string, CandidateGroup[]>()
+  for (const group of groups.values()) {
+    for (const id of group.sourceIds) {
+      const holders = groupsOf.get(id)
+      if (holders) holders.push(group)
+      else groupsOf.set(id, [group])
+    }
+  }
   const consumed = new Set<string>()
+  const claim = (id: string): void => {
+    if (consumed.has(id)) return
+    consumed.add(id)
+    for (const group of groupsOf.get(id) ?? []) group.unclaimed -= 1
+  }
   const result: GroupedBacklinkGroup[] = []
 
   const fieldGroupsByPriority = new Map<GroupPriority, CandidateGroup[]>()
@@ -187,12 +197,10 @@ export const buildGroupedBacklinks = ({
     .filter(group => group.kind === 'field')
     .sort((a, b) => a.label.localeCompare(b.label))
   for (const group of fieldGroups) {
-    const members = orderedMembers(group, sourceOrder, new Set())
-    if (members.length === 0) continue
     const priorityGroups = fieldGroupsByPriority.get(group.priority) ?? []
     priorityGroups.push(group)
     fieldGroupsByPriority.set(group.priority, priorityGroups)
-    for (const id of members) consumed.add(id)
+    group.sourceIds.forEach(claim)
   }
 
   const consumePriority = (priority: GroupPriority) => {
@@ -201,29 +209,28 @@ export const buildGroupedBacklinks = ({
     const minSize = priority === 'high' ? 1 : minGroupSize
     const priorityGroups = Array.from(groups.values())
       .filter(group => group.priority === priority && group.kind !== 'field')
-    while (priorityGroups.length > 0) {
-      const picked = pickLargestGroup(priorityGroups, sourceOrder, consumed, minSize)
+    // Each round leaves the picked group with nothing unclaimed.
+    for (;;) {
+      const picked = largestUnclaimed(priorityGroups, minSize)
       if (!picked) return
+      const members = inSourceOrder(picked.sourceIds).filter(id => !consumed.has(id))
+      members.forEach(claim)
       result.push({
-        groupId: picked.group.groupId,
-        label: picked.group.label,
-        sourceIds: picked.members,
+        groupId: picked.groupId,
+        label: picked.label,
+        sourceIds: members,
         fallback: false,
-        blockId: isBlockKind(picked.group.kind) ? picked.group.groupId : null,
+        blockId: isBlockKind(picked.kind) ? picked.groupId : null,
       })
-      for (const id of picked.members) consumed.add(id)
-      const idx = priorityGroups.indexOf(picked.group)
-      if (idx >= 0) priorityGroups.splice(idx, 1)
     }
   }
 
   const emitFieldGroups = (priority: GroupPriority) => {
     for (const group of fieldGroupsByPriority.get(priority) ?? []) {
-      const members = orderedMembers(group, sourceOrder, new Set())
       result.push({
         groupId: group.groupId,
         label: group.label,
-        sourceIds: members,
+        sourceIds: inSourceOrder(group.sourceIds),
         fallback: false,
         blockId: null,
       })
