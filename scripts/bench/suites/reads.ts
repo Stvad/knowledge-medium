@@ -193,7 +193,8 @@ const CASES: ReadCase[] = [
 
   {id: 'backlinks/small', what: 'Backlinks of an ordinary page', run: t => backlinks(t, t.graph.page)},
   {id: 'backlinks/hub', what: 'Backlinks of the most referenced page', reps: 5, run: t => backlinks(t, t.graph.hubLarge)},
-  {id: 'backlinks/grouped-small', what: 'Grouped backlinks of an ordinary page', unanalyzed: true, run: t => grouped(t, t.graph.page)},
+  {id: 'backlinks/grouped-small', what: 'Grouped backlinks of a page a few dozen blocks link', unanalyzed: true,
+    run: t => grouped(t, t.graph.typicalPage)},
   {id: 'backlinks/grouped-hub', what: 'Grouped backlinks of the most referenced page', reps: 1,
     run: t => grouped(t, t.graph.hubLarge)},
 
@@ -208,7 +209,7 @@ const CASES: ReadCase[] = [
 
   {id: 'complete/wikilink-common', what: 'Page completion after "[[top", which most page names match: an unusual worst case',
     run: t => wikilink(t, 'top')},
-  {id: 'complete/wikilink-some', what: 'Page completion after "[[area", which a few percent of page names match',
+  {id: 'complete/wikilink-some', what: 'Page completion after "[[area", which under a tenth of page names match',
     run: t => wikilink(t, 'area')},
   {id: 'complete/wikilink-rare', what: 'Page completion after "[[hub"', run: t => wikilink(t, 'hub')},
   {id: 'complete/block', what: 'Block completion after "((draft"', reps: 5,
