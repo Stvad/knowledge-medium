@@ -163,6 +163,12 @@ one.
   cleanup driven deterministically via fake timers. A second property over
   few rows and two names reaches links to a page deleted with the block it
   was moved under.
+- `src/plugins/daily-notes/test/journalPlacement.fuzz.test.ts` — blocks placed
+  first, last, above, below or outdented beside daily notes, whose order keys
+  are written from their dates, with days added in between. Oracle = the list
+  of ids the gestures imply against the order SQL returns, days newest first by
+  ISO date, and every note's stored key unchanged. `src/data/orderKey.fuzz.test.ts`
+  holds the key-level twin.
 - `src/plugins/references/test/remintedPage.fuzz.test.ts` — undo and redo
   walks over pages that links create and removals take away, in a workspace
   that stores properties as blocks. Oracle = the text and names each line and
