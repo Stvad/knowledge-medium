@@ -1,1 +1,0 @@
-export{MR as ExtensionPromptSurface,NR as extensionPromptsExtension}from"../../../chunks/app-xNxZBzkY.js";

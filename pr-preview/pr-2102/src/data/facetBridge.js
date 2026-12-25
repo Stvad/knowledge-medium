@@ -1,1 +1,0 @@
-export{Itt as FacetBridge}from"../../chunks/app-xNxZBzkY.js";

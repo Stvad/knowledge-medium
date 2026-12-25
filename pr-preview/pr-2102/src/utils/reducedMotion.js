@@ -1,1 +1,0 @@
-export{kZ as prefersReducedMotion}from"../../chunks/app-xNxZBzkY.js";

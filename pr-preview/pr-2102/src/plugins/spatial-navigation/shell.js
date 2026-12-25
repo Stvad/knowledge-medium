@@ -1,1 +1,0 @@
-export{GE as spatialNavigationShellDecorator}from"../../../chunks/app-xNxZBzkY.js";

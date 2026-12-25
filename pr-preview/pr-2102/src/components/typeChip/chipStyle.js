@@ -1,1 +1,0 @@
-export{sR as chipStyle}from"../../../chunks/app-xNxZBzkY.js";

@@ -1,1 +1,0 @@
-export{IA as RecentsList,LA as RecentsPageBlockRenderer}from"../../../chunks/app-xNxZBzkY.js";

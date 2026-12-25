@@ -1,1 +1,0 @@
-export{az as appUpdatePromptExtension}from"../../../chunks/app-xNxZBzkY.js";

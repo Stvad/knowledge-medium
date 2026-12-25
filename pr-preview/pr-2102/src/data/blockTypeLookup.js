@@ -1,1 +1,0 @@
-export{Eat as loadTypeIdsByBlock}from"../../chunks/app-xNxZBzkY.js";

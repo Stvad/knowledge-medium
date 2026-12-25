@@ -1,1 +1,0 @@
-export{J8 as contributorsDataExtension}from"../../../chunks/app-xNxZBzkY.js";

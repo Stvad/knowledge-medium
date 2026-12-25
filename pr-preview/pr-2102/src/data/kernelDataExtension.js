@@ -1,1 +1,0 @@
-export{rat as kernelDataExtension}from"../../chunks/app-xNxZBzkY.js";

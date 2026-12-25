@@ -1,1 +1,0 @@
-export{K$ as omnilinerNamespace}from"../../chunks/app-xNxZBzkY.js";

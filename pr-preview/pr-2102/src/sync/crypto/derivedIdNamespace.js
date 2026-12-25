@@ -1,1 +1,0 @@
-export{X_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-xNxZBzkY.js";
