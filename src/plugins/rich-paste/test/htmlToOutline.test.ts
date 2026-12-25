@@ -356,6 +356,34 @@ describe('convertClipboardHtml: content', () => {
     expect(outline(`<del>${table}</del>`)).toEqual([markdown])
   })
 
+  it('moves a line break at the edge of inline markup outside it', () => {
+    expect(outline('<b>Title<br></b>text after')).toEqual(['**Title**\ntext after'])
+    expect(outline('one<i><br>two</i>')).toEqual(['one\n*two*'])
+    expect(convert('<a href="https://e.com/">w<br><br></a>')).toEqual({kind: 'inline', markdown: '[w](https://e.com/)'})
+    expect(outline('<blockquote><b>a<br></b></blockquote>')).toEqual(['> **a**'])
+    // Half of a paragraph break inside the markup, half after it.
+    expect(outline('<b>a<br></b><br>b')).toEqual(['**a**', 'b'])
+  })
+
+  it('splits inline markup at a double line break inside it', () => {
+    expect(outline('<i>one<br><br>two<br>three</i>')).toEqual(['*one*', '*two\nthree*'])
+    expect(outline('<a href="https://e.com/">one <b>two<br><br>three</b></a>'))
+      .toEqual(['[one **two**](https://e.com/)', '[**three**](https://e.com/)'])
+    // A heading is one line, so its markup stays whole.
+    expect(outline('<h2><a href="https://e.com/">one<br><br>two</a></h2>')).toEqual(['## [one  two](https://e.com/)'])
+  })
+
+  it('flattens line breaks in a heading or table inside a quote', () => {
+    expect(outline('<blockquote><h2>a<br>b</h2></blockquote>')).toEqual(['> ## a b'])
+    expect(outline('<blockquote><table><tr><th>a<br>b</th></tr><tr><td>c</td></tr></table></blockquote>'))
+      .toEqual(['> | a b |\n> | --- |\n> | c   |'])
+  })
+
+  it('drops the space a dropped image leaves at the edge of a line', () => {
+    const icon = '<img src="data:image/png;base64,AAAA">'
+    expect(outline(`<h2>${icon} Title</h2><p>${icon} one<br>${icon} two</p>`)).toEqual(['## Title', '  one\ntwo'])
+  })
+
   it('defers to the plain text rather than drop text the converter cannot read', () => {
     expect(convert('<h1>T</h1><p>Energy <math><mi>E</mi></math> is <b>famous</b></p>')).toEqual(plain)
   })
