@@ -347,7 +347,6 @@ export const groupBacklinkSources = async (
 ): Promise<Pick<GroupedBacklinksResult, 'groups' | 'sourceParents'>> => {
   if (sourceIds.length === 0) return {groups: [], sourceParents: []}
 
-  const sourceParents = await resolveSourceParents(ctx, workspaceId, sourceIds)
   // One JSON-array bind for the source-ids CTE (vs one per id).
   // Avoids the SQLite parameter ceiling on heavily-linked targets.
   const sourceIdsJson = JSON.stringify(sourceIds)
@@ -358,11 +357,8 @@ export const groupBacklinkSources = async (
   // shape: a plain content edit to a member won't re-fire this collection
   // handle (a date-ref add/remove still will — the sources already declare
   // refs-of deps via `dependOnSourceContextNode`).
-  //
-  // These three only after `resolveSourceParents`: it declares the dependencies
-  // of every block they read through, and a write that lands before that and
-  // after one of these reads would go unnoticed.
-  const [memberRows, contextRows, fieldCandidateRows] = await Promise.all([
+  const [sourceParents, memberRows, contextRows, fieldCandidateRows] = await Promise.all([
+    resolveSourceParents(ctx, workspaceId, sourceIds),
     ctx.db.getAll<BlockRow>(SELECT_GROUPED_BACKLINK_MEMBER_ROWS_SQL, [sourceIdsJson]),
     ctx.db.getAll<CandidateRow | AbsentContextRow>(
       SELECT_GROUPED_BACKLINK_CANDIDATES_SQL,
@@ -486,7 +482,7 @@ export const groupBacklinkSources = async (
   // they never collide with block-id-based groups. Same source can be
   // reached via Path A and Path B for the same type name — dedup per
   // (sourceId, typeName) so we don't double-count members and skew
-  // pickLargestGroup. groupId equality alone isn't enough because
+  // which group is largest. groupId equality alone isn't enough because
   // CandidateGroup uses a Set on sourceIds, but a candidate already
   // ingested would still re-trigger label/priority bookkeeping.
   const emittedTypeCandidates = new Set<string>()
