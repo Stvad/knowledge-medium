@@ -5,6 +5,7 @@ import type {TxDb} from './internals/txEngine'
 type QueueDb = Pick<PowerSyncDb, 'writeTransaction' | 'getAll'>
 
 interface QuarantineRow {
+  id: number
   tx_id: number
   data: string
   error_code: string | null
@@ -28,7 +29,7 @@ export interface RejectedUpload {
 }
 
 const SELECT_QUARANTINE_SQL =
-  'SELECT tx_id, data, error_code, error_message, rejected_at FROM ps_crud_rejected'
+  'SELECT id, tx_id, data, error_code, error_message, rejected_at FROM ps_crud_rejected'
 const SELECT_LOCAL_PAYLOAD_SQL = `SELECT ${blockUploadJsonSql('b')} AS data FROM blocks b WHERE b.id = ?`
 const SELECT_QUEUED_FOR_BLOCK_SQL = "SELECT 1 FROM ps_crud WHERE json_extract(data, '$.id') = ? LIMIT 1"
 /** Every write moves these, so they say nothing about whose value a column holds. */
@@ -53,19 +54,28 @@ export async function listRejectedUploads(db: QueueDb): Promise<RejectedUpload[]
   return [...byTx.values()]
 }
 
-/** Requeues every row of one rejected transaction under its transaction id and
- *  drops its quarantine records, in one write.
+export interface RetryResult {
+  txId: number
+  requeued: number
+  /** The writes left in quarantine, and why each could not go. */
+  kept: {id: string, reason: string}[]
+}
+
+/** Requeues the rows of one rejected transaction that can still be sent, under
+ *  its transaction id, and drops their quarantine records, in one write. The
+ *  rest stay quarantined and are named in the answer; with none to send it
+ *  throws. A block's writes go together or stay together.
  *
- *  Only while the device still shows the rejected writes: every column a block
- *  row names must hold, locally, the value this device's latest rejected write
- *  gave it. Once something else reached the column (a later edit here, or a
+ *  A row can be sent only while the device still shows the rejected write:
+ *  every column a block row names must hold, locally, the value this device's
+ *  latest rejected write gave it. Once something else reached the column (a later edit here, or a
  *  download, which nothing holds back for a quarantined row) neither value is
  *  safe to send: the stored one overwrites that change, the local one drops the
- *  rejected edit. Those are refused, and stay quarantined. Stamps are sent as
+ *  rejected edit. Those stay quarantined. Stamps are sent as
  *  they stand locally; `base_updated_at` keeps the version the edit was made
  *  against, so the server still sees drift.
  *
- *  Refused while the queue holds a write to one of its rows: the uploader would
+ *  Kept too while the queue holds a write to the block: the uploader would
  *  compact the two in the wrong order, a later create superseding the pending
  *  patch.
  *
@@ -73,20 +83,31 @@ export async function listRejectedUploads(db: QueueDb): Promise<RejectedUpload[]
  *  decides whether this client may upload. A read-only tab is not refused: the
  *  server rejects its retry again. Nor is a row's workspace checked: a host's
  *  state directory serves its one configured workspace. */
-export async function retryRejectedUpload(db: QueueDb, txId: number): Promise<{txId: number, requeued: number}> {
+export async function retryRejectedUpload(db: QueueDb, txId: number): Promise<RetryResult> {
   return db.writeTransaction(async tx => {
     const quarantine = await tx.getAll<QuarantineRow>(`${SELECT_QUARANTINE_SQL} ORDER BY id`)
     const rows = quarantine.filter(row => row.tx_id === txId)
     if (rows.length === 0) throw new Error(`No rejected transaction ${txId}`)
     const latestRejected = latestRejectedValues(quarantine)
     // Every row is judged before any is queued: a transaction can write one block twice.
-    const envelopes: Envelope[] = []
-    for (const row of rows) envelopes.push(await asRejected(tx, JSON.parse(row.data) as Envelope, latestRejected))
-    for (const envelope of envelopes) {
-      await tx.execute('INSERT INTO ps_crud (tx_id, data) VALUES (?, ?)', [txId, JSON.stringify(envelope)])
+    const sendable: {recordId: number, envelope: Envelope}[] = []
+    const refusals = new Map<string, string>()
+    for (const row of rows) {
+      const envelope = JSON.parse(row.data) as Envelope
+      const verdict = await asRejected(tx, envelope, latestRejected)
+      if ('refusal' in verdict) refusals.set(envelope.id, verdict.refusal)
+      else sendable.push({recordId: row.id, envelope: verdict})
     }
-    await tx.execute('DELETE FROM ps_crud_rejected WHERE tx_id = ?', [txId])
-    return {txId, requeued: rows.length}
+    let requeued = 0
+    for (const {recordId, envelope} of sendable) {
+      if (refusals.has(envelope.id)) continue
+      await tx.execute('INSERT INTO ps_crud (tx_id, data) VALUES (?, ?)', [txId, JSON.stringify(envelope)])
+      await tx.execute('DELETE FROM ps_crud_rejected WHERE id = ?', [recordId])
+      requeued += 1
+    }
+    const kept = [...refusals].map(([id, reason]) => ({id, reason}))
+    if (requeued === 0) throw new Error(`Cannot retry: ${kept[0]!.reason}`)
+    return {txId, requeued, kept}
   })
 }
 
@@ -103,21 +124,22 @@ function latestRejectedValues(quarantine: readonly QuarantineRow[]): Map<string,
   return latest
 }
 
+/** The envelope to queue again, or why the write cannot go. */
 async function asRejected(
   tx: TxDb, envelope: Envelope, latestRejected: Map<string, Map<string, unknown>>,
-): Promise<Envelope> {
+): Promise<Envelope | {refusal: string}> {
   if (envelope.type !== 'blocks' || !envelope.data) return envelope
   if (await tx.getOptional(SELECT_QUEUED_FOR_BLOCK_SQL, [envelope.id])) {
-    throw new Error(`Cannot retry: the upload queue holds a write to block ${envelope.id}; retry once it drains`)
+    return {refusal: `the upload queue holds a write to block ${envelope.id}; retry once it drains`}
   }
   const local = await tx.getOptional<{data: string}>(SELECT_LOCAL_PAYLOAD_SQL, [envelope.id])
-  if (!local) throw new Error(`Cannot retry: block ${envelope.id} is not in this device's blocks`)
+  if (!local) return {refusal: `block ${envelope.id} is not in this device's blocks`}
   const current = JSON.parse(local.data) as Record<string, unknown>
   const rejected = latestRejected.get(envelope.id)
   const changed = Object.keys(envelope.data)
     .filter(key => !STAMP_KEYS.has(key) && current[key] !== rejected?.get(key))
   if (changed.length > 0) {
-    throw new Error(`Cannot retry: block ${envelope.id} changed on this device since the rejected write (${changed.join(', ')})`)
+    return {refusal: `block ${envelope.id} changed on this device since the rejected write (${changed.join(', ')})`}
   }
   const data = {...envelope.data}
   for (const key of Object.keys(data)) {

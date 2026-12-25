@@ -99,7 +99,7 @@ it('uploads a refused edit once after the role is restored, and refuses the retr
     await host.untilOpen(false)
     rpc.mockReset()
     rpc.mockImplementation(accepted)
-    await expect(host.retry(rejected.txId)).resolves.toEqual({txId: rejected.txId, requeued: 1})
+    await expect(host.retry(rejected.txId)).resolves.toEqual({txId: rejected.txId, requeued: 1, kept: []})
     await host.upload()
     await host.upload()
     expect(rpc).toHaveBeenCalledTimes(1)
@@ -125,7 +125,7 @@ it('retries a two-row transaction whole', async () => {
 
     rpc.mockReset()
     rpc.mockImplementation(accepted)
-    await expect(host.retry(txId)).resolves.toEqual({txId, requeued: 2})
+    await expect(host.retry(txId)).resolves.toEqual({txId, requeued: 2, kept: []})
     expect((await queued()).map(row => row.tx_id)).toEqual([txId, txId])
     expect(await quarantine()).toEqual([])
     await host.upload()

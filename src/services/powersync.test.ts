@@ -1324,8 +1324,8 @@ describe('defaultBlockUploadSink create/delete — status threading', () => {
 // per-entry INSERTs ran outside a transaction, a mid-loop failure would leave
 // partial rows and (since complete() never runs) the tx would be re-recorded
 // on the next pass → duplicate ps_crud_rejected rows / a jam. These tests pin
-// that the whole record runs in one writeTransaction (atomic) led by a
-// DELETE-by-tx_id (idempotent re-record).
+// that the whole record runs in one writeTransaction (atomic) in which each
+// entry replaces its own earlier record (idempotent re-record).
 // ===========================================================================
 
 describe('recordRejectionToTable — atomic + idempotent', () => {
@@ -1350,7 +1350,7 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
     return {db, calls, directExecute, writeTxCount: () => writeTxCount}
   }
 
-  it('records every entry in one writeTransaction, led by a DELETE-by-tx_id', async () => {
+  it('records every entry in one writeTransaction', async () => {
     // Fixing commit: 267558e29 (issue #459).
     const {db, calls, directExecute, writeTxCount} = collectWrites()
     const tx = fakeTx(42, [
@@ -1364,13 +1364,9 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
     // One atomic transaction; nothing written via the non-transactional execute.
     expect(writeTxCount()).toBe(1)
     expect(directExecute).not.toHaveBeenCalled()
-    // Leading DELETE-by-tx_id makes a re-run idempotent (replace, not append).
-    expect(calls[0]?.sql).toMatch(/DELETE FROM ps_crud_rejected WHERE tx_id/)
-    expect(calls[0]?.params).toEqual([42])
     // One INSERT per entry, carrying the entry's clientId as original_id.
-    const inserts = calls.slice(1)
+    const inserts = calls.filter(c => /INSERT INTO ps_crud_rejected/.test(c.sql))
     expect(inserts).toHaveLength(2)
-    expect(inserts.every(c => /INSERT INTO ps_crud_rejected/.test(c.sql))).toBe(true)
     expect(inserts.map(c => c.params[0])).toEqual([1, 2]) // original_id = clientId
     expect(inserts.every(c => c.params[1] === 42)).toBe(true) // tx_id
   })
@@ -1391,9 +1387,30 @@ describe('recordRejectionToTable — atomic + idempotent', () => {
 
     await __recordRejectionToTableForTest(db, tx as unknown as CrudTransaction, thrown)
 
-    const [, , , errorCode, errorMessage] = calls[1]!.params
+    const [, , , errorCode, errorMessage] = calls.find(c => /INSERT/.test(c.sql))!.params
     expect(errorCode).toBe('23503')
     expect(JSON.parse(errorMessage as string)).toMatchObject(fkViolation)
+  })
+})
+
+describe('recordRejectionToTable — which records it replaces', () => {
+  let fixture: TestDb
+  beforeAll(async () => { fixture = await createTestDb() })
+  beforeEach(async () => { await resetTestDb(fixture.db) })
+  afterAll(async () => { await fixture.cleanup() })
+
+  it('replaces its own on a re-run, and keeps one a partial retry left under the same transaction', async () => {
+    const record = (clientId: number, blockId: string) => __recordRejectionToTableForTest(
+      fixture.db,
+      fakeTx(42, [crudEntry(clientId, UpdateType.PATCH, 'blocks', blockId, 42, {content: 'A'})]) as unknown as CrudTransaction,
+      new Error('refused'),
+    )
+    await record(1, 'left-behind')
+    await record(7, 'requeued')
+    await record(7, 'requeued')
+
+    expect(await fixture.db.getAll('SELECT original_id, tx_id FROM ps_crud_rejected ORDER BY id'))
+      .toEqual([{original_id: 1, tx_id: 42}, {original_id: 7, tx_id: 42}])
   })
 })
 

@@ -696,13 +696,15 @@ const recordRejectionToTable = async (
   //
   // Atomic + idempotent: the whole set runs in one writeTransaction, so a
   // mid-loop INSERT failure rolls back cleanly (never a partial record), and
-  // the leading DELETE-by-tx_id makes a re-run a no-op replace. Without that,
+  // each entry replaces its own earlier record, so a re-run changes nothing.
+  // Its own only: `retryRejectedUpload` can leave other records of this
+  // transaction behind, and they are the only copy of what they hold. Without that,
   // a failure between recording and the caller's complete() — which is a
   // separate step — would re-insert duplicate rows for this tx on the next
   // upload pass (the tx isn't drained, so it's quarantined again).
   await database.writeTransaction(async tx => {
-    await tx.execute(`DELETE FROM ps_crud_rejected WHERE tx_id = ?`, [txId])
     for (const entry of transaction.crud) {
+      await tx.execute(`DELETE FROM ps_crud_rejected WHERE tx_id = ? AND original_id = ?`, [txId, entry.clientId])
       await tx.execute(
         `INSERT INTO ps_crud_rejected
            (original_id, tx_id, data, error_code, error_message, rejected_at)
