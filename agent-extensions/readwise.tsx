@@ -1218,6 +1218,21 @@ const aliasAcceptedForProp = seedProperty({
   hidden: true,
 })
 
+/** Fingerprint of the text the sync last put in this block, or found there
+ *  already saying what the service says. While the block still matches it, the
+ *  user has not edited it. A fingerprint and not the text, which would turn up
+ *  in search a second time. Not in the `*_PROPERTY_SCHEMAS` lists, for the
+ *  reason `aliasClaimProp` gives. */
+const importedTextProp = seedProperty({
+  seedKey: extensionPropertySeedKey('importedText'),
+  revision: 1,
+  name: 'readwise:importedText',
+  preset: 'optional-string',
+  defaultValue: undefined,
+  changeScope: ChangeScope.BlockDefault,
+  hidden: true,
+})
+
 const FALLBACK_ALIAS_MARKER = 'Readwise'
 
 /** Suffix probe depth. Two documents sharing a title is ordinary (a re-import,
@@ -1970,13 +1985,38 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
-/** Whether the user put anything on a synced note or under it: a type, a
- *  property, or a block. A property value is a block too, so they can write under
- *  one. */
+const textFingerprint = (row: any): string =>
+  pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content}`)
+
+/** Record that the text `blockId` holds now is the service's. */
+const recordImportedText = async (tx: any, blockId: string): Promise<void> => {
+  const fingerprint = textFingerprint(await tx.get(blockId))
+  if (await tx.getProperty(blockId, importedTextProp) !== fingerprint) {
+    await tx.setProperty(blockId, importedTextProp, fingerprint)
+  }
+}
+
+/** Whether a block that should say `text` keeps what it says: the user edited
+ *  it here. A block imported before {@link importedTextProp} may have been
+ *  edited, and is taken to be; deleting it here gets the service's text back. */
+const keepsLocalText = async (tx: any, row: any, text: string | null): Promise<boolean> =>
+  row.content !== text && await tx.getProperty(row.id, importedTextProp) !== textFingerprint(row)
+
+/** Bring a live block to the service's `text`, unless the user edited it. */
+const followServiceText = async (tx: any, row: any, text: string): Promise<void> => {
+  if (await keepsLocalText(tx, row, text)) return
+  if (row.content !== text) await tx.update(row.id, { content: text })
+  await recordImportedText(tx, row.id)
+}
+
+/** Whether the user put anything on a synced note or under it: text of their
+ *  own, a type, a property, or a block. A property value is a block too, so they
+ *  can write under one. */
 const noteHoldsUserWork = async (tx: any, note: any): Promise<boolean> => {
   const blockId = note.id
+  if (await keepsLocalText(tx, note, null)) return true
   if (getBlockTypes(note).some(type => type !== READWISE_NOTE_TYPE)) return true
-  const ofTheSync = new Set([typesProp.name, ...NOTE_PROPERTY_SCHEMAS.map(schema => schema.name)])
+  const ofTheSync = new Set([typesProp.name, importedTextProp.name, ...NOTE_PROPERTY_SCHEMAS.map(schema => schema.name)])
   if (Object.keys(note.properties).some(name => !ofTheSync.has(name))) return true
   if ((await tx.childrenOf(blockId, undefined, { propertyChildren: 'none' })).length) return true
   for (const field of await tx.childrenOf(blockId)) {
@@ -2015,6 +2055,8 @@ export const syncBookToBlocks = async (
     ? await getOrCreateDailyNote(repo, workspaceId, reviewDateIso)
     : null
 
+  // What the document is called here: the service's title, or the user's own.
+  let localTitle = title
   // One undo entry for the two transactions below — the split is an alias-sync
   // constraint (see `ensureDocumentAlias`), not two things the user did.
   await repo.undoGroup(async (repo: any) => {
@@ -2032,8 +2074,10 @@ export const syncBookToBlocks = async (
       )
       // 1. document page
       const existing = await tx.get(bookId)
+      const keepsTitle = existing !== null && !existing.deleted && await keepsLocalText(tx, existing, title)
+      if (keepsTitle) localTitle = existing.content
       // Restoring a deleted document under a new title is a rename too.
-      const releaseNames = existing !== null && await renameNeedsNameReleased(tx, existing, title, workspaceId)
+      const releaseNames = existing !== null && !keepsTitle && await renameNeedsNameReleased(tx, existing, title, workspaceId)
       if (!existing || existing.deleted) {
         const siblings = await tx.childrenOf(rootId)
         const firstKey = siblings.length ? siblings[0].orderKey : null
@@ -2044,10 +2088,11 @@ export const syncBookToBlocks = async (
           orderKey: keyBetween(null, firstKey),
           freshContent: title,
         }, releaseNames)
-      } else if (existing.content !== title) {
+      } else if (!keepsTitle && existing.content !== title) {
         if (releaseNames) await tx.setProperty(bookId, aliasesProp, [])
         await tx.update(bookId, { content: title })
       }
+      if (!keepsTitle) await recordImportedText(tx, bookId)
       // No alias in `initialValues`: naming the document is `ensureDocumentAlias`'s
       // job, in a transaction this one must not share.
       await repo.addTypeInTx(tx, bookId, PAGE_TYPE, {}, typeSnapshot)
@@ -2114,10 +2159,9 @@ export const syncBookToBlocks = async (
             orderKey: newHighlightKeys[nextNewHighlightKey++],
             freshContent: hContent,
           })
+          await recordImportedText(tx, hId)
         } else {
-          if (existingH.content !== hContent) {
-            await tx.update(hId, { content: hContent })
-          }
+          await followServiceText(tx, existingH, hContent)
         }
         await repo.addTypeInTx(tx, hId, READWISE_HIGHLIGHT_TYPE, {}, typeSnapshot)
         await addConfiguredTypes(tx, repo, hId, highlightTypeIds, typeSnapshot)
@@ -2144,8 +2188,9 @@ export const syncBookToBlocks = async (
               orderKey: keyBetween(lastHKid, null),
               freshContent: noteContent,
             })
-          } else if (noteBlock.content !== noteContent) {
-            await tx.update(noteId, { content: noteContent })
+            await recordImportedText(tx, noteId)
+          } else {
+            await followServiceText(tx, noteBlock, noteContent)
           }
           await repo.addTypeInTx(tx, noteId, READWISE_NOTE_TYPE, {}, typeSnapshot)
           await applyManagedProperties(tx, noteId, NOTE_PROPERTY_SCHEMAS, notePropertyEntries(h))
@@ -2153,8 +2198,9 @@ export const syncBookToBlocks = async (
       }
     }, { scope: ChangeScope.BlockDefault, description: `readwise: sync book ${book.user_book_id}` })
 
-    await ensureDocumentAlias(
-      repo, bookId, title, workspaceId,
+    // A title the user emptied is no name to claim.
+    if (localTitle.trim()) await ensureDocumentAlias(
+      repo, bookId, localTitle, workspaceId,
       `readwise: name document ${book.user_book_id}`,
     )
   })
@@ -3284,6 +3330,7 @@ export default [
   definitionSeedsFacet.of(connectedHintProp, { source }),
   definitionSeedsFacet.of(aliasClaimProp, { source }),
   definitionSeedsFacet.of(aliasAcceptedForProp, { source }),
+  definitionSeedsFacet.of(importedTextProp, { source }),
   ...IMPORTED_PROPERTY_SCHEMAS.map(schema => definitionSeedsFacet.of(schema, { source })),
 
   propertyEditorOverridesFacet.of(connectedEditor, { source }),
