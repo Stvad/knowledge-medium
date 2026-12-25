@@ -279,20 +279,29 @@ export const ensureUserPageInTx = async (
   return id
 }
 
-/** Restore a deleted user page whose stored values the repair refused, keeping
- *  them as they are. Its aliases go only when they can't come back: another
- *  live page took one, and restoring that claim aborts the transaction.
- *  Any other refusal stands. */
-const restoreUserPageAsStored = async (
-  repo: Repo, id: string, workspaceId: string, refusal: unknown,
-): Promise<void> => {
-  const restore = (keepAliases: boolean) => repo.tx(async tx => {
-    const row = await tx.get(id)
-    if (row?.workspaceId !== workspaceId) throw refusal
-    await tx.restore(id, keepAliases ? {} : {properties: await restorePropertiesStrippingAliases(tx, id)})
-  }, {scope: ChangeScope.UserPrefs, description: 'restore user page'})
-  await restore(true).catch(() => restore(false))
+/** `row`'s properties without the aliases another live page holds, which would
+ *  abort a restore. Everything else stays as stored, whatever its shape: the
+ *  alias index claims the strings one level down in any JSON value. A `null`
+ *  bag, which the write would trip over, is an empty one. */
+const withoutTakenAliases = async (tx: Tx, row: BlockData): Promise<BlockData['properties']> => {
+  const properties = (row.properties as BlockData['properties'] | null) ?? {}
+  const stored = properties[aliasesProp.name]
+  const held: unknown[] = typeof stored === 'object' && stored !== null ? Object.values(stored) : [stored]
+  const free = await partitionClaimableAliases(
+    tx, row.id, held.filter(value => typeof value === 'string'), row.workspaceId)
+  const kept = held.filter(value => typeof value !== 'string' || free.includes(value))
+  return kept.length === held.length ? properties : {...properties, [aliasesProp.name]: kept}
 }
+
+/** Restore a deleted user page whose stored values the repair refused, keeping
+ *  them as they are. */
+const restoreUserPageAsStored = (
+  repo: Repo, id: string, workspaceId: string, refusal: unknown,
+): Promise<void> => repo.tx(async tx => {
+  const row = await tx.get(id)
+  if (row?.workspaceId !== workspaceId) throw refusal
+  await tx.restore(id, {properties: await withoutTakenAliases(tx, row)})
+}, {scope: ChangeScope.UserPrefs, description: 'restore user page'})
 
 /** Per-user "user page" block — created (or restored) on first access.
  *  The aliases match the user's display name *and* opaque id so

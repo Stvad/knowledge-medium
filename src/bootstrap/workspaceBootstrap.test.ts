@@ -239,16 +239,20 @@ describe('bootstrapWorkspace over malformed synced rows', () => {
   })
 
   it.each([
-    ['a contested alias', '{"alias":["Properties"],"types":"x"}'],
-    ['a contested string alias', '{"alias":"Properties"}'],
-    ['a string types list', '{"alias":["user-1"],"types":"x"}'],
-  ])('opens when the user page is deleted and holds %s', async (_, propertiesJson) => {
+    ['a contested alias', '{"alias":["Properties"],"types":"x"}', []],
+    ['a contested string alias', '{"alias":"Properties"}', []],
+    ['a contested alias in an object', '{"alias":{"a":"Properties","b":"Mine"},"types":"x"}', ['Mine']],
+    ['a contested alias among its own', '{"alias":["Mine",5,"Properties","user-1"],"types":"x"}', ['Mine', 5, 'user-1']],
+    ['a string types list', '{"alias":["user-1"],"types":"x"}', ['user-1']],
+    ['no property bag', 'null', undefined],
+  ])('opens when the user page is deleted and holds %s, dropping only that alias', async (_, propertiesJson, kept) => {
     await open()
     const userPage = userPageBlockId(WS, 'user-1')
     await plantAndReload(userPage, propertiesJson, 1)
 
     expect((await open()).id).toBeTruthy()
     expect((await repo.load(userPage))?.id).toBe(userPage)
+    expect((JSON.parse(await storedProperties(userPage)) as {alias?: unknown} | null)?.alias).toEqual(kept)
   })
 
   it('leaves a deleted user page that another workspace holds deleted', async () => {
