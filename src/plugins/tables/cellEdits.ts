@@ -32,8 +32,11 @@ const editKey = (valueId: string, renderScopeId: string) => `${renderScopeId}\u0
 /** Remember what `openPropertyValue` returned, and for which property: only
  *  that result lets finishing remove a draft it created, also once the draft
  *  itself is gone. */
-export const openedCellEdit = (edit: OpenedPropertyValue, ownerId: string, fieldId: string, renderScopeId: string): void => {
+export const openedCellEdit = (
+  edit: OpenedPropertyValue, ownerId: string, fieldId: string, renderScopeId: string,
+): OpenedPropertyValue => {
   opened.set(editKey(edit.valueId, renderScopeId), {edit, ownerId, fieldId})
+  return edit
 }
 
 export const forgetCellEdit = (valueId: string, renderScopeId: string): void => {
