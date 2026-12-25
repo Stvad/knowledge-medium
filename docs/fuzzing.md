@@ -355,6 +355,11 @@ one.
   lost under injected storage faults, and bundle parts survive any chunking.
 - `src/components/test/blockEditorAdoption.fuzz.test.tsx` — a mounted editor
   against its stored row: typing, saves in flight, undo and writes from elsewhere.
+- `src/plugins/tables/test/typedAhead.fuzz.test.tsx`,
+  `src/utils/test/panelHistoryOverlap.fuzz.test.ts` — input that arrives before
+  the previous input's write has landed: letters typed over a mounted table
+  between cursor moves, and a panel's back, forward and navigate presses against
+  a browser tab. Both hold the write lock to widen the overlap.
 
 ## Found so far
 
