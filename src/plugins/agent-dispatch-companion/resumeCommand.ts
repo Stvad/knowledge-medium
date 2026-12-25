@@ -1,6 +1,9 @@
 /**
  * Copy Agent resume command — bridges the daemon's persisted `agent:session`
  * protocol to a terminal command a user can paste into an interactive CLI.
+ *
+ * The command forks the session. Any later mention in the thread, whoever
+ * writes it, resumes the stored id, so terminal work must not land there.
  */
 import { writeTextToClipboard } from '@/utils/copy.js'
 import type { Block } from '@/data/block'
@@ -66,7 +69,7 @@ const parseResumeOptions = (raw: unknown, executor: ResumeExecutor): ResumeOptio
 }
 
 const buildCodexResumeCommand = (threadId: string, options: ResumeOptions | null): string => {
-  const lines = ['codex resume --include-non-interactive']
+  const lines = ['codex fork']
   if (options?.model) lines.push(`  -m ${shellQuote(options.model)}`)
   lines.push(`  ${shellQuote(threadId)}`)
   return formatCodexCommand(lines)
@@ -79,7 +82,7 @@ export const agentResumeCommandForProperties = (properties: Properties): string 
   const options = parseResumeOptions(properties?.[AGENT_PROPS.resumeOptions], session.executor)
   if (session.executor === 'codex') return buildCodexResumeCommand(session.id, options)
 
-  const parts = ['claude', '--resume', shellQuote(session.id)]
+  const parts = ['claude', '--resume', shellQuote(session.id), '--fork-session']
   if (options?.model) parts.push('--model', shellQuote(options.model))
   return parts.join(' ')
 }
