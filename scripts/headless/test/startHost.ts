@@ -18,7 +18,7 @@ export function startHost(db: PowerSyncDatabase, config: HeadlessConfig, user: U
   let register!: (execute: Execute) => void
   const registered = new Promise<Execute>(resolve => { register = resolve })
   const run = serveDatabase(db, config, user, stop.signal, {
-    connect: async (_db, production) => { connector = production; await connect() },
+    connect: async (_db, _userId, production) => { connector = production; await connect() },
     register: async (_config, _user, execute) => {
       register(execute)
       return {close: async () => {}, postEvent: async () => {}}

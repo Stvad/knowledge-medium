@@ -6,10 +6,12 @@ import {
   UpdateType,
   type CrudTransaction,
 } from '@powersync/common'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { chunk } from 'lodash-es'
 import type { SyncResolver } from '@/sync/keys/resolver.js'
 import { supabase, hasSupabaseAuthConfig, readPersistedSession } from '@/services/supabase.js'
 import { classifyUploadError } from '@/services/uploadErrorClassifier.js'
+import { sessionOfUser } from '@/services/accountSession.js'
 import { withLock } from '@/utils/webLock.js'
 import { encryptUploadColumns, snapshotCekPerCall, type GetCek, type UploadMode } from '@/sync/transform.js'
 
@@ -512,6 +514,15 @@ const chunkBlockUpserts = (
 const UPLOAD_REQUEST_TIMEOUT_MS = 30_000
 const uploadRequestDeadline = (): AbortSignal => AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS)
 
+/** The Authorization header one upload request carries. Read per request, not
+ *  per pass: another account can sign in while a pass runs. The error has no
+ *  code or status, so it classifies transient and the edits stay queued. */
+const uploadAuthorization = async (client: SupabaseClient, userId: string): Promise<string> => {
+  const session = await sessionOfUser(client, userId)
+  if (!session) throw new Error('Not signed in to the account these changes belong to')
+  return `Bearer ${session.access_token}`
+}
+
 /** Ships every PATCH in the compacted batch as a single
  *  `apply_block_patches` RPC call. The server-side function loops the
  *  patches array and runs one column-narrow UPDATE per element, with the
@@ -527,6 +538,7 @@ const uploadRequestDeadline = (): AbortSignal => AbortSignal.timeout(UPLOAD_REQU
  *  orchestrator's per-tx fallback (`uploadTransactionsWithFallback`)
  *  quarantines that single tx. */
 const applyBlockPatchesRpc = async (
+  userId: string,
   patches: ReadonlyArray<{id: string; payload: Record<string, unknown>}>,
 ) => {
   if (patches.length === 0) return
@@ -535,10 +547,12 @@ const applyBlockPatchesRpc = async (
   // Chunk so one RPC never runs more than MAX_PATCHES_PER_SUPABASE_RPC
   // server-side UPDATEs in a single statement (see the constant for why).
   for (const batch of chunk(patches, MAX_PATCHES_PER_SUPABASE_RPC)) {
+    const authorization = await uploadAuthorization(client, userId)
     console.debug('[powersync] PATCH batch', batch.length)
     const payload = batch.map(patch => ({id: patch.id, ...patch.payload}))
     const {error, status} = await client
       .rpc('apply_block_patches', {patches: payload})
+      .setHeader('Authorization', authorization)
       .abortSignal(uploadRequestDeadline())
 
     if (error) {
@@ -547,15 +561,17 @@ const applyBlockPatchesRpc = async (
   }
 }
 
-const applyBlockDelete = async (id: string) => {
+const applyBlockDelete = async (userId: string, id: string) => {
   const client = assertSupabase()
 
+  const authorization = await uploadAuthorization(client, userId)
   console.debug('[powersync] DELETE', id)
   // eslint-disable-next-line no-restricted-syntax -- programmatic delete: Supabase query builder, not a Block
   const {error, status} = await client
     .from('blocks')
     .delete()
     .eq('id', id)
+    .setHeader('Authorization', authorization)
     .abortSignal(uploadRequestDeadline())
 
   if (error) {
@@ -577,7 +593,7 @@ const applyBlockDelete = async (id: string) => {
 // so PowerSync re-sends the authoritative row down and the observer reconciles
 // the phantom via the normal sync path. This replaces the whole client-side
 // self-heal outbox. See the migration for the full rationale + trigger analysis.
-const applyBlockCreates = async (rows: readonly BlockUploadPayload[]) => {
+const applyBlockCreates = async (userId: string, rows: readonly BlockUploadPayload[]) => {
   if (rows.length === 0) return
   const client = assertSupabase()
 
@@ -585,9 +601,11 @@ const applyBlockCreates = async (rows: readonly BlockUploadPayload[]) => {
   // MAX_CREATES_PER_SUPABASE_RPC): keep each RPC's per-row INSERT count under the
   // statement timeout. How the chunks are cut is `chunkBlockUpserts`'s.
   for (const batch of chunkBlockUpserts(rows, MAX_CREATES_PER_SUPABASE_RPC)) {
+    const authorization = await uploadAuthorization(client, userId)
     console.debug('[powersync] CREATE batch', batch.length)
     const {error, status} = await client
       .rpc('apply_block_creates', {creates: batch})
+      .setHeader('Authorization', authorization)
       .abortSignal(uploadRequestDeadline())
 
     if (error) {
@@ -599,7 +617,7 @@ const applyBlockCreates = async (rows: readonly BlockUploadPayload[]) => {
 const applyCompactedBlockOperations = async (
   _database: CommonPowerSyncDatabase,
   operations: readonly CompactedBlockOperation[],
-  sink: BlockUploadSink = defaultBlockUploadSink,
+  sink: BlockUploadSink,
 ) => {
   const creates: BlockUploadPayload[] = []
   const patches: Array<{id: string; payload: Record<string, unknown>}> = []
@@ -627,15 +645,14 @@ const applyCompactedBlockOperations = async (
   }
 }
 
-/** Production sink — Supabase under the hood. Tests pass a mock sink to
- *  `applyCompactedBlockOperations` so they can assert which path each
+/** Production sink: Supabase, under `userId`'s own session. Tests pass a mock
+ *  sink to `applyCompactedBlockOperations` so they can assert which path each
  *  operation took. */
-const defaultBlockUploadSink: BlockUploadSink = {
-  createRows: applyBlockCreates,
-  applyPatches: applyBlockPatchesRpc,
-  deleteRow: applyBlockDelete,
-}
-
+const supabaseUploadSink = (userId: string): BlockUploadSink => ({
+  createRows: rows => applyBlockCreates(userId, rows),
+  applyPatches: patches => applyBlockPatchesRpc(userId, patches),
+  deleteRow: id => applyBlockDelete(userId, id),
+})
 
 const collectUploadBatch = async (
   database: CommonPowerSyncDatabase,
@@ -749,10 +766,12 @@ const prepareBlockUpload = async (entries: readonly CrudEntry[], mode: GetWorksp
 }
 
 const makeUploadDeps = (
+  userId: string,
   getWorkspaceMode: GetWorkspaceMode,
   getCek: GetCek,
 ): UploadDeps => ({
-  applyOperations: applyCompactedBlockOperations,
+  applyOperations: (database, operations) =>
+    applyCompactedBlockOperations(database, operations, supabaseUploadSink(userId)),
   recordRejection: recordRejectionToTable,
   prepareOperations: entries => prepareBlockUpload(entries, getWorkspaceMode, getCek),
 })
@@ -934,7 +953,7 @@ const runUploadLoop = async (
   }
 }
 
-const fetchCredentials = async () => {
+const fetchCredentials = async (userId: string) => {
   const client = assertSupabase()
 
   // getSession() refreshes an expired token before resolving; offline
@@ -955,7 +974,8 @@ const fetchCredentials = async () => {
     }
   }
 
-  if (!session?.access_token || !powerSyncUrl) {
+  // Another account's token would stream that account's rows into this database.
+  if (session?.user.id !== userId || !session.access_token || !powerSyncUrl) {
     return null
   }
 
@@ -996,6 +1016,9 @@ const serializedUploadData = (
 }
 
 export interface PowerSyncConnectorOptions {
+  /** The account whose database this is. The connector uploads and downloads
+   *  under that account's session or not at all. */
+  readonly userId: string
   readonly beforeUploadBatch?: UploadDeps['beforeUploadBatch']
   /** The local database file this connector uploads from. */
   readonly dbFilename: string
@@ -1009,9 +1032,9 @@ export interface PowerSyncConnectorOptions {
 export const createPowerSyncConnector = (
   options: PowerSyncConnectorOptions,
 ): PowerSyncBackendConnector => ({
-  fetchCredentials,
+  fetchCredentials: () => fetchCredentials(options.userId),
   uploadData: serializedUploadData(options.dbFilename, {
-    ...makeUploadDeps(options.encryption.getWorkspaceMode, options.encryption.getCek),
+    ...makeUploadDeps(options.userId, options.encryption.getWorkspaceMode, options.encryption.getCek),
     beforeUploadBatch: options.beforeUploadBatch,
   }),
 })
@@ -1020,18 +1043,21 @@ export const createPowerSyncConnector = (
 const workspaceTransport = {connectionMethod: SyncStreamConnectionMethod.WEB_SOCKET}
 
 export const createWorkspaceConnector = (
-  dbFilename: string, resolver: SyncResolver, beforeUploadBatch?: UploadDeps['beforeUploadBatch'],
+  userId: string, dbFilename: string, resolver: SyncResolver, beforeUploadBatch?: UploadDeps['beforeUploadBatch'],
 ) =>
-  createPowerSyncConnector({dbFilename, beforeUploadBatch, encryption: {getWorkspaceMode: resolver.getUploadMode, getCek: resolver.getCek}})
+  createPowerSyncConnector({userId, dbFilename, beforeUploadBatch, encryption: {getWorkspaceMode: resolver.getUploadMode, getCek: resolver.getCek}})
 
-export const connectWorkspaceSync = (db: CommonPowerSyncDatabase, connector?: PowerSyncBackendConnector): Promise<void> => {
+/** Without a `connector`, downloads only, under `userId`'s session. */
+export const connectWorkspaceSync = (
+  db: CommonPowerSyncDatabase, userId: string, connector?: PowerSyncBackendConnector,
+): Promise<void> => {
   if (connector) return db.connect(connector, workspaceTransport)
   if (!powerSyncUrl) throw new Error('Set VITE_POWERSYNC_URL to connect for downloads')
   return db.connect({
     ...workspaceTransport,
     powerSyncEndpoint: powerSyncUrl,
     authenticator: {async resolveCredentials() {
-      const credentials = await fetchCredentials()
+      const credentials = await fetchCredentials(userId)
       if (!credentials) throw new Error('PowerSync session unavailable')
       return credentials.token
     }},
@@ -1045,6 +1071,5 @@ export const __chunkBlockUpsertsForTest = chunkBlockUpserts
 export const __uploadTransactionsWithFallbackForTest = uploadTransactionsWithFallback
 export const __runUploadLoopForTest = runUploadLoop
 export const __applyCompactedBlockOperationsForTest = applyCompactedBlockOperations
-export const __applyBlockPatchesRpcForTest = applyBlockPatchesRpc
-export const __applyBlockCreatesForTest = applyBlockCreates
+export const __supabaseUploadSinkForTest = supabaseUploadSink
 export const __recordRejectionToTableForTest = recordRejectionToTable
