@@ -8,7 +8,7 @@ import { ChangeScope } from '@/data/api'
 import { aliasesProp } from '@/data/properties.js'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
 import { ensureRoot } from './readwise.tsx'
-import { documentId, highlightId, noteId, openLibrary, WS, type BlockRow } from './readwise.testLibrary.ts'
+import { documentId, highlightId, noteId, openLibrary, sectionId, WS, type BlockRow } from './readwise.testLibrary.ts'
 
 let shared: TestDb
 beforeAll(async () => { shared = await createTestDb() })
@@ -160,6 +160,18 @@ describe.each([false, true])('text edited here (child-backed properties: %s)', c
     expect(repo.block(documentId(1)).peekProperty(aliasesProp)).toEqual(['My name for it'])
   })
 
+  it.each(['Deep Work', 'My name for it'])('keeps the old name the user left on a renamed document when the service calls it %s', async title => {
+    const {sync, row, edit, setAliases, write, repo} = await openLibrary(shared, {childBacked})
+    await sync(exported('one', ''))
+    await edit(documentId(1), 'My name for it')
+    await setAliases(documentId(1), ['My name for it', 'Deep Work'])
+    const linking = await write(sectionId(1), 'see [[Deep Work]]')
+    await sync(exported('one', '', {title}))
+
+    expect(repo.block(documentId(1)).peekProperty(aliasesProp)).toEqual(['My name for it', 'Deep Work'])
+    expect(await row(linking)).toMatchObject({content: 'see [[Deep Work]]'})
+  })
+
   it('claims no name for a document whose title was emptied', async () => {
     const {repo, sync, row, edit, setAliases} = await openLibrary(shared, {childBacked})
     await sync(exported('one', ''))
@@ -187,4 +199,14 @@ describe.each([false, true])('text edited here (child-backed properties: %s)', c
     expect(await row(highlightId(11))).toMatchObject({content: 'two'})
     expect(await row(noteId(11))).toMatchObject({content: 'other note'})
   })
+})
+
+it('syncs text holding half an emoji, and follows it', async () => {
+  const {sync, row} = await openLibrary(shared, {childBacked: false})
+  const broken = {...book, title: 'a\ud800', highlights: [{id: 11, text: 'b\ud800', note: 'c\ud800'}]}
+  await sync(broken)
+  await sync(broken)
+  await sync({...broken, highlights: [{id: 11, text: 'whole', note: 'whole too'}]})
+  expect(await row(highlightId(11))).toMatchObject({content: 'whole'})
+  expect(await row(noteId(11))).toMatchObject({content: 'whole too'})
 })

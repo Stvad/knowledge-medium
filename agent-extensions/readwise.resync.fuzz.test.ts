@@ -283,7 +283,7 @@ const oddText = fc.oneof(
   fc.constantFrom(
     'Cal', 'cal', ' Cal ', '2024-01-05', 'January 5th, 2024', '[[x]]', 'a]] b', '[[', '#t', 'x\ny', 'x\u2028y', '$&',
     '{title}', '((11111111-1111-4111-8111-111111111111))', 'today', 'é', 'e\u0301', 'a  b', '\u200b', 'constructor',
-    '__proto__', 'Readwise Library', 'Highlights', 'Cal (Readwise)',
+    '__proto__', '\ud800x', 'Readwise Library', 'Highlights', 'Cal (Readwise)',
   ),
   fc.string({maxLength: 6}),
 )
@@ -310,6 +310,9 @@ const payloads = fc.record({
   })).map(({titledAsAuthor, ...book}) => titledAsAuthor ? {...book, title: book.author} : book), {minLength: 2, maxLength: 4}),
 })
 
+/** `text` as the db holds it: half a surrogate pair has no UTF-8. */
+const stored = (text: string): string => new TextDecoder('utf-8', {ignoreBOM: true}).decode(new TextEncoder().encode(text))
+
 it('lands any payload word for word', async () => {
   const reached = {retitledAsAuthor: 0, changedNote: 0}
   await fc.assert(fc.asyncProperty(payloads, c => withLibrary(c, async library => {
@@ -325,12 +328,12 @@ it('lands any payload word for word', async () => {
       for (const h of book.highlights) {
         // The writer skips a highlight that is only whitespace.
         if (!h.text.trim()) continue
-        expect(await library.row(highlightId(h.id))).toMatchObject({deleted: 0, content: h.text})
-        if (h.note?.trim()) expect(await library.row(noteId(h.id))).toMatchObject({deleted: 0, content: h.note.trim()})
+        expect(await library.row(highlightId(h.id))).toMatchObject({deleted: 0, content: stored(h.text)})
+        if (h.note?.trim()) expect(await library.row(noteId(h.id))).toMatchObject({deleted: 0, content: stored(h.note.trim())})
       }
       expect(await library.row(documentId(book.user_book_id))).toMatchObject({
         deleted: 0,
-        content: title || expect.stringMatching(/^Readwise: /),
+        content: title ? stored(title) : expect.stringMatching(/^Readwise: /),
       })
     }
   })), fuzzParams(6))

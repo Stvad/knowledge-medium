@@ -1220,7 +1220,8 @@ const aliasAcceptedForProp = seedProperty({
 
 /** Fingerprint of the text the sync last put in this block, or found there
  *  already saying what the service says. While the block still matches it, the
- *  user has not edited it. A fingerprint and not the text, which would turn up
+ *  user has not edited it. A link the app rewrote (its page was renamed) counts
+ *  as an edit: the service's text would bring the dead link back. A fingerprint and not the text, which would turn up
  *  in search a second time. Not in the `*_PROPERTY_SCHEMAS` lists, for the
  *  reason `aliasClaimProp` gives. */
 const importedTextProp = seedProperty({
@@ -1243,6 +1244,9 @@ const FALLBACK_ALIAS_SLOTS = 20
 const fallbackAlias = (title: string, index: number): string =>
   `${title} (${FALLBACK_ALIAS_MARKER}${index === 1 ? '' : ` ${index}`})`
 
+const isFallbackAlias = (name: string): boolean =>
+  new RegExp(` \\(${FALLBACK_ALIAS_MARKER}( \\d+)?\\)$`).test(name)
+
 /** Is `name` there for the taking — unowned, or already this document's?
  *
  *  Every claimant, not `aliasLookup`. That form is `LIMIT 1` ordered by
@@ -1261,11 +1265,13 @@ const aliasIsFree = async (
   return claimants.every(row => row.id === blockId)
 }
 
-/** Is this whole bag the sync's to rewrite? Every entry is either the name it
- *  recorded claiming or the document's current content — `alias.sync`'s A3
- *  rule appends the latter while healing a content change, so it is in the bag
+/** Is this whole bag the sync's to rewrite? Every entry is either the fallback
+ *  name it recorded claiming or the document's current content — `alias.sync`'s
+ *  A3 rule appends the latter while healing a content change, so it is in the bag
  *  without the sync having written it. Anything else is the user's, and the
- *  reconcile leaves the whole bag alone.
+ *  reconcile leaves the whole bag alone. That includes a claimed TITLE that is
+ *  no longer the content: a rename takes the old title out of the bag, so one
+ *  still there was kept by the user.
  *
  *  A document that predates `aliasClaim` has no claim recorded, and the only
  *  bag the sync could have left it is `[content]` — which the content leg
@@ -1274,7 +1280,7 @@ const isSyncOwnedAliasBag = (
   bag: readonly string[],
   claim: string | undefined,
   content: string,
-): boolean => bag.every(alias => alias === claim || alias === content)
+): boolean => bag.every(alias => alias === content || (alias === claim && isFallbackAlias(alias)))
 
 /** The alias this document may claim right now — the title when it is free,
  *  else the first free suffix, else `null` (claim nothing). */
@@ -1985,8 +1991,9 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
+/** Well-formed, because the hash throws on half an emoji. */
 const textFingerprint = (row: any): string =>
-  pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content}`)
+  pluginBlockId(row.workspaceId, READWISE_NS, `text:${row.content.toWellFormed()}`)
 
 /** Record that the text `blockId` holds now is the service's. */
 const recordImportedText = async (tx: any, blockId: string): Promise<void> => {
