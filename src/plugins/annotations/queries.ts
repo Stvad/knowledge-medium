@@ -1,18 +1,16 @@
 import {z} from 'zod'
-import {defineQuery, type BlockData, type Query, type Schema} from '@/data/api'
+import {defineQuery, type Schema} from '@/data/api'
 import {
-  TYPED_BLOCKS_REFERENCE_FIELD_CHANNEL,
+  TYPED_BLOCKS_REFS_OF_CHANNEL,
   TYPED_BLOCKS_STRUCTURE_CHANNEL,
   TYPED_BLOCKS_TYPE_CHANNEL,
-  typedBlocksReferenceFieldKey,
+  typedBlocksRefsOfKey,
   typedBlocksStructureKey,
   typedBlocksTypeKey,
 } from '@/data/invalidation'
 import {SELECT_LIVE_BLOCKS_BY_ID_SQL} from '@/data/internals/blockReads'
 import {backlinkSourceIds} from '@/plugins/backlinks/sourceBatch.js'
-import {commentSources} from './commentSourceBatch.ts'
 import {annotationTargetProp, THREAD_TYPE, threadIsOpen, threadTargetIdOf} from './schema.ts'
-import {commentThreadOf} from './threads.ts'
 
 export const THREAD_IDS_FOR_BLOCK_QUERY = 'annotations.threadIdsForBlock'
 
@@ -36,64 +34,94 @@ export const threadIdsForBlockQuery = defineQuery<{workspaceId: string; id: stri
   },
 })
 
-export const COMMENT_LINKS_FOR_BLOCK_QUERY = 'annotations.commentLinksForBlock'
-
 /** A comment, in an open thread, that links a block. */
 export interface CommentLink {
   commentId: string
   threadId: string
 }
 
-const commentLinksSchema: Schema<CommentLink[]> = {parse: input => input as CommentLink[]}
-
-const newestFirst = (a: BlockData, b: BlockData): number =>
-  b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1)
-
-/** The comments in open threads that link `id` (`linkedBlockIds`), newest
- *  first, except those in `id`'s own threads, which its comment pill already
- *  shows.
+/** Every block of a workspace's threads, with the thread it is in and a block
+ *  its content links, or null; newest first. As `commentThreadOf` has it, the
+ *  thread is the nearest root above, and a property row and what is under it
+ *  belong to none.
  *
- *  `commentSources` finds the linking blocks under a thread; only those are
- *  loaded, and each one's thread comes from its `core.ancestors`, which keeps
- *  the walk's invalidation (a root resolved, a comment above it edited into a
- *  property row). Every other linking block is watched only for what could
- *  put it under a thread: it or a block above it moving, being deleted or
- *  coming back, or a block above it becoming a thread root. */
-export const commentLinksForBlockQuery: Query<{workspaceId: string; id: string}, CommentLink[]> =
-  defineQuery<{workspaceId: string; id: string}, CommentLink[]>({
-  name: COMMENT_LINKS_FOR_BLOCK_QUERY,
-  argsSchema: z.object({workspaceId: z.string(), id: z.string()}),
-  resultSchema: commentLinksSchema,
-  resolve: async ({workspaceId, id}, ctx) => {
-    if (!workspaceId || !id) return []
-    ctx.depend({
-      kind: 'plugin', channel: TYPED_BLOCKS_REFERENCE_FIELD_CHANNEL, key: typedBlocksReferenceFieldKey(workspaceId, id, ''),
-    })
+ *  It walks down from the roots, so its cost follows the number of comments.
+ *  Walking up from a block's backlinks costs the most on the pages that have
+ *  most of them, to find a comment on almost none.
+ *
+ *  Both `INDEXED BY` are load-bearing: without statistics (a device's first sync
+ *  until its first ANALYZE) the planner goes through the whole workspace once
+ *  per block.
+ *
+ *  Binds the thread type, the workspace, the thread type, then the workspace
+ *  twice. */
+export const THREAD_BLOCK_LINKS_SQL = `
+  WITH RECURSIVE thread_block(id, thread_id, created_at, depth) AS (
+    SELECT block_id, block_id, 0, 0 FROM block_types WHERE type = ? AND workspace_id = ?
+    UNION
+    SELECT child.id,
+           CASE WHEN EXISTS (SELECT 1 FROM block_types t WHERE t.block_id = child.id AND t.type = ?)
+             THEN child.id ELSE thread_block.thread_id END,
+           child.created_at, thread_block.depth + 1
+      FROM thread_block
+      CROSS JOIN blocks child INDEXED BY idx_blocks_parent_order ON child.parent_id = thread_block.id
+       AND child.workspace_id = ? AND child.deleted = 0 AND child.is_field_form IS NOT 1
+     WHERE thread_block.depth < 100
+  )
+  SELECT DISTINCT thread_block.id, thread_block.thread_id, thread_block.created_at, edge.target_id
+    FROM thread_block
+    LEFT JOIN block_references edge INDEXED BY sqlite_autoindex_block_references_1
+      ON edge.source_id = thread_block.id
+     AND edge.workspace_id = ? AND edge.source_field = '' AND edge.target_id != edge.source_id
+   ORDER BY thread_block.created_at DESC, thread_block.id
+`
+
+export const COMMENT_LINKS_QUERY = 'annotations.commentLinks'
+
+export type CommentLinksByBlock = Readonly<Record<string, readonly CommentLink[]>>
+
+/** For each block that comments in open threads link (`linkedBlockIds`), those
+ *  comments, newest first, without the ones in the block's own threads, which
+ *  its comment pill already shows. One answer for the workspace: every row on
+ *  screen asks, and almost none is in it.
+ *
+ *  Woken by a thread that comes or goes, by a block in one that gains or loses a
+ *  child or changes what it references, and by an edit of a root that has links
+ *  below it. */
+export const commentLinksQuery = defineQuery<{workspaceId: string}, CommentLinksByBlock>({
+  name: COMMENT_LINKS_QUERY,
+  argsSchema: z.object({workspaceId: z.string()}),
+  resultSchema: {parse: input => input as CommentLinksByBlock},
+  resolve: async ({workspaceId}, ctx) => {
+    if (!workspaceId) return {}
     ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_TYPE_CHANNEL, key: typedBlocksTypeKey(workspaceId, THREAD_TYPE)})
-    const {underThread, walked} = await commentSources(ctx.db, workspaceId, id)
-    for (const walkedId of walked) {
-      ctx.depend({
-        kind: 'plugin', channel: TYPED_BLOCKS_STRUCTURE_CHANNEL, key: typedBlocksStructureKey(workspaceId, walkedId),
-      })
+    const rows = await ctx.db.getAll<{id: string; thread_id: string; target_id: string | null}>(
+      THREAD_BLOCK_LINKS_SQL, [THREAD_TYPE, workspaceId, THREAD_TYPE, workspaceId, workspaceId],
+    )
+    for (const id of new Set(rows.map(row => row.id))) {
+      ctx.depend({kind: 'parent-edge', parentId: id})
+      ctx.depend({kind: 'plugin', channel: TYPED_BLOCKS_REFS_OF_CHANNEL, key: typedBlocksRefsOfKey(workspaceId, id)})
     }
-    if (underThread.length === 0) return []
-    const sources = ctx.hydrateBlocks(await ctx.db.getAll<Record<string, unknown>>(
-      SELECT_LIVE_BLOCKS_BY_ID_SQL, [JSON.stringify(underThread)],
-    )).sort(newestFirst)
-    const links = await Promise.all(sources.map(async source => {
-      const {ancestors} = await ctx.run('core.ancestors', {id: source.id})
-      const thread = commentThreadOf(source, ancestors)
-      return thread && threadIsOpen(thread) && threadTargetIdOf(thread) !== id
-        ? {commentId: source.id, threadId: thread.id}
-        : null
-    }))
-    return links.filter((link): link is CommentLink => link !== null)
+    // A root is not a comment in its own thread.
+    const links = rows.filter(row => row.target_id !== null && row.id !== row.thread_id)
+    if (links.length === 0) return {}
+    const threads = new Map(ctx.hydrateBlocks(await ctx.db.getAll<Record<string, unknown>>(
+      SELECT_LIVE_BLOCKS_BY_ID_SQL, [JSON.stringify([...new Set(links.map(link => link.thread_id))])],
+    )).map(thread => [thread.id, thread]))
+
+    const byBlock: Record<string, CommentLink[]> = {}
+    for (const {id, thread_id: threadId, target_id: targetId} of links) {
+      const thread = threads.get(threadId)
+      if (!thread || !threadIsOpen(thread) || threadTargetIdOf(thread) === targetId) continue
+      (byBlock[targetId!] ??= []).push({commentId: id, threadId})
+    }
+    return byBlock
   },
 })
 
 declare module '@/data/api' {
   interface QueryRegistry {
     [THREAD_IDS_FOR_BLOCK_QUERY]: typeof threadIdsForBlockQuery
-    [COMMENT_LINKS_FOR_BLOCK_QUERY]: typeof commentLinksForBlockQuery
+    [COMMENT_LINKS_QUERY]: typeof commentLinksQuery
   }
 }
