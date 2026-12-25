@@ -131,6 +131,9 @@ export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
  *  title/text/URL. Cursor lands at end-of-content so the user can
  *  keep typing.
  *
+ *  `workspaceId` is the one open when the gesture began: once another is
+ *  open, the write is refused with an error.
+ *
  *  Returns the new block id on success, or `null` when nothing was
  *  done (no active workspace, or read-only mode). The PWA-intent
  *  dispatcher inspects the return value before stripping the URL
@@ -139,11 +142,11 @@ export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
  *  user exits read-only mode, retries the dispatch). */
 export const appendTodayDailyBlockInStack = async (
   repo: Repo,
+  workspaceId: string,
   layoutSessionBlock: Block,
   options: {content?: string} = {},
 ): Promise<string | null> => {
-  const workspaceId = repo.activeWorkspaceId
-  if (!workspaceId || !canAppendTodayDailyBlock(repo)) return null
+  if (!canAppendTodayDailyBlock(repo)) return null
 
   const content = options.content
   // One undo entry for note creation + the appended block.
@@ -213,8 +216,10 @@ export const dailyNotesActions = (
       // database round trip, outside the tap's gesture, and iOS raises the
       // keyboard only for a focus inside it. See grabSoftKeyboard.
       if (!repo.isReadOnly) grabSoftKeyboard()
+      const workspaceId = repo.activeWorkspaceId
+      if (!workspaceId) return
       const layoutSessionBlock = await getLayoutSessionBlock(uiStateBlock, repo.activeLayoutSessionId)
-      await appendTodayDailyBlockInStack(repo, layoutSessionBlock)
+      await appendTodayDailyBlockInStack(repo, workspaceId, layoutSessionBlock)
     },
     defaultBinding: {
       keys: 'Control+Shift+n',

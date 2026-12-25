@@ -31,6 +31,7 @@
  */
 import type { Block } from '@/data/block'
 import type { Repo } from '@/data/repo'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import {
   appendTodayDailyBlockInStack,
   canAppendTodayDailyBlock,
@@ -38,6 +39,7 @@ import {
 } from '@/plugins/daily-notes'
 import { QUICK_FIND_ACTION_ID } from '@/plugins/quick-find'
 import { runActionById } from '@/shortcuts/runAction.js'
+import { showError } from '@/utils/toast.js'
 
 const INTENT_PARAMS = ['intent', 'title', 'text', 'url'] as const
 
@@ -109,6 +111,7 @@ export const formatSharedContent = (
 
 export const consumeAppIntent = async (
   repo: Repo,
+  workspaceId: string,
   layoutSessionBlock: Block,
   confirmSharedContent: ConfirmSharedContent,
 ): Promise<void> => {
@@ -158,10 +161,15 @@ export const consumeAppIntent = async (
     return
   }
 
-  const dispatched = await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {content})
-
-  // Only strip on a successful dispatch. On no-op, leave the
-  // params so a reload (which resets `consumed`) can retry once
+  // Only strip on a successful dispatch. On a no-op or a refusal, leave
+  // the params so a reload (which resets `consumed`) can retry once
   // the read-only / no-workspace condition has been resolved.
-  if (dispatched !== null) stripIntentParams()
+  try {
+    const dispatched = await appendTodayDailyBlockInStack(repo, workspaceId, layoutSessionBlock, {content})
+    if (dispatched !== null) stripIntentParams()
+    else showError("Nothing was added to today's note: this workspace is read-only.")
+  } catch (error) {
+    console.error('[app-intents] could not add to today\'s note', error)
+    showError(`Could not finish adding to today's note. ${gestureFailureMessage(error)}`, {duration: 15_000})
+  }
 }

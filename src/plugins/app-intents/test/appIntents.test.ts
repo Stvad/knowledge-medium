@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
 import { getLayoutSessionBlock, getUIStateBlock } from '@/data/stateBlocks'
@@ -121,7 +122,7 @@ describe('formatSharedContent', () => {
 describe('consumeAppIntent', () => {
   it('does nothing when no intent params are present', async () => {
     const {daily, layoutSession} = await seedLandingLayout()
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(0)
   })
@@ -130,7 +131,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=new-daily-block')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -143,7 +144,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=share&title=Hello&url=https%3A%2F%2Fx%2Fy')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -168,11 +169,29 @@ describe('consumeAppIntent', () => {
     setLocationSearch('?intent=share&text=From%20elsewhere')
     const decline = vi.fn<ConfirmSharedContent>(async () => false)
 
-    await consumeAppIntent(env.repo, layoutSession, decline)
+    await consumeAppIntent(env.repo, WS, layoutSession, decline)
 
     expect(decline).toHaveBeenCalledWith('From elsewhere')
     expect(await childIdsOf(env.repo, daily.id)).toHaveLength(0)
     expect(window.location.search).toBe('')
+  })
+
+  it('stores nothing in a workspace opened while the user was being asked, and keeps the share', async () => {
+    const {layoutSession} = await seedLandingLayout()
+    const sharedQuery = '?intent=share&text=Private'
+    setLocationSearch(sharedQuery)
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
+
+    await consumeAppIntent(env.repo, WS, layoutSession, async () => {
+      env.repo.setActiveWorkspaceId('ws-2')
+      return true
+    })
+
+    expect(await env.h.db.getAll(`SELECT id FROM blocks WHERE workspace_id = 'ws-2'`)).toEqual([])
+    expect(await env.h.db.getAll(`SELECT id FROM blocks WHERE content = 'Private'`)).toEqual([])
+    expect(window.location.search).toBe(sharedQuery)
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('switched workspaces'), expect.anything())
+    error.mockRestore()
   })
 
   it('treats raw share fields without intent= as a share', async () => {
@@ -181,7 +200,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?title=Just%20a%20note')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -192,11 +211,11 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=new-daily-block')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
     // Restore the params and call again — module-level guard should
     // still skip the dispatch.
     setLocationSearch('?intent=new-daily-block')
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(1)
@@ -206,7 +225,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=open-picker')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     expect(runActionByIdMock).toHaveBeenCalledTimes(1)
     expect(runActionByIdMock.mock.calls[0][0]).toBe(OPEN_DAILY_NOTE_PICKER_ACTION_ID)
@@ -220,7 +239,7 @@ describe('consumeAppIntent', () => {
     const {daily, layoutSession} = await seedLandingLayout()
     setLocationSearch('?intent=quick-find')
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     expect(runActionByIdMock).toHaveBeenCalledTimes(1)
     expect(runActionByIdMock.mock.calls[0][0]).toBe(QUICK_FIND_ACTION_ID)
@@ -232,10 +251,11 @@ describe('consumeAppIntent', () => {
   it('preserves URL params when the dispatch no-ops in read-only mode', async () => {
     const {daily, layoutSession} = await seedLandingLayout()
     env.repo.setReadOnly(true)
+    const error = vi.spyOn(toast, 'error').mockReturnValue(1)
     const sharedQuery = '?intent=share&text=Important%20note'
     setLocationSearch(sharedQuery)
 
-    await consumeAppIntent(env.repo, layoutSession, acceptShare)
+    await consumeAppIntent(env.repo, WS, layoutSession, acceptShare)
 
     // No block created — appendTodayDailyBlockInStack early-returns
     // when read-only — and the URL still carries the share payload
@@ -243,7 +263,9 @@ describe('consumeAppIntent', () => {
     const dailyChildren = await childIdsOf(env.repo, daily.id)
     expect(dailyChildren).toHaveLength(0)
     expect(window.location.search).toBe(sharedQuery)
-    // Nothing could be written, so the user is not asked.
+    // Nothing could be written, so the user is told, not asked.
     expect(acceptShare).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('read-only'), expect.anything())
+    error.mockRestore()
   })
 })
