@@ -1,0 +1,1 @@
+export{bit as kernelDataExtension}from"../../chunks/app-DK7lXm_P.js";

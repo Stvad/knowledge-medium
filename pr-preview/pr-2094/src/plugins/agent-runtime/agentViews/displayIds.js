@@ -1,0 +1,1 @@
+export{py as boundDisplayId,my as idMark}from"../../../../chunks/app-DK7lXm_P.js";

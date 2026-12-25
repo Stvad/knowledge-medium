@@ -1,0 +1,1 @@
+export{Lv as buildBlockView,Rv as renderBlockView}from"../../../../chunks/app-DK7lXm_P.js";

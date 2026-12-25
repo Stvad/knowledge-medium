@@ -1,0 +1,1 @@
+export{GB as OPEN_EXTENSIONS_SETTINGS_ACTION_ID,KB as openExtensionsSettings}from"../../chunks/app-DK7lXm_P.js";

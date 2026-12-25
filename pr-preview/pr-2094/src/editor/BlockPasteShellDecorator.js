@@ -1,0 +1,1 @@
+export{UL as BlockPasteShellDecorator,WL as blockPasteShellDecorator}from"../../chunks/app-DK7lXm_P.js";

@@ -1,0 +1,1 @@
+export{zR as checkForAppUpdate,BR as registerServiceWorker}from"../chunks/app-DK7lXm_P.js";

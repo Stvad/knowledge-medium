@@ -1,0 +1,1 @@
+export{pO as plainOutlinerPlugin}from"../../../chunks/app-DK7lXm_P.js";

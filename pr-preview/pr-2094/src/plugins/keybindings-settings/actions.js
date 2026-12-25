@@ -1,0 +1,1 @@
+export{XF as openKeybindingsSettingsAction}from"../../../chunks/app-DK7lXm_P.js";

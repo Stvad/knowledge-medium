@@ -1,0 +1,1 @@
+export{Ab as backlinksViewPlugin}from"../../../chunks/app-DK7lXm_P.js";

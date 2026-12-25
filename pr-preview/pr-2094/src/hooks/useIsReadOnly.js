@@ -1,0 +1,1 @@
+export{ZT as useIsReadOnly}from"../../chunks/app-DK7lXm_P.js";

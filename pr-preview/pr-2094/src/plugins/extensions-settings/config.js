@@ -1,0 +1,1 @@
+export{l_ as extensionsOverridesPresetCore,u_ as extensionsOverridesProp,d_ as extensionsPrefsType,f_ as overridesCodec}from"../../../chunks/app-DK7lXm_P.js";

@@ -1,0 +1,1 @@
+export{AR as appUpdatePromptExtension}from"../../../chunks/app-DK7lXm_P.js";

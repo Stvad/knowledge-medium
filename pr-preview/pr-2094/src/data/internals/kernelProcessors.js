@@ -1,0 +1,1 @@
+export{bat as KERNEL_PROCESSORS}from"../../../chunks/app-DK7lXm_P.js";

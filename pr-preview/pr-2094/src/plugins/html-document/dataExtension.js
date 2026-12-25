@@ -1,0 +1,1 @@
+export{w0 as htmlDocumentDataExtension}from"../../../chunks/app-DK7lXm_P.js";

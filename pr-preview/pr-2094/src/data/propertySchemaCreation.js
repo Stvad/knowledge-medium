@@ -1,0 +1,1 @@
+export{HZ as adoptOrCreatePropertySchema}from"../../chunks/app-DK7lXm_P.js";
