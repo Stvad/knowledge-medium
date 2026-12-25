@@ -1,0 +1,1 @@
+export{eN as CompactReferenceLink}from"../../../chunks/app-BOY9sU9T.js";

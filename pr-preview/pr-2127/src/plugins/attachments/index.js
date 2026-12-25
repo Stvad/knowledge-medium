@@ -1,0 +1,1 @@
+export{hC as attachmentsPlugin}from"../../../chunks/app-BOY9sU9T.js";

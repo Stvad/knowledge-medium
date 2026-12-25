@@ -1,0 +1,1 @@
+export{GO as WorkspaceSettingsDialog}from"../../../chunks/app-BOY9sU9T.js";

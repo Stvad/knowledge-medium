@@ -1,0 +1,1 @@
+export{$_ as authorIdOf}from"../../../chunks/app-BOY9sU9T.js";

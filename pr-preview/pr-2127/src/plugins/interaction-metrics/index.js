@@ -1,0 +1,1 @@
+export{sa as interactionMetricsPlugin}from"../../../chunks/app-BOY9sU9T.js";

@@ -1,0 +1,1 @@
+export{Rz as ClientLocalSettings,zz as clientLocalSettings}from"../../chunks/app-BOY9sU9T.js";

@@ -1,0 +1,1 @@
+export{nat as ProcessorRunner}from"../../../chunks/app-BOY9sU9T.js";

@@ -1,0 +1,1 @@
+export{bO as plainOutlinerPlugin}from"../../../chunks/app-BOY9sU9T.js";
