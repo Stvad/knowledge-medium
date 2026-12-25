@@ -1,1 +1,1 @@
-export{ng as contributorsPlugin}from"../../../chunks/app-B0hssQj2.js";
+export{ng as contributorsPlugin}from"../../../chunks/app-BUU-uMCj.js";

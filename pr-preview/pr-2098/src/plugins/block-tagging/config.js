@@ -1,1 +1,1 @@
-export{bp as blockTaggingPrefsType,xp as blockTagsConfigCodec,Sp as blockTagsConfigPresetCore,Cp as blockTagsConfigProp,wp as isValidTagName,Tp as normalizeBlockTagsConfig,Ep as selectableTagNames,Dp as tagNameIssue}from"../../../chunks/app-B0hssQj2.js";
+export{bp as blockTaggingPrefsType,xp as blockTagsConfigCodec,Sp as blockTagsConfigPresetCore,Cp as blockTagsConfigProp,wp as isValidTagName,Tp as normalizeBlockTagsConfig,Ep as selectableTagNames,Dp as tagNameIssue}from"../../../chunks/app-BUU-uMCj.js";

@@ -1,1 +1,1 @@
-export{qat as assertAliasClaimable,Jat as claimedAliases}from"../../chunks/app-B0hssQj2.js";
+export{qat as assertAliasClaimable,Jat as claimedAliases}from"../../chunks/app-BUU-uMCj.js";

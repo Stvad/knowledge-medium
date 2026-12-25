@@ -1,1 +1,1 @@
-export{kx as useFacetValue}from"../../chunks/app-B0hssQj2.js";
+export{kx as useFacetValue}from"../../chunks/app-BUU-uMCj.js";

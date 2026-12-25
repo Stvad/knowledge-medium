@@ -1,1 +1,1 @@
-export{Ax as useDebouncedSearch}from"../../chunks/app-B0hssQj2.js";
+export{Ax as useDebouncedSearch}from"../../chunks/app-BUU-uMCj.js";
