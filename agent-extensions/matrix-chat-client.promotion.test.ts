@@ -554,6 +554,17 @@ describe('matrix ingest into a child-backed workspace', () => {
     expect(lines).not.toContain('count:: many')
   })
 
+  it('drops the bullet when the property holds its words in another layout', async () => {
+    const repo = await setup()
+    await appendMatrixMessage(
+      repo, {...destination, accessToken: 'fixture', autoStart: true},
+      messageEvent('$evt-layout', '- hello\n- People ::  [[Ann]],  [[Bo]]\n- after'), () => {},
+    )
+    const root = messageNodeId(WS, '$evt-layout', [0])
+    expect(await cellBag(root)).toMatchObject({'matrix:people': ['[[Ann]]', '[[Bo]]']})
+    expect((await childContents(root)).filter(line => /People|after/.test(line))).toEqual(['after'])
+  })
+
   it('keeps a bullet whole when it holds a line separator', async () => {
     const repo = await setup()
     const line = 'before\u2028after\rend'
