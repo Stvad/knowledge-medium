@@ -1,0 +1,1 @@
+export{wat as KERNEL_PROCESSORS}from"../../../chunks/app-D_vWOB6j.js";

@@ -1,0 +1,1 @@
+export{mw as useAssetObjectUrl}from"../../../chunks/app-D_vWOB6j.js";

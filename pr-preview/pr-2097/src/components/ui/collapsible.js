@@ -1,0 +1,1 @@
+"use client";export{VK as Collapsible,HK as CollapsibleContent,UK as CollapsibleTrigger}from"../../../chunks/app-D_vWOB6j.js";

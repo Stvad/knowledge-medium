@@ -1,0 +1,1 @@
+export{LX as prefersReducedMotion}from"../../chunks/app-D_vWOB6j.js";

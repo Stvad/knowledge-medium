@@ -1,0 +1,1 @@
+export{g4 as dailyNotesLocalSchema}from"../../../chunks/app-D_vWOB6j.js";

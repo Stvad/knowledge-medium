@@ -1,0 +1,1 @@
+export{ptt as FacetBridge}from"../../chunks/app-D_vWOB6j.js";

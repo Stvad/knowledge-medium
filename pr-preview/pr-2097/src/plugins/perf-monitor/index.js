@@ -1,0 +1,1 @@
+export{ti as perfMonitorPlugin}from"../../../chunks/app-D_vWOB6j.js";

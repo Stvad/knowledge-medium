@@ -1,0 +1,1 @@
+export{KK as useIsMobile,qK as usePointerCoarse}from"../../chunks/app-D_vWOB6j.js";

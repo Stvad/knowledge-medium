@@ -1,0 +1,1 @@
+export{EK as isFocalRender,DK as useIsFocalRender}from"../../chunks/app-D_vWOB6j.js";

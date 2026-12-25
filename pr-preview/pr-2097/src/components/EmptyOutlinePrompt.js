@@ -1,0 +1,1 @@
+export{GK as EmptyOutlinePrompt}from"../../chunks/app-D_vWOB6j.js";

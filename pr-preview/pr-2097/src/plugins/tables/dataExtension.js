@@ -1,0 +1,1 @@
+export{V$ as tablesDataExtension}from"../../../chunks/app-D_vWOB6j.js";

@@ -1,0 +1,1 @@
+export{jB as BlockLoadingPlaceholder}from"../../chunks/app-D_vWOB6j.js";

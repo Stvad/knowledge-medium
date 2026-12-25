@@ -1,0 +1,1 @@
+export{KA as OPEN_RECENTS_ACTION_ID,NA as openRecentsAction,PA as recentsHeaderItem,FA as recentsPlugin}from"../../../chunks/app-D_vWOB6j.js";

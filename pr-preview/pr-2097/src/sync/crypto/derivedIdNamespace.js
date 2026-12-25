@@ -1,0 +1,1 @@
+export{zgt as deriveWorkspaceIdNamespace}from"../../../chunks/app-D_vWOB6j.js";

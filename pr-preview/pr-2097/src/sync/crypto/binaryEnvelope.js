@@ -1,0 +1,1 @@
+export{wk as BINARY_ENVELOPE_MAGIC,Tk as BINARY_ENVELOPE_MIN_BYTES,Ek as BINARY_ENVELOPE_OVERHEAD_BYTES,Dk as BINARY_MAGIC_BYTES,Ok as decodeBinaryEnvelope,kk as encodeBinaryEnvelope,Ak as hasBinaryEnvelopeMagic}from"../../../chunks/app-D_vWOB6j.js";

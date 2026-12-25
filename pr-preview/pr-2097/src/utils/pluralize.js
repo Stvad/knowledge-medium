@@ -1,0 +1,1 @@
+export{Qat as agree,$at as pluralize}from"../../chunks/app-D_vWOB6j.js";

@@ -1,0 +1,1 @@
+export{_W as useShortcutSurfaceActivations}from"../../chunks/app-D_vWOB6j.js";

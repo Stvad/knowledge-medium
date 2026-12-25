@@ -1,0 +1,1 @@
+export{dO as usePromotableBreadcrumb}from"../../../chunks/app-D_vWOB6j.js";

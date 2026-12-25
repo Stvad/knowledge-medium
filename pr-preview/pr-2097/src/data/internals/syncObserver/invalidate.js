@@ -1,0 +1,1 @@
+export{$tt as applySyncInvalidation}from"../../../../chunks/app-D_vWOB6j.js";

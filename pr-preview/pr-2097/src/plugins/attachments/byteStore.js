@@ -1,0 +1,1 @@
+export{$w as ASSETS_ROOT,eT as InMemoryByteStore,tT as OpfsByteStore,nT as assetPathSegments,rT as createByteStore,iT as decodeSegment,aT as getByteStore,oT as workspacePathSegments}from"../../../chunks/app-D_vWOB6j.js";

@@ -1,0 +1,1 @@
+export{ZK as BlockProperties}from"../../chunks/app-D_vWOB6j.js";

@@ -1,0 +1,1 @@
+export{PR as appUpdatePromptExtension}from"../../../chunks/app-D_vWOB6j.js";
