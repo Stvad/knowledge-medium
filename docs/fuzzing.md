@@ -197,6 +197,14 @@ one.
   content, depths and stack tops must match the model after every step;
   redo-all / undo-all / redo-all must reach the newest state, the seed,
   and the newest state again.
+- `src/data/test/undoPropertyRows.fuzz.test.ts` — undo and redo of property
+  edits beside another writer, in a workspace that stores properties as blocks.
+  Every member a list gains is a name no other add used, so the members follow
+  from the suite's own bookkeeping; each cell is held against its live rows.
+- `src/plugins/references/test/undoSession.fuzz.test.ts` — undo back through a
+  whole session and redo forward again with the page-making pipeline live, slow
+  presses and quick ones. Oracle = what every block a person made showed after
+  each edit, plus the full consistency audit.
 - `src/sync/crypto/aead.fuzz.test.ts` — AEAD seal/open (text + bytes):
   round-trips, single-byte ciphertext‖tag tamper rejection, one-field
   AAD-mismatch rejection, wrong-key rejection, `validateCanary`
@@ -938,6 +946,15 @@ six new ones. Each of these is fixed with a pinned test:
   cleaner could pass a proof while calling a present copy lost; mounted backlinks
   double-counted a respelled day value; a formatted link display rendered as
   markup; two Recents entries shared a key.
+
+The undo suites beside another writer and through the pipeline found, each fixed
+with a pinned test: undoing a list edit took another writer's member out of view;
+a deletion that let the cleanup remove a page could not be undone, nor anything
+before it; and a redo pressed right behind another one ran before the pipeline
+had brought back the page it was about, and answered that it had worked. The
+first fix read every cell of the entry off its rows again, which emptied a value
+stored before the workspace kept rows: undo restores a cell as it was unless
+something was written since.
 
 ## Adding a suite
 

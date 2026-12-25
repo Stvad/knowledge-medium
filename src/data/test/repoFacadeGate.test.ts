@@ -146,6 +146,7 @@ const SAFE_VIA_PROTOTYPE: Record<string, string> = {
 
   // ── TS-private internals — not part of the facade consumer surface ──
   replayGesture: 'private (the shared body of undo/redo; reached only via delegated undo/redo)',
+  settleReplay: 'private (reached only via replayGesture, this = real repo)',
   _replay: 'private (undo/redo internals; reached only via delegated undo/redo)',
   _runAndDispatch: 'private (reached only via overridden tx/undo/redo, this = real repo)',
   _runAndDispatchInner: 'private (reached only via _runAndDispatch, this = real repo)',
@@ -260,6 +261,7 @@ const SAFE_INSTANCE_FIELDS: Record<string, string> = {
   txLog: 'shared array (mutated in place, never reassigned outside constructor)',
   typeTagger: 'collaborator constructor-bound to the real repo — facade hosts its own for addType & co.',
   undoManagers: 'shared map (values capture no repo)',
+  replaySettling: 'private; assigned only by replayGesture, this = real repo (undo/redo are overridden)',
   userErrorListeners: 'shared CallbackSet',
   readOnlyListeners: 'shared CallbackSet',
   metricsResetListeners: 'shared CallbackSet',
