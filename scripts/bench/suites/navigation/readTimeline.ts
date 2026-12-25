@@ -73,12 +73,12 @@ const recordWorkerCalls = (): void => {
   }
 }
 
-/** Row ids listed under more than one view of their children. */
+/** Blocks whose children were read under more than one view of them. */
 const listedTwice = (): number => {
-  const {handles} = window.__omniliner!.repo!.handleStore as unknown as {handles: Map<string, unknown>}
+  const {handles} = window.__omniliner!.repo!.handleStore as unknown as {handles: Map<string, {peek(): unknown}>}
   const seen = new Map<string, number>()
-  for (const key of handles.keys()) {
-    const id = key.startsWith('query:core.childIds@') ? /"id":"([^"]+)"/.exec(key)?.[1] : undefined
+  for (const [key, handle] of handles) {
+    const id = key.startsWith('query:core.childIds@') && handle.peek() ? /\["id",\["string","([^"]+)"/.exec(key)?.[1] : undefined
     if (id) seen.set(id, (seen.get(id) ?? 0) + 1)
   }
   return [...seen.values()].filter(n => n > 1).length
