@@ -43,6 +43,7 @@ import { dailyNotesDataExtension } from '@/plugins/daily-notes/dataExtension.js'
 import { diagnosticsFacet, type DiagnosticSourceContribution } from '@/plugins/diagnostics/facet.js'
 
 import matrixContributions, {
+  appendMatrixMessage,
   autoStartProp,
   homeserverProp,
   matrixChatPrefsType,
@@ -533,4 +534,14 @@ describe('matrix ingest into a child-backed workspace', () => {
       }
     }
   }, 30_000)
+
+  it('keeps a bullet whole when it holds a line separator', async () => {
+    const repo = await setup()
+    const line = 'before\u2028after\rend'
+    await appendMatrixMessage(
+      repo, {...destination, accessToken: 'fixture', autoStart: true},
+      messageEvent('$evt-separator', `- ${line}`), () => {},
+    )
+    expect(await rowByContent(line)).toEqual({id: messageNodeId(WS, '$evt-separator', [0])})
+  })
 })

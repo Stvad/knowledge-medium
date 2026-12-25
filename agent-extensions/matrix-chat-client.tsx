@@ -641,7 +641,8 @@ interface MessageNode extends BlockDef {
 const isListItem = (line: string) => /^(\s*)-\s+/.test(line)
 
 const parseListItem = (line: string) => {
-  const listItemMatch = line.match(/^(\s*)-\s+(.*)/)
+  // `[^]`, not `.`: a lone \r or a U+2028 inside the line is part of its text.
+  const listItemMatch = line.match(/^(\s*)-\s+([^]*)/)
   if (!listItemMatch) throw new Error('Invalid list item format')
   return {leadingSpaces: listItemMatch[1].length, content: listItemMatch[2]}
 }
