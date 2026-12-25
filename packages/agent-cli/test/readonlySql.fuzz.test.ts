@@ -12,11 +12,14 @@
  * `isReadOnlySql` denies a string unless it is: a single statement (no
  * unstripped `;`, protocol.ts:363-364), makes no `powersync_*` call
  * (protocol.ts:351,365 — these UDFs run on the SAME wa-sqlite connection
- * and can wipe/corrupt local state regardless of a SELECT prologue), and
- * either has a SELECT/PRAGMA-info/EXPLAIN prologue (protocol.ts:366) or is
- * a `WITH` whose body contains no mutating keyword (protocol.ts:367-369 —
- * SQLite accepts `WITH … UPDATE/INSERT/DELETE` as the *main* statement, so
- * `WITH` alone proves nothing).
+ * and can wipe/corrupt local state regardless of a SELECT prologue) nor
+ * reads the `pragma_optimize` table (which runs ANALYZE), and either has a
+ * SELECT/PRAGMA-info prologue (protocol.ts:366) or is a `WITH` whose body
+ * contains no mutating keyword (protocol.ts:367-369 — SQLite accepts
+ * `WITH … UPDATE/INSERT/DELETE` as the *main* statement, so `WITH` alone
+ * proves nothing). An EXPLAIN / EXPLAIN QUERY PLAN prefix proves nothing
+ * either: SQLite applies many pragmas while PREPARING, so the statement
+ * after it must pass on its own.
  *
  * All properties below build adversarial SQL by STRUCTURED COMPOSITION —
  * known-mutating or known-read-only fragments assembled with random case,
@@ -194,6 +197,34 @@ const withMutatingStatementArb: fc.Arbitrary<string> = fc.record({
   mutating: mutatingFragmentArb,
 }).map(({withCase, cteList, ws, mutating}) => `${withCase}${ws}${cteList}${ws}${mutating}`)
 
+/** Pragmas SQLite applies while preparing, i.e. under EXPLAIN too. */
+const SETTING_PRAGMAS = ['query_only', 'foreign_keys', 'synchronous', 'temp_store', 'hard_heap_limit'] as const
+
+const settingPragmaArb: fc.Arbitrary<string> = fc.record({
+  pragma: caseVariantArb('pragma'),
+  gap: fc.oneof(wsRunArb, commentArb),
+  name: fc.constantFrom(...SETTING_PRAGMAS),
+  value: fc.constantFrom(' = 1', '=0', '(1)'),
+}).map(({pragma, gap, name, value}) => `${pragma}${gap}${name}${value}`)
+
+const explainedMutationArb: fc.Arbitrary<string> = fc.record({
+  explain: caseVariantArb('explain'),
+  gap1: fc.oneof(wsRunArb, commentArb),
+  queryPlan: fc.option(fc.tuple(caseVariantArb('query'), fc.oneof(wsRunArb, commentArb), caseVariantArb('plan')), {nil: null}),
+  gap2: fc.oneof(wsRunArb, commentArb),
+  statement: fc.oneof(settingPragmaArb, mutatingFragmentArb, withMutatingStatementArb),
+}).map(({explain, gap1, queryPlan, gap2, statement}) =>
+  `${explain}${gap1}${queryPlan ? `${queryPlan.join('')}${gap2}` : ''}${statement}`)
+
+/** `pragma_optimize` as a table, the one table-valued pragma that writes. */
+const pragmaOptimizeArb: fc.Arbitrary<string> = fc.record({
+  prologue: fc.constantFrom('SELECT * FROM ', 'WITH x AS (SELECT 1) SELECT * FROM x, ', 'EXPLAIN SELECT * FROM '),
+  name: caseVariantArb('pragma_optimize'),
+  quote: fc.constantFrom(['', ''], ['"', '"'], ['[', ']'], ['`', '`']),
+  gap: fc.oneof(fc.constant(''), wsRunArb, commentArb),
+  args: fc.constantFrom('', '(65538)', '(0x02)'),
+}).map(({prologue, name, quote, gap, args}) => `${prologue}${quote[0]}${name}${quote[1]}${gap}${args}`)
+
 const multiStatementArb: fc.Arbitrary<string> = fc.record({
   first: fc.oneof(fc.constantFrom(...READ_ONLY_FRAGMENTS, ...Object.values(MUTATING_FRAGMENTS)), powersyncStatementArb),
   second: fc.oneof(fc.constantFrom(...READ_ONLY_FRAGMENTS, ...Object.values(MUTATING_FRAGMENTS)), powersyncStatementArb),
@@ -230,8 +261,10 @@ const genuinelyReadOnlyArb: fc.Arbitrary<string> = fc.oneof(
   readOnlySelectArb,
   readOnlyWithArb,
   fc.constant('PRAGMA table_info(blocks)'),
-  fc.constant('EXPLAIN SELECT 1'),
-  fc.constant('EXPLAIN QUERY PLAN SELECT 1'),
+  fc.tuple(
+    caseVariantArb('explain'), wsRunArb, fc.constantFrom('', 'QUERY PLAN ', 'query  plan\n'),
+    fc.oneof(readOnlySelectArb, readOnlyWithArb, fc.constant('PRAGMA table_info(blocks)')),
+  ).map(parts => parts.join('')),
 )
 
 describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
@@ -250,6 +283,24 @@ describe('isReadOnlySql — soundness (never true for mutating SQL)', () => {
         expect(isReadOnlySql(sql)).toBe(false)
       }),
       fuzzParams(250),
+    )
+  }, fuzzTestTimeout())
+
+  it('denies an EXPLAIN of anything but a read: preparing a PRAGMA already applies it', () => {
+    fc.assert(
+      fc.property(explainedMutationArb, sql => {
+        expect(isReadOnlySql(sql)).toBe(false)
+      }),
+      fuzzParams(250),
+    )
+  }, fuzzTestTimeout())
+
+  it('denies reading pragma_optimize, which writes the statistics tables', () => {
+    fc.assert(
+      fc.property(pragmaOptimizeArb, sql => {
+        expect(isReadOnlySql(sql)).toBe(false)
+      }),
+      fuzzParams(100),
     )
   }, fuzzTestTimeout())
 

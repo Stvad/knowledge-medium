@@ -1,5 +1,5 @@
 import {
-  isReadOnlyAgentCommand, type KnownAgentCommand, type KnownCommandType,
+  isReadOnlyAgentCommand, isReadOnlySql, type KnownAgentCommand, type KnownCommandType,
 } from '@knowledge-medium/agent-cli/protocol'
 import {executeCommand} from '@/plugins/agent-runtime/commands'
 import type {AgentRuntimeContext} from '@/plugins/agent-runtime/protocol'
@@ -62,11 +62,6 @@ const commands: Record<KnownCommandType, 'always' | 'open' | 'writable' | {refus
 
 const classified = (type: string): type is KnownCommandType => Object.hasOwn(commands, type)
 
-// Some SQLite pragmas take effect during prepare, even under EXPLAIN.
-const isReadOnlyQuery = (sql: string, mode?: string) => isReadOnlyAgentCommand({
-  type: 'sql', mode, sql: sql.trimStart().replace(/^explain\b(?:\s+query\s+plan\b)?/i, ''),
-})
-
 /** What the verb table asks of the read gate (`startReadGate`). */
 export interface HostGate {
   readReason(): string | null | Promise<string | null>
@@ -81,8 +76,8 @@ export const executeHeadlessCommand = async (
   if (!classified(command.type)) throw new Error(`Unsupported headless command: ${command.type}`)
   const policy = commands[command.type]
   if (typeof policy === 'object') throw new Error(`${command.type}: ${policy.refuse}`)
-  if (command.type === 'sql' && !isReadOnlyQuery(command.sql, command.mode)) throw new Error('Headless SQL is read-only')
-  if (command.type === 'watch-events' && command.watchers.some(w => w.kind === 'sql' && !isReadOnlyQuery(w.sql))) {
+  if (command.type === 'sql' && !isReadOnlyAgentCommand(command)) throw new Error('Headless SQL is read-only')
+  if (command.type === 'watch-events' && command.watchers.some(w => w.kind === 'sql' && !isReadOnlySql(w.sql))) {
     throw new Error('Headless watcher SQL is read-only')
   }
   if (policy !== 'always') {
