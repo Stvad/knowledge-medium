@@ -17,7 +17,7 @@
  *  Imports no plugin's `index.js`: that loads app modules, which `fanout` may
  *  do only once it has installed a DOM. */
 
-import {ChangeScope, propertyValue, type Tx} from '@/data/api'
+import {propertyValue, type Tx} from '@/data/api'
 import {aliasesProp} from '@/data/properties.js'
 import {PAGE_TYPE} from '@/data/blockTypes.js'
 import type {Repo} from '@/data/repo.js'
@@ -28,6 +28,7 @@ import {
   SRS_SM25_TYPE, srsFactorProp, srsGradeProp, srsIntervalProp, srsNextReviewDateProp, srsReviewCountProp, srsSnapshotHistoryProp,
 } from '@/plugins/srs-rescheduling/schema.js'
 import {JOURNAL_IN_TEMPLATE, UPCOMING_IN_TEMPLATE, type Calendar, type Day} from './calendar.js'
+import {settled, write} from './write.js'
 
 const UNITS = 40
 const BLOCKS_PER_UNIT = 24
@@ -52,7 +53,6 @@ const PROSE = [
   'Ask whether the numbers include returns, and what changed since spring.',
 ]
 
-const BLOCKS = {scope: ChangeScope.BlockDefault}
 
 /** The `n`th draw from 1 to `size`, where k comes up in proportion to 1/k. */
 const skewed = (n: number, size: number): number => {
@@ -78,7 +78,7 @@ const makeTodo = async (repo: Repo, tx: Tx, id: string, status: 'open' | 'done')
 
 /** Makes `id` a card reviewed three times, last on `reviewed`, and due on `due`:
  *  the properties a review stores. */
-const makeCard = (repo: Repo, id: string, [, reviewed]: Day, [, due]: Day) => repo.tx(async tx => {
+const makeCard = (repo: Repo, id: string, [, reviewed]: Day, [, due]: Day) => write(repo, async tx => {
   await repo.addTypeInTx(tx, id, SRS_SM25_TYPE)
   await tx.setProperties(id, {set: [
     propertyValue(srsIntervalProp, 15),
@@ -88,12 +88,12 @@ const makeCard = (repo: Repo, id: string, [, reviewed]: Day, [, due]: Day) => re
     propertyValue(srsGradeProp, 4),
     propertyValue(srsSnapshotHistoryProp, [{reviewedAt: reviewed, grade: 4, interval: 15, factor: 2.5, reviewCount: 3}]),
   ]})
-}, BLOCKS)
+})
 
 /** A thread on `targetId` with these comments. */
 const discuss = async (repo: Repo, targetId: string, [comment, ...replies]: string[], quote?: string): Promise<void> => {
-  const {threadId} = await addComment(repo, {targetId, comment, quote})
-  for (const content of replies) await repo.mutate.createChild({parentId: threadId, content})
+  const {threadId} = await settled(repo, addComment(repo, {targetId, comment, quote}))
+  for (const content of replies) await settled(repo, repo.mutate.createChild({parentId: threadId, content}))
 }
 
 /** `back` days before the last day of the journal. */
@@ -127,23 +127,23 @@ export interface Shared {
  *  is like. */
 export const writeShared = async (repo: Repo, calendar: Calendar): Promise<Shared> => {
   const workspaceId = repo.activeWorkspaceId!
-  await repo.userSchemas.addSchema({name: REVIEWED_ON, presetId: 'day'})
-  await repo.userSchemas.addSchema({name: EFFORT, presetId: 'number'})
-  const {id: agent} = await createContributor(repo, workspaceId, {name: 'Bench agent'})
-  const {hubLarge, hubSmall, areas} = await repo.tx(async tx => {
+  await settled(repo, repo.userSchemas.addSchema({name: REVIEWED_ON, presetId: 'day'}))
+  await settled(repo, repo.userSchemas.addSchema({name: EFFORT, presetId: 'number'}))
+  const {id: agent} = await settled(repo, createContributor(repo, workspaceId, {name: 'Bench agent'}))
+  const {hubLarge, hubSmall, areas} = await write(repo, async tx => {
     const page = (title: string, orderKey: string) => createPage(repo, tx, workspaceId, title, orderKey)
     const hubs = {hubLarge: await page(HUBS.hubLarge, 'b0'), hubSmall: await page(HUBS.hubSmall, 'b1')}
     const areas: string[] = []
     for (let k = 1; k <= AREAS; k++) areas.push(await page(`Area ${k}`, `b2${String(k).padStart(3, '0')}`))
     return {...hubs, areas}
-  }, BLOCKS)
+  })
   const {typicalPage, discussedRow} = await writeTypicalPage(repo, calendar)
   await writeDays(repo, calendar)
   const longPage = await writeLongPage(repo, calendar)
   return {hubLarge, hubSmall, areas, agent, longPage, typicalPage, discussedRow}
 }
 
-const writeLongPage = (repo: Repo, calendar: Calendar) => repo.tx(async tx => {
+const writeLongPage = (repo: Repo, calendar: Calendar) => write(repo, async tx => {
   const workspaceId = repo.activeWorkspaceId!
   const page = await createPage(repo, tx, workspaceId, 'Long page', 'c0')
   let [top, middle] = [page, page]
@@ -159,20 +159,20 @@ const writeLongPage = (repo: Repo, calendar: Calendar) => repo.tx(async tx => {
     if (level === 1) middle = id
   }
   return page
-}, BLOCKS)
+})
 
-const writeDays = (repo: Repo, calendar: Calendar) => repo.tx(async tx => {
+const writeDays = (repo: Repo, calendar: Calendar) => write(repo, async tx => {
   for (let back = 0; back < WRITTEN_DAYS; back++) {
     const lines = [`Worked on [[Typical page]] with ${area(back)}`, PROSE[back % PROSE.length], area(back + WRITTEN_DAYS)]
     for (const [n, content] of lines.entries()) {
       await tx.create({workspaceId: repo.activeWorkspaceId!, parentId: ago(calendar, back)[1], orderKey: `a${n}`, content})
     }
   }
-}, BLOCKS)
+})
 
 /** Sections of ten, notes up to three levels deep. */
 const writeTypicalPage = async (repo: Repo, calendar: Calendar) => {
-  const {page, rows} = await repo.tx(async tx => {
+  const {page, rows} = await write(repo, async tx => {
     const workspaceId = repo.activeWorkspaceId!
     const page = await createPage(repo, tx, workspaceId, 'Typical page', 'c1')
     const rows: string[] = []
@@ -201,7 +201,7 @@ const writeTypicalPage = async (repo: Repo, calendar: Calendar) => {
       ]})
     }
     return {page, rows}
-  }, BLOCKS)
+  })
   for (const n of [28, 68]) await makeCard(repo, rows[n], ago(calendar, 30), n === 28 ? ago(calendar, 3) : calendar.upcoming[3])
   await discuss(repo, rows[2], ['Is this still true?', 'It was last week.', `Compare ((${rows[12]})).`, 'Then it can go.'], 'Rough notes')
   await discuss(repo, rows[14], ['Who picks this up?'])
@@ -210,13 +210,13 @@ const writeTypicalPage = async (repo: Repo, calendar: Calendar) => {
 }
 
 /** All unit pages first: a reference to a page that does not exist creates it. */
-const writeUnitPages = (repo: Repo) => repo.tx(async tx => {
+const writeUnitPages = (repo: Repo) => write(repo, async tx => {
   const pages: string[] = []
   for (let unit = 0; unit < UNITS; unit++) {
     pages.push(await createPage(repo, tx, repo.activeWorkspaceId!, `Topic-${unit}`, `m${String(unit).padStart(3, '0')}`))
   }
   return pages
-}, BLOCKS)
+})
 
 /** A quarter of the pages. */
 const byAgent = (unit: number): boolean => unit >= 20 && unit < 30
@@ -239,7 +239,7 @@ const CARD = 14
 const hasCard = (unit: number): boolean => unit % 4 !== 3
 
 const writeUnit = async (repo: Repo, calendar: Calendar, page: string, unit: number): Promise<void> => {
-  const notes = await repo.tx(async tx => {
+  const notes = await write(repo, async tx => {
     const notes: string[] = []
     for (let n = 0; n < BLOCKS_PER_UNIT; n++) {
       const id = await tx.create({
@@ -253,7 +253,7 @@ const writeUnit = async (repo: Repo, calendar: Calendar, page: string, unit: num
     }
     if (unit % 8 === 6) await tx.setProperty(notes[20], repo.propertySchemas.get(REVIEWED_ON)!, ago(calendar, unit)[1])
     return notes
-  }, BLOCKS)
+  })
   if (hasCard(unit)) {
     await makeCard(repo, notes[CARD], ago(calendar, unit + 20), unit % 2 ? calendar.upcoming[unit % UPCOMING_IN_TEMPLATE] : ago(calendar, unit))
   }

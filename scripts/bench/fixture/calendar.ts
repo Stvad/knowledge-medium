@@ -1,9 +1,9 @@
 /** The journal, which grows with the graph, so that a day has as many
  *  backlinks and due cards in a large one as in a small one. */
 
-import {ChangeScope} from '@/data/api'
 import type {Repo} from '@/data/repo.js'
 import {addDaysIso, dailyNoteBlockId, dailyNoteTitle, getOrCreateDailyNote, getOrCreateDailyNoteInTx} from '@/plugins/daily-notes/dailyNotes.js'
+import {settled, write} from './write.js'
 
 export const LAST_DAY = '2026-06-30'
 /** The days the template names: the last of the journal, the first after it. */
@@ -41,13 +41,13 @@ export const calendarFor = (workspaceId: string, blocks: number): Calendar => {
 export const writeDailyNotes = async (repo: Repo, {journal, upcoming}: Calendar): Promise<void> => {
   const workspaceId = repo.activeWorkspaceId!
   // By itself, since it makes the page the others go under.
-  await getOrCreateDailyNote(repo, workspaceId, LAST_DAY)
+  await settled(repo, getOrCreateDailyNote(repo, workspaceId, LAST_DAY))
   const days = [...journal, ...upcoming]
   for (let at = 0; at < days.length; at += NOTES_PER_TX) {
     const snapshot = repo.snapshotTypeRegistries()
-    await repo.tx(async tx => {
+    await write(repo, async tx => {
       for (const [iso] of days.slice(at, at + NOTES_PER_TX)) await getOrCreateDailyNoteInTx(tx, snapshot, workspaceId, iso)
-    }, {scope: ChangeScope.BlockDefault})
+    })
   }
 }
 
