@@ -285,6 +285,34 @@ describe('block reference / embed rendering through the unified pipeline', () =>
     expect(screen.queryByText('Hello world')).toBeNull()
   })
 
+  it.each([
+    ['references', (id: string) => `((${id}))`],
+    ['embeds', (id: string) => `!((${id}))`],
+  ])('mounts a chain of %s four deep, then links to the next block instead of mounting it', async (_form, markFor) => {
+    const chainId = (n: number) => `c0000000-0000-4000-8000-00000000000${n}`
+    await repo.tx(async tx => {
+      for (let n = 1; n <= 6; n++) {
+        await tx.create({
+          id: chainId(n), workspaceId: 'ws-1', parentId: null, orderKey: `b${n}`,
+          content: `level ${n} ${n < 6 ? markFor(chainId(n + 1)) : 'end'}`,
+        })
+      }
+      await tx.update('source', {content: markFor(chainId(1))})
+    }, {scope: ChangeScope.BlockDefault, description: 'create reference chain'})
+    await repo.block('source').load()
+
+    renderInSource(<MarkdownContentRenderer block={repo.block('source')}/>)
+
+    await screen.findByText(/level 4/)
+    const link = await waitFor(() => {
+      const found = document.querySelector(`a.blockref[data-block-id="${chainId(5)}"]`)
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(link).toHaveTextContent('((c0000000…))')
+    expect(document.body.textContent).not.toContain('level 5')
+  })
+
   it('shows the unresolved placeholder for a not-loaded / missing target', async () => {
     renderInSource(<BlockRef blockId="missing-block" sourceBlockId="source" occurrenceId="occ-1"/>)
 

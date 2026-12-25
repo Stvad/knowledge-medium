@@ -6,7 +6,9 @@ import { useHandle } from '@/hooks/block'
 import { embedRenderScopeId, outlineRenderScopeId } from '@/utils/renderScope.js'
 import { BlockRefAncestorsProvider } from './cycleGuard'
 import { useBlockRefAncestors } from './useBlockRefAncestors'
+import { MAX_NESTED_REFERENCES } from './cycleGuardContext'
 import { ReferenceLink } from './ReferenceLink'
+import { shortBlockRef } from './shortBlockRef'
 
 const REFERENCE_CONTEXT_OVERRIDES = {isNestedSurface: true, isReference: true}
 
@@ -15,16 +17,14 @@ const hasDisplayChildren = (children: ReactNode) =>
   && children !== null
   && (!Array.isArray(children) || children.length > 0)
 
-const shortBlockRef = (blockId: string) => `((${blockId.slice(0, 8)}…))`
-
 /**
  * Inline block reference (`((id))`). A reference is the SAME block, rendered
  * through the one block-rendering pipeline with the reference layout (which
  * picks the block's raw content and wraps it in a navigating link). This thin
  * entry only handles the states that must short-circuit *before* mounting the
- * target: unresolved, cycle, and the alias case (where a human-typed display
- * string replaces the content, so there's no reason to mount the target at
- * all). Everything else flows into `BlockComponent`.
+ * target: unresolved, cycle, nested too deep, and the alias case (where a
+ * human-typed display string replaces the content, so there's no reason to
+ * mount the target at all). Everything else flows into `BlockComponent`.
  */
 export function BlockRef({
   blockId,
@@ -69,6 +69,10 @@ export function BlockRef({
   // a plain navigating link and do NOT mount the target's content.
   if (display) {
     return <ReferenceLink block={target}>{display}</ReferenceLink>
+  }
+
+  if (ancestors.size >= MAX_NESTED_REFERENCES) {
+    return <ReferenceLink block={target}>{shortBlockRef(blockId)}</ReferenceLink>
   }
 
   const parentRenderScopeId = typeof blockContext.renderScopeId === 'string'
