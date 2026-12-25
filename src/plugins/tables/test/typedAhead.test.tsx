@@ -245,3 +245,43 @@ it('opens a cell after one that was refused', async () => {
   await grid.settle()
   expect(await cell(0, NOTE)).toEqual(['b'])
 })
+
+describe('a property cell opened again before its closed editor finished', () => {
+  it('keeps the letter typed over it', async () => {
+    await cursorOn(0, NOTE)
+    grid.type('a')
+    await grid.settle()
+    grid.hold()
+    grid.pressKey('Escape')
+    await turn()
+    await turn()
+    grid.type('b')
+    await turn()
+    // On to another row, so nothing but the closed editor's finish writes the cell last.
+    grid.pressKey('ArrowDown')
+    await grid.settle()
+    expect(await cell(0, NOTE)).toEqual(['b'])
+  })
+
+  it('takes what is typed into a blank draft, and removes one left blank', async () => {
+    const reopenBlankDraft = async () => {
+      await cursorOn(0, NOTE)
+      grid.pressKey('Enter')
+      await grid.settle()
+      grid.hold()
+      grid.pressKey('Escape')
+      await turn()
+      await turn()
+      grid.pressKey('Enter')
+      await grid.settle()
+      expect(grid.focusedEditor()?.state.doc.toString()).toBe('')
+    }
+    await reopenBlankDraft()
+    await cursorOn(1, NOTE)
+    expect(await cell(0, NOTE)).toEqual([])
+    await reopenBlankDraft()
+    grid.type('b')
+    await cursorOn(1, NOTE)
+    expect(await cell(0, NOTE)).toEqual(['b'])
+  })
+})
