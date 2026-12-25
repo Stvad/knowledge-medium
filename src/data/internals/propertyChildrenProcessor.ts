@@ -506,9 +506,7 @@ export interface ReplayedRow {
  *  Any other cell stays as restored: it may disagree with its rows for a reason
  *  of its own. One it must never touch is a value stored before the workspace
  *  kept properties as rows, whose first rows the entry made: the cell is the
- *  only copy, and those rows are gone again. Another is one whose definition
- *  the entry restores too: the registry holds the replayed-away codec until
- *  this tx commits, and reading the restored rows with it unsets them all. */
+ *  only copy, and those rows are gone again. */
 export const reprojectOwnersAfterReplay = async (
   tx: Tx,
   entry: readonly ReplayedRow[],
@@ -528,11 +526,8 @@ export const reprojectOwnersAfterReplay = async (
   if (workspaceId === null || changed.length + relinked.length + stillSet.length === 0) return
   if (!(await tx.isPropertyChildBackedWorkspace(workspaceId))) return
 
-  const entryIds = new Set(entry.map(({from, to}) => (from ?? to)!.id))
   const lookups: ProjectionLookups = {
-    resolveFieldSchema: fieldId => entryIds.has(fieldId)
-      ? undefined
-      : tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined,
+    resolveFieldSchema: fieldId => tx.resolvePropertyFieldSchema(workspaceId, fieldId) ?? undefined,
   }
   const restored = new Map(entry.flatMap(({to}) => to === null ? [] : [[to.id, to] as const]))
   const onlyInCell = new Map<string, Set<string>>()
