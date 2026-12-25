@@ -9,11 +9,14 @@ import type { Block } from './block'
 import type { EditorSelectionState } from './properties'
 import { CallbackSet } from '@/utils/callbackSet'
 
-/** Text typed in an editor, from the keystroke until its own write is stored. */
+/** Text typed in an editor, from the keystroke until its own write is stored,
+ *  which a failed write leaves open. */
 export interface TypedEdit {
   readonly text: string
   /** Set by {@link storeTypedEdit} alone. */
   stored: boolean
+  /** Why its last write failed. Set by {@link storeTypedEdit} alone. */
+  failure?: unknown
 }
 
 const unstoredEdits = new WeakMap<Block, TypedEdit>()
@@ -28,15 +31,20 @@ export const typeEdit = (block: Block, text: string): TypedEdit => {
   return edit
 }
 
+/** Rejects when the write fails, and the edit then stays the block's unstored
+ *  one: dropping it would lose the text with the editor that shows it. */
 export const storeTypedEdit = async (block: Block, edit: TypedEdit): Promise<void> => {
+  edit.failure = undefined
   try {
     await block.setContent(edit.text)
-    edit.stored = true
-  } finally {
-    // Every editor of the block shares the entry: a newer edit in it, whoever
-    // typed it, waits for a write of its own.
-    if (unstoredEdits.get(block) === edit) unstoredEdits.delete(block)
+  } catch (error) {
+    edit.failure = error
+    throw error
   }
+  edit.stored = true
+  // Every editor of the block shares the entry: a newer edit in it, whoever
+  // typed it, waits for a write of its own.
+  if (unstoredEdits.get(block) === edit) unstoredEdits.delete(block)
   editStoredListeners.notify()
 }
 

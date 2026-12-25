@@ -121,6 +121,14 @@ const openDailyNoteByOffset = async (repo: Repo, offsetDays: number) => {
 export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
   Boolean(repo.activeWorkspaceId) && !repo.isReadOnly
 
+/** The note's last block when it is blank with nothing under it. */
+const trailingBlankChild = async (repo: Repo, noteId: string): Promise<string | null> => {
+  const last = (await repo.query.children({id: noteId, propertyChildren: 'none'}).load()).at(-1)
+  if (!last || last.content.trim() !== '') return null
+  const under = await repo.query.childIds({id: last.id, propertyChildren: 'none'}).load()
+  return under.length === 0 ? last.id : null
+}
+
 /** Append a fresh block to today's daily note and open it in a new
  *  sidebar-stacked panel ready for editing. Shared between the
  *  `append_today_daily_block` keyboard action and the
@@ -131,7 +139,15 @@ export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
  *  title/text/URL. Cursor lands at end-of-content so the user can
  *  keep typing.
  *
- *  Returns the new block id on success, or `null` when nothing was
+ *  `reuseBlank` opens the note's trailing blank block, where it has one,
+ *  instead of adding another. The launcher URL asks for it: any website can
+ *  navigate there without the user confirming anything, and each visit would
+ *  otherwise add a row.
+ *
+ *  `workspaceId` is the one open when the gesture began: once another is
+ *  open, the write is refused with an error.
+ *
+ *  Returns the opened block's id on success, or `null` when nothing was
  *  done (no active workspace, or read-only mode). The PWA-intent
  *  dispatcher inspects the return value before stripping the URL
  *  params — that way a shared payload that hits a read-only repo
@@ -139,17 +155,18 @@ export const canAppendTodayDailyBlock = (repo: Repo): boolean =>
  *  user exits read-only mode, retries the dispatch). */
 export const appendTodayDailyBlockInStack = async (
   repo: Repo,
+  workspaceId: string,
   layoutSessionBlock: Block,
-  options: {content?: string} = {},
+  options: {content?: string; reuseBlank?: boolean} = {},
 ): Promise<string | null> => {
-  const workspaceId = repo.activeWorkspaceId
-  if (!workspaceId || !canAppendTodayDailyBlock(repo)) return null
+  if (!canAppendTodayDailyBlock(repo)) return null
 
   const content = options.content
   // One undo entry for note creation + the appended block.
   const blockId = await repo.undoGroup(async repo => {
     const note = await getOrCreateDailyNote(repo, workspaceId, todayIso())
-    return repo.mutate.createChild({
+    const blank = options.reuseBlank ? await trailingBlankChild(repo, note.id) : null
+    return blank ?? repo.mutate.createChild({
       parentId: note.id,
       content,
       position: {kind: 'last'},
@@ -163,8 +180,7 @@ export const appendTodayDailyBlockInStack = async (
   // navigation; the returned panelId is where we place the cursor.
   const dest = await navigate(repo, {target: 'sidebar-stack', blockId, workspaceId, sourcePanelId, origin: 'daily-note'})
 
-  // Only drop into edit mode when the navigation actually landed on the block
-  // we just created. A navigationVerb decorator can retarget the open to a
+  // Only drop into edit mode when the navigation actually landed on our block. A navigationVerb decorator can retarget the open to a
   // different block; in that case the cursor (sized to our content) and the
   // selection (pointing at our blockId) don't belong to the panel's displayed
   // block, so we leave the panel as the decorator placed it rather than writing
@@ -213,8 +229,10 @@ export const dailyNotesActions = (
       // database round trip, outside the tap's gesture, and iOS raises the
       // keyboard only for a focus inside it. See grabSoftKeyboard.
       if (!repo.isReadOnly) grabSoftKeyboard()
+      const workspaceId = repo.activeWorkspaceId
+      if (!workspaceId) return
       const layoutSessionBlock = await getLayoutSessionBlock(uiStateBlock, repo.activeLayoutSessionId)
-      await appendTodayDailyBlockInStack(repo, layoutSessionBlock)
+      await appendTodayDailyBlockInStack(repo, workspaceId, layoutSessionBlock)
     },
     defaultBinding: {
       keys: 'Control+Shift+n',

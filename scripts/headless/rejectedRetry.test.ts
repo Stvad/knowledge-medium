@@ -11,9 +11,9 @@ import type {HeadlessConfig} from './config'
 import {startHost} from './test/startHost'
 import {STALE_QUEUE_REASON} from './uploadHold'
 
-const accepted = () => ({abortSignal: async () => ({error: null, status: 200})})
+const accepted = () => ({setHeader() { return this }, abortSignal: async () => ({error: null, status: 200})})
 const {rpc} = vi.hoisted(() => ({rpc: vi.fn()}))
-vi.mock('@/services/supabase', () => ({hasSupabaseAuthConfig: true, supabase: {rpc}}))
+vi.mock('@/services/supabase', () => ({hasSupabaseAuthConfig: true, supabase: {rpc, auth: {getSession: async () => ({data: {session: {user: {id: 'member'}, access_token: 'fixture-token'}}})}}}))
 
 const day = 86_400_000
 const workspaceId = 'workspace'
@@ -38,7 +38,7 @@ afterEach(() => { rpc.mockReset(); vi.restoreAllMocks(); vi.unstubAllGlobals() }
 afterAll(async () => { await fixture.cleanup() })
 
 /** What the server answers once the account can no longer write the workspace. */
-const refuseUploads = () => rpc.mockImplementation((name: string) => ({abortSignal: async () => ({
+const refuseUploads = () => rpc.mockImplementation((name: string) => ({setHeader() { return this }, abortSignal: async () => ({
   error: Object.assign(new Error('row-level security'), {code: name === 'apply_block_patches' ? 'P0002' : '42501'}),
   status: 400,
 })}))
@@ -99,7 +99,7 @@ it('uploads a refused edit once after the role is restored, and refuses the retr
     await host.untilOpen(false)
     rpc.mockReset()
     rpc.mockImplementation(accepted)
-    await expect(host.retry(rejected.txId)).resolves.toEqual({txId: rejected.txId, requeued: 1})
+    await expect(host.retry(rejected.txId)).resolves.toEqual({txId: rejected.txId, requeued: 1, kept: []})
     await host.upload()
     await host.upload()
     expect(rpc).toHaveBeenCalledTimes(1)
@@ -125,7 +125,7 @@ it('retries a two-row transaction whole', async () => {
 
     rpc.mockReset()
     rpc.mockImplementation(accepted)
-    await expect(host.retry(txId)).resolves.toEqual({txId, requeued: 2})
+    await expect(host.retry(txId)).resolves.toEqual({txId, requeued: 2, kept: []})
     expect((await queued()).map(row => row.tx_id)).toEqual([txId, txId])
     expect(await quarantine()).toEqual([])
     await host.upload()

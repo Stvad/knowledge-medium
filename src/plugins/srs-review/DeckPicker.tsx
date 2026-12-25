@@ -2,8 +2,8 @@ import { useMemo } from 'react'
 import { CalendarCheck, CalendarPlus, Layers, Tag } from 'lucide-react'
 import type { Block } from '@/data/block'
 import { ChangeScope } from '@/data/api'
-import { useRepo } from '@/context/repo.js'
 import { usePluginPrefsBlock, usePluginPrefsProperty } from '@/data/globalState.js'
+import { workspaceOfBlock } from '@/data/workspaceBinding.js'
 import { cn } from '@/lib/utils.js'
 import {
   blockTaggingPrefsType,
@@ -87,8 +87,7 @@ const DeckOption = ({workspaceId, tagName, label, icon: Icon, onPick, pinned, on
  *  curated tag list, each with a live due count and a toggle controlling
  *  whether the deck's count is surfaced on today's daily note. */
 export const DeckPicker = ({deck}: {deck: Block}) => {
-  const repo = useRepo()
-  const workspaceId = deck.peek()?.workspaceId ?? repo.activeWorkspaceId ?? ''
+  const workspaceId = workspaceOfBlock(deck) ?? ''
   const [storedTags] = usePluginPrefsProperty(blockTaggingPrefsType, blockTagsConfigProp)
   const tags = useMemo(() => normalizeBlockTagsConfig(storedTags), [storedTags])
 

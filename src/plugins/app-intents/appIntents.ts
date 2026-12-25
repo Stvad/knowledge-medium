@@ -8,11 +8,11 @@
  *   - share_target action        → `./?intent=share&title=…&text=…&url=…`
  *   - note_taking.new_note_url   → `./?intent=new-daily-block`
  *
- * `new-daily-block` and `share` drop the user into a freshly-created
+ * `new-daily-block` and `share` drop the user into a blank or freshly-created
  * block on today's daily note (the share-target variant pre-fills
  * it with the shared payload, once the user confirms it); we delegate to
- * `appendTodayDailyBlockInStack` so the UX matches Ctrl+Shift+N
- * exactly. `open-picker` and `quick-find` run the same registered
+ * `appendTodayDailyBlockInStack` so the UX matches Ctrl+Shift+N,
+ * except that `new-daily-block` reuses a blank block already at the note's end. `open-picker` and `quick-find` run the same registered
  * actions the keyboard / header affordances do, by id via
  * `runActionById` — no cross-plugin event names — so the launcher
  * entry points are 1:1 with the in-app affordances.
@@ -31,6 +31,7 @@
  */
 import type { Block } from '@/data/block'
 import type { Repo } from '@/data/repo'
+import { gestureFailureMessage } from '@/data/workspaceBinding.js'
 import {
   appendTodayDailyBlockInStack,
   canAppendTodayDailyBlock,
@@ -38,6 +39,7 @@ import {
 } from '@/plugins/daily-notes'
 import { QUICK_FIND_ACTION_ID } from '@/plugins/quick-find'
 import { runActionById } from '@/shortcuts/runAction.js'
+import { showError } from '@/utils/toast.js'
 
 const INTENT_PARAMS = ['intent', 'title', 'text', 'url'] as const
 
@@ -109,6 +111,7 @@ export const formatSharedContent = (
 
 export const consumeAppIntent = async (
   repo: Repo,
+  workspaceId: string,
   layoutSessionBlock: Block,
   confirmSharedContent: ConfirmSharedContent,
 ): Promise<void> => {
@@ -158,10 +161,15 @@ export const consumeAppIntent = async (
     return
   }
 
-  const dispatched = await appendTodayDailyBlockInStack(repo, layoutSessionBlock, {content})
-
-  // Only strip on a successful dispatch. On no-op, leave the
-  // params so a reload (which resets `consumed`) can retry once
+  // Only strip on a successful dispatch. On a no-op or a refusal, leave
+  // the params so a reload (which resets `consumed`) can retry once
   // the read-only / no-workspace condition has been resolved.
-  if (dispatched !== null) stripIntentParams()
+  try {
+    const dispatched = await appendTodayDailyBlockInStack(repo, workspaceId, layoutSessionBlock, {content, reuseBlank: isNewBlock && !isShare})
+    if (dispatched !== null) stripIntentParams()
+    else showError("Nothing was added to today's note: this workspace is read-only.")
+  } catch (error) {
+    console.error('[app-intents] could not add to today\'s note', error)
+    showError(`Could not finish adding to today's note. ${gestureFailureMessage(error)}`, {duration: 15_000})
+  }
 }

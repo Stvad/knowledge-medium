@@ -10,7 +10,6 @@ import {
   editorFocusRequests,
   liveEditorCaret,
   recordLiveEditorCaret,
-  storeTypedEdit,
   subscribeEditStored,
   subscribeEditorFocusRequests,
   typeEdit,
@@ -29,6 +28,7 @@ import { keyboardAwareScroll } from '@/utils/keyboardAwareScroll.js'
 import { useShortcutSurfaceActivations } from '@/extensions/useShortcutSurfaceActivations.js'
 import { useBlockContext } from '@/context/block.js'
 import { resolveEditModeKeepalive } from '@/components/editModeKeepalive.js'
+import { reportUnsavedText, saveTypedEdit } from '@/components/saveTypedEdit.js'
 import { notifyBlockEditSettled } from '@/editor/editSettleSignal.js'
 import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
@@ -112,8 +112,14 @@ export const BlockEditor = ({
   useLayoutEffect(() => subscribeEditStored(adoptStoredContent), [adoptStoredContent])
 
   const pushChange = useRef(
-    debounce((edit: TypedEdit) => { void storeTypedEdit(block, edit) }, 300),
+    debounce((edit: TypedEdit) => { void saveTypedEdit(block, edit) }, 300),
   ).current
+
+  // Shown and reported again, not saved again: the stored content can have
+  // changed since that write failed, and saving over it is the user's choice.
+  useEffect(() => {
+    if (inheritedEdit?.failure !== undefined) reportUnsavedText(block, inheritedEdit)
+  }, [block, inheritedEdit])
 
   // A cross-block navigation writes its target's selection with the focus
   // move, and this write can fire at any point of it — on the debounce, or

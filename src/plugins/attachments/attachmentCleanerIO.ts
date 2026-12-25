@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Repo } from '@/data/repo.js'
+import { sessionOfUser } from '@/services/accountSession.js'
 import type { MediaRef, ObjectPath } from '@/sync/conversion/attachmentCleaner.js'
 import type { ConversionAttachmentsIO } from '@/sync/conversion/conversionAttachments.js'
 import { ATTACHMENTS_BUCKET, BlobPutError, type BlobStore } from './blobStore.js'
@@ -50,8 +51,8 @@ export const listWorkspaceObjects = async ({
   signal,
 }: ListWorkspaceObjectsInput): Promise<ObjectPath[]> => {
   assertRemote(isRemoteSyncActive)
-  const {session} = (await client.auth.getSession()).data
-  if (!session || session.user.id !== userId) {
+  const session = await sessionOfUser(client, userId)
+  if (!session) {
     throw new Error("attachments: the signed-in session is not this account's; sign in again")
   }
   const files = client.storage.from(ATTACHMENTS_BUCKET).setHeader('Authorization', `Bearer ${session.access_token}`)

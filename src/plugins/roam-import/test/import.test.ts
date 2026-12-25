@@ -33,6 +33,7 @@ import { spyOnOverfullLog } from '@/data/test/overfullWriteAheadLog'
 import { Repo } from '../../../data/repo'
 import {
   dailyNoteBlockId,
+  getOrCreateDailyNote,
   journalBlockId,
   todayIso,
 } from '@/plugins/daily-notes/dailyNotes'
@@ -219,6 +220,27 @@ const readChildren = (parentId: string) =>
 // the 5s default has under 5x headroom and loses it when the machine is
 // oversubscribed. Raised for the describe because every new import test is the
 // same shape.
+describe('an export that gives a nested block the uid of a daily page', () => {
+  it('leaves the live daily note in place, with its title and children', async () => {
+    const daily = await getOrCreateDailyNote(env.repo, WORKSPACE, '2026-04-27')
+    const title = daily.peek()!.content
+    await env.repo.mutate.createChild({id: 'private-child', parentId: daily.id, content: 'private'})
+    const before = daily.peek()!.parentId
+
+    await importRoam([
+      {title: 'April 27th, 2026', uid: 'd0'},
+      {title: 'Recipes', uid: 'recipes', children: [{string: 'buy now', uid: 'd0'}]},
+    ], env.repo, {workspaceId: WORKSPACE, currentUserId: USER_ID})
+
+    const after = await env.repo.load(daily.id)
+    expect(after).toMatchObject({content: title, parentId: before, deleted: false})
+    expect((await env.repo.load('private-child'))?.parentId).toBe(daily.id)
+    const imported = await env.h.db.getAll<{id: string; parent_id: string}>(
+      `SELECT id, parent_id FROM blocks WHERE content = 'buy now'`)
+    expect(imported).toEqual([{id: expect.not.stringMatching(daily.id), parent_id: roamBlockId(WORKSPACE, 'recipes')}])
+  }, 20_000)
+})
+
 describe('importRoam', {timeout: 30_000}, () => {
   it('writes pages and descendants to the repo with planned ids', async () => {
     const summary = await importRoam(minimalExport, env.repo, {
