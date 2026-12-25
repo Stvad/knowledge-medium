@@ -1,1 +1,1 @@
-export{xk as BINARY_ENVELOPE_MAGIC,Sk as BINARY_ENVELOPE_MIN_BYTES,Ck as BINARY_ENVELOPE_OVERHEAD_BYTES,wk as BINARY_MAGIC_BYTES,Tk as decodeBinaryEnvelope,Ek as encodeBinaryEnvelope,Dk as hasBinaryEnvelopeMagic}from"../../../chunks/app-ByiZ9d7U.js";
+export{Ek as BINARY_ENVELOPE_MAGIC,Dk as BINARY_ENVELOPE_MIN_BYTES,Ok as BINARY_ENVELOPE_OVERHEAD_BYTES,kk as BINARY_MAGIC_BYTES,Ak as decodeBinaryEnvelope,jk as encodeBinaryEnvelope,Mk as hasBinaryEnvelopeMagic}from"../../../chunks/app-DOLn07MA.js";

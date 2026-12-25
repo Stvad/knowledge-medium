@@ -1,1 +1,1 @@
-export{Yb as inlineBacklinksApplies}from"../../../../chunks/app-ByiZ9d7U.js";
+export{Xb as inlineBacklinksApplies}from"../../../../chunks/app-DOLn07MA.js";

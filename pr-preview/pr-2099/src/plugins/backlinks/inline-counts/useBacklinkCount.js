@@ -1,1 +1,1 @@
-export{Jb as useBacklinkCount}from"../../../../chunks/app-ByiZ9d7U.js";
+export{Yb as useBacklinkCount}from"../../../../chunks/app-DOLn07MA.js";

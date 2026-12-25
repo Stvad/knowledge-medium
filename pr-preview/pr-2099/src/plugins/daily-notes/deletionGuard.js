@@ -1,1 +1,1 @@
-export{VM as dailyNotesDeletionGuard}from"../../../chunks/app-ByiZ9d7U.js";
+export{KM as dailyNotesDeletionGuard}from"../../../chunks/app-DOLn07MA.js";

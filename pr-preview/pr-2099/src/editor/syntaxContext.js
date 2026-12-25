@@ -1,1 +1,1 @@
-export{G2 as isInsideLiteralMarkdown}from"../../chunks/app-ByiZ9d7U.js";
+export{x4 as isInsideLiteralMarkdown}from"../../chunks/app-DOLn07MA.js";

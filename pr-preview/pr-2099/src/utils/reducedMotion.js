@@ -1,1 +1,1 @@
-export{GX as prefersReducedMotion}from"../../chunks/app-ByiZ9d7U.js";
+export{xZ as prefersReducedMotion}from"../../chunks/app-DOLn07MA.js";
