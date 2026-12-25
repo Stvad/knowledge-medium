@@ -296,6 +296,11 @@ type TransactionRuntime = Pick<RunTxParams<unknown>,
   typeDefinitions: TypeDefinitionRegistrySnapshot | null
 }
 
+/** How long a press waits for the previous one's processors before it goes
+ *  ahead without them: a processor is free to await something that never comes
+ *  (`ProcessorRunner.awaitIdle`), and undo must outlive it. */
+const REPLAY_SETTLE_LIMIT_MS = 2_000
+
 /** What `repo.tx` and `_replay` pass `runTx` beyond the public tx options. */
 interface RunAndDispatchInternals {
   /** Which replay this is, if it is one — see `RunTxParams.isReplay`. */
@@ -814,6 +819,10 @@ export class Repo {
    *  workspace; `repo.undo` / `repo.redo` pop + replay via
    *  `TxImpl.applyRaw`. */
   private readonly undoManagers = new Map<string, UndoManager>()
+
+  /** The last undo or redo and what follows from it ({@link replayGesture});
+   *  null once that is over. */
+  private replaySettling: Promise<void> | null = null
   /** Identity-stable Block facades, keyed by id. Block satisfies
    *  Handle<BlockData|null> structurally (spec §5.1, §5.2) — its
    *  row-grain reactivity goes through BlockCache.subscribe directly,
@@ -2075,10 +2084,25 @@ export class Repo {
     return this.replayGesture('redo', scope)
   }
 
+  private async settleReplay(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      this.awaitProcessors(),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, REPLAY_SETTLE_LIMIT_MS) }),
+    ])
+    clearTimeout(timer)
+  }
+
   /** The body of {@link undo} and {@link redo}, which are mirror images: take
    *  the top entry, replay it, move it onto the other stack — and on failure put
    *  it back where it came from. The stack motion lives in {@link _replay},
-   *  under the write lock; this only answers the user. */
+   *  under the write lock; this only answers the user.
+   *
+   *  A press waits for the previous one's post-commit processors: the entry
+   *  under it was recorded after such work, and can hold a row only that work
+   *  brings back (the page a `[[link]]` names), or the state it left.
+   *  ACCEPTED: an edit made while a press waits commits first, so an undo takes
+   *  back that edit, as if pressed after it. */
   private async replayGesture(
     action: 'undo' | 'redo',
     scope: ChangeScope,
@@ -2092,8 +2116,16 @@ export class Repo {
     // held, and `_replay` asks again there.
     const top = action === 'undo' ? manager.peekUndo(scope) : manager.peekRedo(scope)
     if (top === null) return false
+    const previous = this.replaySettling
+    const replayed = previous === null
+      ? this._replay(manager, action, scope)
+      : previous.then(() => this._replay(manager, action, scope))
+    const settling = replayed.then(() => this.settleReplay(), () => {}).finally(() => {
+      if (this.replaySettling === settling) this.replaySettling = null
+    })
+    this.replaySettling = settling
     try {
-      await this._replay(manager, action, scope)
+      await replayed
     } catch (err) {
       if (err instanceof UndoHistoryDroppedError || err instanceof NothingToReplay) return false
       throw err
