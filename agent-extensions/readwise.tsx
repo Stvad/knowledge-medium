@@ -37,7 +37,7 @@ import { LazyBlockEntry } from '@/plugins/backlinks/BlockEntry.js'
 import { dueByDailyNoteRef } from '@/plugins/daily-notes/dueQuery.js'
 import { useStartOfToday } from '@/plugins/daily-notes/today.js'
 import { BLOCK_TYPE_TYPE, PAGE_TYPE } from '@/data/blockTypes.js'
-import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp } from '@/data/properties.js'
+import { aliasesProp, getBlockTypes, hasBlockType, showPropertiesProp, typesProp } from '@/data/properties.js'
 import { deleteSubtreeAnnouncedInTx } from '@/data/subtreeDelete.js'
 import { createOrRestoreTargetBlock, ensureAliasTarget, partitionClaimableAliases } from '@/data/targets.js'
 import {
@@ -1950,10 +1950,14 @@ const ensureHighlightsSection = async (
   return sectionId
 }
 
-/** Whether anything sits under a synced block besides its own property rows,
- *  which are all the sync puts there. A property value is a block too, so the
- *  user can write under one. */
-const hasBlocksWrittenUnder = async (tx: any, blockId: string): Promise<boolean> => {
+/** Whether the user put anything on a synced note or under it: a type, a
+ *  property, or a block. A property value is a block too, so they can write under
+ *  one. */
+const noteHoldsUserWork = async (tx: any, note: any): Promise<boolean> => {
+  const blockId = note.id
+  if (getBlockTypes(note).some(type => type !== READWISE_NOTE_TYPE)) return true
+  const ofTheSync = new Set([typesProp.name, ...NOTE_PROPERTY_SCHEMAS.map(schema => schema.name)])
+  if (Object.keys(note.properties).some(name => !ofTheSync.has(name))) return true
   if ((await tx.childrenOf(blockId, undefined, { propertyChildren: 'none' })).length) return true
   for (const field of await tx.childrenOf(blockId)) {
     for (const value of await tx.childrenOf(field.id)) {
@@ -2107,7 +2111,7 @@ export const syncBookToBlocks = async (
         const extraLines = [noteText, ...noteLines].filter(s => s && s.trim().length)
         const noteBlock = await tx.get(noteId)
         if (extraLines.length === 0) {
-          if (noteBlock && !await hasBlocksWrittenUnder(tx, noteId)) {
+          if (noteBlock && !await noteHoldsUserWork(tx, noteBlock)) {
             await deleteSubtreeAnnouncedInTx(tx, noteId)
           }
         } else {

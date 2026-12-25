@@ -4,6 +4,7 @@
 // each sync runs over blocks the user has since written around, linked to and
 // moved. These are the named cases; `readwise.resync.fuzz.test.ts` draws them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ChangeScope } from '@/data/api'
 import { aliasesProp } from '@/data/properties.js'
 import { createTestDb, type TestDb } from '@/data/test/createTestDb.js'
 import { ensureRoot } from './readwise.tsx'
@@ -46,6 +47,18 @@ describe.each([false, true])('a note cleared on the service (child-backed proper
     await sync(cleared)
     expect(await row(noteId(11))).toMatchObject({deleted: 1})
   })
+})
+
+it.each([false, true])('keeps a cleared note the user gave a property or a type (child-backed properties: %s)', async childBacked => {
+  const {repo, sync, row} = await openLibrary(shared, {childBacked})
+  await sync({...book, highlights: [{id: 11, text: 'one', note: 'named'}, {id: 12, text: 'two', note: 'typed'}]})
+  await repo.tx(tx => tx.setProperty(noteId(11), aliasesProp, ['my name for this note']), {scope: ChangeScope.BlockDefault})
+  await repo.addType(noteId(12), 'page')
+  await repo.awaitProcessors()
+  await sync({...book, highlights: [{id: 11, text: 'one', note: ''}, {id: 12, text: 'two', note: ''}]})
+
+  expect(await row(noteId(11))).toMatchObject({deleted: 0})
+  expect(await row(noteId(12))).toMatchObject({deleted: 0})
 })
 
 it('keeps a cleared note when the user wrote under one of its property values', async () => {
