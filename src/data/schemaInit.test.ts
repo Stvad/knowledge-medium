@@ -38,7 +38,7 @@ type Call = {kind: 'execute' | 'getAll' | 'getOptional' | 'tx'; sql: string}
 // and issue no ALTERs of their own.
 const PRESENT_COLUMNS = [
   ...BLOCK_LOCAL_COLUMNS.map(column => column.name),
-  'user_updated_at', 'group_id', 'encryption_mode', 'wk_canary', 'properties_migration',
+  'user_updated_at', 'group_id', 'local_write_since', 'encryption_mode', 'wk_canary', 'properties_migration',
 ].map(name => ({name}))
 
 const fakeDb = (opts: {sentinelRows?: number; storedTriggers?: ReadonlyMap<string, string>} = {}) => {

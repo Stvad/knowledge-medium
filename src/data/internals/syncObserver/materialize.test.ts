@@ -301,10 +301,6 @@ describe('materializeStagingRows — skip-stale (local edit must win)', () => {
     expect((await allBlocks())[0]!.content).toBe('local edit')
   })
 
-  // (The "non-pending strictly-newer local row" case is now split by write
-  //  provenance — heal vs replay-protect — and covered at DB level in the
-  //  "provenance gate" describe below, and exhaustively in reconcile.test.ts.)
-
   it('skips a pending-protected e2ee row WITHOUT decrypting it (undecryptable ciphertext cannot abort the batch)', async () => {
     const key = await importWorkspaceKey(generateWorkspaceKeyBytes())
     const getCek: GetCek = async () => key
@@ -425,8 +421,8 @@ describe('materializeStagingRows — batched gate (mixed outcomes, chunked)', ()
 
     // apply: strictly-newer staging snapshot, no local row.
     await stageRow(blockData({ id: 'apply', content: 'fresh', updatedAt: 300 }))
-    // apply: a strictly-newer NONZERO local row yields to the older server row
-    // (no strictly-newer protection — the echo converges).
+    // apply: a strictly-newer NONZERO local row yields to an older server row
+    // staged after it.
     await seedLocalBlock(blockData({
       id: 'newer', content: 'local newer', updatedAt: 500,
     }))
@@ -456,7 +452,7 @@ describe('materializeStagingRows — batched gate (mixed outcomes, chunked)', ()
 describe('materializeStagingRows — stamp-0 sentinel (deterministic-id shadow)', () => {
   // The headline fix. A deterministic-id default minted on read-as-absent is
   // stamped updated_at = 0 (the pristine sentinel); the server's authoritative
-  // row is nonzero. The gate yields the 0-stamped local row to the server.
+  // row is nonzero, and replaces it.
 
   it('heals: a 0-stamped pristine local default yields to the server row', async () => {
     await seedLocalBlock(blockData({ content: 'local default', updatedAt: 0 }))
@@ -470,25 +466,6 @@ describe('materializeStagingRows — stamp-0 sentinel (deterministic-id shadow)'
 
     expect(out.applied).toEqual(['b1'])
     expect((await allBlocks())[0]!.content).toBe('real synced config')
-  })
-
-  it('applies the server row over a strictly-newer NONZERO local row (echo converges)', async () => {
-    // No more strictly-newer protection. A nonzero local row strictly newer than
-    // an in-flight older delivery is either pending (guarded) or acked; this
-    // non-pending one is an acked edit facing a stale replay. The gate applies
-    // the older server row — a transient revert the upload echo (server stamp >=
-    // local, via the floor+bump) converges. Pre-split this was "protected".
-    await seedLocalBlock(blockData({ content: 'my edit', updatedAt: 500 }))
-    await stageRow(blockData({ content: 'stale server', updatedAt: 200 }))
-
-    const out = await materializeStagingRows(
-      env.db,
-      { upserted: ['b1'], removed: [] },
-      { getMaterializability: constMat('copy'), getCek: noKey },
-    )
-
-    expect(out.applied).toEqual(['b1'])
-    expect((await allBlocks())[0]!.content).toBe('stale server')
   })
 })
 
@@ -843,10 +820,10 @@ describe('materializeStagingRows — Phase-1/Phase-2 TOCTOU re-gate', () => {
   // The Phase-1 reads run outside the write tx, so the local row or the staged
   // row can change between them and the lock. These cover the race the second
   // phase exists to close — Phase 1 judges one state, something changes in the
-  // window, and the in-tx re-gate decides on what is there NOW: a pending
-  // upload wins, a local row that has become the staged one needs no write, and
-  // a staged row replaced in the window is left for its own delivery. A
-  // strictly newer local row that is NOT pending gets no protection here.
+  // window, and the in-tx re-gate decides on what is there NOW: an
+  // upload queued in the window wins, acknowledged or not, a local row that has
+  // become the staged one needs no write, and a staged row replaced in the
+  // window is left for its own delivery.
 
   it('skips a candidate when a local edit is queued for upload in the window', async () => {
     await seedLocalBlock(blockData({ content: 'local v1', updatedAt: 200 }))
@@ -1051,5 +1028,64 @@ describe('materializeStagingRows — dev assertion: arrived references_json must
     )
 
     expect(out.applied).toEqual(['b1'])
+  })
+})
+
+describe('materializeStagingRows — a delivery this device has since written over', () => {
+  const staged = blockData({ content: 'staged first', updatedAt: 1700000000500 })
+  const local = blockData({ content: 'written since', updatedAt: 1700000000100 })
+  const ack = () => env.db.execute('DELETE FROM ps_crud')
+  const pass = (db: PowerSyncDb = env.db) => materializeStagingRows(
+    db, { upserted: ['b1'], removed: [] }, { getMaterializability: constMat('copy'), getCek: noKey })
+
+  it('is skipped once the write is acknowledged, whatever the stamps, and leaves no gap', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await queuePendingUpload('b1')
+    await ack()
+
+    const out = await pass()
+
+    expect(out.skippedStale).toEqual(['b1'])
+    expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
+    // As for a pending upload: the write's own delivery re-flags the row. This
+    // is often just the echo of the edit before, and a gap would abort a
+    // one-way pass on its own writes.
+    expect(await needsApply('b1')).toBe(0)
+  })
+
+  it('is skipped when both the write and its ack land after Phase 1 read the row', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+
+    const out = await pass(racingDb(env.db, async () => { await queuePendingUpload('b1'); await ack() }))
+
+    expect(out.skippedStale).toEqual(['b1'])
+    expect((await allBlocks())[0]).toMatchObject({ content: 'written since' })
+    expect(await needsApply('b1')).toBe(0)
+  })
+
+  it('gives way to a newer delivery, though the old entry is still queued', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await queuePendingUpload('b1')
+    await ack()
+    await stageRow(blockData({ content: 'answer', updatedAt: 1700000000050 }))
+
+    const out = await pass()
+
+    expect(out.applied).toEqual(['b1'])
+    expect(out.snapshots.get('b1')).toMatchObject({ answersLocalWrites: true, after: { content: 'answer' } })
+  })
+
+  it('does not vouch for a row re-read after its delivery was consumed', async () => {
+    await seedLocalBlock(local)
+    await stageRow(staged)
+    await env.db.execute('DELETE FROM blocks_synced_changes')
+
+    const out = await pass()
+
+    expect(out.applied).toEqual(['b1'])
+    expect(out.snapshots.get('b1')!.answersLocalWrites).toBe(false)
   })
 })

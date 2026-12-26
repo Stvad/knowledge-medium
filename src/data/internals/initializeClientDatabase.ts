@@ -43,6 +43,7 @@ import {
   grandfatherWorkspaceFirstSync,
   ensureBlockUserUpdatedAtColumn,
   ensureClientSchemaStateValueColumn,
+  ensureLocalWriteSinceColumn,
   ensureStagingNeedsApplyColumn,
   ensureUndoGroupIdColumns,
   runAnalyzeIfStale,
@@ -143,6 +144,7 @@ export const initializeClientSchema = async (
     CREATE_WORKSPACE_MEMBERS_INDEX_SQL,
     ...CLIENT_SCHEMA_NON_TRIGGER_STATEMENTS,
   ])
+  await ensureLocalWriteSinceColumn(db)
 
   // Replace drifted triggers atomically after all core columns they reference
   // exist. A plugin's table may not exist yet; nothing writes `blocks` until

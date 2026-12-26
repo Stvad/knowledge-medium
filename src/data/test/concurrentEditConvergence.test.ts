@@ -76,16 +76,22 @@ const upload = async (device: Device, server: FakeSyncServer): Promise<void> => 
   expect(rejections, 'no upload may be quarantined in these scenarios').toEqual([])
 }
 
-/** Deliver everything new to the device and materialize one window, returning
- *  the drain outcome so a test can assert WHY a row did or didn't land. */
-const deliverAndDrain = async (
-  device: Device,
-  server: FakeSyncServer,
-): Promise<MaterializeOutcome | null> => {
+/** Stage everything new on the device, for a later {@link drain}. */
+const deliver = async (device: Device, server: FakeSyncServer): Promise<void> => {
   device.cursor = await server.deliverTo(device.db, device.cursor)
+}
+
+/** Materialize one window, returning the drain outcome so a test can assert WHY
+ *  a row did or didn't land. */
+const drain = async (device: Device): Promise<MaterializeOutcome | null> => {
   const outcome = await drainStagingWindowOnce(device.db, materializeDeps)
   if (outcome) applySyncInvalidation(device.cache, device.repo.handleStore, outcome.snapshots, [])
   return outcome
+}
+
+const deliverAndDrain = async (device: Device, server: FakeSyncServer) => {
+  await deliver(device, server)
+  return drain(device)
 }
 
 interface RowShape {
@@ -164,7 +170,7 @@ const quiesce = async (devices: readonly Device[], server: FakeSyncServer) => {
 /** Like `setup`, but the SERVER clock sits BELOW both devices and A runs an
  *  hour and a half ahead of it — past the trusted-skew cap. That makes the
  *  future-clamp live (the default `setup` deliberately keeps it quiet), which
- *  is the region the two tests at the bottom of this file are about. */
+ *  is the region the far-ahead-clock test below is about. */
 const setupFarAheadClock = async () => {
   await resetTestDb(dbA.db)
   await resetTestDb(dbB.db)
@@ -194,22 +200,6 @@ const setupFarAheadClock = async () => {
   for (const device of [a, b]) await deliverAndDrain(device, server)
 
   return { a, b, server }
-}
-
-/** The contended edit both far-ahead-clock tests share: B changes content and
- *  lands first; A, which has not seen B's edit, changes a different column. */
-const contendOnTarget = async (a: Device, b: Device, server: FakeSyncServer) => {
-  await b.repo.tx(async tx => {
-    await tx.update(TARGET, { content: 'B-content' })
-  }, { scope: ChangeScope.BlockDefault })
-  await upload(b, server)
-
-  await a.repo.tx(async tx => {
-    await tx.update(TARGET, { properties: { color: 'red' } })
-  }, { scope: ChangeScope.BlockDefault })
-  await upload(a, server)
-
-  await quiesce([a, b], server)
 }
 
 describe('concurrent edits on one row converge (issue #381)', () => {
@@ -278,7 +268,7 @@ describe('concurrent edits on one row converge (issue #381)', () => {
     expect(await readRow(a, TARGET)).toEqual(await readRow(b, TARGET))
   })
 
-  it('converges when the contending author\'s clock runs past the trusted-skew cap', async () => {
+  it('converges, on disk and on screen, when the contending author\'s clock runs past the trusted-skew cap', async () => {
     // Smoke coverage for a region nothing else in JS reaches: both this file's
     // `setup` and the two-repo fuzzer pin the server clock ~1e11 ms AHEAD of
     // both devices so the future-clamp never fires. Here the server clock sits
@@ -293,46 +283,27 @@ describe('concurrent edits on one row converge (issue #381)', () => {
     // The cap boundary is pinned by the model-level test below (and pgTAP 9);
     // this one guards against the far-ahead-clock case diverging some other way.
     const { a, b, server } = await setupFarAheadClock()
-    await contendOnTarget(a, b, server)
 
-    expect(await readRow(a, TARGET), 'the far-ahead author still learns the merged content')
-      .toMatchObject({ content: 'B-content' })
-    expect(await readRow(a, TARGET)).toEqual(await readRow(b, TARGET))
-  })
-
-  // Characterization, not a guarantee: this asserts a KNOWN-WRONG cache state
-  // on purpose (issue #526). The test above proves DISK converges for the
-  // far-ahead author; the in-memory cache does not, and this pins where that
-  // line currently sits so a fix flips a named test rather than passing
-  // silently.
-  //
-  // Why it is not fixed here: `applySyncInvalidation` writes each materialized
-  // row through `cache.applyIfNewer(after, 'sync')`, whose LWW reject is
-  // load-bearing — it masks the transient disk revert a rescan causes inside
-  // the ack→echo window (invariant cd8f87a9). A skewed client's local stamp is
-  // above anything the server can ever issue for the row, so no later delivery
-  // out-stamps it and the reject becomes permanent. The two situations are
-  // indistinguishable at this seam: both show "incoming stamp < cached stamp"
-  // over a cache that matched disk beforehand. Separating them needs to know
-  // whether OUR CLOCK is ahead of the server's, which no layer tracks today —
-  // so the fix is a clock-offset estimate or a stamp clamp, not a predicate
-  // here. #526 has both candidate shapes and the refutations of the two cheap
-  // ones.
-  it('the far-ahead author\'s cache keeps the pre-merge row even though disk converged (#526)', async () => {
-    const { a, b, server } = await setupFarAheadClock()
-    await contendOnTarget(a, b, server)
+    // B lands first; A, which has not seen B's edit, changes a different column.
+    await b.repo.tx(async tx => {
+      await tx.update(TARGET, { content: 'B-content' })
+    }, { scope: ChangeScope.BlockDefault })
+    await upload(b, server)
+    await a.repo.tx(async tx => {
+      await tx.update(TARGET, { properties: { color: 'red' } })
+    }, { scope: ChangeScope.BlockDefault })
+    const written = a.cache.getSnapshot(TARGET)!.updatedAt
+    await quiesce([a, b], server)
 
     const disk = await readRow(a, TARGET)
-    const cached = a.cache.getSnapshot(TARGET)
-
-    expect(disk, 'precondition: disk converged (the guarantee this PR adds)')
+    expect(disk, 'the far-ahead author still learns the merged content')
       .toMatchObject({ content: 'B-content' })
-    expect(cached?.content, 'the gap: A renders its pre-merge content until reload')
-      .toBe('original')
-    // The mechanism, asserted rather than described: A's local stamp sits above
-    // the capped server stamp, so every delivery for this row loses the LWW.
-    expect(cached!.updatedAt).toBeGreaterThan(disk!.updated_at)
-    expect(a.cache.metrics.snapshot().applyIfNewerSyncRejected).toBeGreaterThan(0)
+    expect(disk).toEqual(await readRow(b, TARGET))
+    // The view too, though the merged row is stamped below what A wrote (#526).
+    expect(written).toBeGreaterThan(disk!.updated_at)
+    expect(a.cache.getSnapshot(TARGET)).toMatchObject({
+      content: 'B-content', properties: { color: 'red' }, updatedAt: disk!.updated_at,
+    })
   })
 
   // The exact cap-boundary collision below can't be steered through the real
@@ -551,5 +522,79 @@ describe('two devices creating one deterministic id', () => {
     await edit(b, `((${FIRST})) note`)
     await quiesce([a, b], server)
     await expectEverywhere([a, b], server, `((${FIRST})) note`, [FIRST])
+  })
+})
+
+/** The server's row can carry an older stamp than this device's own write. What
+ *  decides whether it replaces that write is which came first, the delivery or
+ *  the write — see `local_write_since` on `blocks_synced_changes`. */
+describe('a server row stamped below this device\'s own write', () => {
+  const DETERMINISTIC = 'same-id-everywhere'
+  const createSame = (device: Device) => device.repo.tx(async tx => {
+    await tx.create({
+      id: DETERMINISTIC, workspaceId: WS, parentId: ROOT, orderKey: 'a2', content: 'imported',
+    })
+  }, { scope: ChangeScope.BlockDefault })
+  const setContent = (device: Device, id: string, content: string) => device.repo.tx(async tx => {
+    await tx.update(id, { content })
+  }, { scope: ChangeScope.BlockDefault })
+  const shown = (device: Device, id: string) => device.cache.getSnapshot(id)?.content
+
+  it('replaces a create that lost to a row the server already held, on screen as well as on disk', async () => {
+    // A's clock leads, so B is the device that imported and edited first.
+    const { a, b, server } = await setup()
+    await createSame(b)
+    await setContent(b, DETERMINISTIC, 'edited on B')
+    await upload(b, server)
+
+    await createSame(a)
+    const written = a.cache.getSnapshot(DETERMINISTIC)!.updatedAt
+    await quiesce([a, b], server)
+
+    expect((await readRow(a, DETERMINISTIC))!.updated_at).toBeLessThan(written)
+    expect(await readRow(a, DETERMINISTIC)).toMatchObject({ content: 'edited on B' })
+    expect(shown(a, DETERMINISTIC)).toBe('edited on B')
+
+    // What the stale view cost: an edit made from it replaced B's text.
+    await setContent(a, DETERMINISTIC, `${shown(a, DETERMINISTIC)}, then A`)
+    await quiesce([a, b], server)
+    expect(serverRow(server, DETERMINISTIC)).toMatchObject({ content: 'edited on B, then A' })
+  })
+
+  it('does not replace an edit made after the row was staged, though the edit is already acknowledged', async () => {
+    const { a, b, server } = await setup()
+    await setContent(b, TARGET, 'edited on B')
+    await upload(b, server)
+    await deliver(a, server)
+
+    await setContent(a, TARGET, 'typed on A')
+    await upload(a, server)
+    const outcome = await drain(a)
+
+    expect(outcome!.skippedStale).toEqual([TARGET])
+    expect(await readRow(a, TARGET)).toMatchObject({ content: 'typed on A' })
+    expect(shown(a, TARGET)).toBe('typed on A')
+
+    await quiesce([a, b], server)
+    for (const device of [a, b]) {
+      expect(await readRow(device, TARGET)).toMatchObject({ content: 'typed on A' })
+      expect(shown(device, TARGET)).toBe('typed on A')
+    }
+  })
+
+  it('shows the server\'s row when the re-delivery repeats the version staged before the create', async () => {
+    const { a, b, server } = await setup()
+    await createSame(b)
+    await setContent(b, DETERMINISTIC, 'edited on B')
+    await upload(b, server)
+    await deliver(a, server)
+
+    await createSame(a)
+    await upload(a, server)
+    await drain(a)
+    await quiesce([a, b], server)
+
+    expect(await readRow(a, DETERMINISTIC)).toMatchObject({ content: 'edited on B' })
+    expect(shown(a, DETERMINISTIC)).toBe('edited on B')
   })
 })

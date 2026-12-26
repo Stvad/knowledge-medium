@@ -102,13 +102,10 @@ export const localHoldsStagedRow = (
  * so a ciphertext that would only be skipped is never decoded.
  *
  * No stamps: what is left after this — whether the decoded row differs from
- * the local one at all — is {@link localHoldsStagedRow}'s question. A
- * strictly-newer NON-pending local row is deliberately not protected: a
- * genuinely-newer local edit is either pending (caught here) or already acked,
- * and an acked edit's echo re-asserts it. The cost is a transient revert in
- * rescan paths (drainWorkspace) during the ack-to-echo window, kept OFF the UI
- * by the cache's LWW write (`applySyncInvalidation` → `applyIfNewer`, which
- * rejects the older value).
+ * the local one at all — is {@link localHoldsStagedRow}'s question. An
+ * acknowledged edit is not protected here: the drain skips a queued delivery
+ * the edit came after (`local_write_since`), and a workspace rescan's transient
+ * revert is kept off the UI by the cache's stamp gate (`applySyncInvalidation`).
  *
  * @param materializability how the row's workspace can be materialized
  * @param local             local state for this block id

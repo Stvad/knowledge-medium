@@ -1811,11 +1811,10 @@ export class TxImpl implements Tx {
    *  Engine sets all metadata columns from tx_context unless
    *  `opts.skipMetadata` (used only by bookkeeping writes).
    *
-   *  `opts.systemMint` marks the row as a speculative default the reconcile
-   *  gate can let yield: it stamps `updated_at = 0` (the pristine sentinel the
-   *  gate's stamp-0 exemption recognizes), while `created_by` / `updated_by`
-   *  stay the REAL user — authorship is no longer the discriminator (the gate
-   *  reads `updated_at === 0`, not a `system:` prefix). The first real edit in
+   *  `opts.systemMint` marks the row as a speculative default that
+   *  yields to the server's: it stamps `updated_at = 0` (the pristine sentinel
+   *  any real server value out-stamps), while `created_by` / `updated_by` stay the
+   *  REAL user — authorship is not the discriminator. The first real edit in
    *  a later tx ratchets `updated_at` off 0 via `metadataPatch`'s I3 floor. */
   private buildNewBlockRow(
     id: string,
