@@ -1654,7 +1654,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
         `echo "bd $@" >> "${shimLog}"`,
         `echo "$1 \${BD_DOLT_AUTO_PUSH-unset}" >> "${repo}/bd-env.log"`,
         'case "$1" in',
-        `  --version) ${opts.bdBroken ? 'exit 127' : `echo "${opts.bdVersionOutput ?? 'bd version 1.3.0 (shim)'}"`};;`,
+        `  --version) ${opts.bdBroken ? 'exit 127' : `echo "${opts.bdVersionOutput ?? 'bd version 1.4.2 (shim)'}"`};;`,
         '  github)',
         '    case "$*" in *--push-only*)',
         `      k=$(cat "${repo}/push-count" 2>/dev/null || echo 0); k=$((k+1)); echo $k > "${repo}/push-count"`,
@@ -1813,7 +1813,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     const { run, shimCalls, runLog } = makeSyncRepo(repo)
     const r = run()
     expect(r.status).toBe(1)
-    expect(r.stderr).toContain('verified against bd 1.3.0')
+    expect(r.stderr).toContain('verified against bd 1.4.2')
     expect(r.stderr).toContain('1.2.2')
     // …and on record: a sync that refuses every run is the failure the alarm
     // most needs to see.
@@ -1823,7 +1823,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     expect(shimCalls()).not.toContain('--push-only')
 
     // A prerelease of a verified release is a different engine.
-    const rc = makeSyncRepo({ ...repo, bdVersionOutput: 'bd version 1.3.0-rc.2' })
+    const rc = makeSyncRepo({ ...repo, bdVersionOutput: 'bd version 1.4.2-rc.1' })
     expect(rc.run().status).toBe(1)
     expect(rc.shimCalls()).not.toContain('--pull-only')
 

@@ -13,11 +13,11 @@
  *    one whose priority it would default (guard 5) — so this only concerns a
  *    bead the pull CREATES from a GitHub-filed issue: it takes the value its
  *    hand-applied labels spell (planPriorityFixes), and is pushed back.
- * 3. A bead closed BEFORE its first sync stays closed locally but its issue is
- *    minted OPEN — and bd records the bead's closed content as already
- *    pushed, so its push skips that bead until its pushed content changes.
- *    So after syncing, closed beads whose issue is open get the issue
- *    closed via gh. gh-closing is safe in exactly this direction because the
+ * 3. A closed bead's issue can still be open: reopened on GitHub alone, or
+ *    minted open by a push whose follow-up close failed (GitHub's create call
+ *    cannot set a state). The push does not carry the close while GitHub is
+ *    the newer side, so after syncing, closed beads whose issue is open get
+ *    the issue closed via gh. gh-closing is safe in exactly this direction because the
  *    bead is already closed: the states agree afterwards, so the next sync
  *    has nothing to revert.
  *    Note the deliberate asymmetry with (1): GitHub-side CLOSES are adopted
@@ -69,16 +69,21 @@
  *    mirror; close the bead instead if it happens. The pull is planned on a
  *    read taken just before it, so of the local edits made during a run only
  *    one landing while bd's pull itself runs can be taken by it.
- *  - bd's push skips a bead whose content equals what it last pushed, without
- *    fetching the issue — a clone-local cache the pull never refreshes and no
- *    bd verb clears in embedded mode. So a GitHub edit that was imported and
- *    later undone locally is not pushed back, and one followed by a local
- *    touch that changes no pushed field is neither imported nor overwritten:
- *    GitHub keeps its copy, reported each run as a push that did not land,
- *    until the bead's next pushed change overwrites it or a GitHub-side touch
- *    makes the pull take it; the bead's comments, and comments naming it,
- *    wait with it. Forcing the write through gh instead would make
- *    the wrapper a second implementation of bd's push mapping.
+ *  - bd's push skips a bead whose content equals what bd last saw on the
+ *    issue (its last push or pull), without fetching the issue — a clone-local
+ *    cache no bd verb clears in embedded mode. So a GitHub edit not yet pulled,
+ *    followed by a local touch that changes no pushed field, is neither
+ *    imported nor overwritten: GitHub keeps its copy, reported each run as a
+ *    push that did not land, until the bead's next pushed change overwrites it
+ *    or a GitHub-side touch makes the pull take it; the bead's comments, and
+ *    comments naming it, wait with it. Forcing the write through gh instead
+ *    would make the wrapper a second implementation of bd's push mapping.
+ *  - `bd label add`/`remove` do not move a bead's updated_at, so a label-only
+ *    local edit goes to the pull, which keeps it but does not send it: GitHub
+ *    gets the label with the bead's next change to another field.
+ *  - A push also links the issues of the beads handed to it together:
+ *    parent-child as a sub-issue, `blocks` as blocked-by. bd only ever adds
+ *    these, so a dependency removed from a bead stays on GitHub.
  *  - A local edit that was never pushed can lose to a later GitHub-side touch
  *    (a comment, a label, a cross-reference): once GitHub is the newer side
  *    the bead goes to the pull, and bd's guard stops covering the edit as
@@ -1710,7 +1715,7 @@ const exportBeads = async env => {
 // together and silently, and a wrong guess loses an assignee and a close date
 // without reporting it. So an unverified bd REFUSES to sync rather than
 // syncing on stale reasoning.
-const VERIFIED_BD_VERSIONS = ['1.3.0']
+const VERIFIED_BD_VERSIONS = ['1.4.2']
 // The WHOLE token, prerelease and build metadata included: `1.2.2-rc.1` is a
 // different engine from `1.2.2` (the retracted 1.2.1 was one such), and
 // truncating it would let an unmeasured build through the allowlist.
@@ -2332,7 +2337,7 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
     if (pushErr) throw pushErr
 
     // 1.55 Which pushes landed, judged by content on a fresh read: bd only
-    // warns on a failed PATCH, and its push cache skips a bead equal to its
+    // warns on a failed PATCH, and its push cache can skip a bead equal to its
     // last push. An unlanded row is held out of the comment mirror (skipIds).
     // A listing that cannot be read leaves every linked handed bead unlanded —
     // the direction that only delays a post.
