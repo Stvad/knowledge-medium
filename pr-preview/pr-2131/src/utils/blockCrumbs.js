@@ -1,1 +1,1 @@
-export{yj as CRUMB_ELLIPSIS,bj as CRUMB_MAX_CHARS,xj as CRUMB_MAX_SEGMENTS,Sj as collapseCrumbs,Cj as crumbsFromAncestors}from"../../chunks/app-d-4-1-1_.js";
+export{yj as CRUMB_ELLIPSIS,bj as CRUMB_MAX_CHARS,xj as CRUMB_MAX_SEGMENTS,Sj as collapseCrumbs,Cj as crumbsFromAncestors}from"../../chunks/app-DSC4UcSQ.js";

@@ -1,1 +1,1 @@
-export{Oq as MAX_FORMATTED_LENGTH,kq as isTooLongToFormat}from"../../chunks/app-d-4-1-1_.js";
+export{Oq as MAX_FORMATTED_LENGTH,kq as isTooLongToFormat}from"../../chunks/app-DSC4UcSQ.js";

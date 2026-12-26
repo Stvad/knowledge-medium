@@ -1,1 +1,1 @@
-export{Vc as canConvertEmptyChildBlockToProperty}from"../../chunks/app-d-4-1-1_.js";
+export{Vc as canConvertEmptyChildBlockToProperty}from"../../chunks/app-DSC4UcSQ.js";

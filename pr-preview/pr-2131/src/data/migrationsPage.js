@@ -1,1 +1,1 @@
-export{Xft as MIGRATIONS_PAGE_ALIAS,Zft as getOrCreateMigrationsPage,Qft as migrationsPageBlockId,$ft as migrationsPageSpec}from"../../chunks/app-d-4-1-1_.js";
+export{Xft as MIGRATIONS_PAGE_ALIAS,Zft as getOrCreateMigrationsPage,Qft as migrationsPageBlockId,$ft as migrationsPageSpec}from"../../chunks/app-DSC4UcSQ.js";

@@ -1,1 +1,1 @@
-export{kz as dispatchPointerAction,Az as setPointerActionDispatcher}from"../../chunks/app-d-4-1-1_.js";
+export{kz as dispatchPointerAction,Az as setPointerActionDispatcher}from"../../chunks/app-DSC4UcSQ.js";
