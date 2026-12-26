@@ -1,0 +1,1 @@
+export{kA as DEFAULT_THEME_ID_DARK,AA as DEFAULT_THEME_ID_LIGHT,mA as defaultThemeContributions,pA as defaultThemesPlugin}from"../../../chunks/app-D5LKl5Pq.js";

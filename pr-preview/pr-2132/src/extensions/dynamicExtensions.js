@@ -1,0 +1,1 @@
+export{Gz as dynamicExtensionsExtension,Kz as isExtensionContribution}from"../../chunks/app-D5LKl5Pq.js";

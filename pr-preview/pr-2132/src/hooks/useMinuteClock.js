@@ -1,0 +1,1 @@
+export{WA as useMinuteClock}from"../../chunks/app-D5LKl5Pq.js";

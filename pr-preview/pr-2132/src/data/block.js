@@ -1,0 +1,1 @@
+export{eat as Block,tat as requireLoadedBlock}from"../../chunks/app-D5LKl5Pq.js";

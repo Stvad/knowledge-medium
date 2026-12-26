@@ -1,0 +1,1 @@
+export{Zx as Wikilink}from"../../../../../chunks/app-D5LKl5Pq.js";

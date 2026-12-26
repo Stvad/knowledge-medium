@@ -1,0 +1,1 @@
+export{CS as BLOCK_HOLD_GESTURE,wS as BLOCK_HOLD_RECOGNIZER_ID,TS as blockHoldRecognizer}from"../../../chunks/app-D5LKl5Pq.js";

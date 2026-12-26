@@ -1,0 +1,1 @@
+export{tG as useShortcutSurfaceActivations}from"../../chunks/app-D5LKl5Pq.js";

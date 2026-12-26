@@ -1,0 +1,1 @@
+export{OQ as propertyShapeLabel}from"../../../chunks/app-D5LKl5Pq.js";

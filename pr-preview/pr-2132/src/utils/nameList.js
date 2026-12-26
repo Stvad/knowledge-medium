@@ -1,0 +1,1 @@
+export{Not as NAMES_IN_A_SENTENCE,Pot as describeNames,Fot as firstFew}from"../../chunks/app-D5LKl5Pq.js";

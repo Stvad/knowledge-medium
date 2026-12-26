@@ -1,0 +1,1 @@
+export{Qx as remarkWikilinks}from"../../../../../chunks/app-D5LKl5Pq.js";
