@@ -1093,9 +1093,9 @@ export const planCloseReconciliation = (beads, issueByNumber) =>
 /**
  * Closed beads whose GitHub issue is still open. An issue absent from the map
  * counts as open only when its number is BEYOND the highest fetched one — the
- * map predates the sync, so the canonical case (an issue minted DURING this
- * run for an already-closed bead) is above that line; an absent number below
- * it means the issue was deleted or transferred and must not be gh-closed.
+ * map predates the sync, so an issue minted DURING this run for a closed bead
+ * (open if its follow-up close failed) is above that line; an absent number
+ * below it means the issue was deleted or transferred and must not be gh-closed.
  */
 export const planClosePushes = (beads, issueByNumber, maxKnownIssueNumber) =>
   beads
@@ -2402,7 +2402,7 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
     if (fixes.length && !dryRun) syncIssues('--push-only', fixes.map(f => f.id), env)
 
     // 4. Carry bead closes out to issues still open, via gh (header 3 says
-    // why bd's push skips them).
+    // how one stays open).
     // A bead reopened in another worktree meanwhile is no longer a candidate.
     const closePushes = await planFresh(beads => planClosePushes(beads, issueByNumber, maxKnownIssueNumber))
     for (const { id, number } of closePushes) {
