@@ -1,1 +1,1 @@
-export{tat as NAMES_IN_A_SENTENCE,nat as describeNames,rat as firstFew}from"../../chunks/app-CrVX9Rzx.js";
+export{Bot as NAMES_IN_A_SENTENCE,Vot as describeNames,Hot as firstFew}from"../../chunks/app-C6fxI2Fv.js";

@@ -1,0 +1,1 @@
+export{IZ as prefersReducedMotion}from"../../chunks/app-C6fxI2Fv.js";

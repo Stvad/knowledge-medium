@@ -1,1 +1,1 @@
-export{IQ as omnilinerNamespace}from"../../chunks/app-CrVX9Rzx.js";
+export{$$ as omnilinerNamespace}from"../../chunks/app-C6fxI2Fv.js";
