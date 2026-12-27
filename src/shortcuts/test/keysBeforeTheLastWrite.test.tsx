@@ -241,9 +241,12 @@ it.each([
   }
 }, 30_000)
 
-it('Backspace taking back an Enter does not undo a write that commits first', async () => {
+it.each([
+  ['mid-text', 1, ['r', 's', 'tuX']],
+  ['at the end', 2, ['rs', '', 'tuX']],
+] as const)('Backspace taking back an Enter %s does not undo a write that commits first', async (_, caret, left) => {
   outline = await openOutline(db.db, ['rs', 'tu'], 'a')
-  outline.caret(1)
+  outline.caret(caret)
   const {undoManager} = outline.repo
   // The split is recorded, and the caret has not moved to its block yet.
   const stop = undoManager.subscribe(ChangeScope.BlockDefault, () => {
@@ -256,8 +259,8 @@ it('Backspace taking back an Enter does not undo a write that commits first', as
   await outline.settle()
 
   expect(undo).toHaveBeenCalledOnce()
-  expect(await contents()).toEqual(['r', 's', 'tuX'])
-  expect(outline.editor()).toMatchObject({id: 'a'})
+  expect(await contents()).toEqual(left)
+  expect(outline.editor()!.id).toBe((await outline.rows())[1].id)
   expect(outline.editor()!.view.state.selection.main.head).toBe(0)
 })
 
