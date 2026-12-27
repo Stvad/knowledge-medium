@@ -27,7 +27,7 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import { aliasesProp } from '@/data/properties'
 import { Repo } from '../repo'
-import type { HistoryDrop } from '@/data/internals/undoManager'
+import type { HistoryDrop, UndoEntry } from '@/data/internals/undoManager'
 import { TxImpl } from '@/data/internals/txEngine'
 
 const WS = 'ws-1'
@@ -453,6 +453,45 @@ describe('repo.undo / redo on empty stack', () => {
   it('returns false when there is nothing to undo / redo', async () => {
     expect(await env.repo.undo()).toBe(false)
     expect(await env.repo.redo()).toBe(false)
+  })
+})
+
+describe('repo.undo of one entry', () => {
+  it('undoes that entry only while it is on top once the lock is held', async () => {
+    await seedRoot(env.repo, 'root')
+    const a = await env.repo.mutate.createChild({parentId: 'root', content: 'A'})
+    await env.repo.mutate.setContent({id: a, content: 'first'})
+    const first = env.repo.undoManager.peekUndo(ChangeScope.BlockDefault)!
+
+    const second = env.repo.mutate.setContent({id: a, content: 'second'})
+    expect(env.repo.undoManager.peekUndo(ChangeScope.BlockDefault)).toBe(first)
+    expect(await env.repo.undo(ChangeScope.BlockDefault, first)).toBe(false)
+    await second
+    expect(await readContent(env.repo, a)).toBe('second')
+
+    expect(await env.repo.undo()).toBe(true)
+    expect(await env.repo.undo(ChangeScope.BlockDefault, first)).toBe(true)
+    expect(await readContent(env.repo, a)).toBe('A')
+  })
+
+  it.each([
+    ['behind another undo', async (repo: Repo, entry: UndoEntry) => {
+      const [, undone] = await Promise.all([repo.undo(), repo.undo(ChangeScope.BlockDefault, entry)])
+      return undone
+    }, 'second'],
+    ['through a grouped repo', (repo: Repo, entry: UndoEntry) =>
+      repo.undoGroup(grouped => grouped.undo(ChangeScope.BlockDefault, entry)), 'first'],
+  ] as const)('refuses an entry that is not on top, %s', async (_, undoOne, which) => {
+    await seedRoot(env.repo, 'root')
+    const a = await env.repo.mutate.createChild({parentId: 'root', content: 'A'})
+    const entries: Record<string, UndoEntry> = {}
+    for (const content of ['first', 'second']) {
+      await env.repo.mutate.setContent({id: a, content})
+      entries[content] = env.repo.undoManager.peekUndo(ChangeScope.BlockDefault)!
+    }
+
+    expect(await undoOne(env.repo, entries[which])).toBe(false)
+    expect(await readContent(env.repo, a)).toBe(which === 'second' ? 'first' : 'second')
   })
 })
 
