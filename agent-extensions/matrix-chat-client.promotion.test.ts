@@ -565,6 +565,18 @@ describe('matrix ingest into a child-backed workspace', () => {
     expect((await childContents(root)).filter(line => /People|after/.test(line))).toEqual(['after'])
   })
 
+  it('keeps a bullet whose words a text property stores escaped', async () => {
+    const repo = await setup()
+    await repo.userSchemas.addSchema({name: 'matrix:said', presetId: 'string'})
+    await appendMatrixMessage(
+      repo, {...destination, accessToken: 'fixture', autoStart: true},
+      messageEvent('$evt-escaped', '- hello\n- said:: plain\n- said:: "quoted"\n- after'), () => {},
+    )
+    const root = messageNodeId(WS, '$evt-escaped', [0])
+    expect(await cellBag(root)).toMatchObject({'matrix:said': '["plain","\\"quoted\\""]'})
+    expect((await childContents(root)).filter(line => /said|after/.test(line))).toEqual(['said:: "quoted"', 'after'])
+  })
+
   it('keeps a bullet whole when it holds a line separator', async () => {
     const repo = await setup()
     const line = 'before\u2028after\rend'
