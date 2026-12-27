@@ -7,8 +7,7 @@
 // Three properties, all through the real writer on a real db:
 //  1. whatever the user wrote around imported blocks is still there and still
 //     reachable, and repeating a sync settles;
-//  2. what a synced text holds after a sync, given the user's edits to it —
-//     decided by `SYNC_RULE`;
+//  2. what a synced text holds after a sync, given the user's edits to it;
 //  3. any payload lands, whatever its strings are.
 //
 // The oracles are the generator's own record of what the user wrote and what
@@ -117,8 +116,9 @@ const isDocument = (id: string): boolean => [...HIGHLIGHTS_OF.keys()].some(book 
 
 /** A plain name on purpose. A page whose own title holds a link can come to
  *  hold an alias that is no longer its content, which the sync takes for the
- *  user's and will not give up for a contested title (`renameNeedsNameReleased`). */
-const RENAMED = 'Renamed here'
+ *  user's and will not give up for a contested title (`renameNeedsNameReleased`).
+ *  One per document, as the app refuses to give two pages one name. */
+const renamed = (id: string): string => `Renamed here ${id === documentId(1) ? 'one' : 'two'}`
 
 it('keeps what the user wrote around imported blocks, and repeated syncs settle', async () => {
   const reached = {clearedOverMine: 0, clearedLinked: 0, resyncAfterMove: 0}
@@ -159,7 +159,7 @@ it('keeps what the user wrote around imported blocks, and repeated syncs settle'
         mine.set(await library.write(under, target ? `${text} ((${target}))` : text), text)
       } else if (op.op === 'edit') {
         const id = pick(op.id)
-        if (id && !mine.has(id)) await library.edit(id, isDocument(id) ? RENAMED : 'edited, see [[Deep Work]]')
+        if (id && !mine.has(id)) await library.edit(id, isDocument(id) ? renamed(id) : 'edited, see [[Deep Work]]')
       } else if (op.op === 'move') {
         const id = pick(op.id)
         const under = pick(op.under)
@@ -205,23 +205,16 @@ it('keeps what the user wrote around imported blocks, and repeated syncs settle'
 // ---------------------------------------------------------------------------
 // 2. the user's edits to what was imported
 
-/** What a sync does to an imported highlight, note or title the user changed
- *  here since it was imported. The one place this suite states it:
- *  - 'the service text wins': the block says what was exported, an edit is
- *    replaced and a deleted highlight comes back;
- *  - 'local edits survive': the block stays as the user left it, deleted
- *    included, and only a text untouched here follows the service. */
-type SyncRule = 'the service text wins' | 'local edits survive'
-const SYNC_RULE = 'the service text wins' as SyncRule
+/** A synced text by what the sync last put in its block and what the block
+ *  should say now; null for no live block. */
+interface SyncedText { written: string | null; here: string | null }
 
-/** A synced text by what was last imported and what its block should say now;
- *  null for no live block. */
-interface SyncedText { imported: string | null; here: string | null }
-
-const afterSync = (text: SyncedText, incoming: string | null): SyncedText => ({
-  imported: incoming,
-  here: SYNC_RULE === 'local edits survive' && text.here !== text.imported ? text.here : incoming,
-})
+/** The user's edit stays; a text untouched here, or edited to what the service
+ *  says, follows the service; and a deleted block comes back. */
+const afterSync = (text: SyncedText, incoming: string | null): SyncedText =>
+  text.here === null || text.here === text.written || text.here === incoming
+    ? {written: incoming, here: incoming}
+    : text
 
 const localEdits = fc.record({
   ...settings,
@@ -237,11 +230,11 @@ const localEdits = fc.record({
   ), {minLength: 3, maxLength: 6}).map(ops => [FIRST_SYNC, ...ops]),
 })
 
-it(`after a sync, ${SYNC_RULE}`, async () => {
+it('after a sync, a text edited here stays and any other follows the service', async () => {
   const reached = {resyncedEdit: 0, resyncedRemoval: 0}
   await fc.assert(fc.asyncProperty(localEdits, c => withLibrary(c, async library => {
     const texts = new Map<string, SyncedText>()
-    const textOf = (id: string): SyncedText => texts.get(id) ?? {imported: null, here: null}
+    const textOf = (id: string): SyncedText => texts.get(id) ?? {written: null, here: null}
     let edits = 0
 
     for (const op of c.ops) {
@@ -254,13 +247,9 @@ it(`after a sync, ${SYNC_RULE}`, async () => {
         }
         for (const [id, text] of incoming) {
           const was = textOf(id)
-          if (was.imported !== null && was.here === null) reached.resyncedRemoval++
-          else if (was.here !== was.imported) reached.resyncedEdit++
+          if (was.written !== null && was.here === null) reached.resyncedRemoval++
+          else if (was.here !== was.written) reached.resyncedEdit++
           texts.set(id, afterSync(was, text))
-        }
-        // A highlight that is not there has nowhere to put a note.
-        for (const h of op.book.highlights) {
-          if (texts.get(highlightId(h.id))!.here === null) texts.get(noteId(h.id))!.here = null
         }
         await library.sync(op.book)
       } else if (op.op === 'edit') {
@@ -291,6 +280,7 @@ it(`after a sync, ${SYNC_RULE}`, async () => {
 // ---------------------------------------------------------------------------
 // 3. any payload
 
+/** Well-formed text only: `fetchExportPage` lets no other in. */
 const oddText = fc.oneof(
   fc.constantFrom(
     'Cal', 'cal', ' Cal ', '2024-01-05', 'January 5th, 2024', '[[x]]', 'a]] b', '[[', '#t', 'x\ny', 'x\u2028y', '$&',
