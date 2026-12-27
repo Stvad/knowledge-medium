@@ -1,0 +1,1 @@
+export{xO as blockEditingContentRenderer}from"../../../chunks/app-VerryJDC.js";

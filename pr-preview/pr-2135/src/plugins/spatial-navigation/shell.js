@@ -1,0 +1,1 @@
+export{GE as spatialNavigationShellDecorator}from"../../../chunks/app-VerryJDC.js";

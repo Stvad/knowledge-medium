@@ -1,0 +1,1 @@
+export{Ox as resolveRefTargetComparableProperty}from"../../chunks/app-VerryJDC.js";

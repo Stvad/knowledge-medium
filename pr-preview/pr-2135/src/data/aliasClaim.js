@@ -1,0 +1,1 @@
+export{tot as assertAliasClaimable,not as claimedAliases}from"../../chunks/app-VerryJDC.js";

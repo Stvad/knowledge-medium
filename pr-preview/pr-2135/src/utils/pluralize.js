@@ -1,0 +1,1 @@
+export{jot as agree,Mot as pluralize}from"../../chunks/app-VerryJDC.js";

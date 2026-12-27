@@ -1,0 +1,1 @@
+export{rat as kernelDataExtension}from"../../chunks/app-VerryJDC.js";

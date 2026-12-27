@@ -1,0 +1,1 @@
+export{Uq as BlockProperties}from"../../chunks/app-VerryJDC.js";

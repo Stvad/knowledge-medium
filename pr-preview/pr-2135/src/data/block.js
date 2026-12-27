@@ -1,0 +1,1 @@
+export{eat as Block,tat as requireLoadedBlock}from"../../chunks/app-VerryJDC.js";

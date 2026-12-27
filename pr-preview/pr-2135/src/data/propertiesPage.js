@@ -1,0 +1,1 @@
+export{dmt as getOrCreatePropertiesPage,fmt as propertiesPageBlockId,pmt as propertiesPageSpec}from"../../chunks/app-VerryJDC.js";

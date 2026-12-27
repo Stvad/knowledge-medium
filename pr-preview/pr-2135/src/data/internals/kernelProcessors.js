@@ -1,0 +1,1 @@
+export{rot as KERNEL_PROCESSORS}from"../../../chunks/app-VerryJDC.js";

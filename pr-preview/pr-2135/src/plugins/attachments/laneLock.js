@@ -1,0 +1,1 @@
+export{fw as runSingleOwner}from"../../../chunks/app-VerryJDC.js";

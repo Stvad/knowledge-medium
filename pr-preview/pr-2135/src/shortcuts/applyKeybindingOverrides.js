@@ -1,0 +1,1 @@
+export{QX as applyKeybindingOverrides}from"../../chunks/app-VerryJDC.js";

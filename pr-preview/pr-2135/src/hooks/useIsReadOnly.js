@@ -1,0 +1,1 @@
+export{iE as useIsReadOnly}from"../../chunks/app-VerryJDC.js";

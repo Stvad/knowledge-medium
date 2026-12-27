@@ -1,0 +1,1 @@
+export{Bx as geoContentDecoratorContribution}from"../../../chunks/app-VerryJDC.js";

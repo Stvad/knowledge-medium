@@ -1,0 +1,1 @@
+export{vdt as parsePropertyDefinitionMetadata,ydt as propertySchemaOriginForSeedKey}from"../../chunks/app-VerryJDC.js";
