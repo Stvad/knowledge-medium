@@ -1,1 +1,0 @@
-export{PF as CommandPaletteHeaderItem}from"../../../chunks/app-B_hd0DV3.js";

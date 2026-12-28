@@ -1,1 +1,0 @@
-export{PA as usePendingInvitations}from"../../chunks/app-B_hd0DV3.js";

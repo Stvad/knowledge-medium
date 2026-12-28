@@ -1,1 +1,0 @@
-export{Br as extensionsDataExtension}from"../../../chunks/app-B_hd0DV3.js";

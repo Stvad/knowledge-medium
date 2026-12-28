@@ -1,1 +1,0 @@
-export{hG as typePropertyGroups}from"../../chunks/app-B_hd0DV3.js";

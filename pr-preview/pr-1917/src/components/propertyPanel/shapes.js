@@ -1,1 +1,0 @@
-export{zY as propertyShapeLabel}from"../../../chunks/app-cHKmPhme.js";

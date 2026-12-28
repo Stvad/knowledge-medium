@@ -1,1 +1,0 @@
-export{rR as appUpdatePromptExtension}from"../../../chunks/app-cHKmPhme.js";
