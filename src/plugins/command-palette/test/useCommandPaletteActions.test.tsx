@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { describe, expect, it, vi } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { actionsFacet, actionContextsFacet } from '@/extensions/core.js'
 import { resolveFacetRuntimeSync, type FacetRuntime } from '@/facets/facet.js'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext.js'
@@ -62,6 +62,24 @@ describe('useCommandPaletteActions isVisible filter', () => {
     rerender({open: true})
     expect(isVisible).toHaveBeenCalledOnce()
     expect(result.current.actions).not.toContain(action)
+  })
+
+  it('lists an action contributed in place after the first render', () => {
+    const runtime = resolveFacetRuntimeSync([
+      defaultActionContextConfigs.map(c => actionContextsFacet.of(c)),
+    ])
+    activeContextsMock = new Map([[ActionContextTypes.GLOBAL, {} as never]])
+    const {result} = renderHookWithRuntime(runtime)
+    expect(result.current.actions).toEqual([])
+
+    const late: ActionConfig<typeof ActionContextTypes.GLOBAL> = {
+      id: 'late', description: 'Late', context: ActionContextTypes.GLOBAL, handler: vi.fn(),
+    }
+    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', [late]))
+    expect(result.current.actions.map(a => a.id)).toEqual(['late'])
+
+    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', []))
+    expect(result.current.actions).toEqual([])
   })
 
   it('hides actions whose isVisible returns false against the active context deps', () => {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import type { FacetRuntime } from '@/facets/facet.js'
 import { useActiveContextsState, type ActiveContextsMap } from './ActiveContexts.js'
+import { actionsFacet } from '@/extensions/core.js'
 import { actionRuntimeKey, getEffectiveActions } from './effectiveActions.js'
 import { keybindingOverridesFacet } from './keybindingOverrides.js'
 import { contextConfigsByTypeFrom } from './runAction.js'
@@ -25,11 +26,12 @@ import type {
  * action (including the palette opener) shown. Layer those product-specific
  * filters in the consumer, not here.
  *
- * Override-reactive: keybinding overrides are pushed in place via
- * `setRuntimeContributions` (no runtime identity change), so a `useMemo` keyed
- * on `runtime` alone would keep serving stale chords after a mid-session remap.
- * Subscribing to the facet's change listener (the same mechanism
- * `HotkeyReconciler` uses) bumps a generation that re-resolves the actions.
+ * Reactive to in-place contributions: keybinding overrides and some actions
+ * are pushed via `setRuntimeContributions` (no runtime identity change), so a
+ * `useMemo` keyed on `runtime` alone would keep serving the list as it stood
+ * at first render. Subscribing to those facets' change listeners (the same
+ * mechanism `HotkeyReconciler` uses) bumps a generation that re-resolves the
+ * actions.
  */
 export interface ActionDiscovery {
   readonly runtime: FacetRuntime
@@ -50,20 +52,19 @@ export interface ActionDiscovery {
 const NO_BINDINGS: readonly ShortcutBinding[] = []
 
 /**
- * The effective action list, re-resolved when the user remaps a key.
+ * The effective action list, re-resolved when one of its inputs changes in
+ * place.
  *
- * Keybinding overrides are pushed in place via `setRuntimeContributions`,
- * which leaves `runtime` identity untouched — so a `useMemo` keyed on
- * `runtime` alone serves stale chords after a mid-session remap. Watching
- * the facet is what closes that.
+ * `setRuntimeContributions` leaves `runtime` identity untouched, so a
+ * `useMemo` keyed on `runtime` alone serves the list as it stood at first
+ * render. Two inputs arrive that way and are watched:
+ *  - keybinding overrides (a mid-session remap changes the chords);
+ *  - actions themselves (theme-toggle's per-theme commands, birthday), which
+ *    their owner pushes from an app effect, after this hook first rendered.
  *
- * Overrides are the ONLY in-place input that can change this list.
- * `getEffectiveActions` also reads `actionsFacet` and
- * `actionTransformsFacet`: transforms only arrive through extension
- * resolution, which builds a fresh runtime, and while actions ARE
- * contributed in place (theme-toggle, birthday), an added action can't
- * alter another's binding — the collision-strip pass reads the overrides
- * list, never other actions' defaults.
+ * `actionTransformsFacet`, the third input `getEffectiveActions` reads, is
+ * not watched: transforms only arrive through extension resolution, which
+ * builds a fresh runtime.
  *
  * Narrower than {@link useActionDiscovery}: no active-contexts
  * subscription, so consumers don't re-render on every focus move.
@@ -72,13 +73,17 @@ export function useEffectiveActions(): readonly ActionConfig[] {
   const runtime = useAppRuntime()
   const [generation, setGeneration] = useState(0)
   useEffect(() => {
-    return runtime.onFacetChange(keybindingOverridesFacet.id, () => {
-      setGeneration(g => g + 1)
-    })
+    const bump = () => setGeneration(g => g + 1)
+    const stopOverrides = runtime.onFacetChange(keybindingOverridesFacet.id, bump)
+    const stopActions = runtime.onFacetChange(actionsFacet.id, bump)
+    return () => {
+      stopOverrides()
+      stopActions()
+    }
   }, [runtime])
   return useMemo(
     () => getEffectiveActions(runtime),
-    // `generation` re-resolves after an in-place override change.
+    // `generation` re-resolves after an in-place override or action change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [runtime, generation],
   )
