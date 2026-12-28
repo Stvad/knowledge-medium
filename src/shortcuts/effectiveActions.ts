@@ -8,7 +8,7 @@ import type {
   ActionTransform,
 } from '@/shortcuts/types.js'
 import { applyKeybindingOverrides } from './applyKeybindingOverrides.ts'
-import { keybindingOverridesFacet } from './keybindingOverrides.ts'
+import { keybindingOverridesFacet, type KeybindingOverride } from './keybindingOverrides.ts'
 import { resolve, type ResolutionContext } from './resolve.ts'
 
 export const actionRuntimeKey = (
@@ -36,19 +36,16 @@ export const matchesAction = (
   (target.actionId === WILDCARD_ACTION_ID || target.actionId === action.id) &&
   (target.context === undefined || target.context === action.context)
 
-/** The action list after every `actionTransformsFacet` contribution has
- *  been applied, but before any keybinding-override rewrites. Used by the
- *  settings UI so it can preview an unsaved `StoredKeybindingOverrides`
- *  map without waiting for the runtime rebuild that happens after the
- *  canonical prefs block subscription fires.
- *
- *  Transforms run in the runtime's order (precedence asc, then
- *  registration), so a later contribution wraps the earlier ones. */
-export const getActionsBeforeKeybindingOverrides = (runtime: FacetRuntime): readonly ActionConfig[] => {
-  const transforms = runtime.read(actionTransformsFacet)
+/** Every `actionTransformsFacet` contribution applied to `actions`, in the
+ *  order given (precedence asc, then registration), so a later contribution
+ *  wraps the earlier ones. */
+const applyActionTransforms = (
+  actions: readonly ActionConfig[],
+  transforms: readonly ActionTransform[],
+): readonly ActionConfig[] => {
   const out: ActionConfig[] = []
 
-  for (const rawAction of runtime.read(actionsFacet)) {
+  for (const rawAction of actions) {
     let action: ActionConfig | null = rawAction
 
     for (const transform of transforms) {
@@ -65,16 +62,35 @@ export const getActionsBeforeKeybindingOverrides = (runtime: FacetRuntime): read
   return out
 }
 
-export const getEffectiveActions = (runtime: FacetRuntime): readonly ActionConfig[] => {
+/** The action list after every `actionTransformsFacet` contribution has
+ *  been applied, but before any keybinding-override rewrites. Used by the
+ *  settings UI so it can preview an unsaved `StoredKeybindingOverrides`
+ *  map without waiting for the runtime rebuild that happens after the
+ *  canonical prefs block subscription fires.
+ */
+export const getActionsBeforeKeybindingOverrides = (runtime: FacetRuntime): readonly ActionConfig[] =>
+  applyActionTransforms(runtime.read(actionsFacet), runtime.read(actionTransformsFacet))
+
+/** The effective action list as a function of the three facet values it is
+ *  made from, so a caller that follows those values (`useEffectiveActions`)
+ *  and one that reads them once (`getEffectiveActions`) cannot disagree. */
+export const resolveEffectiveActions = (
+  actions: readonly ActionConfig[],
+  transforms: readonly ActionTransform[],
+  overrides: readonly KeybindingOverride[],
+): readonly ActionConfig[] =>
   // Keybinding overrides run as a final pass — they need cross-action
   // visibility (the "default loses on chord collision" rule reads
   // every other action's effective binding), which the per-action
   // transform pipeline above can't express cleanly.
-  return applyKeybindingOverrides(
-    getActionsBeforeKeybindingOverrides(runtime),
+  applyKeybindingOverrides(applyActionTransforms(actions, transforms), overrides)
+
+export const getEffectiveActions = (runtime: FacetRuntime): readonly ActionConfig[] =>
+  resolveEffectiveActions(
+    runtime.read(actionsFacet),
+    runtime.read(actionTransformsFacet),
     runtime.read(keybindingOverridesFacet),
   )
-}
 
 /**
  * The active action for an id, resolved through the shared precedence core

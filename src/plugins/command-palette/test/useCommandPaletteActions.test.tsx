@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
+import { useLayoutEffect } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { actionsFacet, actionContextsFacet } from '@/extensions/core.js'
 import { resolveFacetRuntimeSync, type FacetRuntime } from '@/facets/facet.js'
-import { AppRuntimeContextProvider } from '@/extensions/runtimeContext.js'
+import { AppRuntimeContextProvider, useAppRuntime } from '@/extensions/runtimeContext.js'
 import { defaultActionContextConfigs } from '@/shortcuts/defaultContexts.js'
 import {
   type ActionConfig,
@@ -30,6 +31,60 @@ const renderHookWithRuntime = (runtime: FacetRuntime, open = true) =>
       <AppRuntimeContextProvider value={runtime}>{children}</AppRuntimeContextProvider>
     ),
   })
+
+const globalAction = (id: string): ActionConfig<typeof ActionContextTypes.GLOBAL> => ({
+  id, description: id, context: ActionContextTypes.GLOBAL, handler: vi.fn(),
+})
+
+const emptyRuntime = () => resolveFacetRuntimeSync([
+  defaultActionContextConfigs.map(c => actionContextsFacet.of(c)),
+])
+
+describe('useCommandPaletteActions list freshness', () => {
+  it('lists an action contributed in place after the first render', () => {
+    const runtime = emptyRuntime()
+    activeContextsMock = new Map([[ActionContextTypes.GLOBAL, {} as never]])
+    const {result} = renderHookWithRuntime(runtime)
+    expect(result.current.actions).toEqual([])
+
+    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', [globalAction('late')]))
+    expect(result.current.actions.map(a => a.id)).toEqual(['late'])
+
+    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', []))
+    expect(result.current.actions).toEqual([])
+  })
+
+  it('lists an action contributed between the render and its effects, on each runtime', () => {
+    // A layout effect runs after the hook has rendered and before any passive
+    // effect, so this push lands before a listener could have been attached.
+    const ContributeInLayoutEffect = () => {
+      const runtime = useAppRuntime()
+      useLayoutEffect(() => {
+        runtime.setRuntimeContributions(actionsFacet, 'test.early', [globalAction(ids.get(runtime)!)])
+      }, [runtime])
+      return null
+    }
+    const first = emptyRuntime()
+    const second = emptyRuntime()
+    const ids = new Map([[first, 'on-first'], [second, 'on-second']])
+    let current = first
+    activeContextsMock = new Map([[ActionContextTypes.GLOBAL, {} as never]])
+
+    const {result, rerender} = renderHook(() => useCommandPaletteActions(true, null), {
+      wrapper: ({children}) => (
+        <AppRuntimeContextProvider value={current}>
+          <ContributeInLayoutEffect/>
+          {children}
+        </AppRuntimeContextProvider>
+      ),
+    })
+    expect(result.current.actions.map(a => a.id)).toEqual(['on-first'])
+
+    current = second
+    rerender()
+    expect(result.current.actions.map(a => a.id)).toEqual(['on-second'])
+  })
+})
 
 describe('useCommandPaletteActions isVisible filter', () => {
   it('skips visibility reads and list updates while closed, then refreshes on reopening', () => {
@@ -62,24 +117,6 @@ describe('useCommandPaletteActions isVisible filter', () => {
     rerender({open: true})
     expect(isVisible).toHaveBeenCalledOnce()
     expect(result.current.actions).not.toContain(action)
-  })
-
-  it('lists an action contributed in place after the first render', () => {
-    const runtime = resolveFacetRuntimeSync([
-      defaultActionContextConfigs.map(c => actionContextsFacet.of(c)),
-    ])
-    activeContextsMock = new Map([[ActionContextTypes.GLOBAL, {} as never]])
-    const {result} = renderHookWithRuntime(runtime)
-    expect(result.current.actions).toEqual([])
-
-    const late: ActionConfig<typeof ActionContextTypes.GLOBAL> = {
-      id: 'late', description: 'Late', context: ActionContextTypes.GLOBAL, handler: vi.fn(),
-    }
-    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', [late]))
-    expect(result.current.actions.map(a => a.id)).toEqual(['late'])
-
-    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.late', []))
-    expect(result.current.actions).toEqual([])
   })
 
   it('hides actions whose isVisible returns false against the active context deps', () => {

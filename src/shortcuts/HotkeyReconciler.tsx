@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   matchKeybindingPress,
   parseKeybinding,
@@ -18,7 +18,7 @@ import {
   actionRuntimeKey,
   getEffectiveActions,
 } from './effectiveActions.ts'
-import { keybindingOverridesFacet } from './keybindingOverrides.ts'
+import { useEffectiveActions } from './useActionDiscovery.ts'
 import { computeInstallableContexts, resolve, resolveDeps } from './resolve.ts'
 import {
   matchesMouseEvent,
@@ -161,26 +161,9 @@ export function HotkeyReconciler(): null {
   // closures don't capture a stale value if the provider remounts.
   const dispatch = useActiveContextsDispatch()
 
-  // Keybinding overrides are pushed at runtime via
-  // `setRuntimeContributions` (the keybindings-settings effect mirrors
-  // the user's prefs block into the facet). Subscribe to the facet's
-  // change listener so the memo recomputes when that bucket updates —
-  // otherwise the dep array (`[runtime]`) would only fire on a full
-  // runtime rebuild and miss in-place contribution changes.
-  const [overridesGeneration, setOverridesGeneration] = useState(0)
-  useEffect(() => {
-    return runtime.onFacetChange(keybindingOverridesFacet.id, () => {
-      setOverridesGeneration(g => g + 1)
-    })
-  }, [runtime])
-
-  const actions = useMemo(
-    () => getEffectiveActions(runtime),
-    // overridesGeneration is included so in-place facet updates flow
-    // through; runtime identity changes still trigger a recompute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, overridesGeneration],
-  )
+  // The list the palette and the key hints show, from the same owner, so a
+  // chord shown for an action is a chord installed for it.
+  const actions = useEffectiveActions()
   const contextConfigsByType = useMemo<ReadonlyMap<ActionContextType, ActionContextConfig>>(
     () => contextConfigsByTypeFrom(runtime),
     [runtime],
