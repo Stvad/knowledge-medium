@@ -1,1 +1,1 @@
-export{Bxt as defineQuery}from"../../../chunks/app-Dubyr5d9.js";
+export{Vxt as defineQuery}from"../../../chunks/app-CMVeOuGt.js";

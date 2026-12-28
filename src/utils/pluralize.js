@@ -1,1 +1,1 @@
-export{jot as agree,Mot as pluralize}from"../../chunks/app-Dubyr5d9.js";
+export{Mot as agree,Not as pluralize}from"../../chunks/app-CMVeOuGt.js";

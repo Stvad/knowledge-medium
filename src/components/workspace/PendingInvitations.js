@@ -1,1 +1,1 @@
-export{Yk as PendingInvitations}from"../../../chunks/app-Dubyr5d9.js";
+export{Jk as PendingInvitations}from"../../../chunks/app-CMVeOuGt.js";

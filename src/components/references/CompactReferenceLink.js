@@ -1,1 +1,1 @@
-export{eN as CompactReferenceLink}from"../../../chunks/app-Dubyr5d9.js";
+export{$M as CompactReferenceLink}from"../../../chunks/app-CMVeOuGt.js";

@@ -1,1 +1,1 @@
-export{sV as defaultRegistry,aV as refreshRendererRegistry,oV as useRenderer}from"../../chunks/app-Dubyr5d9.js";
+export{oV as defaultRegistry,iV as refreshRendererRegistry,aV as useRenderer}from"../../chunks/app-CMVeOuGt.js";
