@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
 import type { Facet } from '@/facets/facet.js'
-import { useAppRuntime } from '@/extensions/runtimeContext.js'
-import { actionRuntimeKey, getEffectiveActions } from './effectiveActions.js'
+import { useFacetValue } from '@/hooks/useFacetValue.js'
+import { actionRuntimeKey } from './effectiveActions.js'
 import type { ActionConfig, ActionContextType } from './types.js'
+import { useEffectiveActions } from './useActionDiscovery.js'
 
 /**
  * A UI contribution that references an action by id — the shared shape behind
@@ -41,30 +42,24 @@ export interface ResolvedActionRef {
 /**
  * Read an action-ref facet and resolve each item to its registered action (the
  * presentation/dispatch source), defaulting the lookup context. Memoized on the
- * runtime so the effective-action index is rebuilt only when the runtime
+ * action list and the items, so the index is rebuilt only when one of them
  * changes — NOT on every focus/edit transition (the surfaces also subscribe to
  * active-contexts and would otherwise rebuild the whole action pipeline per
  * render). Shared by the mobile bottom nav + keyboard toolbar.
- *
- * Invariant: items should reference STATICALLY-registered actions. The memo keys
- * on `runtime` identity, which does NOT change when an action is added/removed in
- * place via `setRuntimeContributions` (the theme + keybinding-override writers do
- * this) — so an item pointing at such a runtime-added action wouldn't resolve
- * until the next runtime swap. Every current contribution references a static
- * action, so this holds; revisit (subscribe to the actions facet) if that breaks.
  */
 export function useActionRefItems(
   facet: Facet<ActionRefContribution, readonly ActionRefContribution[]>,
   defaultContext: ActionContextType,
 ): ResolvedActionRef[] {
-  const runtime = useAppRuntime()
+  const actions = useEffectiveActions()
+  const items = useFacetValue(facet)
   return useMemo(() => {
-    const actionsByKey = new Map(getEffectiveActions(runtime).map(a => [actionRuntimeKey(a), a]))
-    return runtime.read(facet).map(item => ({
+    const actionsByKey = new Map(actions.map(a => [actionRuntimeKey(a), a]))
+    return items.map(item => ({
       item,
       action: actionsByKey.get(
         actionRuntimeKey({id: item.actionId, context: item.context ?? defaultContext}),
       ),
     }))
-  }, [runtime, facet, defaultContext])
+  }, [actions, items, defaultContext])
 }

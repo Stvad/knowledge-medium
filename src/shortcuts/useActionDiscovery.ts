@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { actionTransformsFacet, actionsFacet } from '@/extensions/core.js'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import type { FacetRuntime } from '@/facets/facet.js'
+import { useFacetValue } from '@/hooks/useFacetValue.js'
 import { useActiveContextsState, type ActiveContextsMap } from './ActiveContexts.js'
-import { actionRuntimeKey, getEffectiveActions } from './effectiveActions.js'
+import { actionRuntimeKey, resolveEffectiveActions } from './effectiveActions.js'
 import { keybindingOverridesFacet } from './keybindingOverrides.js'
 import { contextConfigsByTypeFrom } from './runAction.js'
 import type {
@@ -24,12 +26,6 @@ import type {
  * `isVisible === false` actions, while the help overlay wants every bound
  * action (including the palette opener) shown. Layer those product-specific
  * filters in the consumer, not here.
- *
- * Override-reactive: keybinding overrides are pushed in place via
- * `setRuntimeContributions` (no runtime identity change), so a `useMemo` keyed
- * on `runtime` alone would keep serving stale chords after a mid-session remap.
- * Subscribing to the facet's change listener (the same mechanism
- * `HotkeyReconciler` uses) bumps a generation that re-resolves the actions.
  */
 export interface ActionDiscovery {
   readonly runtime: FacetRuntime
@@ -37,7 +33,8 @@ export interface ActionDiscovery {
   readonly active: ActiveContextsMap
   /** Every registered context config, keyed by type. */
   readonly contextConfigsByType: Map<ActionContextType, ActionContextConfig>
-  /** All effective actions (transforms + overrides applied), UNFILTERED. */
+  /** All effective actions (transforms + overrides applied), UNFILTERED.
+   *  Live: see {@link useEffectiveActions}. */
   readonly actions: readonly ActionConfig[]
   /** Active contexts as `{config, dependencies}`, config-resolved and
    *  filtered to registered types. */
@@ -50,37 +47,26 @@ export interface ActionDiscovery {
 const NO_BINDINGS: readonly ShortcutBinding[] = []
 
 /**
- * The effective action list, re-resolved when the user remaps a key.
+ * The effective action list, kept current with every facet it is made from.
  *
- * Keybinding overrides are pushed in place via `setRuntimeContributions`,
- * which leaves `runtime` identity untouched — so a `useMemo` keyed on
- * `runtime` alone serves stale chords after a mid-session remap. Watching
- * the facet is what closes that.
- *
- * Overrides are the ONLY in-place input that can change this list.
- * `getEffectiveActions` also reads `actionsFacet` and
- * `actionTransformsFacet`: transforms only arrive through extension
- * resolution, which builds a fresh runtime, and while actions ARE
- * contributed in place (theme-toggle, birthday), an added action can't
- * alter another's binding — the collision-strip pass reads the overrides
- * list, never other actions' defaults.
+ * A contribution can change in place: `setRuntimeContributions` leaves
+ * `runtime` identity untouched, and a bucket an app effect owns is replayed
+ * onto each fresh runtime only after that runtime has first rendered. So the
+ * list is derived from the facet VALUES, each followed with
+ * `useFacetValue`, which re-reads when it subscribes; a memo keyed on
+ * `runtime` with its own change listener would miss a push that lands
+ * between its render and its subscription.
  *
  * Narrower than {@link useActionDiscovery}: no active-contexts
  * subscription, so consumers don't re-render on every focus move.
  */
 export function useEffectiveActions(): readonly ActionConfig[] {
-  const runtime = useAppRuntime()
-  const [generation, setGeneration] = useState(0)
-  useEffect(() => {
-    return runtime.onFacetChange(keybindingOverridesFacet.id, () => {
-      setGeneration(g => g + 1)
-    })
-  }, [runtime])
+  const actions = useFacetValue(actionsFacet)
+  const transforms = useFacetValue(actionTransformsFacet)
+  const overrides = useFacetValue(keybindingOverridesFacet)
   return useMemo(
-    () => getEffectiveActions(runtime),
-    // `generation` re-resolves after an in-place override change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, generation],
+    () => resolveEffectiveActions(actions, transforms, overrides),
+    [actions, transforms, overrides],
   )
 }
 

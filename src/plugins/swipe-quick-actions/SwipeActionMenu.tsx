@@ -7,7 +7,7 @@ import { useIsMobile } from '@/utils/react.js'
 import { useUIStateBlock } from '@/data/globalState'
 import { useAppRuntime } from '@/extensions/runtimeContext.js'
 import { usePropertyValue } from '@/hooks/block.js'
-import { getEffectiveActions } from '@/shortcuts/effectiveActions.js'
+import { useEffectiveActions } from '@/shortcuts/useActionDiscovery.js'
 import { dispatchActionWithDeps } from '@/shortcuts/runAction.js'
 import type { ActionConfig, ActionIcon } from '@/shortcuts/types.js'
 import { topLevelBlockIdProp } from '@/data/properties.js'
@@ -334,10 +334,7 @@ export const SwipeActionMenu = () => {
     setIsSettling(false)
   }, [clearSettleTimer])
 
-  // Resolve action metadata once per runtime — the registries are stable
-  // across renders so this is effectively a one-time lookup that lets
-  // every render re-use the same icon / label.
-  const allActions = useMemo(() => getEffectiveActions(runtime), [runtime])
+  const allActions = useEffectiveActions()
   const runBlockAction = useCallback((
     actionId: string,
     blockId: string,

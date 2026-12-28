@@ -388,6 +388,26 @@ describe('HotkeyReconciler', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
+  it('installs the binding of an action contributed in place after mount', () => {
+    const handler = vi.fn()
+    const runtime = resolveFacetRuntimeSync([actionContextsFacet.of(testContextConfig)])
+    render(
+      <AppRuntimeContextProvider value={runtime}>
+        <ActiveContextsProvider>
+          <HotkeyReconciler/>
+          <Activator context={TEST_CONTEXT}/>
+        </ActiveContextsProvider>
+      </AppRuntimeContextProvider>,
+    )
+    act(() => dispatchKeydown('k'))
+    expect(handler).not.toHaveBeenCalled()
+
+    const action = buildAction({id: 'test.in-place', handler, defaultBinding: {keys: 'k'}})
+    act(() => runtime.setRuntimeContributions(actionsFacet, 'test.in-place', [action]))
+    act(() => dispatchKeydown('k'))
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
   it('starts firing once a context is activated mid-session', () => {
     const handler = vi.fn()
     const action = buildAction({
