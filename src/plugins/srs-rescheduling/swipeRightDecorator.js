@@ -1,1 +1,1 @@
-export{If as archiveSrsBlock,Lf as srsSwipeRightDecorator,Rf as srsTodoCycleDecorators}from"../../../chunks/app-C8N9izla.js";
+export{If as archiveSrsBlock,Lf as srsSwipeRightDecorator,Rf as srsTodoCycleDecorators}from"../../../chunks/app-DC-xNWqZ.js";

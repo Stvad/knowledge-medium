@@ -1,1 +1,1 @@
-export{VP as confirmThreadDeletion}from"../../../chunks/app-C8N9izla.js";
+export{VP as confirmThreadDeletion}from"../../../chunks/app-DC-xNWqZ.js";

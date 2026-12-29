@@ -1,1 +1,1 @@
-export{lx as LazyBlockEntryList}from"../../../chunks/app-C8N9izla.js";
+export{lx as LazyBlockEntryList}from"../../../chunks/app-DC-xNWqZ.js";

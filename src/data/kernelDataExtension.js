@@ -1,1 +1,1 @@
-export{iat as kernelDataExtension}from"../../chunks/app-C8N9izla.js";
+export{iat as kernelDataExtension}from"../../chunks/app-DC-xNWqZ.js";

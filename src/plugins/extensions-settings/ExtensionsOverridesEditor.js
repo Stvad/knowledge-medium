@@ -1,1 +1,1 @@
-export{Gr as ExtensionsOverridesEditor}from"../../../chunks/app-C8N9izla.js";
+export{Gr as ExtensionsOverridesEditor}from"../../../chunks/app-DC-xNWqZ.js";

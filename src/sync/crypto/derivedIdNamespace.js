@@ -1,1 +1,1 @@
-export{Z_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-C8N9izla.js";
+export{$_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-DC-xNWqZ.js";
