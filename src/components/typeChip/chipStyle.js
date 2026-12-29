@@ -1,1 +1,1 @@
-export{oR as chipStyle}from"../../../chunks/app-B7FrRrnM.js";
+export{oR as chipStyle}from"../../../chunks/app-C8N9izla.js";

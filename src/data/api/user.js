@@ -1,1 +1,1 @@
-export{Nxt as SYSTEM_AUTHOR_PREFIX,Pxt as isSystemAuthor,Fxt as systemAuthor}from"../../../chunks/app-B7FrRrnM.js";
+export{Nxt as SYSTEM_AUTHOR_PREFIX,Pxt as isSystemAuthor,Fxt as systemAuthor}from"../../../chunks/app-C8N9izla.js";

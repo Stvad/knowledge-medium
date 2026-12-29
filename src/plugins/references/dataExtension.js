@@ -1,1 +1,1 @@
-export{D0 as referencesDataExtension}from"../../../chunks/app-B7FrRrnM.js";
+export{D0 as referencesDataExtension}from"../../../chunks/app-C8N9izla.js";

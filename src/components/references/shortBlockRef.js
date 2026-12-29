@@ -1,1 +1,1 @@
-export{qL as shortBlockRef}from"../../../chunks/app-B7FrRrnM.js";
+export{qL as shortBlockRef}from"../../../chunks/app-C8N9izla.js";

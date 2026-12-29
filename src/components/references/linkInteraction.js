@@ -1,1 +1,1 @@
-export{XL as classifyLinkInteraction}from"../../../chunks/app-B7FrRrnM.js";
+export{XL as classifyLinkInteraction}from"../../../chunks/app-C8N9izla.js";

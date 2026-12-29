@@ -1,1 +1,1 @@
-export{emt as hasSupabaseAuthConfig,tmt as readPersistedSession,nmt as sessionUserToAppUser,rmt as supabase}from"../../chunks/app-B7FrRrnM.js";
+export{emt as hasSupabaseAuthConfig,tmt as readPersistedSession,nmt as sessionUserToAppUser,rmt as supabase}from"../../chunks/app-C8N9izla.js";
