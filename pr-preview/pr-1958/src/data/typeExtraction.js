@@ -1,1 +1,1 @@
-export{Ar as TypeRegistrationTimeout,jr as createTypeBlock,Mr as findCandidatesByPropertyShape,Nr as retagBlocks}from"../../chunks/app-Boemwujr.js";
+export{Ar as TypeRegistrationTimeout,jr as createTypeBlock,Mr as findCandidatesByPropertyShape,Nr as retagBlocks}from"../../chunks/app-Dgve442V.js";

@@ -1,1 +1,1 @@
-export{yT as videoPlayerPlugin}from"../../../chunks/app-Boemwujr.js";
+export{yT as videoPlayerPlugin}from"../../../chunks/app-Dgve442V.js";

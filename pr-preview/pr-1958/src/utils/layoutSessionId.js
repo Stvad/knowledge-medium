@@ -1,1 +1,1 @@
-export{Nft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,Pft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,Fft as __resetLayoutSessionIdForTesting,Ift as getLayoutSessionId,Lft as isInstalledAppDisplayMode,Rft as readOrCreateLayoutSessionId}from"../../chunks/app-Boemwujr.js";
+export{Nft as BROWSER_LAYOUT_SESSION_ID_STORAGE_KEY,Pft as INSTALLED_APP_LAYOUT_SESSION_ID_STORAGE_KEY,Fft as __resetLayoutSessionIdForTesting,Ift as getLayoutSessionId,Lft as isInstalledAppDisplayMode,Rft as readOrCreateLayoutSessionId}from"../../chunks/app-Dgve442V.js";

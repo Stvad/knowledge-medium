@@ -1,1 +1,1 @@
-export{BQ as AppRuntimeContextProvider,VQ as useAppRuntime}from"../../chunks/app-Boemwujr.js";
+export{BQ as AppRuntimeContextProvider,VQ as useAppRuntime}from"../../chunks/app-Dgve442V.js";
