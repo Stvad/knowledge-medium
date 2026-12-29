@@ -1,5 +1,5 @@
 /** Storing what was typed in a block editor, and saying so when that fails. */
-import { ProcessorRejection } from '@/data/api'
+import { DeletedConflictError, ProcessorRejection } from '@/data/api'
 import type { Block } from '@/data/block'
 import { ContentChangedError, storeTypedEdit, unstoredEdit, type TypedEdit } from '@/data/openEditorState.js'
 import { gestureFailureMessage } from '@/data/workspaceBinding.js'
@@ -9,6 +9,9 @@ import { dismissToast, showError } from '@/utils/toast.js'
 /** Per block, the typing whose unsaved text a message is showing. */
 const reportedRuns = new WeakMap<Block, object>()
 const toastId = (block: Block): string => `unsaved-text:${block.id}`
+
+const failureReason = (error: unknown): string =>
+  error instanceof DeletedConflictError ? 'The block was deleted in the meantime.' : gestureFailureMessage(error)
 
 /** Hold `edit`'s text in a message until it is stored or the user dismisses it.
  *  Trying again is offered only over the content that was stored when the write
@@ -56,7 +59,8 @@ export const saveTypedEdit = async (block: Block, edit: TypedEdit, over?: string
     if (unstoredEdit(block)?.run === edit.run) return
     // The processor that rejected the write shows a toast of its own.
     if (error instanceof ProcessorRejection) return
-    const retryOver = error instanceof ContentChangedError ? undefined : block.peek()?.content
-    reportUnsavedText(block, edit, gestureFailureMessage(error), retryOver)
+    const cannotRetry = error instanceof ContentChangedError || error instanceof DeletedConflictError
+    const retryOver = cannotRetry ? undefined : block.peek()?.content
+    reportUnsavedText(block, edit, failureReason(error), retryOver)
   }
 }

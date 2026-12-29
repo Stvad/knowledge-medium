@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   CORE_BLOCK_MERGED_EVENT,
   ChangeScope,
+  DeletedConflictError,
   MergeIntoDescendantError,
   ParentDeletedError,
   codecs,
@@ -101,6 +102,16 @@ describe('core.setContent', () => {
     )
     await env.repo.mutate.setContent({id: 'b1', content: 'edited'})
     expect(env.read('b1')!.content).toBe('edited')
+  })
+  it('refuses a deleted block, leaving its content alone', async () => {
+    await env.repo.tx(
+      tx => tx.create({id: 'b1', workspaceId: 'ws-1', parentId: null, orderKey: 'a0', content: 'pre'}),
+      {scope: ChangeScope.BlockDefault},
+    )
+    await env.repo.block('b1').delete()
+    await expect(env.repo.mutate.setContent({id: 'b1', content: 'edited'}))
+      .rejects.toBeInstanceOf(DeletedConflictError)
+    expect(env.read('b1')).toMatchObject({deleted: true, content: 'pre'})
   })
 })
 

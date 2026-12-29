@@ -32,6 +32,7 @@ import { resolveDeletionRefusal } from '@/extensions/core.js'
 import { openDialog } from '@/utils/dialogs.js'
 import { pluralize } from '@/utils/pluralize.js'
 import { showInfo } from '@/utils/toast.js'
+import { flushPendingEditorContent } from '@/data/pendingEditorContent.js'
 import { withMoveTransition } from '@/utils/viewTransition.js'
 
 /** Stable toast id so a multi-block gesture that trips the same guard N times
@@ -115,6 +116,8 @@ export const deleteBlocksThroughUi = async (
 }
 
 async function confirmTargets(targets: readonly Block[], beforeWrite?: DeleteThroughUiOptions['beforeWrite']): Promise<boolean> {
+  // Undoing the delete then brings back the text typed just before it.
+  flushPendingEditorContent()
   if (!await ensureDeletableThroughUi(targets)) return false
   if (!await confirmBulkDeleteThroughUi(targets)) return false
   if (beforeWrite) {

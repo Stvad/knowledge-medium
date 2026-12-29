@@ -214,6 +214,13 @@ const editAt = async (blockId: string, at: 'start' | 'end', renderScopeId = SCOP
   return view
 }
 
+/** Open an editor on the table's title once the grid is drawn: without one, a
+ *  key that adds a row is refused. */
+const editTitleAt = async (at: 'start' | 'end') => {
+  await waitFor(() => expect(gridOfHost(PARENT_SCOPE, HOST)).toBeDefined())
+  return editAt(HOST, at, PARENT_SCOPE)
+}
+
 const press = (view: EditorView, key: string, options: {shiftKey?: boolean} = {}) => {
   fireEvent.keyDown(view.contentDOM, {key, code: key, ...options})
 }
@@ -686,7 +693,7 @@ describe('the outline’s verbs between rows', () => {
 
   it('Enter at the end of the host title puts the first row after the view', async () => {
     mount()
-    press(await editAt(HOST, 'end', PARENT_SCOPE), 'Enter')
+    press(await editTitleAt('end'), 'Enter')
     await waitFor(async () => expect(await rowsUnderHost()).toHaveLength(3))
     const [created, ...previous] = await rowsUnderHost()
     expect(previous).toEqual(['row-0', 'row-1'])
@@ -696,7 +703,7 @@ describe('the outline’s verbs between rows', () => {
 
   it('refuses a mid-text split of the table title when shown as the editing root', async () => {
     mount()
-    const view = await editAt(HOST, 'start', PARENT_SCOPE)
+    const view = await editTitleAt('start')
     act(() => { view.dispatch({selection: {anchor: 2}}) })
     await act(async () => { await runActionById('split_block_cm', new KeyboardEvent('keydown', {key: 'Enter'})) })
     expect(await rowsUnderHost()).toEqual(['row-0', 'row-1'])

@@ -46,7 +46,7 @@ export class ContentChangedError extends Error {
 const setContentOver = (block: Block, text: string, over: string): Promise<void> =>
   block.repo.tx(async tx => {
     const stored = await tx.get(block.id)
-    if (!stored || stored.deleted || stored.content !== over) throw new ContentChangedError()
+    if (stored?.content !== over) throw new ContentChangedError()
     await tx.run(setContent, {id: block.id, content: text})
   }, {scope: ChangeScope.BlockDefault, description: `save typed text again on ${block.id}`})
 

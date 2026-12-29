@@ -134,6 +134,21 @@ describe('typed text that could not be saved', () => {
     expect((shown()[1] as unknown as Buttons).action).toMatchObject({label: 'Copy text'})
   })
 
+  it('is offered to copy, not to save again, when its block was deleted meanwhile', async () => {
+    const editor = await mountEditor(sharedDb.db, 'first')
+    act(() => { editor.view.dispatch({changes: {from: 5, insert: ' typed'}}) })
+    const {view} = editor
+    // The deletion has reached the database and not this editor yet.
+    vi.spyOn(editor.repo.block(BLOCK), 'peek').mockReturnValue(editor.repo.block(BLOCK).peek())
+    await act(() => editor.repo.mutate.delete({id: BLOCK}))
+    act(() => flushEditorContent(view))
+
+    await vi.waitFor(() => expect(shown()[0]).toContain('The block was deleted'))
+    expect(shown()[1]).toMatchObject({action: {label: 'Copy text'}, cancel: undefined})
+    expect(await sharedDb.db.get('SELECT deleted, content FROM blocks WHERE id = ?', [BLOCK]))
+      .toEqual({deleted: 1, content: 'first'})
+  })
+
   it('is not written to a block deleted since', async () => {
     const editor = await mountEditor(sharedDb.db, 'first')
     failNextSave(editor, new Error('database or disk is full'))
@@ -142,7 +157,7 @@ describe('typed text that could not be saved', () => {
     await act(() => editor.repo.mutate.delete({id: BLOCK}))
 
     ;(shown()[1] as unknown as Buttons).action.onClick()
-    await vi.waitFor(() => expect(shown()[0]).toContain('has changed since'))
+    await vi.waitFor(() => expect(shown()[0]).toContain('The block was deleted'))
     const row = await sharedDb.db.get<{content: string}>('SELECT content FROM blocks WHERE id = ?', [BLOCK])
     expect(row.content).toBe('first')
   })

@@ -11,5 +11,7 @@ it('rechecks linked import edges and writable admission inside the native VM', a
     '--experimental-vm-modules', fileURLToPath(import.meta.resolve('vite-node/cli')),
     '--config', join(import.meta.dirname, 'vite.config.ts'),
     join(import.meta.dirname, 'test/extensionVmProbe.ts'),
-  ], {timeout: 10_000})
-}, 15_000)
+  // About 3.5s alone on a 4-core CI runner; a loaded full run stretches it
+  // past 10s.
+  ], {timeout: 25_000})
+}, 30_000)

@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * Pins that undoing a split, a merge or a multi-line paste keeps the text typed
- * just before it, while the editor's content write was still debounced.
+ * Pins that undoing a split, a merge, a multi-line paste or an edit-mode Ask
+ * Agent keeps the text typed just before it, while the editor's content write
+ * was still debounced, and that a redo then stores it.
  */
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import { EditorView } from '@codemirror/view'
+import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChangeScope, type User } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
@@ -22,6 +24,8 @@ import { useInEditMode } from '@/data/globalState'
 import { CodeMirrorContentRenderer } from '@/components/renderer/CodeMirrorContentRenderer'
 import { getDefaultActions } from '@/shortcuts/defaultShortcuts'
 import { pasteDecisionVerb } from '@/paste/decision'
+import { askAgentActions, EDIT_MODE_ASK_AGENT_ACTION_ID } from '@/plugins/agent-dispatch-companion/askAgent'
+import { agentDispatchCompanionDataExtension } from '@/plugins/agent-dispatch-companion/dataExtension'
 import {
   ActionContextTypes,
   type ActionConfig,
@@ -72,7 +76,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
   beforeEach(async () => {
     await resetTestDb(sharedDb.db)
     window.addEventListener('selectionchange', swallowSelectionChange, true)
-    repo = createTestRepo({db: sharedDb.db, user: USER}).repo
+    repo = createTestRepo({db: sharedDb.db, user: USER, extensions: [agentDispatchCompanionDataExtension]}).repo
     repo.setActiveWorkspaceId(WS)
     await repo.tx(async tx => {
       await tx.create({id: PANEL, workspaceId: WS, parentId: null, orderKey: 'a0', content: ''})
@@ -84,6 +88,7 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
     window.removeEventListener('selectionchange', swallowSelectionChange, true)
   })
 
@@ -128,8 +133,13 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     return view
   }
 
-  const runEditAction = async (id: string, blockId: string, editorView: EditorView) => {
-    const action = getDefaultActions({repo}).find(
+  const runEditAction = async (
+    id: string,
+    blockId: string,
+    editorView: EditorView,
+    actions: readonly ActionConfig[] = getDefaultActions({repo}),
+  ) => {
+    const action = actions.find(
       (candidate): candidate is ActionConfig<typeof ActionContextTypes.EDIT_MODE_CM> =>
         candidate.id === id && candidate.context === ActionContextTypes.EDIT_MODE_CM,
     )
@@ -196,6 +206,31 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     await redo()
     expect(content('block-a')).toBe('first typedsecond')
     expect(await isBlockDeleted(repo, 'block-b')).toBe(true)
+  })
+
+  it('Ask Agent in edit mode', async () => {
+    const view = await typeInto('block-a', ' typed')
+
+    await runEditAction(EDIT_MODE_ASK_AGENT_ACTION_ID, 'block-a', view, askAgentActions)
+    expect(content('block-a')).toBe('first typed [[claude]]')
+
+    await undo()
+    expect(content('block-a')).toBe('first typed')
+
+    await redo()
+    expect(content('block-a')).toBe('first typed [[claude]]')
+  })
+
+  it('redo with text pending stores the text first, which ends the redo chain', async () => {
+    const reported = vi.spyOn(toast, 'error').mockReturnValue(1)
+    await repo.block('block-b').delete()
+    await undo()
+    await typeInto('block-b', ' typed')
+
+    await act(async () => { expect(await repo.redo()).toBe(false) })
+    expect(content('block-b')).toBe('second typed')
+    expect(await isBlockDeleted(repo, 'block-b')).toBe(false)
+    expect(reported).not.toHaveBeenCalled()
   })
 
   const pasteMultiline = async (chord?: KeyboardEventInit) => {
