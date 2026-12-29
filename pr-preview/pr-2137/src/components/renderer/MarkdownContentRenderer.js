@@ -1,0 +1,1 @@
+export{WG as MarkdownContentRenderer}from"../../../chunks/app-CxJKTbGu.js";

@@ -1,0 +1,1 @@
+export{GB as BlockChildren,KB as BlockComponent}from"../../chunks/app-CxJKTbGu.js";

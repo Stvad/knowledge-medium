@@ -1,0 +1,1 @@
+export{U9 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CxJKTbGu.js";

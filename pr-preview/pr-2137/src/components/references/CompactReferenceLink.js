@@ -1,0 +1,1 @@
+export{$M as CompactReferenceLink}from"../../../chunks/app-CxJKTbGu.js";

@@ -1,0 +1,1 @@
+export{Bgt as mergeProperties}from"../../chunks/app-CxJKTbGu.js";
