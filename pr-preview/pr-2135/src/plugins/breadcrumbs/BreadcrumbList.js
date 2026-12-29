@@ -1,1 +1,0 @@
-export{yO as BreadcrumbList}from"../../../chunks/app-VerryJDC.js";

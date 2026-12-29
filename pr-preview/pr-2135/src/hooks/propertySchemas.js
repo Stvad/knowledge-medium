@@ -1,1 +1,0 @@
-export{wQ as usePropertySchemas}from"../../chunks/app-VerryJDC.js";

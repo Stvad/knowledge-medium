@@ -1,1 +1,0 @@
-export{iV as BlockLoadingPlaceholder}from"../../chunks/app-VerryJDC.js";

@@ -1,1 +1,0 @@
-export{Net as instrumentAdapter}from"../../../chunks/app-VerryJDC.js";

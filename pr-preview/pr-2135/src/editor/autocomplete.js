@@ -1,1 +1,0 @@
-export{kR as editorAutocompleteExtension}from"../../chunks/app-VerryJDC.js";
