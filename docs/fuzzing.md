@@ -977,6 +977,13 @@ pinned test:
   second `k::`, say): under a text definition a list is stored as JSON, which
   escapes the quotes. In a list, such a word now keeps its bullet.
 
+The dual-write suite's long pass then found (#2140), fixed with pinned tests: a
+fold of two equal property values read each row it carried over by a column that
+is only filled in at the end of the transaction. A field row made in the same
+transaction landed beside the survivor's own; writing the test for the reverse
+case showed that text typed over a field row was deleted by the fold. No oracle
+here watches for lost text.
+
 ## Adding a suite
 
 1. Create `<target>.fuzz.test.ts` next to the existing tests, line 1

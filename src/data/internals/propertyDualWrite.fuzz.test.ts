@@ -1944,3 +1944,73 @@ describe('a field row created in the tx is no value of the field row it sits und
     expect(values).toHaveLength(1)
   })
 })
+
+describe('a fold reads a row it carries over from its content, not a bit the tx has yet to stamp', () => {
+  // o0's two equal tags are value rows 0 and 1; writing `tags: ['a']` folds
+  // row 1, with whatever it owns, into row 0.
+  const twoAs: TxSpec = {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]}
+  const fold: LocalOp = {op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']}
+  const statusOn = (nested: number, value: string): LocalOp =>
+    ({op: 'set', owner: {top: 0, nested}, kind: 'status', value})
+  const markValueRow = (pick: number): LocalOp =>
+    ({op: 'addChild', parent: {within: 0, level: 'value', pick}, content: {c: 'marked', kind: 'status'}, pos: 'last'})
+
+  const survivor = async (): Promise<{state: DbState; row: Row}> => {
+    const state = await readState()
+    const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+    expect(members.map(row => row.content)).toEqual(['a'])
+    return {state, row: members[0]!}
+  }
+
+  it.each([
+    {holder: 'duplicate', stamped: 0, created: 1},
+    {holder: 'survivor', stamped: 1, created: 0},
+  ])('a field row the tx created on the $holder folds with the other one', async ({stamped, created}) => {
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(stamped, 's')]}, {t: 'batch', ops: [
+      markValueRow(created), fold,
+    ]}]})
+    const {state, row} = await survivor()
+    const fieldRows = liveFieldRows(state, row.id, SCHEMAS.status.fieldId)
+    expect(fieldRows).toHaveLength(1)
+    expect(valueRows(state, fieldRows[0]!).map(value => value.content)).toEqual(['s'])
+  })
+
+  // The same one level down: both value rows own a status, and the status
+  // field rows themselves carry a count row. Field rows under o0 are listed
+  // tags, then value row 0's status and what it carries, then value row 1's.
+  it.each([
+    {holder: 'duplicate', stamped: 1, created: 3},
+    {holder: 'survivor', stamped: 2, created: 1},
+  ])('a row the tx created on the field row of the $holder folds with the other one', async ({stamped, created}) => {
+    const markFieldRow = (pick: number): LocalOp =>
+      ({op: 'addChild', parent: {within: 0, level: 'field', pick}, content: {c: 'marked', kind: 'count'}, pos: 'last'})
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(0, 's'), statusOn(1, 's')]},
+      {t: 'batch', ops: [markFieldRow(stamped)]}, {t: 'batch', ops: [markFieldRow(created), fold]}]})
+    const {state, row} = await survivor()
+    const fieldRows = liveFieldRows(state, row.id, SCHEMAS.status.fieldId)
+    expect(fieldRows).toHaveLength(1)
+    expect(liveFieldRows(state, fieldRows[0]!.id, SCHEMAS.count.fieldId)).toHaveLength(1)
+  })
+
+  it('a field row rewritten to text in the tx keeps its text', async () => {
+    // Field rows under o0: tags, then value row 0's status, then value row 1's.
+    await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(0, 's'), statusOn(1, 's')]}, {t: 'batch', ops: [
+      {op: 'editContent', row: {within: 0, level: 'field', pick: 2}, content: {c: 'text', text: 'note'}}, fold,
+    ]}]})
+    const {state, row} = await survivor()
+    expect((state.liveChildren.get(row.id) ?? []).map(child => child.content))
+      .toEqual([propertyFieldContent(SCHEMAS.status.fieldId), 'note'])
+  })
+})
+
+it('a field row created in the tx folds with the one MATERIALIZE minted beside it', async () => {
+  // Both sit under the duplicate a fold at commit takes away, so the survivor
+  // must not end up with the pair.
+  const status = (owner: OwnerSel): LocalOp => ({op: 'set', owner, kind: 'status', value: ''})
+  await runCase({mode: 'local', txs: [{t: 'batch', ops: [
+    status({top: 2}),
+    {op: 'addChild', parent: {within: 2, level: 'value', pick: 0}, content: {c: 'marked', kind: 'status'}, pos: 'first'},
+    status({top: 2, nested: 0}),
+    {op: 'moveRow', row: {within: 2, level: 'field', pick: 1}, dest: {owner: {top: 2}, kind: 'tags'}, pos: 'first'},
+  ]}]})
+})
