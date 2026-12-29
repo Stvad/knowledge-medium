@@ -1,1 +1,1 @@
-export{sR as DEFAULT_TYPE_COLORS,cR as defaultTypeColor,lR as pickLeastUsedTypeColor}from"../../chunks/app-CxJKTbGu.js";
+export{sR as DEFAULT_TYPE_COLORS,cR as defaultTypeColor,lR as pickLeastUsedTypeColor}from"../../chunks/app-CtLvti2q.js";

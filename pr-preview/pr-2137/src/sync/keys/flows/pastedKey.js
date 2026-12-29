@@ -1,1 +1,1 @@
-export{fk as importPastedWorkspaceKey,pk as openCanaryWithPastedKey}from"../../../../chunks/app-CxJKTbGu.js";
+export{fk as importPastedWorkspaceKey,pk as openCanaryWithPastedKey}from"../../../../chunks/app-CtLvti2q.js";

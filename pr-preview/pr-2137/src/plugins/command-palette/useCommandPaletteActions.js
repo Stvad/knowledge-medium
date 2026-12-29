@@ -1,1 +1,1 @@
-export{PI as useCommandPaletteActions}from"../../../chunks/app-CxJKTbGu.js";
+export{PI as useCommandPaletteActions}from"../../../chunks/app-CtLvti2q.js";
