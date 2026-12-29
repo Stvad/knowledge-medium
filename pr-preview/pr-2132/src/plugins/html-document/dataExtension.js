@@ -1,1 +1,0 @@
-export{y2 as htmlDocumentDataExtension}from"../../../chunks/app-D5LKl5Pq.js";

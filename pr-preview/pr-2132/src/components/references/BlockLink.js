@@ -1,1 +1,0 @@
-export{XL as BlockLink}from"../../../chunks/app-D5LKl5Pq.js";

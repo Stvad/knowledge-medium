@@ -1,1 +1,0 @@
-export{GG as BlockReadText}from"../../../chunks/app-D5LKl5Pq.js";

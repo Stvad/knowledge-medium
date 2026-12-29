@@ -1,1 +1,0 @@
-export{RQ as adoptOrCreatePropertySchema}from"../../chunks/app-D5LKl5Pq.js";
