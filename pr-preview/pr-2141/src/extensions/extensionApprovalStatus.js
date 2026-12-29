@@ -1,1 +1,1 @@
-export{QR as ExtensionApprovalStatusProvider,$R as ExtensionApprovalStatusStore,ez as dynamicImportPinInstruction,tz as extensionApprovalAction,nz as useExtensionApprovalStatus,rz as useExtensionApprovalStatuses}from"../../chunks/app-B45a0_TA.js";
+export{QR as ExtensionApprovalStatusProvider,$R as ExtensionApprovalStatusStore,ez as dynamicImportPinInstruction,tz as extensionApprovalAction,nz as useExtensionApprovalStatus,rz as useExtensionApprovalStatuses}from"../../chunks/app-By52jDZM.js";

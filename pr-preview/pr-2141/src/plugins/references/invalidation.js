@@ -1,1 +1,1 @@
-export{O0 as REFERENCES_TARGET_INVALIDATION_CHANNEL,k0 as referencesInvalidationRule}from"../../../chunks/app-B45a0_TA.js";
+export{O0 as REFERENCES_TARGET_INVALIDATION_CHANNEL,k0 as referencesInvalidationRule}from"../../../chunks/app-By52jDZM.js";

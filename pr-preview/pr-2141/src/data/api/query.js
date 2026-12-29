@@ -1,1 +1,1 @@
-export{Wxt as defineQuery}from"../../../chunks/app-B45a0_TA.js";
+export{Wxt as defineQuery}from"../../../chunks/app-By52jDZM.js";
