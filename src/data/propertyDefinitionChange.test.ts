@@ -2849,6 +2849,15 @@ describe('while a newer synced version waits to be applied', () => {
     await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
   })
 
+  it('refuses over a peer\'s version that this device has a later edit on top of', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'p', 'status', '1')
+    await deliver('p', {properties: {status: '1', severity: 'mild'}}, -500)
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
   it.each([
     ['newer than the local row, which a rescan reverted', -500],
     ['at the local row\'s own stamp, with a peer\'s write merged in', 0],
