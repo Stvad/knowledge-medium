@@ -7,7 +7,8 @@
  *   `owner`/`created_by`/`updated_by`/`assignee` and onto every comment's
  *   `author`; committing them publishes them permanently. Nothing downstream
  *   needs them — `bd import` upserts only the fields a record carries, so the
- *   receiving database keeps its own.
+ *   receiving database keeps its own. The agent session that closed an issue
+ *   (`closed_by_session`) is the same kind of field.
  * - COMMENTS must go. `bd import` INSERTs them rather than upserting, so a
  *   comment the receiving database already has aborts the WHOLE import, not
  *   just that record. Losing comment text is the lesser cost; `bd backup`
@@ -18,11 +19,12 @@
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 
-// Any key whose value is a person. Applied at EVERY depth, not just the top
+// Any key whose value is a person or an agent session. Applied at EVERY depth, not just the top
 // level: comments carry their own `author`, which a top-level-only pass misses
 // while reporting success.
 const IDENTITY_FIELDS = new Set([
   'owner', 'created_by', 'updated_by', 'assignee', 'author', 'actor', 'reporter',
+  'closed_by_session',
 ])
 const OUT = '.beads/issues.jsonl'
 

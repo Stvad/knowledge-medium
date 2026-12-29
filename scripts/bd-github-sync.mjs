@@ -13,11 +13,11 @@
  *    one whose priority it would default (guard 5) — so this only concerns a
  *    bead the pull CREATES from a GitHub-filed issue: it takes the value its
  *    hand-applied labels spell (planPriorityFixes), and is pushed back.
- * 3. A bead closed BEFORE its first sync stays closed locally but its issue is
- *    minted OPEN — and bd records the bead's closed content as already
- *    pushed, so its push skips that bead until its pushed content changes.
- *    So after syncing, closed beads whose issue is open get the issue
- *    closed via gh. gh-closing is safe in exactly this direction because the
+ * 3. A closed bead's issue can still be open: reopened on GitHub alone, or
+ *    minted open by a push whose follow-up close failed (GitHub's create call
+ *    cannot set a state). The push does not carry the close while GitHub is
+ *    the newer side, so after syncing, closed beads whose issue is open get
+ *    the issue closed via gh. gh-closing is safe in exactly this direction because the
  *    bead is already closed: the states agree afterwards, so the next sync
  *    has nothing to revert.
  *    Note the deliberate asymmetry with (1): GitHub-side CLOSES are adopted
@@ -69,16 +69,20 @@
  *    mirror; close the bead instead if it happens. The pull is planned on a
  *    read taken just before it, so of the local edits made during a run only
  *    one landing while bd's pull itself runs can be taken by it.
- *  - bd's push skips a bead whose content equals what it last pushed, without
- *    fetching the issue — a clone-local cache the pull never refreshes and no
- *    bd verb clears in embedded mode. So a GitHub edit that was imported and
- *    later undone locally is not pushed back, and one followed by a local
- *    touch that changes no pushed field is neither imported nor overwritten:
- *    GitHub keeps its copy, reported each run as a push that did not land,
- *    until the bead's next pushed change overwrites it or a GitHub-side touch
- *    makes the pull take it; the bead's comments, and comments naming it,
- *    wait with it. Forcing the write through gh instead would make
- *    the wrapper a second implementation of bd's push mapping.
+ *  - bd's push skips a bead whose content equals what bd last saw on the
+ *    issue (its last push or pull), without fetching the issue — a clone-local
+ *    cache no bd verb clears in embedded mode. So a GitHub edit not yet pulled,
+ *    followed by a local touch that changes no pushed field, is neither
+ *    imported nor overwritten: GitHub keeps its copy, reported each run as a
+ *    push that did not land, until the bead's next pushed change overwrites it
+ *    or a GitHub-side touch makes the pull take it; the bead's comments, and
+ *    comments naming it, wait with it. Forcing the write through gh instead
+ *    would make the wrapper a second implementation of bd's push mapping.
+ *  - `bd label add`/`remove` do not move a bead's updated_at, so a label-only
+ *    local edit goes to the pull. bd keeps it when that same cache shows
+ *    GitHub's labels unchanged, and GitHub gets it with the bead's next change
+ *    to another field. With no usable cache entry (a new clone, or an upgrade
+ *    that changes the entry's format) the pull reverts it.
  *  - A local edit that was never pushed can lose to a later GitHub-side touch
  *    (a comment, a label, a cross-reference): once GitHub is the newer side
  *    the bead goes to the pull, and bd's guard stops covering the edit as
@@ -1088,9 +1092,9 @@ export const planCloseReconciliation = (beads, issueByNumber) =>
 /**
  * Closed beads whose GitHub issue is still open. An issue absent from the map
  * counts as open only when its number is BEYOND the highest fetched one — the
- * map predates the sync, so the canonical case (an issue minted DURING this
- * run for an already-closed bead) is above that line; an absent number below
- * it means the issue was deleted or transferred and must not be gh-closed.
+ * map predates the sync, so an issue minted DURING this run for a closed bead
+ * (open if its follow-up close failed) is above that line; an absent number
+ * below it means the issue was deleted or transferred and must not be gh-closed.
  */
 export const planClosePushes = (beads, issueByNumber, maxKnownIssueNumber) =>
   beads
@@ -1710,7 +1714,7 @@ const exportBeads = async env => {
 // together and silently, and a wrong guess loses an assignee and a close date
 // without reporting it. So an unverified bd REFUSES to sync rather than
 // syncing on stale reasoning.
-const VERIFIED_BD_VERSIONS = ['1.3.0']
+const VERIFIED_BD_VERSIONS = ['1.4.2']
 // The WHOLE token, prerelease and build metadata included: `1.2.2-rc.1` is a
 // different engine from `1.2.2` (the retracted 1.2.1 was one such), and
 // truncating it would let an unmeasured build through the allowlist.
@@ -1832,18 +1836,47 @@ export const planPullSet = (beads, issueByNumber, excludedIds) => {
   }
 }
 
-// One owner for "push these beads out, or pull them in". bd takes the ids as
-// a single --issues argument, which has a per-argument ceiling (128 KiB on
-// Linux), so a large set is split across invocations instead of failing the
-// spawn before bd starts. Returns the concatenated bd output.
+// bd takes the ids as a single --issues argument, which has a per-argument
+// ceiling (128 KiB on Linux), so a large set is split across invocations
+// instead of failing the spawn before bd starts.
 const ISSUES_PER_CALL = 200
-const syncIssues = (direction, ids, env, { dryRun = false } = {}) => {
-  // An empty list must never reach bd as a bare `--pull-only` — that would be a bulk pull.
-  if (!ids.length) return ''
+const pullBatches = numbers =>
+  Array.from({ length: Math.ceil(numbers.length / ISSUES_PER_CALL) }, (_, i) => numbers.slice(i * ISSUES_PER_CALL, (i + 1) * ISSUES_PER_CALL))
+
+/**
+ * The calls that push these beads. bd links the issues of parent-child and
+ * `blocks` pairs pushed in ONE call (sub-issue, blocked-by), even when a
+ * bead's own update failed. The link touches the issue, so GitHub would read
+ * as the newer side and the next pull would revert the edit that never landed.
+ * bd has no switch for it, so such a pair never shares a call.
+ */
+const LINKED_DEPENDENCIES = ['parent-child', 'blocks']
+export const pushBatches = (ids, beads) => {
+  const related = new Map(ids.map(id => [id, new Set()]))
+  for (const b of beads)
+    for (const d of b.dependencies ?? []) {
+      if (!LINKED_DEPENDENCIES.includes(d.type)) continue
+      related.get(b.id)?.add(d.depends_on_id)
+      related.get(d.depends_on_id)?.add(b.id)
+    }
+  const batches = []
+  for (const id of ids) {
+    const open = batches.find(batch => batch.length < ISSUES_PER_CALL && !batch.some(other => related.get(id).has(other)))
+    if (open) open.push(id)
+    else batches.push([id])
+  }
+  return batches
+}
+
+// One owner for "push these beads out, or pull them in". Returns the
+// concatenated bd output.
+const syncIssues = (direction, batches, env, { dryRun = false } = {}) => {
+  // No batch must never reach bd as a bare `--pull-only` — that would be a bulk pull.
+  if (!batches.length) return ''
   let out = ''
   try {
-    for (let i = 0; i < ids.length; i += ISSUES_PER_CALL)
-      out += run('bd', ['github', 'sync', direction, '--issues', ids.slice(i, i + ISSUES_PER_CALL).join(','), ...(dryRun ? ['--dry-run'] : [])], { env }) + '\n'
+    for (const ids of batches)
+      out += run('bd', ['github', 'sync', direction, '--issues', ids.join(','), ...(dryRun ? ['--dry-run'] : [])], { env }) + '\n'
   } finally {
     // bd's sync writes refs and pulled rows without a Dolt commit, and `bd dolt
     // push` sends only commits. A clone of the remote would see a linked bead
@@ -2307,7 +2340,7 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
       try {
         // Zero-count lines stay out of the report: they would flip `changed`
         // below and un-quiet every converged SessionEnd run.
-        const pushOut = syncIssues('--push-only', pushSet, env)
+        const pushOut = syncIssues('--push-only', pushBatches(pushSet, exported), env)
         report.push(...pushOut.split('\n').filter(l => /Pushed|Created|Updated/.test(l) && /[1-9]/.test(l)).map(l => `pre-pull: ${l.trim()}`))
       } catch (e) {
         pushErr = e
@@ -2332,7 +2365,7 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
     if (pushErr) throw pushErr
 
     // 1.55 Which pushes landed, judged by content on a fresh read: bd only
-    // warns on a failed PATCH, and its push cache skips a bead equal to its
+    // warns on a failed PATCH, and its push cache can skip a bead equal to its
     // last push. An unlanded row is held out of the comment mirror (skipIds).
     // A listing that cannot be read leaves every linked handed bead unlanded —
     // the direction that only delays a post.
@@ -2377,7 +2410,7 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
       routine.add(line)
       report.push(line)
     }
-    const syncOut = syncIssues('--pull-only', pullSet, env, { dryRun })
+    const syncOut = syncIssues('--pull-only', pullBatches(pullSet), env, { dryRun })
     const syncSummary = syncOut
       .split('\n')
       .filter(l => /Pulled|Pushed|Created|Updated|dry-run/.test(l))
@@ -2394,10 +2427,10 @@ const runSync = async ({ quiet = false, dryRun = false } = {}) => {
       if (!dryRun) run('bd', ['update', id, '-p', String(to)], { env })
       report.push(`priority ${id} → ${to} (derived from its labels)`)
     }
-    if (fixes.length && !dryRun) syncIssues('--push-only', fixes.map(f => f.id), env)
+    if (fixes.length && !dryRun) syncIssues('--push-only', pushBatches(fixes.map(f => f.id), postBeads), env)
 
     // 4. Carry bead closes out to issues still open, via gh (header 3 says
-    // why bd's push skips them).
+    // how one stays open).
     // A bead reopened in another worktree meanwhile is no longer a candidate.
     const closePushes = await planFresh(beads => planClosePushes(beads, issueByNumber, maxKnownIssueNumber))
     for (const { id, number } of closePushes) {
