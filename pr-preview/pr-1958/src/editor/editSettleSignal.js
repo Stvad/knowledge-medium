@@ -1,1 +1,1 @@
-export{GW as blockEditSettled,KW as notifyBlockEditSettled}from"../../chunks/app-B44eCYV0.js";
+export{GW as blockEditSettled,KW as notifyBlockEditSettled}from"../../chunks/app-Boemwujr.js";

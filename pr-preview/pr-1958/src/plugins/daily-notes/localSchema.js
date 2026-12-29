@@ -1,1 +1,1 @@
-export{u3 as dailyNotesLocalSchema}from"../../../chunks/app-B44eCYV0.js";
+export{u3 as dailyNotesLocalSchema}from"../../../chunks/app-Boemwujr.js";
