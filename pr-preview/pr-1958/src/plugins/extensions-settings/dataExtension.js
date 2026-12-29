@@ -1,1 +1,0 @@
-export{Ur as extensionsDataExtension}from"../../../chunks/app-Dgve442V.js";

@@ -1,1 +1,0 @@
-export{PSt as CHANGE_SCOPE_POLICIES,FSt as ChangeScope,ISt as UI_STATE_SCOPES,LSt as isChangeScope,RSt as isUiStateScope,zSt as policyForScope,BSt as scopeAllowedInReadOnly,VSt as scopeIsUndoable,HSt as scopePoliciesEquivalent,USt as scopeUploadsToServer,WSt as sourceForScope}from"../../../chunks/app-Dgve442V.js";

@@ -1,1 +1,0 @@
-export{WL as BlockEmbed}from"../../../chunks/app-Dgve442V.js";

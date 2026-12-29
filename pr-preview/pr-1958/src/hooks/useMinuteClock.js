@@ -1,1 +1,0 @@
-export{UA as useMinuteClock}from"../../chunks/app-Dgve442V.js";

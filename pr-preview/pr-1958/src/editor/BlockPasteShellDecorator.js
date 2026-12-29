@@ -1,1 +1,0 @@
-export{_R as BlockPasteShellDecorator,vR as blockPasteShellDecorator}from"../../chunks/app-Dgve442V.js";

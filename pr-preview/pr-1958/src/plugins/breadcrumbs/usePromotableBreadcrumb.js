@@ -1,1 +1,0 @@
-export{pO as usePromotableBreadcrumb}from"../../../chunks/app-Dgve442V.js";

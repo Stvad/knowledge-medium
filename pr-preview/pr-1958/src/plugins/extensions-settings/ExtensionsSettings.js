@@ -1,1 +1,0 @@
-export{Yr as ExtensionsSettings}from"../../../chunks/app-Dgve442V.js";

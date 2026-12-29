@@ -1,1 +1,0 @@
-export{_p as BlockTagsConfigEditor}from"../../../chunks/app-Dgve442V.js";

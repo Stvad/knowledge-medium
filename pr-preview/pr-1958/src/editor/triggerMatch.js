@@ -1,1 +1,0 @@
-export{N4 as matchCharTrigger}from"../../chunks/app-Dgve442V.js";

@@ -1,1 +1,0 @@
-export{iat as kernelDataExtension}from"../../chunks/app-Dgve442V.js";

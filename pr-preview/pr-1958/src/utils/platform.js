@@ -1,1 +1,0 @@
-export{sZ as isIOS,cZ as isMacPlatform}from"../../chunks/app-Dgve442V.js";
