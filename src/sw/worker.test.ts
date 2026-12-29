@@ -867,7 +867,7 @@ describe('touch-on-use keeps a live preview from being reaped', () => {
 })
 
 describe('warmCacheStorage', () => {
-  it('makes a Cache Storage call when the worker starts, and creates no cache', async () => {
+  it('makes one Cache Storage call, creates no cache, and marks when it is answered', async () => {
     const mark = vi.fn()
     const {sw, caches} = build({}, undefined, undefined, {mark})
     const keys = vi.spyOn(caches, 'keys')
@@ -875,15 +875,17 @@ describe('warmCacheStorage', () => {
     await sw.warmCacheStorage()
 
     expect(keys).toHaveBeenCalledTimes(1)
-    expect(await caches.keys()).toEqual([])
     expect(mark).toHaveBeenCalledWith('cacheStorageWarmAt')
+    expect(await caches.keys()).toEqual([])
   })
 
-  it('settles when Cache Storage is unavailable', async () => {
-    const {sw, caches} = build()
+  it('settles without a mark when Cache Storage is unavailable', async () => {
+    const mark = vi.fn()
+    const {sw, caches} = build({}, undefined, undefined, {mark})
     vi.spyOn(caches, 'keys').mockRejectedValue(new Error('storage unavailable'))
 
     await expect(sw.warmCacheStorage()).resolves.toBeUndefined()
+    expect(mark).not.toHaveBeenCalled()
   })
 })
 
