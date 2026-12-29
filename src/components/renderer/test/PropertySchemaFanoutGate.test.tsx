@@ -1023,3 +1023,71 @@ describe('a definition whose current type does not load', () => {
     expect(await storedName()).toBe('test:myProp')
   })
 })
+
+describe('while this device is behind on sync', () => {
+  const BEHIND = {reason: 'this device is not caught up', transient: true}
+
+  it('refuses a rename before asking, and puts the field back', async () => {
+    consumersAre(LARGE_FANOUT_CONSUMERS)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(BEHIND)
+    const tx = vi.spyOn(repo, 'tx')
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(() => {
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining(BEHIND.reason))
+    })
+    expect(getDialogQueue()).toHaveLength(0)
+    expect(tx).not.toHaveBeenCalled()
+    await waitFor(() => { expect(nameInput().value).toBe('test:myProp') })
+  })
+
+  it('refuses a rename when sync falls behind while the user was deciding', async () => {
+    consumersAre(LARGE_FANOUT_CONSUMERS)
+    // Behind only as asked from inside the transaction.
+    vi.spyOn(repo, 'workspaceViewGap').mockImplementation(
+      async (_ws, reads) => reads === undefined ? null : BEHIND)
+    renderSchema()
+    await renameTo('test:renamed')
+
+    await user().click(await screen.findByRole('button', {name: 'Rename'}))
+
+    await waitFor(() => {
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining(BEHIND.reason))
+    })
+    expect(await storedName()).toBe('test:myProp')
+  })
+
+  it.each([
+    ['disconnected, with blocks using it', 3, 'test:myProp'],
+    ['disconnected, with no block using it', 0, 'test:renamed'],
+  ])('%s', async (_case, consumers, expected) => {
+    consumersAre(consumers)
+    vi.spyOn(repo, 'workspaceViewGap').mockImplementation(
+      async (_ws, _reads, arms = 'all') => arms === 'all' ? BEHIND : null)
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(async () => {
+      expect(showError.mock.calls.length > 0 || await storedName() === 'test:renamed').toBe(true)
+    })
+    expect(await storedName()).toBe(expected)
+  })
+
+  it('still takes an options edit, whose fan-out refuses per row', async () => {
+    consumersAre(3)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(BEHIND)
+    renderSchema(ENUM_SCHEMA_ID)
+
+    await user().click(screen.getByRole('button', {name: 'Add choice'}))
+
+    await waitFor(async () => {
+      const row = await sharedDb.db.get<{properties_json: string}>(
+        'SELECT properties_json FROM blocks WHERE id = ?', [ENUM_SCHEMA_ID])
+      const config = (JSON.parse(row.properties_json) as Record<string, {options: unknown[]}>)['property-schema:config']
+      expect(config?.options).toHaveLength(2)
+    })
+  })
+})

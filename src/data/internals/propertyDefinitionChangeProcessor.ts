@@ -371,6 +371,22 @@ const SHARED_NAME_REFUSAL = {
     + 'through whichever definition is older. Rename or delete one of them first.',
 } as const
 
+/** The fan-out uploads whole columns, so a row it computed from a superseded
+ *  version would replace the newer one on every device. Background projection
+ *  skips such a row; here the incoming version is still in the old name and
+ *  encoding, so skipping would leave it unmigrated. */
+const refuseSuperseded = async (tx: SameTxCtx['tx'], id: string): Promise<void> => {
+  if (!await tx.awaitsSyncedVersion(id)) return
+  throw new ProcessorRejection(
+    'cannot rename or re-type a property definition yet: a newer version of a '
+    + 'block using it has been downloaded and not applied on this device, and '
+    + 'the change would overwrite it. Try again once syncing finishes; if it keeps '
+    + 'refusing, run “Repair downloaded workspace data” from the command palette.',
+    'property.definition-change.sync-behind',
+    {blockIds: [id]},
+  )
+}
+
 type CollectedChanges =
   | 'unjudgeable'
   | {
@@ -994,6 +1010,7 @@ const applyToParent = async (
         if ((value.isFieldForm ?? false) !== derived.isFieldForm) {
           patch.isFieldForm = derived.isFieldForm
         }
+        await refuseSuperseded(ctx.tx, value.id)
         await ctx.tx.update(value.id, patch, {skipMetadata: true})
       }
       canonicalized.push(group)
@@ -1036,6 +1053,7 @@ const applyToParent = async (
     else next[assignment.name] = assignment.value
   }
   if (propertiesEqual(current.properties, next)) return
+  await refuseSuperseded(ctx.tx, parentId)
   const refs = changes.flatMap(change => change.conversion
     ? projectedRefsForField({...current, properties: next}, change.schema, change.newName) : [])
   const references = refs.length ? reconcileDerived({prior: current.references, recomputed: refs, keyOf: derivedRefKey}) : current.references

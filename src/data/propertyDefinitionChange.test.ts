@@ -25,10 +25,12 @@ import {
   type AnyCodec,
   type AnyPropertySchema,
   type AnyValuePresetCore,
+  type BlockData,
   type ProcessorRejection,
 } from '@/data/api'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams, parseBlockRow, type BlockRow } from '@/data/blockSchema'
 import { waitFor } from '@/test/waitFor'
 import { valuePresetCoresFacet } from '@/data/facets'
 import { isGrammarShapedLabel, isRoundTrippableReferenceLabel } from '@/data/referenceBlock'
@@ -2762,5 +2764,52 @@ describe('named reference values across definition changes', () => {
     await retype(repo, FIELD_ID, 'string')
     expect((await cell('named-owner')).renamed).toBe('named-target')
     expect(await rowContent(valueRowId)).toBe('named-target')
+  })
+})
+
+describe('while a newer synced version of a row it would rewrite waits to be applied', () => {
+  /** A peer's later version of a local row, staged as PowerSync stages an arrival. */
+  const deliverNewer = async (id: string, patch: Partial<BlockData>): Promise<void> => {
+    const row = parseBlockRow(await sharedDb.db.get<BlockRow>('SELECT * FROM blocks WHERE id = ?', [id]))
+    await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
+      blockToSyncedRowParams({...row, updatedAt: row.updatedAt + 1000, ...patch}))
+  }
+  const uploads = async (): Promise<string> =>
+    (await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join()
+
+  const change = {
+    rename: (repo: Repo) => rename(repo, FIELD_ID, 'state'),
+    're-type': (repo: Repo) => retype(repo, FIELD_ID, 'number'),
+  }
+
+  it.each(['rename', 're-type'] as const)('refuses a %s over an owner, and applies its newer cell', async gesture => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'p', 'status', '1')
+    await deliverNewer('p', {properties: {status: '1', severity: 'mild'}})
+    await sharedDb.db.execute('DELETE FROM ps_crud')
+
+    await expect(change[gesture](repo)).rejects.toMatchObject({code: 'property.definition-change.sync-behind'})
+
+    expect(await uploads()).toBe('')
+    repo.startSyncObserver()
+    await repo.flushSyncObserver()
+    expect(await cell('p')).toEqual({status: '1', severity: 'mild'})
+    await change[gesture](repo)
+    expect(await cell('p')).toMatchObject({severity: 'mild'})
+  })
+
+  it('refuses a re-type that would rewrite a superseded value row', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    const {valueRowId} = await seedProperty(repo, 'p', 'status', '01')
+    await deliverNewer(valueRowId, {content: '02'})
+    await sharedDb.db.execute('DELETE FROM ps_crud')
+
+    await expect(retype(repo, FIELD_ID, 'number'))
+      .rejects.toMatchObject({code: 'property.definition-change.sync-behind'})
+
+    expect(await uploads()).toBe('')
+    expect(await rowContent(valueRowId)).toBe('01')
   })
 })

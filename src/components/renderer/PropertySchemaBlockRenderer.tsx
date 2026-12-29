@@ -20,6 +20,7 @@ import {
   propertyHideInOutlineProp,
 } from '@/data/properties.js'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes.js'
+import type { ViewGap } from '@/data/repo'
 import {
   ChangeScope,
   ProcessorRejection,
@@ -135,6 +136,10 @@ const withoutFirst = (names: readonly string[], name: string): readonly string[]
 const NOT_OPEN =
   'The property was not changed: its workspace is no longer the one open. '
   + 'Open it again and make the change there.'
+
+const stillSyncing = (name: string, gap: ViewGap): string =>
+  `“${name}” was not changed: ${gap.reason}. Changing it now could overwrite newer `
+  + `values on the blocks that use it.${gap.transient ? ' Try again once syncing finishes.' : ''}`
 
 const TX_DESCRIPTIONS: Record<DefinitionChangeKind, string> = {
   rename: 'rename property',
@@ -341,6 +346,15 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       const consumers = kindAtStart !== 'definition' || scalarName === undefined
         ? await block.repo.countPropertyDefinitionConsumers(block.id, ws)
         : await block.repo.countPropertyDefinitionConsumers(block.id, ws, scalarName)
+      // An OPTIONS edit is left to the fan-out's own per-row refusal: it is made
+      // in quick succession and usually rewrites no block, so refusing it on
+      // the echo of the one before would be friction for nothing. With no
+      // consumer to overwrite, only rows already downloaded matter, so a new
+      // property can be renamed while its own creation is still syncing.
+      const syncGap = async (tx?: Tx): Promise<ViewGap | null> => change.kind === 'options'
+        ? null
+        : block.repo.workspaceViewGap(ws, tx, consumers === 0 ? 'local' : 'all')
+      const gapAtStart = await syncGap()
       // While blocks use it, every change to a definition whose CURRENT type
       // builds nothing here is refused in its transaction, which says why —
       // so there is nothing to ask the user to approve.
@@ -355,6 +369,10 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       // admitted the change it lands where the user made it, like any write
       // begun before a switch.
       if (!isOpen(ws)) return notOpen()
+      if (gapAtStart !== null) {
+        showError(stillSyncing(change.propertyName, gapAtStart))
+        return false
+      }
       if (large) {
         const confirmed = await openDialog(
           ConfirmDefinitionChangeDialog, {...change, blockCount: consumers},
@@ -364,7 +382,16 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       }
       run = beginPropertyDefinitionFanout(block.id, change.propertyName, consumers)
       let applied = false
+      let whyNot = `“${change.propertyName}” changed somewhere else before this was applied, `
+        + 'so nothing was written. Take another look and try again.'
       await block.repo.tx(async tx => {
+        // Sync kept running through the confirmation. Before the first write:
+        // the transaction refuses the question after it.
+        const gap = await syncGap(tx)
+        if (gap !== null) {
+          whyNot = stillSyncing(change.propertyName, gap)
+          return
+        }
         const current = await tx.get(block.id)
         // The kind the change was planned against — see `RowKind`. `tx.get`
         // hands back a tombstone with its bag intact, so this is what keeps
@@ -384,12 +411,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       // Read only once `repo.tx` has RESOLVED: same-tx processors run after
       // the callback returns, so the fan-out can still refuse a change the
       // callback reached the end of.
-      if (!applied) {
-        showError(
-          `“${change.propertyName}” changed somewhere else before this was applied, `
-          + 'so nothing was written. Take another look and try again.',
-        )
-      }
+      if (!applied) showError(whyNot)
       return applied
     } catch (error) {
       // `repo.tx` notifies the user-error channel before it rethrows, so a
