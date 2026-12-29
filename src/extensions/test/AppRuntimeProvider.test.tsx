@@ -36,7 +36,10 @@ function RuntimeReader() {
 
 const view = () => <AppRuntimeProvider safeMode={false}><RuntimeReader/></AppRuntimeProvider>
 
-afterEach(() => resetStartupTimeline())
+afterEach(() => {
+  resetStartupTimeline()
+  vi.unstubAllGlobals()
+})
 
 beforeEach(() => {
   resetStartupTimeline()
@@ -92,19 +95,25 @@ it('loads the utilities stylesheet for the first extension that loads, and shows
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static, enabled'))
 })
 
-it('stamps extensionsApplied after the first resolved runtime paints, not on the base publish', async () => {
+it('stamps extensionsApplied for the first resolved runtime, not for the base publish', async () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  const paint = () => { for (let frame = 0; frame < 2; frame++) frames.splice(0).forEach(callback => callback(0)) }
   let finishLoad!: (extension: AppExtension) => void
   host.staticExtensions = [labels.of('static')]
   host.load.mockReturnValueOnce(new Promise<AppExtension>(resolve => { finishLoad = resolve }))
   const stamped = () => getStartupTimeline().marks.extensionsApplied
 
   render(view())
-  // Several frames with only the base runtime published.
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static'))
+  paint()
   expect(stamped()).toBeUndefined()
 
   await act(async () => { finishLoad(labels.of('loaded')) })
-  await waitFor(() => expect(stamped()).toBeDefined())
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static, loaded'))
+  paint()
+  expect(stamped()).toBeDefined()
 })
 
 it('stamps extensionsApplied when there is nothing to load', async () => {

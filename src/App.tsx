@@ -22,7 +22,7 @@ import { WorkspaceSwitcher } from '@/components/workspace/WorkspaceSwitcher.js'
 import { WorkspaceSyncGate } from '@/components/workspace/WorkspaceSyncGate.js'
 import { useCloseOnServerE2ee } from '@/components/workspace/useCloseOnServerE2ee.js'
 import { useCloseOnKeyLoss } from '@/components/workspace/useCloseOnKeyLoss.js'
-import { markStartup } from '@/utils/startupTimeline.js'
+import { markStartupAfterPaint } from '@/utils/startupTimeline.js'
 import { getCurrentHash, getInitialLayout, preparedInitialHash } from '@/bootstrap/initialLayout.js'
 
 // `ready`: the workspace bootstrapped normally. `locked`: the §6 gate
@@ -88,19 +88,11 @@ const App = () => {
   }, [initial.kind, activeRole, repo])
 
   // TTI: stamp the first paint of the actual workspace layout (not a gate /
-  // loading screen). A double rAF lands the mark after the browser has painted
-  // the committed content; markStartup is first-write-wins, so later re-renders
-  // (hash changes, role updates) don't move it.
+  // loading screen). First write wins, so later re-renders (hash changes,
+  // role updates) don't move it.
   useEffect(() => {
     if (initial.kind !== 'ready') return
-    let inner = 0
-    const outer = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => markStartup('firstContentPaint'))
-    })
-    return () => {
-      cancelAnimationFrame(outer)
-      cancelAnimationFrame(inner)
-    }
+    return markStartupAfterPaint('firstContentPaint')
   }, [initial.kind])
 
   // Always watch the URL hash so navigating to a different workspace (Back

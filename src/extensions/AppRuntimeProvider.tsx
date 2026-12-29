@@ -1,4 +1,3 @@
-import { markStartup } from '@/utils/startupTimeline.js'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useRepo } from '@/context/repo.js'
 import { AppRuntimeController, type AppRuntimeContext } from '@/extensions/appRuntimeController.js'
@@ -10,6 +9,7 @@ import { appMountsFacet } from '@/extensions/core.js'
 import { ActiveContextsProvider } from '@/shortcuts/ActiveContexts.js'
 import { HotkeyReconciler } from '@/shortcuts/HotkeyReconciler.js'
 import { staticAppExtensions } from '@/extensions/staticAppExtensions.js'
+import { markStartupAfterPaint } from '@/utils/startupTimeline.js'
 import {
   ExtensionLoadErrorsProvider,
   ExtensionLoadErrorStore,
@@ -107,14 +107,7 @@ export function AppRuntimeProvider({
   // runtime; first write wins, so later re-resolutions don't move it.
   useEffect(() => {
     if (!extensionsResolved) return
-    let inner = 0
-    const outer = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => markStartup('extensionsApplied'))
-    })
-    return () => {
-      cancelAnimationFrame(outer)
-      cancelAnimationFrame(inner)
-    }
+    return markStartupAfterPaint('extensionsApplied')
   }, [extensionsResolved])
 
   useEffect(() => {

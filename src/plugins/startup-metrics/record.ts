@@ -69,12 +69,14 @@ export interface StartupRecordData {
    *  same as interactive: the thread can be hammered right after paint. */
   firstContentPaintMs?: number
   /** First paint after the installed extensions' first resolution was
-   *  published. Absent when that never happened this boot. */
+   *  published. Absent when that had not happened by the time the record was
+   *  taken. */
   extensionsAppliedMs?: number
   syncedMs?: number
   drainedMs?: number
   /** Time to interactivity — boot contention stopped and the UI became usable
-   *  (end of the last long task after first paint). The headline metric. */
+   *  (end of the last long task, and never before the extensions' paint). The
+   *  headline metric. */
   interactiveMs?: number
 }
 
@@ -198,8 +200,8 @@ export const writeStartupRecord = async (repo: Repo, workspaceId: string): Promi
 
 // ──── collection effect ────
 
-/** A main thread quiet for this long (no long task) after first paint is treated
- *  as "boot contention stopped" — the `interactive` mark lands at the end of the
+/** A main thread quiet for this long (no long task) after the extensions' paint
+ *  is treated as "boot contention stopped" — the `interactive` mark lands at the end of the
  *  last long task before this window. */
 const INTERACTIVE_QUIET_MS = 2_000
 
@@ -272,11 +274,11 @@ const writeBootRecord = (repo: Repo, workspaceId: string): Promise<void> => {
 /**
  * On first workspace open, detect time-to-interactivity and persist one record.
  *
- * The headline `interactive` mark is the end of the last long task after first
- * paint — i.e. when boot contention stopped and the UI became usable — found by
- * waiting for a sustained quiet window in the Long Tasks stream. (Without the
- * Long Tasks API we fall back to a single post-paint idle frame, a coarser
- * proxy.) `synced`/`drained` are captured alongside as warm-vs-cold diagnostics
+ * The headline `interactive` mark is the end of the last long task once the
+ * installed extensions have painted — i.e. when boot contention stopped and the
+ * UI became usable — found by waiting for a sustained quiet window in the Long
+ * Tasks stream. (Without the Long Tasks API we fall back to a single idle frame
+ * after that paint, a coarser proxy.) `synced`/`drained` are captured alongside as warm-vs-cold diagnostics
  * (both ~immediate on a warm start; on a cold start the materialization long
  * tasks push `interactive` out on their own). The write itself is deferred to
  * idle so the bookkeeping never re-adds boot contention.
