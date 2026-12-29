@@ -23,9 +23,8 @@ export const extensionSourceFilename = (blockId: string): string =>
  *  source line, so a stack frame's line number is the line in the block, and
  *  sourceURL names the generated blob script after revocation.
  *
- *  No source map: an inline one embeds the whole source a second time, which
- *  makes the pinned output about three times the source, and every boot reads
- *  and evaluates that output for every enabled extension. */
+ *  No source map: an inline one would embed the source a second time in the
+ *  pinned output, which every boot reads and evaluates. */
 export async function transpileExtension(
   content: string, blockId: string, allowUnpinnedLive: boolean, manifest?: ExtensionImportManifest,
 ) {
