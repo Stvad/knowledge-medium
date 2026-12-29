@@ -1,1 +1,1 @@
-export{eR as kernelPropertyUiExtension,tR as typesPropertyUi,nR as typesPropertyUiExtension}from"../../../chunks/app-6-mDAi_5.js";
+export{eR as kernelPropertyUiExtension,tR as typesPropertyUi,nR as typesPropertyUiExtension}from"../../../chunks/app-B7FrRrnM.js";

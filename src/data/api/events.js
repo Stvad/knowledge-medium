@@ -1,1 +1,1 @@
-export{Zxt as CORE_BLOCK_DELETED_EVENT,Qxt as CORE_BLOCK_MERGED_EVENT,$xt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-6-mDAi_5.js";
+export{Zxt as CORE_BLOCK_DELETED_EVENT,Qxt as CORE_BLOCK_MERGED_EVENT,$xt as CORE_BLOCK_SPLIT_EVENT}from"../../../chunks/app-B7FrRrnM.js";

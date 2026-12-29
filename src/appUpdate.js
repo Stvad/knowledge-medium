@@ -1,1 +1,1 @@
-export{hz as appUpdate,gz as useAppUpdateAvailable}from"../chunks/app-6-mDAi_5.js";
+export{hz as appUpdate,gz as useAppUpdateAvailable}from"../chunks/app-B7FrRrnM.js";

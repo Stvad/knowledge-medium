@@ -1,1 +1,1 @@
-export{ox as dailyNoteBacklinksDefaultsUi}from"../../../chunks/app-6-mDAi_5.js";
+export{ox as dailyNoteBacklinksDefaultsUi}from"../../../chunks/app-B7FrRrnM.js";
