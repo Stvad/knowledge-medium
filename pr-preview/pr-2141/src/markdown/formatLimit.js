@@ -1,0 +1,1 @@
+export{Oq as MAX_FORMATTED_LENGTH,kq as isTooLongToFormat}from"../../chunks/app-B45a0_TA.js";

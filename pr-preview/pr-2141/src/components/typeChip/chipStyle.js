@@ -1,0 +1,1 @@
+export{oR as chipStyle}from"../../../chunks/app-B45a0_TA.js";

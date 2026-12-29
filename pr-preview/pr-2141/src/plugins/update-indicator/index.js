@@ -1,0 +1,1 @@
+export{vb as updateIndicatorPlugin}from"../../../chunks/app-B45a0_TA.js";

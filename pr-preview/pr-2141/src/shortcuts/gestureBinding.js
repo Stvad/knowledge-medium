@@ -1,0 +1,1 @@
+export{Ez as gestureBindingDescriptor,Dz as matchesGestureEvent}from"../../chunks/app-B45a0_TA.js";

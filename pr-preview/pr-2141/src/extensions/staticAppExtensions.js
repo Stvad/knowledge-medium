@@ -1,0 +1,1 @@
+export{rn as staticAppExtensions}from"../../chunks/app-B45a0_TA.js";

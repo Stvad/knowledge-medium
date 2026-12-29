@@ -1,0 +1,1 @@
+export{_R as BlockPasteShellDecorator,vR as blockPasteShellDecorator}from"../../chunks/app-B45a0_TA.js";

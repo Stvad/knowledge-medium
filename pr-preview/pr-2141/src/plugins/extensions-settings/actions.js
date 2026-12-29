@@ -1,0 +1,1 @@
+export{ei as openExtensionsSettingsAction}from"../../../chunks/app-B45a0_TA.js";

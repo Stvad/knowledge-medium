@@ -1,0 +1,1 @@
+export{iat as kernelDataExtension}from"../../chunks/app-B45a0_TA.js";

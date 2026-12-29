@@ -1,0 +1,1 @@
+export{Lz as ClientLocalSettings,Rz as clientLocalSettings}from"../../chunks/app-B45a0_TA.js";

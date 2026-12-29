@@ -1,0 +1,1 @@
+export{yO as plainOutlinerPlugin}from"../../../chunks/app-B45a0_TA.js";

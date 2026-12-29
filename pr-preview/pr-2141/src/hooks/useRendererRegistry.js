@@ -1,0 +1,1 @@
+export{oV as defaultRegistry,iV as refreshRendererRegistry,aV as useRenderer}from"../../chunks/app-B45a0_TA.js";

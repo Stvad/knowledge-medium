@@ -1,0 +1,1 @@
+export{GG as BlockReadText}from"../../../chunks/app-B45a0_TA.js";

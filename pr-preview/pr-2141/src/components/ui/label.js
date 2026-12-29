@@ -1,0 +1,1 @@
+export{Gj as Label}from"../../../chunks/app-B45a0_TA.js";

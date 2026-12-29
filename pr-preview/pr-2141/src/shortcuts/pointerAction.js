@@ -1,0 +1,1 @@
+export{Oz as dispatchPointerAction,kz as setPointerActionDispatcher}from"../../chunks/app-B45a0_TA.js";

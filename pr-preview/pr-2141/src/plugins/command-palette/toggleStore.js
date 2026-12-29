@@ -1,0 +1,1 @@
+export{XI as commandPaletteToggle}from"../../../chunks/app-B45a0_TA.js";

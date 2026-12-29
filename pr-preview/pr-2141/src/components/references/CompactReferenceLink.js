@@ -1,0 +1,1 @@
+export{$M as CompactReferenceLink}from"../../../chunks/app-B45a0_TA.js";

@@ -1,0 +1,1 @@
+export{kt as bootstrapWorkspace}from"../../chunks/app-B45a0_TA.js";

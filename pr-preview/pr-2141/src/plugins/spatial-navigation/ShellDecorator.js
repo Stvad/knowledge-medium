@@ -1,0 +1,1 @@
+export{GE as SpatialNavigationShellDecorator}from"../../../chunks/app-B45a0_TA.js";

@@ -1,0 +1,1 @@
+export{pz as checkForAppUpdate,mz as registerServiceWorker}from"../chunks/app-B45a0_TA.js";
