@@ -38,6 +38,7 @@ import {
   BUDGET_PER_MINT_OR_POST_MS,
   planLossyReapplies,
   pullWouldWrite,
+  pushBatches,
   planPrePullPush,
   planPullSet,
   planUnlandedPushes,
@@ -1386,6 +1387,18 @@ describe('planPrePullPush', () => {
 
 })
 
+describe('pushBatches', () => {
+  const pair = (type: string) => [bead({ id: 'km-a', dependencies: [{ type, depends_on_id: 'km-b' }] }), bead({ id: 'km-b' })]
+  it.each(['parent-child', 'blocks'])('keeps a %s pair out of one call, whichever side comes first', type => {
+    expect(pushBatches(['km-a', 'km-b'], pair(type))).toEqual([['km-a'], ['km-b']])
+    expect(pushBatches(['km-b', 'km-a'], pair(type))).toEqual([['km-b'], ['km-a']])
+  })
+
+  it('lets beads bd would not link share a call', () => {
+    expect(pushBatches(['km-a', 'km-b'], pair('related'))).toEqual([['km-a', 'km-b']])
+  })
+})
+
 describe('planUnlandedPushes', () => {
   it('names a handed bead whose issue still differs after the push', () => {
     const landed = { state: 'OPEN' as const, labels: ['type::task', 'priority::high'], title: 'T', body: 'D', updatedAt: '2026-08-26T00:00:00Z' }
@@ -1654,7 +1667,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
         `echo "bd $@" >> "${shimLog}"`,
         `echo "$1 \${BD_DOLT_AUTO_PUSH-unset}" >> "${repo}/bd-env.log"`,
         'case "$1" in',
-        `  --version) ${opts.bdBroken ? 'exit 127' : `echo "${opts.bdVersionOutput ?? 'bd version 1.3.0 (shim)'}"`};;`,
+        `  --version) ${opts.bdBroken ? 'exit 127' : `echo "${opts.bdVersionOutput ?? 'bd version 1.4.2 (shim)'}"`};;`,
         '  github)',
         '    case "$*" in *--push-only*)',
         `      k=$(cat "${repo}/push-count" 2>/dev/null || echo 0); k=$((k+1)); echo $k > "${repo}/push-count"`,
@@ -1813,7 +1826,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     const { run, shimCalls, runLog } = makeSyncRepo(repo)
     const r = run()
     expect(r.status).toBe(1)
-    expect(r.stderr).toContain('verified against bd 1.3.0')
+    expect(r.stderr).toContain('verified against bd 1.4.2')
     expect(r.stderr).toContain('1.2.2')
     // …and on record: a sync that refuses every run is the failure the alarm
     // most needs to see.
@@ -1823,7 +1836,7 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     expect(shimCalls()).not.toContain('--push-only')
 
     // A prerelease of a verified release is a different engine.
-    const rc = makeSyncRepo({ ...repo, bdVersionOutput: 'bd version 1.3.0-rc.2' })
+    const rc = makeSyncRepo({ ...repo, bdVersionOutput: 'bd version 1.4.2-rc.1' })
     expect(rc.run().status).toBe(1)
     expect(rc.shimCalls()).not.toContain('--pull-only')
 
@@ -2443,6 +2456,19 @@ describe('runSync process behavior', { timeout: 20_000 }, () => {
     expect(pushes).toHaveLength(2)
     const ids = pushes.flatMap(l => l.slice('bd github sync --push-only --issues '.length).split(','))
     expect(ids).toEqual(rows.map(r => r.id))
+  })
+
+  it('pushes a parent and its child in separate calls', () => {
+    const rows = [
+      syncRow({ id: 'km-epic', external_ref: null }),
+      syncRow({ id: 'km-kid', external_ref: null, dependencies: [{ type: 'parent-child', depends_on_id: 'km-epic' }] }),
+    ]
+    const { run, shimCalls } = makeSyncRepo({ issues: [ghIssue(1, '2026-08-20T00:00:00Z')], reads: [rows] })
+    expect(run().status).toBe(0)
+    expect(shimCalls().split('\n').filter(l => l.includes('--push-only'))).toEqual([
+      'bd github sync --push-only --issues km-epic',
+      'bd github sync --push-only --issues km-kid',
+    ])
   })
 
   // A failed push may still have minted issues — an earlier chunk, or bd

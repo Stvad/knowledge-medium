@@ -53,6 +53,7 @@ export interface BeadRow {
   issue_type?: string
   labels?: string[]
   closed_at?: string | null
+  dependencies?: { type: string; depends_on_id: string }[]
 }
 export interface BeadComment {
   id: string
@@ -132,4 +133,5 @@ export declare const planMintedRefs: (
   postBeads: BeadRow[],
 ) => { id: string; number: number }[]
 export declare const planPrePullPush: (beads: BeadRow[], issueByNumber: Map<number, IssueInfo>) => string[]
+export declare const pushBatches: (ids: string[], beads: BeadRow[]) => string[][]
 export declare const planUnlandedPushes: (beads: BeadRow[], issueByNumber: Map<number, IssueInfo>) => { id: string; number: number }[]
