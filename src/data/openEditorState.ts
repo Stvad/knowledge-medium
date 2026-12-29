@@ -11,19 +11,12 @@ import type { EditorSelectionState } from './properties'
 import { setContent } from './mutators'
 import { CallbackSet } from '@/utils/callbackSet'
 
-/** The edits one editor made since its text was last stored: each holds what the
- *  ones before it typed. */
-export interface TypingRun {
-  /** The stored content the run was typed over. */
-  readonly over: string | undefined
-  /** The run's text last handed to a write, which can be stored by now. */
-  handed?: string
-}
-
 /** Text typed in an editor, from the keystroke until its own write is stored. */
 export interface TypedEdit {
   readonly text: string
-  readonly run: TypingRun
+  /** Shared by the edits one editor made since its text was last stored: each
+   *  holds what the ones before it typed. */
+  readonly run: object
   /** Set by {@link storeTypedEdit} alone. */
   stored: boolean
 }
@@ -36,8 +29,7 @@ export const unstoredEdit = (block: Block): TypedEdit | undefined => unstoredEdi
 
 /** `previous` is the same editor's last edit, if any. */
 export const typeEdit = (block: Block, text: string, previous: TypedEdit | null = null): TypedEdit => {
-  const run = previous && !previous.stored ? previous.run : {over: block.peek()?.content}
-  const edit = {text, run, stored: false}
+  const edit = {text, run: previous && !previous.stored ? previous.run : {}, stored: false}
   unstoredEdits.set(block, edit)
   return edit
 }

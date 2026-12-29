@@ -15,7 +15,6 @@ import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
 import { focusBlock, peekFocusedBlockLocation } from '@/data/properties'
 import { flushPendingEditorContent } from '@/data/pendingEditorContent'
-import { readPendingEditorJournal } from '@/data/pendingEditorJournal'
 import { outlineRenderScopeId } from '@/utils/renderScope'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
@@ -226,7 +225,6 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
   it('a delete that lands while the text is pending leaves the block alone and reports the text', async () => {
     const reported = vi.spyOn(toast, 'error').mockReturnValue(1)
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    localStorage.clear()
     await typeInto('block-a', ' typed')
     // Not through the UI, which saves pending text first: a delete synced in.
     await repo.tx(tx => tx.delete('block-a'), {scope: ChangeScope.BlockDefault, description: 'remote delete'})
@@ -238,23 +236,6 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     ))
     expect(await sharedDb.db.get('SELECT deleted, content FROM blocks WHERE id = ?', ['block-a']))
       .toEqual({deleted: 1, content: 'first'})
-    expect(readPendingEditorJournal()).toEqual([expect.objectContaining({blockId: 'block-a', content: 'first typed'})])
-  })
-
-  it('after adopting an outside change, a journal entry is typed over that change alone', async () => {
-    localStorage.clear()
-    await typeInto('block-a', ' typed')
-    act(() => flushPendingEditorContent())
-    await vi.waitFor(() => expect(content('block-a')).toBe('first typed'))
-    await act(async () => { await repo.mutate.setContent({id: 'block-a', content: 'from elsewhere'}) })
-    const view = EditorView.findFromDOM(editorDomOf('block-a')!)!
-    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('from elsewhere'))
-
-    act(() => view.dispatch({changes: {from: view.state.doc.length, insert: '!'}}))
-    act(() => { window.dispatchEvent(new Event('pagehide')) })
-    expect(readPendingEditorJournal()).toEqual([
-      expect.objectContaining({content: 'from elsewhere!', bases: ['from elsewhere']}),
-    ])
   })
 
   it('redo with text pending stores the text first, which ends the redo chain', async () => {
@@ -267,20 +248,6 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
     expect(content('block-b')).toBe('second typed')
     expect(await isBlockDeleted(repo, 'block-b')).toBe(false)
     expect(reported).not.toHaveBeenCalled()
-  })
-
-  it('an editor write is journaled from its start until its text is stored', async () => {
-    localStorage.clear()
-    await typeInto('block-a', ' typed')
-    act(() => { window.dispatchEvent(new Event('pagehide')) })
-    expect(readPendingEditorJournal()).toEqual([
-      expect.objectContaining({blockId: 'block-a', workspaceId: WS, userId: USER.id, content: 'first typed', bases: ['first']}),
-    ])
-    await vi.waitFor(() => expect(readPendingEditorJournal()).toEqual([]))
-    expect(content('block-a')).toBe('first typed')
-
-    act(() => { window.dispatchEvent(new Event('pagehide')) })
-    expect(readPendingEditorJournal()).toEqual([])
   })
 
   const pasteMultiline = async (chord?: KeyboardEventInit) => {

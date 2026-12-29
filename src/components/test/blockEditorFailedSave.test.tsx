@@ -5,17 +5,11 @@ import { act, cleanup } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProcessorRejection } from '@/data/api'
-import { readPendingEditorJournal } from '@/data/pendingEditorJournal'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { flushEditorContent } from '@/editor/contentFlush'
-import { writeTextToClipboard } from '@/utils/copy'
 import { BLOCK, ignoreSelectionChange, mountEditor, USER, type MountedEditor } from './blockEditorHarness'
 
 vi.mock('@/components/Login.tsx', () => ({useUser: () => USER}))
-vi.mock('@/utils/copy', async importOriginal => ({
-  ...await importOriginal<typeof import('@/utils/copy')>(),
-  writeTextToClipboard: vi.fn(async () => {}),
-}))
 
 describe('typed text that could not be saved', () => {
   let sharedDb: TestDb
@@ -24,7 +18,6 @@ describe('typed text that could not be saved', () => {
   afterAll(async () => { await sharedDb.cleanup() })
   beforeEach(async () => {
     await resetTestDb(sharedDb.db)
-    localStorage.clear()
     stopIgnoring = ignoreSelectionChange()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(toast, 'error').mockReturnValue(1)
@@ -184,130 +177,5 @@ describe('typed text that could not be saved', () => {
     // The processor says the edit was reverted, so the next editor shows that.
     act(() => editor.remount())
     expect(editor.view.state.doc.toString()).toBe('first')
-  })
-
-  describe('is journaled, so that it outlives the page,', () => {
-    const DISK_FULL = new Error('database or disk is full')
-    const journaled = () => readPendingEditorJournal().map(entry => entry.content)
-    type Message = Buttons & {cancel: Buttons['action']; onDismiss: () => void}
-    const message = () => shown()[1] as unknown as Message
-
-    const typeUnsettled = (editor: MountedEditor, text: string) => act(() => {
-      editor.view.dispatch({changes: {from: editor.view.state.doc.length, insert: text}})
-      flushEditorContent(editor.view)
-    })
-
-    it('with the texts it can be written over: the one stored, and the one being saved', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      const held = await editor.hold()
-      typeUnsettled(editor, ' typed')
-      typeUnsettled(editor, ' more')
-      act(() => editor.remount())
-      typeUnsettled(editor, '!')
-      const bases = readPendingEditorJournal().map(entry => entry.bases)
-      await act(async () => { await held.release(); await editor.fence() })
-
-      expect(bases).toEqual([['first'], ['first', 'first typed'], ['first', 'first typed more']])
-      expect(editor.stored()).toBe('first typed more!')
-      expect(journaled()).toEqual([])
-    })
-
-    it('with the stored text as it is stored, not as the editor holds it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'one\r\ntwo')
-      const held = await editor.hold()
-      typeUnsettled(editor, '!')
-      const [{bases}] = readPendingEditorJournal()
-      await act(async () => { await held.release(); await editor.fence() })
-      expect(bases).toEqual(['one\r\ntwo'])
-    })
-
-    it('until the user closes the message', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      expect(journaled()).toEqual(['first typed'])
-      message().onDismiss()
-      expect(journaled()).toEqual([])
-    })
-
-    it('until the user has copied it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      vi.mocked(writeTextToClipboard).mockRejectedValueOnce(new Error('denied'))
-      message().cancel.onClick()
-      await vi.waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
-      expect(journaled()).toEqual(['first typed'])
-      message().cancel.onClick()
-      await vi.waitFor(() => expect(journaled()).toEqual([]))
-      expect(writeTextToClipboard).toHaveBeenLastCalledWith('first typed')
-    })
-
-    it('until trying again saves it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      act(() => editor.unmount())
-      message().action.onClick()
-      expect(readPendingEditorJournal().at(-1)).toMatchObject({content: 'first typed', bases: ['first']})
-      await vi.waitFor(() => expect(editor.stored()).toBe('first typed'))
-      await vi.waitFor(() => expect(journaled()).toEqual([]))
-    })
-
-    it('until the next text typed is saved with it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      await type(editor, ' more')
-      expect(journaled()).toEqual([])
-    })
-
-    it('until a later message holds it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' more')
-      expect(journaled()).toEqual(['first typed more'])
-    })
-
-    it('past a message of another editor that replaces its own', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      act(() => editor.remount())
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' other')
-      expect(journaled()).toEqual(['first typed', 'first other'])
-    })
-
-    it('past a try that newer typing puts off', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, DISK_FULL)
-      await type(editor, ' typed')
-      act(() => editor.remount())
-      act(() => { editor.view.dispatch({changes: {from: 0, insert: 'newer '}}) })
-      message().action.onClick()
-      expect(journaled()).toEqual(['first typed'])
-    })
-
-    it('but not once a newer edit holds it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      let fail!: () => void
-      vi.spyOn(editor.repo.block(BLOCK), 'setContent').mockImplementationOnce(() =>
-        new Promise((_resolve, reject) => { fail = () => reject(DISK_FULL) }))
-      await type(editor, ' typed')
-      act(() => { editor.view.dispatch({changes: {from: 0, insert: 'more '}}) })
-      expect(journaled()).toEqual(['first typed'])
-      await act(async () => { fail() })
-      expect(journaled()).toEqual([])
-    })
-
-    it('but not when a processor reverted it', async () => {
-      const editor = await mountEditor(sharedDb.db, 'first')
-      failNextSave(editor, new ProcessorRejection('name taken', 'test.rejected'))
-      await type(editor, ' typed')
-      expect(journaled()).toEqual([])
-    })
   })
 })

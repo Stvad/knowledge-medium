@@ -34,6 +34,11 @@ import { editorContentFlushFacet } from '@/editor/contentFlush.js'
 import { editorRewriteHost, editorRewrites, type EditorRewriteHost } from '@/editor/writeWithEditor.js'
 import { registerPendingContentFlush } from '@/data/pendingEditorContent.js'
 
+const SAVE_AFTER_PAUSE_MS = 300
+/** Bounds what a crash or reload can take from typing that never pauses. Each
+ *  save is an undo step of its own. */
+const SAVE_AT_LEAST_EVERY_MS = 2_000
+
 interface BlockEditorProps extends Omit<ReactCodeMirrorProps, 'value' | 'onChange' | 'onUpdate' | 'onBlur' | 'ref'> {
   block: Block
   ref?: Ref<ReactCodeMirrorRef>
@@ -124,7 +129,7 @@ export const BlockEditor = ({
   useLayoutEffect(() => subscribeEditStored(adoptStoredContent), [adoptStoredContent])
 
   const pushChange = useRef(
-    debounce((edit: TypedEdit) => { void saveTypedEdit(block, edit) }, 300),
+    debounce((edit: TypedEdit) => { void saveTypedEdit(block, edit) }, SAVE_AFTER_PAUSE_MS, {maxWait: SAVE_AT_LEAST_EVERY_MS}),
   ).current
 
   // A cross-block navigation writes its target's selection with the focus
@@ -157,6 +162,17 @@ export const BlockEditor = ({
   // transaction ahead of the focus write.
   const flushContent = useCallback(() => { pushChange.flush() }, [pushChange])
   useLayoutEffect(() => registerPendingContentFlush(flushContent), [flushContent])
+
+  // A backgrounded app can be killed without another event.
+  // Accepted: a reload or tab close kills the write this starts, so what was
+  // typed since the last save goes with the page.
+  useEffect(() => {
+    const flushIfHidden = () => {
+      if (document.visibilityState === 'hidden') flushContent()
+    }
+    document.addEventListener('visibilitychange', flushIfHidden)
+    return () => document.removeEventListener('visibilitychange', flushIfHidden)
+  }, [flushContent])
 
   // Leaving this block's editor (unmount / block switch) is the "done
   // editing" signal. The debounced content commit above may still be in
