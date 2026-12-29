@@ -1,1 +1,1 @@
-export{vb as updateIndicatorPlugin}from"../../../chunks/app-CMVeOuGt.js";
+export{vb as updateIndicatorPlugin}from"../../../chunks/app-6-mDAi_5.js";

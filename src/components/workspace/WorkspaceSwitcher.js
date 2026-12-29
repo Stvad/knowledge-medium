@@ -1,1 +1,1 @@
-export{UO as WorkspaceSwitcher}from"../../../chunks/app-CMVeOuGt.js";
+export{UO as WorkspaceSwitcher}from"../../../chunks/app-6-mDAi_5.js";

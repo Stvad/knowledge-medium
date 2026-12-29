@@ -1,1 +1,1 @@
-export{kQ as propertyShapeLabel}from"../../../chunks/app-CMVeOuGt.js";
+export{kQ as propertyShapeLabel}from"../../../chunks/app-6-mDAi_5.js";
