@@ -240,3 +240,45 @@ it.each([
     await outline.close()
   }
 }, 30_000)
+
+it.each([
+  ['mid-text', 1, ['r', 's', 'tuX']],
+  ['at the end', 2, ['rs', '', 'tuX']],
+] as const)('Backspace taking back an Enter %s does not undo a write that commits first', async (_, caret, left) => {
+  outline = await openOutline(db.db, ['rs', 'tu'], 'a')
+  outline.caret(caret)
+  const {undoManager} = outline.repo
+  // The split is recorded, and the caret has not moved to its block yet.
+  const stop = undoManager.subscribe(ChangeScope.BlockDefault, () => {
+    stop()
+    outline.press('backspace')
+    outline.writeElsewhere('b', content => `${content}X`)
+  })
+  const undo = vi.spyOn(outline.repo, 'undo')
+  outline.press('enter')
+  await outline.settle()
+
+  expect(undo).toHaveBeenCalledOnce()
+  expect(await contents()).toEqual(left)
+  expect(outline.editor()!.id).toBe((await outline.rows())[1].id)
+  expect(outline.editor()!.view.state.selection.main.head).toBe(0)
+})
+
+it('Backspace taking back an Enter does not undo a later write to the split block', async () => {
+  outline = await openOutline(db.db, ['rs', 'tu'], 'a')
+  outline.caret(1)
+  const {undoManager} = outline.repo
+  // Both writes are recorded before the one that moves the caret begins.
+  let recorded = 0
+  const stop = undoManager.subscribe(ChangeScope.BlockDefault, () => {
+    recorded++
+    if (recorded === 1) outline.writeElsewhere('a', content => `${content}X`)
+    if (recorded === 2) { stop(); outline.press('backspace') }
+  })
+  const undo = vi.spyOn(outline.repo, 'undo')
+  outline.press('enter')
+  await outline.settle()
+
+  expect(undo).toHaveBeenCalledOnce()
+  expect(await contents()).toEqual(['r', 'sX', 'tu'])
+})

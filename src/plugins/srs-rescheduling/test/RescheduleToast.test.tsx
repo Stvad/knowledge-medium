@@ -83,7 +83,8 @@ describe('RescheduleToast workspace scoping (#186)', () => {
     expect(btn.disabled).toBe(false)
 
     fireEvent.click(btn)
-    expect(undo).toHaveBeenCalledTimes(1)
+    // The entry itself: a write waiting for the lock may land on top of it.
+    expect(undo).toHaveBeenCalledExactlyOnceWith(ChangeScope.BlockDefault, m.peekUndo(ChangeScope.BlockDefault))
     expect(dismissToastMock).toHaveBeenCalledWith('toast-1')
   })
 

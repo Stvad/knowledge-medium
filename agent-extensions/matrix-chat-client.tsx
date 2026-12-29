@@ -800,13 +800,15 @@ const wordsOf = (text: string): string[] => text.match(/[^\s,;]+/g) ?? []
  *  a link as its URL, strips todo and review markers, and takes `key::` with
  *  no value as nothing to store. Here the bullet is the only other copy, so
  *  the stored value is compared with the text rather than each of those
- *  rewrites being named. */
+ *  rewrites being named. A list can be stored as JSON text (under a text
+ *  definition), which spells a word that needs escaping differently. */
 const bagHoldsBullet = (bag: Record<string, unknown>, bullet: string): boolean => {
   const [key, ...rest] = bullet.split('::')
   const words = wordsOf(rest.join('::'))
   const stored = bag[`${MATRIX_PROPERTY_PREFIX}:${promotedMatrixKey(key.trim())}`]
   const held = new Set(wordsOf(String(stored ?? '')))
-  return words.length > 0 && words.every(word => held.has(word))
+  const escaped = (word: string) => Array.isArray(stored) && JSON.stringify(word) !== `"${word}"`
+  return words.length > 0 && words.every(word => held.has(word) && !escaped(word))
 }
 
 const withPromotedMatrixProperties = (blocks: BlockDef[], walk: PromotionWalk, path: number[] = []): MessageNode[] =>

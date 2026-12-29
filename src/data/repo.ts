@@ -277,7 +277,8 @@ const TX_LOG_CAPACITY = 64
 const NO_ACTIVE_WORKSPACE = '__no_active_workspace__'
 
 /** The entry an undo/redo gesture saw at press time was gone once its replay
- *  held the write lock: another gesture took it, or the history was cleared.
+ *  held the write lock: another gesture took it, a write landed on top of the
+ *  one entry it was for, or the history was cleared.
  *  The gesture answers false; the replay transaction rolls back rather than
  *  committing an audit row for a replay that never ran. */
 class NothingToReplay extends Error {}
@@ -2070,9 +2071,13 @@ export class Repo {
    *  App effect, so it can briefly lag a just-switched-to workspace; a
    *  cmd-Z in that window may transiently `ReadOnlyError`, but the entry
    *  never left its stack, so a retry once the flag settles succeeds — see
-   *  issue #226.) */
-  async undo(scope: ChangeScope = ChangeScope.BlockDefault): Promise<boolean> {
-    return this.replayGesture('undo', scope)
+   *  issue #226.)
+   *
+   *  With `only`, undoes that entry or nothing. Comparing `peekUndo` before the
+   *  call is not enough: a write already waiting for the lock commits first and
+   *  would be undone in its place. */
+  async undo(scope: ChangeScope = ChangeScope.BlockDefault, only?: UndoEntry): Promise<boolean> {
+    return this.replayGesture('undo', scope, only)
   }
 
   /** Redo the most recently undone tx for `scope` in the active
@@ -2100,10 +2105,11 @@ export class Repo {
    *  under it was recorded after such work, and can hold a row only that work
    *  brings back (the page a `[[link]]` names), or the state it left.
    *  ACCEPTED: an edit made while a press waits commits first, so an undo takes
-   *  back that edit, as if pressed after it. */
+   *  back that edit, as if pressed after it. With `only` it takes back nothing. */
   private async replayGesture(
     action: 'undo' | 'redo',
     scope: ChangeScope,
+    only?: UndoEntry,
   ): Promise<boolean> {
     if (this.client.activeWorkspaceId === null) return false
     // Captured now so a workspace switch mid-replay cannot redirect the stack
@@ -2116,8 +2122,8 @@ export class Repo {
     if (top === null) return false
     const previous = this.replaySettling
     const replayed = previous === null
-      ? this._replay(manager, action, scope)
-      : previous.then(() => this._replay(manager, action, scope))
+      ? this._replay(manager, action, scope, only)
+      : previous.then(() => this._replay(manager, action, scope, only))
     const settling = replayed.then(() => this.settleReplay(), () => {}).finally(() => {
       if (this.replaySettling === settling) this.replaySettling = null
     })
@@ -2231,7 +2237,7 @@ export class Repo {
       this.setActiveLayoutSessionId(id)
     const setReadOnly: Repo['setReadOnly'] = (value) => this.setReadOnly(value)
     // Replay restores recorded provenance exactly; the caller does not become a new author.
-    const undo: Repo['undo'] = (scope) => this.undo(scope)
+    const undo: Repo['undo'] = (scope, only) => this.undo(scope, only)
     const redo: Repo['redo'] = (scope) => this.redo(scope)
     const startSyncObserver: Repo['startSyncObserver'] = (options) =>
       this.startSyncObserver(options)
@@ -2540,13 +2546,15 @@ export class Repo {
    *  lock for the same reason, so a retry finds it exactly where it was —
    *  which is what lets `RescheduleToast` re-match it by `groupId`.
    *
-   *  Throws {@link NothingToReplay} when the stack is empty by the time the
-   *  lock is held, and `UndoHistoryDroppedError` when the workspace's history
-   *  is being or was dropped (see the checks below). */
+   *  Throws {@link NothingToReplay} when the stack is empty, or `only` is not
+   *  on top of it, by the time the lock is held, and `UndoHistoryDroppedError`
+   *  when the workspace's history is being or was dropped (see the checks
+   *  below). */
   private async _replay(
     manager: UndoManager,
     action: 'undo' | 'redo',
     scope: ChangeScope,
+    only?: UndoEntry,
   ): Promise<void> {
     const direction = action === 'undo' ? 'before' : 'after'
     const put = (onto: 'undo' | 'redo', entry: UndoEntry): void => {
@@ -2568,6 +2576,8 @@ export class Repo {
       // nothing it predates.
       if (manager.historyDropInProgress) throw new UndoHistoryDroppedError(action)
       clearEpoch = manager.clearEpoch
+      const top = action === 'undo' ? manager.peekUndo(scope) : manager.peekRedo(scope)
+      if (only !== undefined && top !== only) throw new NothingToReplay()
       entry = action === 'undo' ? manager.popUndo(scope) : manager.popRedo(scope)
       if (entry === null) throw new NothingToReplay()
       const replaying = entry

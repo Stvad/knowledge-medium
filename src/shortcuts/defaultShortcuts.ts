@@ -751,6 +751,9 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           const start = editorView.state.selection.main.head
           const target = await insertDrawnBlock(block, deps, gesture)
           if (!target) return
+          const {repo} = block
+          // Taken now: a later write to the split block would look the same.
+          const inserted = repo.undoManager.peekUndo(ChangeScope.BlockDefault)
           const enterTarget = () => focusBlock(uiStateBlock, target.id, {
             edit: target.edit ?? true,
             renderScopeId: target.renderScopeId,
@@ -760,10 +763,7 @@ export function getDefaultActionGroups({repo}: { repo: Repo }) {
           if (!mark.isTakenBack()) return
           // Backspace came with the insertion written and the caret not moved yet.
           // Undo takes back whatever was done last, so only while that is this.
-          // Defence in depth: no test lands another edit in between.
-          const {repo} = block
-          const isLast = repo.undoManager.peekUndo(ChangeScope.BlockDefault)?.snapshots.has(target.id)
-          if (!isLast || !await repo.undo(ChangeScope.BlockDefault)) return enterTarget()
+          if (!inserted?.snapshots.has(target.id) || !await repo.undo(ChangeScope.BlockDefault, inserted)) return enterTarget()
           await focusBlock(uiStateBlock, block.id, {edit: true, renderScopeId: deps.renderScopeId, selection: {start}})
           // A split leaves this editor open, and an open one keeps its own caret.
           if (editorView.dom.isConnected) {
