@@ -19,8 +19,13 @@ export const EXTENSION_BABEL_PRESETS: Array<[string, object]> = [
 export const extensionSourceFilename = (blockId: string): string =>
   `${(blockId ?? 'extension-block').replace(/[^A-Za-z0-9._-]/g, '_')}.tsx`
 
-/** Load Babel on a compile miss. The inline source map preserves TSX
- *  locations and sourceURL names the generated blob script after revocation. */
+/** Load Babel on a compile miss. `retainLines` keeps every statement on its
+ *  source line, so a stack frame's line number is the line in the block, and
+ *  sourceURL names the generated blob script after revocation.
+ *
+ *  No source map: an inline one embeds the whole source a second time, which
+ *  makes the pinned output about three times the source, and every boot reads
+ *  and evaluates that output for every enabled extension. */
 export async function transpileExtension(
   content: string, blockId: string, allowUnpinnedLive: boolean, manifest?: ExtensionImportManifest,
 ) {
@@ -29,8 +34,7 @@ export async function transpileExtension(
   const transform = createExtensionImportTransform()
   const transpiled = Babel.transform(content, {
     filename: sourceName,
-    sourceFileName: sourceName,
-    sourceMaps: 'inline',
+    retainLines: true,
     presets: EXTENSION_BABEL_PRESETS,
     plugins: [transform.plugin],
   })?.code

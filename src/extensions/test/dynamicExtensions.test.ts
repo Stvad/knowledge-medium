@@ -815,6 +815,35 @@ describe('dynamicExtensionsExtension — gate 1 (intent / overrides)', () => {
 })
 
 describe('dynamicExtensionsExtension — gate 2 (device-local trust / #67)', () => {
+  it('asks for every enabled approval before evaluating any module, and evaluates in block order', async () => {
+    const events: string[] = []
+    const restore = __setCompileImplForTest(async (content) => {
+      events.push(`evaluate:${content}`)
+      return {default: labelsFacet.of(content)}
+    })
+    const blocks = [
+      blockData({id: 'first', content: 'src-first'}),
+      blockData({id: 'off', content: 'src-off'}),
+      blockData({id: 'second', content: 'src-second'}),
+    ]
+    const enabled = [blocks[0], blocks[2]]
+
+    try {
+      await approveBlocks(blocks)
+      const read = persistent.read.bind(persistent)
+      vi.spyOn(persistent, 'read').mockImplementation(blockId => {
+        events.push(`read:${blockId}`)
+        return read(blockId)
+      })
+      const runtime = await resolveFacetRuntime(loadExtensions(blocks, {overrides: enableBlocks(enabled)}))
+
+      expect(runtime.read(labelsFacet)).toEqual(['src-first', 'src-second'])
+      expect(events).toEqual(['read:first', 'read:second', 'evaluate:src-first', 'evaluate:src-second'])
+    } finally {
+      restore()
+    }
+  })
+
   it('does NOT run an enabled-by-intent block that is not approved here, and reports needs-approval', async () => {
     const compileImpl = vi.fn().mockImplementation(async () => ({
       default: labelsFacet.of('should-not-run'),

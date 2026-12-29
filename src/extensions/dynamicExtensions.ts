@@ -178,7 +178,7 @@ export const dynamicExtensionsExtension = (
     if (verifyLiveSource) {
       return (await compileForVerification(block.content, block.id, cache)).module
     }
-    const approval = await readApproval(block.id, persistent)
+    const approval = await approvalReads.get(block.id)
     if (!approval) {
       approvalStatusReporter?.(block.id, {
         kind: 'needs-approval',
@@ -218,9 +218,20 @@ export const dynamicExtensionsExtension = (
     return []
   }
 
+  const candidates = extensionBlocks.map(block => {
+    const shell = userExtensionShellToggle(block)
+    return {block, shell, runs: !safeMode && isEnabled(shell, effectiveOverrides)}
+  })
+  // Every approval read starts here, together: each waits only on the store.
+  // Modules are still evaluated one at a time, in block order, below.
+  // `readApproval` reports a failed read as no approval, so none rejects.
+  const approvalReads = new Map(verifyLiveSource ? [] : candidates
+    .filter(candidate => candidate.runs)
+    .map(({block}) => [block.id, readApproval(block.id, persistent)]))
+
   const collected: AppExtension[] = []
 
-  for (const block of extensionBlocks) {
+  for (const {block, shell, runs} of candidates) {
     // Pre-compile skip — `userExtensionToggle.id` is always `block.id`
     // and `defaultEnabled` is always false, so an enabled state requires
     // an explicit `true` in the overrides map. This check is what makes
@@ -235,10 +246,9 @@ export const dynamicExtensionsExtension = (
     // toggle tree, leaving the broken extension unreachable for
     // disabling. Emitting shells makes the rows appear without running
     // any extension's top-level module code.
-    const shell = userExtensionShellToggle(block)
     // Gate 1 — intent: skip blocks the user hasn't asked to enable (and
     // every block in safe mode). Their top-level module code never runs.
-    if (safeMode || !isEnabled(shell, effectiveOverrides)) {
+    if (!runs) {
       collected.push(shell.of([]))
       continue
     }

@@ -12,7 +12,7 @@ import {
 
 // Output cached under a COMPILER_VERSION was produced by this Babel major.
 // Persisted output is keyed by COMPILER_VERSION, not by Babel's version.
-const COMPILER_VERSION_SET_UNDER = {compilerVersion: '5', babelMajor: '8'}
+const COMPILER_VERSION_SET_UNDER = {compilerVersion: '6', babelMajor: '8'}
 
 describe('COMPILER_VERSION', () => {
   it('was set under the installed Babel major', () => {
@@ -39,6 +39,24 @@ describe('extension transpile — real Babel output', () => {
     expect(compiled).toMatch(/from\s*["']react\/jsx-runtime["']/)
     expect(compiled).not.toMatch(/\bReact\.createElement\b/)
     expect(compiled).not.toMatch(/\bReact\.Fragment\b/)
+  })
+
+  it('keeps each statement on its source line and embeds no copy of the source', async () => {
+    const persistent = new InMemoryCompiledModuleCache()
+    const source =
+      `import type {Shape} from '@/types-only.js'\n` +
+      `interface Options {\n` +
+      `  shape: Shape\n` +
+      `}\n` +
+      `\n` +
+      `export const fail = (options: Options): never => {\n` +
+      `  throw new Error('marker-on-line-7')\n` +
+      `}\n`
+    await approveExtension('block-1', source, persistent)
+
+    const {compiled} = (await persistent.read('block-1'))!
+    expect(compiled.split('\n').findIndex(line => line.includes('marker-on-line-7'))).toBe(6)
+    expect(compiled).not.toContain('sourceMappingURL')
   })
 
   it('erases an import whose bindings are only used as types', async () => {
