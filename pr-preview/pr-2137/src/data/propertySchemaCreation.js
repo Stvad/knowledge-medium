@@ -1,1 +1,1 @@
-export{zQ as adoptOrCreatePropertySchema}from"../../chunks/app-DoZG3UmZ.js";
+export{zQ as adoptOrCreatePropertySchema}from"../../chunks/app-DwDSZZmm.js";
