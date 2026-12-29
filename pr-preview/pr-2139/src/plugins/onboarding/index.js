@@ -1,1 +1,1 @@
-export{YT as onboardingPlugin}from"../../../chunks/app-B0toI-vA.js";
+export{YT as onboardingPlugin}from"../../../chunks/app-bVV2n02h.js";

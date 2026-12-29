@@ -1,1 +1,1 @@
-export{Gtt as TypeTagger,Ktt as applyTypeTagInTx,qtt as prepareTypeTags}from"../../chunks/app-B0toI-vA.js";
+export{Gtt as TypeTagger,Ktt as applyTypeTagInTx,qtt as prepareTypeTags}from"../../chunks/app-bVV2n02h.js";

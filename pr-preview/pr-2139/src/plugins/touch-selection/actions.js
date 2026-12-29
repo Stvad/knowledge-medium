@@ -1,1 +1,1 @@
-export{bS as selectHeldBlockAction,xS as toggleTappedBlockAction}from"../../../chunks/app-B0toI-vA.js";
+export{bS as selectHeldBlockAction,xS as toggleTappedBlockAction}from"../../../chunks/app-bVV2n02h.js";

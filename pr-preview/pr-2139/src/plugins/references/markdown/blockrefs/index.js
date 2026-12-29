@@ -1,1 +1,1 @@
-export{Qx as blockrefMarkdownExtension}from"../../../../../chunks/app-B0toI-vA.js";
+export{Qx as blockrefMarkdownExtension}from"../../../../../chunks/app-bVV2n02h.js";

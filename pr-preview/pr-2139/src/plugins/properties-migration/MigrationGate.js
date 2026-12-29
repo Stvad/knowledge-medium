@@ -1,1 +1,1 @@
-export{Uc as MigrationGate}from"../../../chunks/app-B0toI-vA.js";
+export{Uc as MigrationGate}from"../../../chunks/app-bVV2n02h.js";

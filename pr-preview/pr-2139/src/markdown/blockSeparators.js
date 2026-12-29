@@ -1,1 +1,1 @@
-export{yq as drawsAsBlockBox,bq as rehypeTrimBlockSeparators,xq as resizeSerializerBreaks}from"../../chunks/app-B0toI-vA.js";
+export{yq as drawsAsBlockBox,bq as rehypeTrimBlockSeparators,xq as resizeSerializerBreaks}from"../../chunks/app-bVV2n02h.js";

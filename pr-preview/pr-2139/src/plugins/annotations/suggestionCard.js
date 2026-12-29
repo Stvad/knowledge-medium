@@ -1,1 +1,1 @@
-export{_h as SuggestionActions,vh as SuggestionText,yh as isAccepted,bh as showsAnchorState}from"../../../chunks/app-B0toI-vA.js";
+export{_h as SuggestionActions,vh as SuggestionText,yh as isAccepted,bh as showsAnchorState}from"../../../chunks/app-bVV2n02h.js";
