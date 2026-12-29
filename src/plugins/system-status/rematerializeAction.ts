@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react'
+import { REPAIR_DOWNLOADED_DATA_TITLE } from '@/data/internals/syncObserver/reconcile'
 import { actionsFacet } from '@/extensions/core.js'
 import {
   ActionContextTypes,
@@ -12,7 +13,7 @@ export const REMATERIALIZE_WORKSPACE_ACTION_ID = 'system_status.rematerialize_wo
 
 export const rematerializeWorkspaceAction: ActionConfig<typeof ActionContextTypes.GLOBAL> = {
   id: REMATERIALIZE_WORKSPACE_ACTION_ID,
-  description: 'Repair downloaded workspace data',
+  description: REPAIR_DOWNLOADED_DATA_TITLE,
   context: ActionContextTypes.GLOBAL,
   icon: RefreshCw,
   handler: async ({uiStateBlock}: BaseShortcutDependencies) => {

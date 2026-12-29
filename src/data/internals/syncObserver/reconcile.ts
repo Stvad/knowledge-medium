@@ -164,11 +164,9 @@ const isInvisibleEitherWay = (staged: BlockRow, local: BlockRow | undefined): bo
  * server-side — every fresh-client bootstrap would re-materialize; the fix is
  * on the creator side, at stamp 0, which never vouches.
  *
- * The SQL readers restate this, since SQL cannot call it:
- * {@link STAGED_VIEW_GAP_SQL} and {@link BLOCK_AWAITS_SYNCED_VERSION_SQL} (both
- * negated) and {@link SEED_STAGING_NEEDS_APPLY_SQL}, all through
- * {@link blocksReflectsStagedSql}, which is derived from the same column lists
- * so none can disagree about WHICH columns are compared.
+ * The SQL readers restate this, since SQL cannot call it, and
+ * every one goes through {@link blocksReflectsStagedSql}, which is derived from
+ * the same column lists so none can disagree about WHICH columns are compared.
  */
 export const blocksAlreadyReflects = (
   staged: BlockRow,
@@ -193,6 +191,15 @@ const blocksReflectsStagedSql = (local: string, staged: string): string =>
   `(${columnsMatchSql(CLEAR_COLUMNS, local, staged)} AND (${local}.updated_at <> 0 `
   + `OR ${columnsMatchSql(SEALED, local, staged)}))`
 
+/** This device has never held the version staged as `s`, as far as `row_events`
+ *  can say. ACCEPTED: some of its own echoes read as never held until the drain
+ *  judges them: a version written by an ephemeral UI transaction, which is not
+ *  logged, one the server restamped, and any at stamp 0. */
+const NEVER_HELD = `(s.updated_at = 0 OR NOT EXISTS (
+       SELECT 1 FROM row_events e
+        WHERE e.block_id = s.id AND s.updated_at IN (
+          json_extract(e.before_json, '$.updatedAt'), json_extract(e.after_json, '$.updatedAt'))))`
+
 /**
  * Is a synced version of this one block downloaded but not yet in `blocks`,
  * whether queued for the drain or left behind by it? Two kinds of flagged row
@@ -208,10 +215,35 @@ export const BLOCK_AWAITS_SYNCED_VERSION_SQL = `
   SELECT 1 AS awaits
     FROM blocks_synced s JOIN blocks b ON b.id = s.id
    WHERE s.id = ? AND s.needs_apply = 1 AND NOT ${blocksReflectsStagedSql('b', 's')}
-     AND (s.updated_at = 0 OR NOT EXISTS (
-       SELECT 1 FROM row_events e
-        WHERE e.block_id = s.id AND s.updated_at IN (
-          json_extract(e.before_json, '$.updatedAt'), json_extract(e.after_json, '$.updatedAt'))))`
+     AND ${NEVER_HELD}`
+
+/**
+ * {@link BLOCK_AWAITS_SYNCED_VERSION_SQL} asked of a whole workspace, for a
+ * write whose inputs are not one block. Stricter in two ways: a live row with no
+ * local copy counts even if it was once held, and a held version excuses only a
+ * local row that is newer, since one it does not trail has been reverted (a
+ * rescan ahead of the echo) or merged onto (#1163). The transaction's own writes
+ * only make its rows newer, so it may be asked after them.
+ *
+ * NOT seen: a version the drain set aside for a pending local edit, whose flag
+ * it clears.
+ *
+ * The CASE order is also the cost order: block history is read last.
+ *
+ * Bind `[workspaceId]`.
+ */
+export const WORKSPACE_AWAITS_SYNCED_VERSION_SQL = `
+  SELECT 1 AS awaits
+    FROM blocks_synced s LEFT JOIN blocks b ON b.id = s.id
+   WHERE s.workspace_id = ? AND s.needs_apply = 1
+     AND CASE WHEN b.id IS NULL THEN s.deleted = 0
+              WHEN ${blocksReflectsStagedSql('b', 's')} THEN 0
+              WHEN s.updated_at >= b.updated_at THEN 1
+              ELSE ${NEVER_HELD} END
+   LIMIT 1`
+
+/** The palette command that retries rows the drain left behind. */
+export const REPAIR_DOWNLOADED_DATA_TITLE = 'Repair downloaded workspace data'
 
 /** Staged row `s` has no delivery waiting in the drain's queue. */
 const NOT_QUEUED = 'NOT EXISTS (SELECT 1 FROM blocks_synced_changes c WHERE c.id = s.id)'

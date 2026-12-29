@@ -20,6 +20,7 @@ import {
   propertyHideInOutlineProp,
 } from '@/data/properties.js'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes.js'
+import type { Repo, ViewGap } from '@/data/repo'
 import {
   ChangeScope,
   ProcessorRejection,
@@ -135,6 +136,26 @@ const withoutFirst = (names: readonly string[], name: string): readonly string[]
 const NOT_OPEN =
   'The property was not changed: its workspace is no longer the one open. '
   + 'Open it again and make the change there.'
+
+const notCaughtUp = (name: string, gap: ViewGap): string => gap.transient
+  ? `“${name}” was not changed: this device is still syncing or is offline, and `
+    + 'changing it now could overwrite newer values on the blocks that use it. '
+    + 'Try again once it has caught up.'
+  : `“${name}” was not changed: ${gap.reason}.`
+
+const SYNC_WAIT_MS = 3_000
+const SYNC_POLL_MS = 100
+
+/** The workspace's view gap, once it has had a moment to clear: this device
+ *  reads as downloading while its own last edit is uploading. */
+const lastingViewGap = async (repo: Repo, workspaceId: string): Promise<ViewGap | null> => {
+  const deadline = performance.now() + SYNC_WAIT_MS
+  for (;;) {
+    const gap = await repo.workspaceViewGap(workspaceId)
+    if (!gap?.transient || performance.now() >= deadline) return gap
+    await new Promise(resolve => setTimeout(resolve, SYNC_POLL_MS))
+  }
+}
 
 const TX_DESCRIPTIONS: Record<DefinitionChangeKind, string> = {
   rename: 'rename property',
@@ -299,10 +320,9 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
    *  dialog, the baseline a peer edit is judged against, whether there is
    *  anything left to do at all — comes from THAT read.
    *
-   *  Uniform across both sides of the threshold on purpose. Under it the
-   *  window is one await and a refusal is all but unreachable — but two write
-   *  paths, one guarded and one not, is how the guarded one stops being the
-   *  one that runs.
+   *  Uniform across both sides of the threshold on purpose: two write paths,
+   *  one guarded and one not, is how the guarded one stops being the one that
+   *  runs.
    *
    *  DECLINED: re-checking the count inside the transaction — it prevents no
    *  wrong write, and a transaction holding the writer cannot raise a
@@ -347,6 +367,17 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       const refusedAnyway = !typeBuildsHere(atStart, block.repo.valuePresetCores)
       const skipsConfirmation = isLargeFanout(consumers) && refusedAnyway
       const large = isLargeFanout(consumers) && !refusedAnyway
+      // Asks about rows not downloaded yet; the transaction itself refuses over
+      // downloaded ones. ACCEPTED: not asked with no consumer, or for an OPTIONS
+      // edit. Those rewrite few blocks or none, though the definition's own row
+      // can still overwrite a version still on the server.
+      const asksAboutSync = change.kind !== 'options' && consumers > 0 && !refusedAnyway
+      const mayProceed = async (): Promise<boolean> => {
+        const gap = asksAboutSync ? await lastingViewGap(block.repo, ws) : null
+        if (!isOpen(ws)) return notOpen()
+        if (gap !== null) showError(notCaughtUp(change.propertyName, gap))
+        return gap === null
+      }
       // `repo.tx` admits writes to the workspace open when it STARTS and no
       // other, and the user can switch while this waits. Asked before the
       // confirmation, so nobody is asked about a workspace they left, and
@@ -354,7 +385,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       // DECLINED: asking again inside the transaction — once `repo.tx` has
       // admitted the change it lands where the user made it, like any write
       // begun before a switch.
-      if (!isOpen(ws)) return notOpen()
+      if (!await mayProceed()) return false
       if (large) {
         const confirmed = await openDialog(
           ConfirmDefinitionChangeDialog, {...change, blockCount: consumers},
@@ -363,6 +394,8 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
         if (!isOpen(ws)) return notOpen()
       }
       run = beginPropertyDefinitionFanout(block.id, change.propertyName, consumers)
+      // With the run open, so that a wait after the confirmation is visible.
+      if (large && !await mayProceed()) return false
       let applied = false
       await block.repo.tx(async tx => {
         const current = await tx.get(block.id)

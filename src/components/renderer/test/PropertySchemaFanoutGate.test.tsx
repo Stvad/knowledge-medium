@@ -986,6 +986,8 @@ describe('a definition whose current type does not load', () => {
     // count past the threshold.
     await consumedDefinitionWithUnloadedPreset()
     consumersAre(LARGE_FANOUT_CONSUMERS)
+    // Behind on sync too, which is not the reason worth giving.
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue({reason: 'behind', transient: false})
     const refusals: string[] = []
     repo.onUserError(error => { refusals.push(error.code) })
     renderSchema()
@@ -1021,5 +1023,97 @@ describe('a definition whose current type does not load', () => {
     })
     expect(getDialogQueue()).toHaveLength(0)
     expect(await storedName()).toBe('test:myProp')
+  })
+})
+
+describe('while this device is behind on sync', () => {
+  const STRANDED = {reason: '3 downloaded rows are not verified', transient: false}
+  const SYNCING = {reason: 'still downloading', transient: true}
+
+  it('refuses a rename before asking, and puts the field back', async () => {
+    consumersAre(LARGE_FANOUT_CONSUMERS)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(STRANDED)
+    const tx = vi.spyOn(repo, 'tx')
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(() => {
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining(STRANDED.reason))
+    })
+    expect(getDialogQueue()).toHaveLength(0)
+    expect(tx).not.toHaveBeenCalled()
+    await waitFor(() => { expect(nameInput().value).toBe('test:myProp') })
+  })
+
+  it('refuses a rename when sync falls behind while the user was deciding', async () => {
+    consumersAre(LARGE_FANOUT_CONSUMERS)
+    const gap = vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(null)
+    renderSchema()
+    await renameTo('test:renamed')
+    const confirm = await screen.findByRole('button', {name: 'Rename'})
+    let runWhileAsking: PropertyDefinitionFanoutSnapshot | null = null
+    gap.mockImplementation(async () => {
+      runWhileAsking = propertyDefinitionFanout()
+      return STRANDED
+    })
+
+    await user().click(confirm)
+
+    await waitFor(() => {
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining(STRANDED.reason))
+    })
+    // The wait is on screen, and the refusal takes it down again.
+    expect(runWhileAsking).not.toBeNull()
+    await waitFor(() => { expect(propertyDefinitionFanout()).toBeNull() })
+    expect(await storedName()).toBe('test:myProp')
+  })
+
+  it('waits out a gap that clears in a moment', async () => {
+    consumersAre(3)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(null).mockResolvedValueOnce(SYNCING)
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(async () => { expect(await storedName()).toBe('test:renamed') })
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  // Runs the whole 3s wait.
+  it('refuses once a gap has outlasted the wait', async () => {
+    consumersAre(3)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(SYNCING)
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(() => {
+      expect(showError).toHaveBeenCalledWith(expect.stringContaining('still syncing or is offline'))
+    }, {timeout: 15_000})
+    expect(await storedName()).toBe('test:myProp')
+  }, 30_000)
+
+  it('renames a property no block uses', async () => {
+    consumersAre(0)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(STRANDED)
+    renderSchema()
+
+    await renameTo('test:renamed')
+
+    await waitFor(async () => { expect(await storedName()).toBe('test:renamed') })
+  })
+
+  it('takes an options edit', async () => {
+    consumersAre(3)
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue(STRANDED)
+    renderSchema(ENUM_SCHEMA_ID)
+
+    await user().click(screen.getByRole('button', {name: 'Add choice'}))
+
+    await waitFor(async () => {
+      const config = (await repo.load(ENUM_SCHEMA_ID))?.properties[presetConfigProp.name]
+      expect((config as {options: unknown[]}).options).toHaveLength(2)
+    })
   })
 })
