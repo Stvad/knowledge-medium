@@ -1,1 +1,1 @@
-export{x2 as htmlDocumentTypeSeed}from"../../../chunks/app-CtLvti2q.js";
+export{x2 as htmlDocumentTypeSeed}from"../../../chunks/app-DoZG3UmZ.js";

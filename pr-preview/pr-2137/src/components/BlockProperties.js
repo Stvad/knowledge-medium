@@ -1,1 +1,1 @@
-export{Uq as BlockProperties}from"../../chunks/app-CtLvti2q.js";
+export{Uq as BlockProperties}from"../../chunks/app-DoZG3UmZ.js";
