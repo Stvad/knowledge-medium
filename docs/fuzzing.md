@@ -966,6 +966,17 @@ the cleanup remove a page could not be undone, nor anything before it; and a red
 pressed right behind another one ran before the pipeline had brought back the
 page it was about, and answered that it had worked.
 
+The first nightly over those suites found two more (#2134), each fixed with a
+pinned test:
+
+- Backspace taking back an Enter undid somebody else's write. It compared the
+  top undo entry with the insertion before its undo held the write lock, and a
+  write already waiting for the lock committed first. `repo.undo` now takes the
+  entry it is for and compares it under the lock.
+- Matrix ingest dropped the bullet `k:: "word"` when the value was a list (a
+  second `k::`, say): under a text definition a list is stored as JSON, which
+  escapes the quotes. In a list, such a word now keeps its bullet.
+
 ## Adding a suite
 
 1. Create `<target>.fuzz.test.ts` next to the existing tests, line 1

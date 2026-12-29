@@ -3,6 +3,7 @@ import { ChangeScope } from '@/data/api'
 import { Button } from '@/components/ui/button'
 import { dismissToast, showError } from '@/utils/toast.js'
 import type { Repo } from '@/data/repo'
+import type { UndoEntry } from '@/data/internals/undoManager'
 
 export interface RescheduleToastProps {
   toastId: string | number
@@ -29,13 +30,11 @@ export interface RescheduleToastProps {
  *  issue #186) will do. `repo.undoManager` resolves to the active
  *  workspace's manager, so the active-workspace check gates which
  *  manager `peekUndo` reads. */
-const wouldUndoThisReschedule = (
-  repo: Repo,
-  workspaceId: string,
-  groupId: string,
-): boolean =>
-  repo.activeWorkspaceId === workspaceId &&
-  repo.undoManager.peekUndo(ChangeScope.BlockDefault)?.groupId === groupId
+const undoableReschedule = (repo: Repo, workspaceId: string, groupId: string): UndoEntry | null => {
+  if (repo.activeWorkspaceId !== workspaceId) return null
+  const top = repo.undoManager.peekUndo(ChangeScope.BlockDefault)
+  return top?.groupId === groupId ? top : null
+}
 
 /** Custom toast body for SRS reschedule feedback. The Undo button
  *  reactively disables itself once another `BlockDefault` tx lands on
@@ -45,8 +44,8 @@ const wouldUndoThisReschedule = (
 export const RescheduleToast = ({toastId, message, groupId, workspaceId, repo}: RescheduleToastProps) => {
   const isTopOfStack = useSyncExternalStore(
     cb => repo.undoManager.subscribe(ChangeScope.BlockDefault, cb),
-    () => wouldUndoThisReschedule(repo, workspaceId, groupId),
-    () => wouldUndoThisReschedule(repo, workspaceId, groupId),
+    () => undoableReschedule(repo, workspaceId, groupId) !== null,
+    () => undoableReschedule(repo, workspaceId, groupId) !== null,
   )
 
   const handleUndo = () => {
@@ -55,11 +54,12 @@ export const RescheduleToast = ({toastId, message, groupId, workspaceId, repo}: 
     // button's enabled-state can lag. Guard against reverting a different
     // workspace's entry (or silently no-opping) by confirming the
     // reschedule is still the live undo target before calling undo().
-    if (!wouldUndoThisReschedule(repo, workspaceId, groupId)) {
+    const reschedule = undoableReschedule(repo, workspaceId, groupId)
+    if (!reschedule) {
       dismissToast(toastId)
       return
     }
-    repo.undo().catch((err: unknown) => {
+    repo.undo(ChangeScope.BlockDefault, reschedule).catch((err: unknown) => {
       showError(err instanceof Error ? err.message : 'Could not undo reschedule')
     })
     dismissToast(toastId)
