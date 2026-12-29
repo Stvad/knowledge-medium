@@ -89,7 +89,7 @@ export const resizeSerializerBreaks = (tree: Root, breaksFor: BreaksFor) => {
 
 /** `mdast-util-to-hast` pretty-prints, separating a container's block children
  *  with `"\n"` text nodes of its own. Content renders with `white-space:
- *  pre-wrap`, so each one draws a real blank line — around a quote, between
+ *  break-spaces`, so each one draws a real blank line — around a quote, between
  *  list rows.
  *
  *  Drop the serializer's, keep the author's, and keep those two questions

@@ -61,7 +61,7 @@ describe('gfm markdown extension', () => {
     expect(isExternalHref('mailto:user@example.com', baseHref)).toBe(false)
   })
 
-  // The block container renders with `white-space: pre-wrap`, so the "\n" text
+  // The block container renders with `white-space: break-spaces`, so the "\n" text
   // nodes mdast-to-hast puts between a blockquote and its children would each
   // draw a blank line. Asserting on the DOM text nodes rather than on the
   // rendered text, which collapses them either way.

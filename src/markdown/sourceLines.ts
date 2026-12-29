@@ -13,7 +13,7 @@ const breaks = (count: number): Text[] =>
   count === 0 ? [] : [{type: 'text', value: '\n'.repeat(count)}]
 
 /** Newlines that draw `blankLines` lines after `before` under `white-space:
- *  pre-wrap`: one each after a block box, and one more after a line of text,
+ *  break-spaces`: one each after a block box, and one more after a line of text,
  *  which the first only ends. */
 const breaksAfter = (before: Child | undefined, blankLines: number) =>
   blankLines === 0 || before === undefined || drawsAsBlockBox(before) ? blankLines : blankLines + 1
