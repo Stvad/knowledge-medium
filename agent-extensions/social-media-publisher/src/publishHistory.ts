@@ -10,10 +10,11 @@ export const annotateParent = async (
   if (successResults.length === 0) return
   const block = repo.block(blockId)
   const data = await block.load()
-  const current = data?.content ?? ''
+  // Deleted while the posts went out: nothing left to annotate.
+  if (!data) return
   const links = successResults
     .map(result => `[${PLATFORM_LABELS[result.platform]}](${result.url})`)
     .join(' ')
   const timestamp = new Date().toLocaleString()
-  await block.setContent(`${current} (Posted ${timestamp}: ${links})`)
+  await block.setContent(`${data.content} (Posted ${timestamp}: ${links})`)
 }

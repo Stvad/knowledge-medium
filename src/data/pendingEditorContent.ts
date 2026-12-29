@@ -1,19 +1,19 @@
-/** Saving what open block editors hold before focus leaves them.
+/** Saving what open block editors hold, ahead of a write that needs it stored.
  *
  *  `BlockEditor` debounces its content write, so the stored row lags the view.
  *  A writer of focus or the edit flag calls `flushPendingEditorContent()`
  *  synchronously, immediately before its own `repo.tx`. The content write then
  *  takes the FIFO write lock first, and the upload queue keeps that order, so
- *  whoever reads "not being edited" also finds the text. A structural edit
- *  that writes the live text in its own tx (split, merge) calls it too: the
- *  text then lands as its own undo step, so undoing the edit keeps it.
+ *  whoever reads "not being edited" also finds the text. A gesture whose undo
+ *  has to keep what was typed just before it (split, merge, delete, Ask Agent)
+ *  calls it too: the text then lands as its own undo step. So do undo and redo.
  *
  *  The order rests on `Block.setContent` and `repo.tx` reaching the lock in call
  *  order: an `await` ahead of the lock on only one of those paths breaks it.
  *
  *  Writers don't ask whether they really leave an editor, and it flushes every
  *  mounted one: an early save costs what a pause in typing costs, one undo
- *  boundary. A writer that skips this still saves, through the editor's unmount
+ *  boundary, and clears redo. A writer that skips this still saves, through the editor's unmount
  *  flush, just after its focus write.
  *
  *  Accepted: when the pending text equals what this editor last stored (typed,

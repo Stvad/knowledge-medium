@@ -59,7 +59,8 @@ export const saveTypedEdit = async (block: Block, edit: TypedEdit, over?: string
     if (unstoredEdit(block)?.run === edit.run) return
     // The processor that rejected the write shows a toast of its own.
     if (error instanceof ProcessorRejection) return
-    const retryOver = error instanceof ContentChangedError ? undefined : block.peek()?.content
+    const cannotRetry = error instanceof ContentChangedError || error instanceof DeletedConflictError
+    const retryOver = cannotRetry ? undefined : block.peek()?.content
     reportUnsavedText(block, edit, failureReason(error), retryOver)
   }
 }

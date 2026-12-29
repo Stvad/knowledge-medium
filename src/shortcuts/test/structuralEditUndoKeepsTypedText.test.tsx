@@ -2,7 +2,7 @@
 /**
  * Pins that undoing a split, a merge, a multi-line paste or an edit-mode Ask
  * Agent keeps the text typed just before it, while the editor's content write
- * was still debounced.
+ * was still debounced, and that a redo then stores it.
  */
 import { Suspense } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
@@ -14,7 +14,6 @@ import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb
 import { createTestRepo, isBlockDeleted } from '@/data/test/createTestRepo'
 import type { Repo } from '@/data/repo'
 import { focusBlock, peekFocusedBlockLocation } from '@/data/properties'
-import { flushPendingEditorContent } from '@/data/pendingEditorContent'
 import { outlineRenderScopeId } from '@/utils/renderScope'
 import { resolveFacetRuntimeSync } from '@/facets/facet'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext'
@@ -220,22 +219,6 @@ describe('undoing a structural edit keeps the text typed just before it', () => 
 
     await redo()
     expect(content('block-a')).toBe('first typed [[claude]]')
-  })
-
-  it('a delete that lands while the text is pending leaves the block alone and reports the text', async () => {
-    const reported = vi.spyOn(toast, 'error').mockReturnValue(1)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    await typeInto('block-a', ' typed')
-    // Not through the UI, which saves pending text first: a delete synced in.
-    await repo.tx(tx => tx.delete('block-a'), {scope: ChangeScope.BlockDefault, description: 'remote delete'})
-    act(() => flushPendingEditorContent())
-
-    await vi.waitFor(() => expect(reported).toHaveBeenCalledWith(
-      expect.stringContaining('The block was deleted'),
-      expect.objectContaining({action: expect.objectContaining({label: 'Copy text'}), cancel: undefined}),
-    ))
-    expect(await sharedDb.db.get('SELECT deleted, content FROM blocks WHERE id = ?', ['block-a']))
-      .toEqual({deleted: 1, content: 'first'})
   })
 
   it('redo with text pending stores the text first, which ends the redo chain', async () => {

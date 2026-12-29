@@ -282,3 +282,21 @@ it('Backspace taking back an Enter does not undo a later write to the split bloc
   expect(undo).toHaveBeenCalledOnce()
   expect(await contents()).toEqual(['r', 'sX', 'tu'])
 })
+
+it('Backspace takes back an Enter pressed while the text before it was not stored yet', async () => {
+  outline = await openOutline(db.db, ['rs', 'tu'], 'a')
+  outline.caret(2)
+  outline.type('X')
+  // The new block is recorded, and the caret has not moved to it yet.
+  const stop = outline.repo.undoManager.subscribe(ChangeScope.BlockDefault, () => {
+    stop()
+    outline.press('backspace')
+  })
+  const undo = vi.spyOn(outline.repo, 'undo')
+  outline.press('enter')
+  await outline.settle()
+
+  expect(undo).toHaveBeenCalledOnce()
+  expect(await contents()).toEqual(['rsX', 'tu'])
+  expect(outline.editor()).toMatchObject({id: 'a'})
+})

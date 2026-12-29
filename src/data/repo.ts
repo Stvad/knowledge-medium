@@ -2115,8 +2115,11 @@ export class Repo {
     if (this.client.activeWorkspaceId === null) return false
     // Typing still in an editor's debounce becomes the entry undone first,
     // rather than a write landing after the replay, over it or on a block the
-    // replay deletes.
-    flushPendingEditorContent()
+    // replay deletes. Not with `only`: that entry would land on top of it, and
+    // nothing would be undone.
+    // Accepted: with nothing else to undo, this press only saves the text; the
+    // check below reads the stack before that write has recorded its entry.
+    if (only === undefined) flushPendingEditorContent()
     // Captured now so a workspace switch mid-replay cannot redirect the stack
     // motion to another workspace's manager (#186).
     const manager = this.undoManager

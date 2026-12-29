@@ -116,8 +116,7 @@ export const deleteBlocksThroughUi = async (
 }
 
 async function confirmTargets(targets: readonly Block[], beforeWrite?: DeleteThroughUiOptions['beforeWrite']): Promise<boolean> {
-  // An editor's pending text then lands in the block before the delete, so
-  // undoing the delete brings it back.
+  // Undoing the delete then brings back the text typed just before it.
   flushPendingEditorContent()
   if (!await ensureDeletableThroughUi(targets)) return false
   if (!await confirmBulkDeleteThroughUi(targets)) return false
