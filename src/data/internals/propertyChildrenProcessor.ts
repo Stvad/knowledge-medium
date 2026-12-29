@@ -61,7 +61,6 @@ import { keyAtStart, keysBetween } from '@/data/orderKey'
 import {
   awaitsReferenceTarget,
   childContentsToEncodedPropertyValue,
-  contentIsFieldForm,
   encodedPropertyValueToChildContents,
   scalarValueRow,
   scalarDuplicates,
@@ -81,7 +80,7 @@ import {
 import { jsonValuesEqual, persistedJsonKey } from './jsonCanonical'
 import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
-import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
+import { deriveReferenceColumns, referenceColumnsToStamp, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
 import { mintPropertyChildRow } from './propertyChildMint'
 import { PropertyEditRefusedError } from './propertyEditRefusal'
 
@@ -1394,18 +1393,20 @@ const appendUnder = async (
   await tx.move(child.id, {parentId, orderKey: keysBetween(anchor, null, 1)[0]!})
 }
 
-/** The children a fold sorts, each carrying the field-row columns DERIVE will
- *  stamp for its content. Every fold reads children through here: a fold can run
- *  before DERIVE, when a row this tx created or rewrote still has the old
- *  columns, and trusting them lands a second field row beside the survivor's or
- *  deletes text the user typed over a field row. */
+/** The children a fold sorts, each with the reference columns it will commit
+ *  with. A fold can run before DERIVE, when a row whose content this tx wrote
+ *  still has the old columns: trusting them lands a second field row beside the
+ *  survivor's, or folds typed text away as the field row it replaced. Any other
+ *  row's columns stand — a stamp outlives its alias changing hands.
+ *
+ *  Covers what a fold carries over, not WHICH rows are folded: `upsertFieldRow`'s
+ *  callers and the merge (`foldBlocksInTx`) still pick those by the stored columns. */
 const foldChildrenOf = async (tx: Tx, parentId: string): Promise<BlockData[]> => {
   const lookups = sameTxReferenceTargetLookups(tx)
-  return Promise.all((await tx.childrenOf(parentId, undefined)).map(async child => {
-    if (!contentIsFieldForm(child.content)) return child.isFieldForm === true ? {...child, isFieldForm: false} : child
-    const {targetId} = await deriveReferenceColumns(child.content, child.workspaceId, lookups)
-    return {...child, isFieldForm: true, referenceTargetId: targetId ?? null}
-  }))
+  return Promise.all((await tx.childrenOf(parentId, undefined)).map(async child =>
+    tx.contentChangedInThisTx(child.id)
+      ? {...child, ...await referenceColumnsToStamp(child, tx.createdInThisTx(child.id), lookups)}
+      : child))
 }
 
 /** The survivor's own field row for the property `child` is a field row of,

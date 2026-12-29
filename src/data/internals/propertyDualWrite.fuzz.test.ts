@@ -1790,19 +1790,26 @@ describe('properties-as-blocks dual representation under mixed writer sequences'
   }, fuzzTestTimeout())
 })
 
+/** o0's two equal tags: value rows 0 and 1, which a write of `['a']` folds. */
+const twoAs: TxSpec = {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]}
+
+/** The tag row left once the fold of {@link twoAs} ran. */
+const foldSurvivor = async (): Promise<{state: DbState; row: Row}> => {
+  const state = await readState()
+  const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+  expect(members.map(row => row.content)).toEqual(['a'])
+  return {state, row: members[0]!}
+}
+
 describe('oracle I: what a list write may keep', () => {
   // A survivor whose fold takes over a duplicate member that owns `tags: ['y']`.
-  const twoAs: TxSpec = {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]}
   const loserOwnsY: LocalOp = {op: 'set', owner: {top: 0, nested: 1}, kind: 'tags', value: ['y']}
   const foldIntoSurvivor: LocalOp = {op: 'setMany', owner: {top: 0}, sets: [{kind: 'tags', value: ['a']}], unsets: []}
   const onSurvivor = (value: string[]): LocalOp => ({op: 'set', owner: {top: 0, nested: 0}, kind: 'tags', value})
 
   /** The fold ran (one `a` left), and the survivor's `tags`: cell and rows. */
   const survivorTags = async (): Promise<{cell: unknown; rows: string[]}> => {
-    const state = await readState()
-    const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
-    expect(members.map(row => row.content)).toEqual(['a'])
-    const survivor = members[0]!
+    const {state, row: survivor} = await foldSurvivor()
     const rows = liveFieldRows(state, survivor.id, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
     return {cell: bagOf(survivor)[SCHEMAS.tags.schema.name], rows: rows.map(row => row.content)}
   }
@@ -1946,21 +1953,14 @@ describe('a field row created in the tx is no value of the field row it sits und
 })
 
 describe('a fold reads a row it carries over from its content, not a bit the tx has yet to stamp', () => {
-  // o0's two equal tags are value rows 0 and 1; writing `tags: ['a']` folds
-  // row 1, with whatever it owns, into row 0.
-  const twoAs: TxSpec = {t: 'batch', ops: [{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}]}
+  // The fold takes value row 1, with whatever it owns, into value row 0. Field
+  // rows under o0 are listed tags, then value row 0's status and what it
+  // carries, then value row 1's.
   const fold: LocalOp = {op: 'set', owner: {top: 0}, kind: 'tags', value: ['a']}
   const statusOn = (nested: number, value: string): LocalOp =>
     ({op: 'set', owner: {top: 0, nested}, kind: 'status', value})
   const markValueRow = (pick: number): LocalOp =>
     ({op: 'addChild', parent: {within: 0, level: 'value', pick}, content: {c: 'marked', kind: 'status'}, pos: 'last'})
-
-  const survivor = async (): Promise<{state: DbState; row: Row}> => {
-    const state = await readState()
-    const members = liveFieldRows(state, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
-    expect(members.map(row => row.content)).toEqual(['a'])
-    return {state, row: members[0]!}
-  }
 
   it.each([
     {holder: 'duplicate', stamped: 0, created: 1},
@@ -1969,15 +1969,14 @@ describe('a fold reads a row it carries over from its content, not a bit the tx 
     await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(stamped, 's')]}, {t: 'batch', ops: [
       markValueRow(created), fold,
     ]}]})
-    const {state, row} = await survivor()
+    const {state, row} = await foldSurvivor()
     const fieldRows = liveFieldRows(state, row.id, SCHEMAS.status.fieldId)
     expect(fieldRows).toHaveLength(1)
     expect(valueRows(state, fieldRows[0]!).map(value => value.content)).toEqual(['s'])
   })
 
   // The same one level down: both value rows own a status, and the status
-  // field rows themselves carry a count row. Field rows under o0 are listed
-  // tags, then value row 0's status and what it carries, then value row 1's.
+  // field rows themselves carry a count row.
   it.each([
     {holder: 'duplicate', stamped: 1, created: 3},
     {holder: 'survivor', stamped: 2, created: 1},
@@ -1986,20 +1985,58 @@ describe('a fold reads a row it carries over from its content, not a bit the tx 
       ({op: 'addChild', parent: {within: 0, level: 'field', pick}, content: {c: 'marked', kind: 'count'}, pos: 'last'})
     await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(0, 's'), statusOn(1, 's')]},
       {t: 'batch', ops: [markFieldRow(stamped)]}, {t: 'batch', ops: [markFieldRow(created), fold]}]})
-    const {state, row} = await survivor()
+    const {state, row} = await foldSurvivor()
     const fieldRows = liveFieldRows(state, row.id, SCHEMAS.status.fieldId)
     expect(fieldRows).toHaveLength(1)
     expect(liveFieldRows(state, fieldRows[0]!.id, SCHEMAS.count.fieldId)).toHaveLength(1)
   })
 
   it('a field row rewritten to text in the tx keeps its text', async () => {
-    // Field rows under o0: tags, then value row 0's status, then value row 1's.
     await runCase({mode: 'local', txs: [twoAs, {t: 'batch', ops: [statusOn(0, 's'), statusOn(1, 's')]}, {t: 'batch', ops: [
       {op: 'editContent', row: {within: 0, level: 'field', pick: 2}, content: {c: 'text', text: 'note'}}, fold,
     ]}]})
-    const {state, row} = await survivor()
+    const {state, row} = await foldSurvivor()
     expect((state.liveChildren.get(row.id) ?? []).map(child => child.content))
       .toEqual([propertyFieldContent(SCHEMAS.status.fieldId), 'note'])
+  })
+
+  // An alias is resolved when the content naming it is written, and a stamped
+  // row is not re-pointed when the alias later changes hands or is dropped.
+  it.each([
+    {alias: 'claimed by another property', claimant: SCHEMAS.count.fieldId as string | null},
+    {alias: 'claimed by nothing', claimant: null},
+  ])('a committed field row spelled by an alias now $alias keeps its property', async ({claimant}) => {
+    await resetTestDb(sharedDb.db)
+    const repo = await seedWorkspace()
+    try {
+      const run = (ops: LocalOp[]) => repo.tx(async tx => {
+        for (const op of ops) {
+          await applyLocalOp(tx, op, {events: new Map(), childTouched: new Set(), childPairs: new Set(), dupRisk: new Set(), deletedOwners: new Set()})
+        }
+      }, {scope: ChangeScope.BlockDefault})
+      await run([{op: 'set', owner: {top: 0}, kind: 'tags', value: ['a', 'a']}])
+      await run([statusOn(0, 's'), statusOn(1, 's2'), {op: 'set', owner: {top: 0, nested: 0}, kind: 'count', value: 1}])
+      if (claimant !== null) {
+        await repo.tx(tx => tx.create({
+          id: claimant, workspaceId: WS, parentId: ROOT, orderKey: 'z0', content: 'Status', properties: {alias: ['Status']},
+        }), {scope: ChangeScope.BlockDefault})
+      }
+      // Raw, as a stamp from before the alias moved: the bit and target stand.
+      const before = await readState()
+      const [, duplicate] = liveFieldRows(before, OWNERS[0]!, SCHEMAS.tags.fieldId).flatMap(fieldRow => valueRows(before, fieldRow))
+      const [spelled] = liveFieldRows(before, duplicate!.id, SCHEMAS.status.fieldId)
+      await sharedDb.db.writeTransaction(lock =>
+        lock.execute(`UPDATE blocks SET content = '::[[Status]]' WHERE id = ?`, [spelled!.id]))
+      await run([fold])
+      const {state, row} = await foldSurvivor()
+      const statusRows = liveFieldRows(state, row.id, SCHEMAS.status.fieldId)
+      expect(statusRows).toHaveLength(1)
+      expect(valueRows(state, statusRows[0]!).map(value => value.content)).toEqual(['s', 's2'])
+      const counts = liveFieldRows(state, row.id, SCHEMAS.count.fieldId).flatMap(fieldRow => valueRows(state, fieldRow))
+      expect(counts.map(value => value.content)).toEqual(['1'])
+    } finally {
+      await releaseTestRepos([repo])
+    }
   })
 })
 

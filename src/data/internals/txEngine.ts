@@ -690,6 +690,11 @@ export class TxImpl implements Tx {
     return entry !== undefined && entry.before === null
   }
 
+  contentChangedInThisTx(id: string): boolean {
+    const entry = this.ctx.snapshots.get(id)
+    return entry !== undefined && entry.before?.content !== entry.after?.content
+  }
+
   async liveRowsForIds(workspaceId: string, ids: readonly string[]): Promise<BlockData[]> {
     return readLiveRowsForIds(this.ctx.txDb, workspaceId, ids)
   }

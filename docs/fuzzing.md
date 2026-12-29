@@ -983,6 +983,8 @@ is only filled in at the end of the transaction. A field row made in the same
 transaction landed beside the survivor's own; writing the test for the reverse
 case showed that text typed over a field row was deleted by the fold. No oracle
 here watches for lost text.
+The first fix re-resolved every row's alias, and review caught it filing a
+committed value under another property: no case here spells a field row by alias.
 
 ## Adding a suite
 

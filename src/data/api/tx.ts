@@ -144,6 +144,12 @@ export interface Tx {
    *  row, a restored tombstone included. Synchronous, from the tx's snapshots. */
   createdInThisTx(id: string): boolean
 
+  /** Whether row `id` holds content this transaction wrote: created here, or
+   *  its content differs from what it was when the transaction began. Until
+   *  DERIVE runs, such a row's `referenceTargetId` and `isFieldForm` do not
+   *  describe it. Synchronous, from the tx's snapshots. */
+  contentChangedInThisTx(id: string): boolean
+
   /** Every property FIELD ROW under any of `parentIds`, live and tombstoned
    *  alike, batched through the same shared cap. The union is deliberate: "this owner
    *  already has a field row for this fieldId" and "this owner had one that was

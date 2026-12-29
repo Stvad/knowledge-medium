@@ -131,7 +131,7 @@ export const isFieldValueChild = (
 /** Does `content` carry the field-form marker — the bit DERIVE will stamp?
  *  Inside an open tx the column lags a same-tx create or content edit until
  *  DERIVE runs, which is after MATERIALIZE and after every eager write. */
-export const contentIsFieldForm = (content: string): boolean =>
+const contentIsFieldForm = (content: string): boolean =>
   parseExactReferenceBlockContent(content)?.fieldForm === true
 
 /** A field row's value set — `childrenOf` narrowed by `isFieldValueChild`,
