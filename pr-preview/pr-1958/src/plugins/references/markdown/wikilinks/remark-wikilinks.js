@@ -1,1 +1,1 @@
-export{Qx as remarkWikilinks}from"../../../../../chunks/app-C6fxI2Fv.js";
+export{Zx as remarkWikilinks}from"../../../../../chunks/app-B44eCYV0.js";

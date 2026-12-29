@@ -1,1 +1,1 @@
-export{PI as CommandPalette}from"../../../chunks/app-C6fxI2Fv.js";
+export{NI as CommandPalette}from"../../../chunks/app-B44eCYV0.js";

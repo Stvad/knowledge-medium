@@ -1,1 +1,1 @@
-export{GC as insertImageAction,KC as insertImageNormalModeAction,qC as insertImageToolbarItem}from"../../../chunks/app-C6fxI2Fv.js";
+export{WC as insertImageAction,GC as insertImageNormalModeAction,KC as insertImageToolbarItem}from"../../../chunks/app-B44eCYV0.js";

@@ -1,1 +1,1 @@
-export{qM as dailyNotesDeletionGuard}from"../../../chunks/app-C6fxI2Fv.js";
+export{KM as dailyNotesDeletionGuard}from"../../../chunks/app-B44eCYV0.js";

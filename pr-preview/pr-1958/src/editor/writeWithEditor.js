@@ -1,1 +1,1 @@
-export{VW as editorRewriteHost,HW as editorRewrites,UW as takeBackLastGesture,WW as withCaretMarked,GW as writeWithEditor}from"../../chunks/app-C6fxI2Fv.js";
+export{BW as editorRewriteHost,VW as editorRewrites,HW as takeBackLastGesture,UW as withCaretMarked,WW as writeWithEditor}from"../../chunks/app-B44eCYV0.js";

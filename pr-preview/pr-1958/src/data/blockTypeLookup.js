@@ -1,1 +1,1 @@
-export{Nat as loadTypeIdsByBlock}from"../../chunks/app-C6fxI2Fv.js";
+export{Dat as loadTypeIdsByBlock}from"../../chunks/app-B44eCYV0.js";
