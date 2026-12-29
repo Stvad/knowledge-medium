@@ -986,6 +986,8 @@ describe('a definition whose current type does not load', () => {
     // count past the threshold.
     await consumedDefinitionWithUnloadedPreset()
     consumersAre(LARGE_FANOUT_CONSUMERS)
+    // Behind on sync too, which is not the reason worth giving.
+    vi.spyOn(repo, 'workspaceViewGap').mockResolvedValue({reason: 'behind', transient: false})
     const refusals: string[] = []
     repo.onUserError(error => { refusals.push(error.code) })
     renderSchema()
@@ -1050,13 +1052,20 @@ describe('while this device is behind on sync', () => {
     renderSchema()
     await renameTo('test:renamed')
     const confirm = await screen.findByRole('button', {name: 'Rename'})
-    gap.mockResolvedValue(STRANDED)
+    let runWhileAsking: PropertyDefinitionFanoutSnapshot | null = null
+    gap.mockImplementation(async () => {
+      runWhileAsking = propertyDefinitionFanout()
+      return STRANDED
+    })
 
     await user().click(confirm)
 
     await waitFor(() => {
       expect(showError).toHaveBeenCalledWith(expect.stringContaining(STRANDED.reason))
     })
+    // The wait is on screen, and the refusal takes it down again.
+    expect(runWhileAsking).not.toBeNull()
+    await waitFor(() => { expect(propertyDefinitionFanout()).toBeNull() })
     expect(await storedName()).toBe('test:myProp')
   })
 

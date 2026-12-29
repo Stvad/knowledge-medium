@@ -2775,8 +2775,6 @@ describe('while a newer synced version waits to be applied', () => {
     await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
       blockToSyncedRowParams({...row, ...patch, updatedAt: row.updatedAt + ahead}))
   }
-  const uploads = async (): Promise<string> =>
-    (await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join()
 
   const change = {
     rename: (repo: Repo) => rename(repo, FIELD_ID, 'state'),
@@ -2793,7 +2791,7 @@ describe('while a newer synced version waits to be applied', () => {
 
     await expect(change[gesture](repo)).rejects.toMatchObject(REFUSED)
 
-    expect(await uploads()).toBe('')
+    expect(await sharedDb.db.getAll('SELECT data FROM ps_crud')).toEqual([])
     repo.startSyncObserver()
     await repo.flushSyncObserver()
     expect(await cell('p')).toEqual({status: '1', severity: 'mild'})
@@ -2811,18 +2809,55 @@ describe('while a newer synced version waits to be applied', () => {
     expect(await cell('p')).toEqual({status: '1'})
   })
 
-  it('refuses over the definition itself, though nothing uses it', async () => {
+  it.each<[string, (repo: Repo) => Promise<void>]>([
+    ['a rename', change.rename],
+    ['an options edit', repo => repo.tx(tx => tx.setProperty(FIELD_ID, presetConfigProp, {options: ['mine']}),
+      {scope: ChangeScope.BlockDefault})],
+  ])('refuses %s over the definition itself, though nothing uses it', async (_case, edit) => {
     await seedWorkspace('children')
     const repo = await setupDefinition()
     await deliver(FIELD_ID, {content: 'edited by a peer'})
 
-    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+    await expect(edit(repo)).rejects.toMatchObject(REFUSED)
   })
 
   it('refuses over a block this device has no row for yet', async () => {
     await seedWorkspace('children')
     const repo = await setupDefinition()
     await deliver(FIELD_ID, {id: 'arriving', properties: {status: '1'}})
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
+  it('refuses a change no block HERE would hold up, over one still arriving', async () => {
+    await seedWorkspace('children')
+    const {repo} = await withPresetUnloaded()
+    await repo.tx(tx => tx.delete('p'), {scope: ChangeScope.BlockDefault})
+    await sharedDb.db.execute('DELETE FROM blocks WHERE parent_id IS NOT NULL')
+    await deliver(FIELD_ID, {id: 'arriving', properties: {status: '1'}})
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
+  it('refuses over a block held before, gone from here and arriving again', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'p', 'status', '1')
+    await deliver('p', {}, 0)
+    await sharedDb.db.execute(`DELETE FROM blocks WHERE id = 'p'`)
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
+  it.each([
+    ['newer than the local row, which a rescan reverted', -500],
+    ['at the local row\'s own stamp, with a peer\'s write merged in', 0],
+  ])('refuses over a held version %s', async (_case, localBehind) => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'p', 'status', '1')
+    await deliver('p', {properties: {status: '1', severity: 'mild'}, userUpdatedAt: 1}, 0)
+    await sharedDb.db.execute('UPDATE blocks SET updated_at = updated_at + ? WHERE id = ?', [localBehind, 'p'])
 
     await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
   })

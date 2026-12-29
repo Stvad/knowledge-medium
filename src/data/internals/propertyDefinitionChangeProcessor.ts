@@ -380,7 +380,8 @@ const SHARED_NAME_REFUSAL = {
  *  would leave them under the old name or encoding.
  *
  *  ACCEPTED: a row that can never be applied refuses every such change in its
- *  workspace until it is repaired; which block it is cannot be told from here. */
+ *  workspace until it is repaired. One that cannot be read cannot be ruled out
+ *  as a consumer. */
 const SYNC_BEHIND_REFUSAL: Refusal = {
   code: 'property.definition-change.sync-behind',
   message:
@@ -1138,17 +1139,16 @@ export const MIGRATE_PROPERTY_DEFINITION_PROCESSOR = defineSameTxProcessor({
       ...unfanoutable.map(held => held.fieldId),
       ...sharedNameClaimants,
     ]
-    if (touched.length > 0) {
-      // The TRANSACTION's own view, like every other read here. The claim is
-      // synced data, so a peer device holding the row refuses too.
-      if (await isGraphBackfillClaimActive(
-        ctx.db, event.workspaceId, PROPERTY_CELL_BACKFILL_ID,
-      )) {
-        throw new ProcessorRejection(
-          MIGRATION_RUNNING_REFUSAL.message, MIGRATION_RUNNING_REFUSAL.code,
-          {workspaceId: event.workspaceId, fieldIds: touched},
-        )
-      }
+    if (touched.length === 0) return
+    // The TRANSACTION's own view, like every other read here. The claim is
+    // synced data, so a peer device holding the row refuses too.
+    if (await isGraphBackfillClaimActive(
+      ctx.db, event.workspaceId, PROPERTY_CELL_BACKFILL_ID,
+    )) {
+      throw new ProcessorRejection(
+        MIGRATION_RUNNING_REFUSAL.message, MIGRATION_RUNNING_REFUSAL.code,
+        {workspaceId: event.workspaceId, fieldIds: touched},
+      )
     }
     if (unfanoutable.length > 0) {
       // Only a change with CONSUMERS strands anything of its own; one on an
@@ -1188,15 +1188,17 @@ export const MIGRATE_PROPERTY_DEFINITION_PROCESSOR = defineSameTxProcessor({
         {fieldIds: sharedNameClaimants},
       )
     }
-    if (changes.length === 0) return
+    // Before the return below: a held change was let past for having no consumer
+    // HERE, and one may be waiting to be applied.
     if (await ctx.db.getOptional(WORKSPACE_AWAITS_SYNCED_VERSION_SQL, [event.workspaceId]) !== null) {
       throw new ProcessorRejection(
-        SYNC_BEHIND_REFUSAL.message, SYNC_BEHIND_REFUSAL.code,
-        {fieldIds: changes.map(change => change.fieldId)},
+        SYNC_BEHIND_REFUSAL.message, SYNC_BEHIND_REFUSAL.code, {fieldIds: touched},
       )
     }
+    if (changes.length === 0) return
+    const changingFieldIds = changes.map(change => change.fieldId)
     const parents = new Set(await consumingParentIds(
-      ctx.db, event.workspaceId, changes.map(c => c.fieldId),
+      ctx.db, event.workspaceId, changingFieldIds,
     ))
     const refusals = new Map<string, ConversionRefusal>()
     const conversions = changes.filter(change => change.conversion)
@@ -1216,7 +1218,7 @@ export const MIGRATE_PROPERTY_DEFINITION_PROCESSOR = defineSameTxProcessor({
     // can still answer `definition-unavailable` for it while the projector has
     // not yet rebuilt after its preset loaded. Every OTHER fieldId encountered
     // walking a parent's children is the resolver's to classify.
-    const changing = new Set(changes.map(change => change.fieldId))
+    const changing = new Set(changingFieldIds)
     const isFieldDefinition: IsPropertyFieldDefinition = (fieldId) =>
       changing.has(fieldId)
       || isResolvableFieldDefinition(
@@ -1224,7 +1226,6 @@ export const MIGRATE_PROPERTY_DEFINITION_PROCESSOR = defineSameTxProcessor({
       )
     const lostByField = new Map<string, number>()
     const lostParents = new Set<string>()
-    const changingFieldIds = changes.map(change => change.fieldId)
     let done = 0
     for (const parentId of parents) {
       await applyToParent(
