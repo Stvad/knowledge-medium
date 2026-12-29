@@ -1,0 +1,1 @@
+export{l3 as dailyNotesDataExtension}from"../../../chunks/app-B0toI-vA.js";

@@ -1,0 +1,1 @@
+export{Yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-B0toI-vA.js";

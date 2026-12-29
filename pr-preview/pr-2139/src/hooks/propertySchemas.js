@@ -1,0 +1,1 @@
+export{TQ as usePropertySchemas}from"../../chunks/app-B0toI-vA.js";

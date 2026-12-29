@@ -1,0 +1,1 @@
+export{WG as MarkdownContentRenderer}from"../../../chunks/app-B0toI-vA.js";

@@ -1,0 +1,1 @@
+export{ql as dataIntegrityPlugin}from"../../../chunks/app-B0toI-vA.js";

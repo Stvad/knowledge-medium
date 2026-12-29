@@ -1,0 +1,1 @@
+export{x$ as SuspenseFallback}from"../../../chunks/app-B0toI-vA.js";

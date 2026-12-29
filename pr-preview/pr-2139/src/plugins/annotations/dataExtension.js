@@ -1,0 +1,1 @@
+export{l6 as annotationsDataExtension}from"../../../chunks/app-B0toI-vA.js";

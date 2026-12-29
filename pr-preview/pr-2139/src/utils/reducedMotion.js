@@ -1,0 +1,1 @@
+export{AZ as prefersReducedMotion}from"../../chunks/app-B0toI-vA.js";

@@ -1,0 +1,1 @@
+export{Pot as NAMES_IN_A_SENTENCE,Fot as describeNames,Iot as firstFew}from"../../chunks/app-B0toI-vA.js";

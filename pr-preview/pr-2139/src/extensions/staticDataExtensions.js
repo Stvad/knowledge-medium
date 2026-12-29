@@ -1,0 +1,1 @@
+export{y1 as staticDataExtensions}from"../../chunks/app-B0toI-vA.js";
