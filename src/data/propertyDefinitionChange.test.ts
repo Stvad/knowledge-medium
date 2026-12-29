@@ -2767,12 +2767,13 @@ describe('named reference values across definition changes', () => {
   })
 })
 
-describe('while a newer synced version of a row it would rewrite waits to be applied', () => {
-  /** A peer's later version of a local row, staged as PowerSync stages an arrival. */
-  const deliverNewer = async (id: string, patch: Partial<BlockData>): Promise<void> => {
+describe('while a newer synced version waits to be applied', () => {
+  /** A version of a local row, a peer's later one by default, staged as
+   *  PowerSync stages an arrival. */
+  const deliver = async (id: string, patch: Partial<BlockData>, ahead = 1000): Promise<void> => {
     const row = parseBlockRow(await sharedDb.db.get<BlockRow>('SELECT * FROM blocks WHERE id = ?', [id]))
     await sharedDb.db.execute(BLOCKS_SYNCED_RAW_TABLE.put.sql,
-      blockToSyncedRowParams({...row, updatedAt: row.updatedAt + 1000, ...patch}))
+      blockToSyncedRowParams({...row, ...patch, updatedAt: row.updatedAt + ahead}))
   }
   const uploads = async (): Promise<string> =>
     (await sharedDb.db.getAll<{data: string}>('SELECT data FROM ps_crud')).map(row => row.data).join()
@@ -2781,15 +2782,16 @@ describe('while a newer synced version of a row it would rewrite waits to be app
     rename: (repo: Repo) => rename(repo, FIELD_ID, 'state'),
     're-type': (repo: Repo) => retype(repo, FIELD_ID, 'number'),
   }
+  const REFUSED = {code: 'property.definition-change.sync-behind'}
 
   it.each(['rename', 're-type'] as const)('refuses a %s over an owner, and applies its newer cell', async gesture => {
     await seedWorkspace('children')
     const repo = await setupDefinition()
     await seedProperty(repo, 'p', 'status', '1')
-    await deliverNewer('p', {properties: {status: '1', severity: 'mild'}})
+    await deliver('p', {properties: {status: '1', severity: 'mild'}})
     await sharedDb.db.execute('DELETE FROM ps_crud')
 
-    await expect(change[gesture](repo)).rejects.toMatchObject({code: 'property.definition-change.sync-behind'})
+    await expect(change[gesture](repo)).rejects.toMatchObject(REFUSED)
 
     expect(await uploads()).toBe('')
     repo.startSyncObserver()
@@ -2799,17 +2801,48 @@ describe('while a newer synced version of a row it would rewrite waits to be app
     expect(await cell('p')).toMatchObject({severity: 'mild'})
   })
 
-  it('refuses a re-type that would rewrite a superseded value row', async () => {
+  it('refuses over a value row it only reads', async () => {
     await seedWorkspace('children')
     const repo = await setupDefinition()
-    const {valueRowId} = await seedProperty(repo, 'p', 'status', '01')
-    await deliverNewer(valueRowId, {content: '02'})
-    await sharedDb.db.execute('DELETE FROM ps_crud')
+    const {valueRowId} = await seedProperty(repo, 'p', 'status', '1')
+    await deliver(valueRowId, {content: '2'})
 
-    await expect(retype(repo, FIELD_ID, 'number'))
-      .rejects.toMatchObject({code: 'property.definition-change.sync-behind'})
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+    expect(await cell('p')).toEqual({status: '1'})
+  })
 
-    expect(await uploads()).toBe('')
-    expect(await rowContent(valueRowId)).toBe('01')
+  it('refuses over the definition itself, though nothing uses it', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await deliver(FIELD_ID, {content: 'edited by a peer'})
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
+  it('refuses over a block this device has no row for yet', async () => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await deliver(FIELD_ID, {id: 'arriving', properties: {status: '1'}})
+
+    await expect(change.rename(repo)).rejects.toMatchObject(REFUSED)
+  })
+
+  it.each<[string, (repo: Repo) => Promise<void>]>([
+    ['a tombstone of a block never held here', () => deliver('p', {id: 'gone', deleted: true})],
+    ['a row of another workspace', () => deliver('p', {id: 'elsewhere', workspaceId: 'ws-elsewhere'})],
+    ['an echo of what the row already holds', () => deliver('p', {}, 0)],
+    ['an echo this device has since moved on from', async repo => {
+      await deliver('p', {}, 0)
+      await repo.tx(tx => tx.update('p', {content: 'edited again'}), {scope: ChangeScope.BlockDefault})
+    }],
+  ])('runs past %s', async (_case, stage) => {
+    await seedWorkspace('children')
+    const repo = await setupDefinition()
+    await seedProperty(repo, 'p', 'status', '1')
+    await stage(repo)
+
+    await change.rename(repo)
+
+    expect(await cell('p')).toEqual({state: '1'})
   })
 })

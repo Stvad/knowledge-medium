@@ -102,6 +102,7 @@ import {
   viewGapReadsOver,
   type ViewGapReads,
   type WorkspaceSyncDivergence,
+  REPAIR_DOWNLOADED_DATA_TITLE,
 } from '@/data/internals/syncObserver/reconcile'
 import type { MaterializeDeps } from '@/data/internals/syncObserver/materialize'
 import type { Materializability } from '@/sync/transform'
@@ -3625,7 +3626,7 @@ export class Repo {
     return {
       reason: `${count} downloaded row(s) of this workspace have not been verified locally — `
         + 'they may be missing, outdated, or already correct — '
-        + 'and nothing is in flight to check them; run “Repair downloaded workspace data” '
+        + `and nothing is in flight to check them; run “${REPAIR_DOWNLOADED_DATA_TITLE}” `
         + 'from the command palette to retry these rows',
       transient: false,
     }

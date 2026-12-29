@@ -20,7 +20,7 @@ import {
   propertyHideInOutlineProp,
 } from '@/data/properties.js'
 import { PROPERTY_SCHEMA_TYPE } from '@/data/blockTypes.js'
-import type { ViewGap } from '@/data/repo'
+import type { Repo, ViewGap } from '@/data/repo'
 import {
   ChangeScope,
   ProcessorRejection,
@@ -137,9 +137,25 @@ const NOT_OPEN =
   'The property was not changed: its workspace is no longer the one open. '
   + 'Open it again and make the change there.'
 
-const stillSyncing = (name: string, gap: ViewGap): string =>
-  `“${name}” was not changed: ${gap.reason}. Changing it now could overwrite newer `
-  + `values on the blocks that use it.${gap.transient ? ' Try again once syncing finishes.' : ''}`
+const notCaughtUp = (name: string, gap: ViewGap): string => gap.transient
+  ? `“${name}” was not changed: this device is still syncing or is offline, and `
+    + 'changing it now could overwrite newer values on the blocks that use it. '
+    + 'Try again once it has caught up.'
+  : `“${name}” was not changed: ${gap.reason}.`
+
+const SYNC_WAIT_MS = 3_000
+const SYNC_POLL_MS = 100
+
+/** The workspace's view gap, once it has had a moment to clear: this device
+ *  reads as downloading while its own last edit is uploading. */
+const lastingViewGap = async (repo: Repo, workspaceId: string): Promise<ViewGap | null> => {
+  const deadline = performance.now() + SYNC_WAIT_MS
+  for (;;) {
+    const gap = await repo.workspaceViewGap(workspaceId)
+    if (!gap?.transient || performance.now() >= deadline) return gap
+    await new Promise(resolve => setTimeout(resolve, SYNC_POLL_MS))
+  }
+}
 
 const TX_DESCRIPTIONS: Record<DefinitionChangeKind, string> = {
   rename: 'rename property',
@@ -346,14 +362,11 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       const consumers = kindAtStart !== 'definition' || scalarName === undefined
         ? await block.repo.countPropertyDefinitionConsumers(block.id, ws)
         : await block.repo.countPropertyDefinitionConsumers(block.id, ws, scalarName)
-      // An OPTIONS edit is left to the fan-out's own per-row refusal: it is made
-      // in quick succession and usually rewrites no block, so refusing it on
-      // the echo of the one before would be friction for nothing. With no
-      // consumer to overwrite, only rows already downloaded matter, so a new
-      // property can be renamed while its own creation is still syncing.
-      const syncGap = async (tx?: Tx): Promise<ViewGap | null> => change.kind === 'options'
-        ? null
-        : block.repo.workspaceViewGap(ws, tx, consumers === 0 ? 'local' : 'all')
+      // Asks about rows not downloaded yet; the transaction itself refuses over
+      // downloaded ones. Not asked where nothing would be overwritten: with no
+      // consumer, or for an OPTIONS edit, which usually rewrites no block.
+      const syncGap = async (): Promise<ViewGap | null> =>
+        change.kind === 'options' || consumers === 0 ? null : lastingViewGap(block.repo, ws)
       const gapAtStart = await syncGap()
       // While blocks use it, every change to a definition whose CURRENT type
       // builds nothing here is refused in its transaction, which says why —
@@ -370,7 +383,7 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       // begun before a switch.
       if (!isOpen(ws)) return notOpen()
       if (gapAtStart !== null) {
-        showError(stillSyncing(change.propertyName, gapAtStart))
+        showError(notCaughtUp(change.propertyName, gapAtStart))
         return false
       }
       if (large) {
@@ -378,20 +391,16 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
           ConfirmDefinitionChangeDialog, {...change, blockCount: consumers},
         )
         if (confirmed !== true) return false
+        const gapSince = await syncGap()
         if (!isOpen(ws)) return notOpen()
+        if (gapSince !== null) {
+          showError(notCaughtUp(change.propertyName, gapSince))
+          return false
+        }
       }
       run = beginPropertyDefinitionFanout(block.id, change.propertyName, consumers)
       let applied = false
-      let whyNot = `“${change.propertyName}” changed somewhere else before this was applied, `
-        + 'so nothing was written. Take another look and try again.'
       await block.repo.tx(async tx => {
-        // Sync kept running through the confirmation. Before the first write:
-        // the transaction refuses the question after it.
-        const gap = await syncGap(tx)
-        if (gap !== null) {
-          whyNot = stillSyncing(change.propertyName, gap)
-          return
-        }
         const current = await tx.get(block.id)
         // The kind the change was planned against — see `RowKind`. `tx.get`
         // hands back a tombstone with its bag intact, so this is what keeps
@@ -411,7 +420,12 @@ export const PropertySchemaContentRenderer: BlockRenderer = ({block}: BlockRende
       // Read only once `repo.tx` has RESOLVED: same-tx processors run after
       // the callback returns, so the fan-out can still refuse a change the
       // callback reached the end of.
-      if (!applied) showError(whyNot)
+      if (!applied) {
+        showError(
+          `“${change.propertyName}” changed somewhere else before this was applied, `
+          + 'so nothing was written. Take another look and try again.',
+        )
+      }
       return applied
     } catch (error) {
       // `repo.tx` notifies the user-error channel before it rethrows, so a

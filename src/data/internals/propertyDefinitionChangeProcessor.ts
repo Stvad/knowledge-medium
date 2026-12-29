@@ -120,6 +120,7 @@ import {
   isGraphBackfillClaimActive,
 } from './graphBackfillClaim'
 import { PROPERTY_CELL_BACKFILL_ID } from './propertyCellBackfill'
+import { REPAIR_DOWNLOADED_DATA_TITLE, WORKSPACE_AWAITS_SYNCED_VERSION_SQL } from './syncObserver/reconcile'
 import {
   convertValueChildContent,
   valueChildContentToEncoded,
@@ -371,20 +372,22 @@ const SHARED_NAME_REFUSAL = {
     + 'through whichever definition is older. Rename or delete one of them first.',
 } as const
 
-/** The fan-out uploads whole columns, so a row it computed from a superseded
- *  version would replace the newer one on every device. Background projection
- *  skips such a row; here the incoming version is still in the old name and
- *  encoding, so skipping would leave it unmigrated. */
-const refuseSuperseded = async (tx: SameTxCtx['tx'], id: string): Promise<void> => {
-  if (!await tx.awaitsSyncedVersion(id)) return
-  throw new ProcessorRejection(
-    'cannot rename or re-type a property definition yet: a newer version of a '
-    + 'block using it has been downloaded and not applied on this device, and '
-    + 'the change would overwrite it. Try again once syncing finishes; if it keeps '
-    + 'refusing, run “Repair downloaded workspace data” from the command palette.',
-    'property.definition-change.sync-behind',
-    {blockIds: [id]},
-  )
+/** Refusing any definition change while a version this device has never held
+ *  waits to be applied anywhere in the workspace. A per-row check at the writes
+ *  is not enough: the fan-out also computes from rows it does not write, uploads
+ *  the definition's own bag, and cannot see a consumer whose field row has not
+ *  been applied. Skipping the affected rows, as background projection does,
+ *  would leave them under the old name or encoding.
+ *
+ *  ACCEPTED: a row that can never be applied refuses every such change in its
+ *  workspace until it is repaired; which block it is cannot be told from here. */
+const SYNC_BEHIND_REFUSAL: Refusal = {
+  code: 'property.definition-change.sync-behind',
+  message:
+    'The property was not changed: newer versions of some blocks are downloaded '
+    + 'but not applied on this device yet, and the change could overwrite or miss '
+    + 'them. Try again in a moment. If it keeps refusing, run '
+    + `“${REPAIR_DOWNLOADED_DATA_TITLE}” from the command palette.`,
 }
 
 type CollectedChanges =
@@ -1010,7 +1013,6 @@ const applyToParent = async (
         if ((value.isFieldForm ?? false) !== derived.isFieldForm) {
           patch.isFieldForm = derived.isFieldForm
         }
-        await refuseSuperseded(ctx.tx, value.id)
         await ctx.tx.update(value.id, patch, {skipMetadata: true})
       }
       canonicalized.push(group)
@@ -1053,7 +1055,6 @@ const applyToParent = async (
     else next[assignment.name] = assignment.value
   }
   if (propertiesEqual(current.properties, next)) return
-  await refuseSuperseded(ctx.tx, parentId)
   const refs = changes.flatMap(change => change.conversion
     ? projectedRefsForField({...current, properties: next}, change.schema, change.newName) : [])
   const references = refs.length ? reconcileDerived({prior: current.references, recomputed: refs, keyOf: derivedRefKey}) : current.references
@@ -1188,6 +1189,12 @@ export const MIGRATE_PROPERTY_DEFINITION_PROCESSOR = defineSameTxProcessor({
       )
     }
     if (changes.length === 0) return
+    if (await ctx.db.getOptional(WORKSPACE_AWAITS_SYNCED_VERSION_SQL, [event.workspaceId]) !== null) {
+      throw new ProcessorRejection(
+        SYNC_BEHIND_REFUSAL.message, SYNC_BEHIND_REFUSAL.code,
+        {fieldIds: changes.map(change => change.fieldId)},
+      )
+    }
     const parents = new Set(await consumingParentIds(
       ctx.db, event.workspaceId, changes.map(c => c.fieldId),
     ))

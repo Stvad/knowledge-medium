@@ -193,6 +193,12 @@ const blocksReflectsStagedSql = (local: string, staged: string): string =>
   `(${columnsMatchSql(CLEAR_COLUMNS, local, staged)} AND (${local}.updated_at <> 0 `
   + `OR ${columnsMatchSql(SEALED, local, staged)}))`
 
+/** This device has never held the version staged as `s`. */
+const NEVER_HELD = `(s.updated_at = 0 OR NOT EXISTS (
+       SELECT 1 FROM row_events e
+        WHERE e.block_id = s.id AND s.updated_at IN (
+          json_extract(e.before_json, '$.updatedAt'), json_extract(e.after_json, '$.updatedAt'))))`
+
 /**
  * Is a synced version of this one block downloaded but not yet in `blocks`,
  * whether queued for the drain or left behind by it? Two kinds of flagged row
@@ -208,10 +214,26 @@ export const BLOCK_AWAITS_SYNCED_VERSION_SQL = `
   SELECT 1 AS awaits
     FROM blocks_synced s JOIN blocks b ON b.id = s.id
    WHERE s.id = ? AND s.needs_apply = 1 AND NOT ${blocksReflectsStagedSql('b', 's')}
-     AND (s.updated_at = 0 OR NOT EXISTS (
-       SELECT 1 FROM row_events e
-        WHERE e.block_id = s.id AND s.updated_at IN (
-          json_extract(e.before_json, '$.updatedAt'), json_extract(e.after_json, '$.updatedAt'))))`
+     AND ${NEVER_HELD}`
+
+/**
+ * {@link BLOCK_AWAITS_SYNCED_VERSION_SQL} asked of a whole workspace, for a
+ * write whose inputs are not one block. It also counts a live row this device
+ * has no local copy of, which the single-block form cannot be asked about. May
+ * be asked after the transaction has written, on the same terms.
+ *
+ * Bind `[workspaceId]`.
+ */
+export const WORKSPACE_AWAITS_SYNCED_VERSION_SQL = `
+  SELECT 1 AS awaits
+    FROM blocks_synced s LEFT JOIN blocks b ON b.id = s.id
+   WHERE s.workspace_id = ? AND s.needs_apply = 1
+     AND CASE WHEN b.id IS NULL THEN s.deleted = 0 ELSE NOT ${blocksReflectsStagedSql('b', 's')} END
+     AND ${NEVER_HELD}
+   LIMIT 1`
+
+/** The palette command that retries rows the drain left behind. */
+export const REPAIR_DOWNLOADED_DATA_TITLE = 'Repair downloaded workspace data'
 
 /** Staged row `s` has no delivery waiting in the drain's queue. */
 const NOT_QUEUED = 'NOT EXISTS (SELECT 1 FROM blocks_synced_changes c WHERE c.id = s.id)'
