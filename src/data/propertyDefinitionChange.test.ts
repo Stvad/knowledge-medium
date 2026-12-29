@@ -2830,7 +2830,15 @@ describe('while a newer synced version waits to be applied', () => {
   it.each<[string, (repo: Repo) => Promise<void>]>([
     ['a tombstone of a block never held here', () => deliver('p', {id: 'gone', deleted: true})],
     ['a row of another workspace', () => deliver('p', {id: 'elsewhere', workspaceId: 'ws-elsewhere'})],
-    ['an echo of what the row already holds', () => deliver('p', {}, 0)],
+    // A bulk load logs no version for the rows it creates.
+    ['a version the row already holds, never logged', async () => {
+      await deliver('p', {}, 0)
+      await sharedDb.db.execute('DELETE FROM row_events')
+    }],
+    ['an already applied version, edited here since', async () => {
+      await deliver('p', {content: 'before the edit'}, -500)
+      await sharedDb.db.execute('UPDATE blocks_synced SET needs_apply = 0')
+    }],
     ['an echo this device has since moved on from', async repo => {
       await deliver('p', {}, 0)
       await repo.tx(tx => tx.update('p', {content: 'edited again'}), {scope: ChangeScope.BlockDefault})
