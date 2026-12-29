@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import {act, render, screen, waitFor} from '@testing-library/react'
-import {beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppRuntimeProvider} from '@/extensions/AppRuntimeProvider.js'
 import type {DynamicExtensionsOptions} from '@/extensions/dynamicExtensions.js'
+import {getStartupTimeline, resetStartupTimeline} from '@/utils/startupTimeline.js'
 import {useAppRuntime} from '@/extensions/runtimeContext.js'
 import {defineFacet, type AppExtension, type FacetResolveContext, type FacetRuntime} from '@/facets/facet.js'
 
@@ -35,7 +36,10 @@ function RuntimeReader() {
 
 const view = () => <AppRuntimeProvider safeMode={false}><RuntimeReader/></AppRuntimeProvider>
 
+afterEach(() => resetStartupTimeline())
+
 beforeEach(() => {
+  resetStartupTimeline()
   host.generation = 'initial'
   host.repo.setFacetRuntime.mockClear()
   host.load.mockReset()
@@ -86,4 +90,26 @@ it('loads the utilities stylesheet for the first extension that loads, and shows
 
   await act(async () => { cssArrives() })
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static, enabled'))
+})
+
+it('stamps extensionsApplied after the first resolved runtime paints, not on the base publish', async () => {
+  let finishLoad!: (extension: AppExtension) => void
+  host.staticExtensions = [labels.of('static')]
+  host.load.mockReturnValueOnce(new Promise<AppExtension>(resolve => { finishLoad = resolve }))
+  const stamped = () => getStartupTimeline().marks.extensionsApplied
+
+  render(view())
+  // Several frames with only the base runtime published.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
+  expect(stamped()).toBeUndefined()
+
+  await act(async () => { finishLoad(labels.of('loaded')) })
+  await waitFor(() => expect(stamped()).toBeDefined())
+})
+
+it('stamps extensionsApplied when there is nothing to load', async () => {
+  host.staticExtensions = [labels.of('static')]
+  host.load.mockResolvedValueOnce([])
+  render(view())
+  await waitFor(() => expect(getStartupTimeline().marks.extensionsApplied).toBeDefined())
 })

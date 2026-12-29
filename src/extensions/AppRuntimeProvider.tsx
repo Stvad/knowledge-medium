@@ -1,3 +1,4 @@
+import { markStartup } from '@/utils/startupTimeline.js'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useRepo } from '@/context/repo.js'
 import { AppRuntimeController, type AppRuntimeContext } from '@/extensions/appRuntimeController.js'
@@ -69,6 +70,9 @@ export function AppRuntimeProvider({
   [baseExtensions, overrides, safeMode, runtimeContext])
 
   const [runtime, setRuntime] = useState(baseRuntime)
+  // Set in the same batch as the first resolved runtime, so the effect below
+  // runs after React committed it (never on the base publish).
+  const [extensionsResolved, setExtensionsResolved] = useState(false)
 
   const controller = useMemo(() => new AppRuntimeController(), [])
 
@@ -88,13 +92,30 @@ export function AppRuntimeProvider({
       signal: resolution.signal,
       onBlockLoaded: () => { utilitiesCss = ensureExtensionUtilitiesCss() },
       beforePublish: () => waitForExtensionUtilitiesCss(utilitiesCss),
-      onRuntime: setRuntime,
+      onRuntime: resolved => {
+        setRuntime(resolved)
+        setExtensionsResolved(true)
+      },
       onLoadError: (blockId, error) => {
         toastExtensionLoadError(toastedLoadErrors.current, `${workspaceId}:${blockId}`, blockId, error)
       },
     })
     return () => resolution.abort()
   }, [approvalStore, baseExtensions, controller, errorStore, overrides, runtimeContext, workspaceId])
+
+  // A double rAF lands the mark after the browser painted the committed
+  // runtime; first write wins, so later re-resolutions don't move it.
+  useEffect(() => {
+    if (!extensionsResolved) return
+    let inner = 0
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => markStartup('extensionsApplied'))
+    })
+    return () => {
+      cancelAnimationFrame(outer)
+      cancelAnimationFrame(inner)
+    }
+  }, [extensionsResolved])
 
   useEffect(() => {
     // Reconcile the runtime React committed. A generation change alone only starts resolution.

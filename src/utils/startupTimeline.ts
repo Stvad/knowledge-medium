@@ -36,6 +36,7 @@ export type StartupPhase =
   | 'workspaceResolved'   // active workspace + §6 access gate decided
   | 'bootstrapDone'       // bootstrapWorkspace writes complete
   | 'firstContentPaint'   // first paint of the actual workspace layout (pixels)
+  | 'extensionsApplied'   // first paint after the first dynamic-extension resolution was published (stamped even with zero extensions / safe mode)
   | 'synced'              // PowerSync initial download complete (hasSynced)
   | 'drained'             // our blocks_synced→blocks materialization caught up
   | 'interactive'         // last boot long task ended; main thread went quiet (TTI)

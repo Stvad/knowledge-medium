@@ -68,6 +68,9 @@ export interface StartupRecordData {
   /** First paint of the actual workspace layout — pixels appeared. NOT the
    *  same as interactive: the thread can be hammered right after paint. */
   firstContentPaintMs?: number
+  /** First paint after the installed extensions' first resolution was
+   *  published. Absent when that never happened this boot. */
+  extensionsAppliedMs?: number
   syncedMs?: number
   drainedMs?: number
   /** Time to interactivity — boot contention stopped and the UI became usable
@@ -148,6 +151,7 @@ export const buildStartupRecord = (
     workspaceResolvedMs: marks.workspaceResolved,
     bootstrapDoneMs: marks.bootstrapDone,
     firstContentPaintMs: marks.firstContentPaint,
+    extensionsAppliedMs: marks.extensionsApplied,
     syncedMs: marks.synced,
     drainedMs: marks.drained,
     interactiveMs: marks.interactive,
@@ -338,9 +342,10 @@ export const collectStartupMetricsEffect: AppEffect = {
 
     const acceptInteractive = () => {
       if (done) return
-      const fcp = getStartupTimeline().marks.firstContentPaint ?? 0
-      // The instant it became usable (end of the last long task), not "now".
-      markStartupAt('interactive', Math.max(getLastLongTaskEndMs() ?? 0, fcp))
+      const {firstContentPaint = 0, extensionsApplied = 0} = getStartupTimeline().marks
+      // The instant it became usable (end of the last long task), not "now" —
+      // and never before the paint that carries the installed extensions.
+      markStartupAt('interactive', Math.max(getLastLongTaskEndMs() ?? 0, firstContentPaint, extensionsApplied))
       record()
     }
     const armQuietTimer = () => {
@@ -351,7 +356,10 @@ export const collectStartupMetricsEffect: AppEffect = {
     const waitForPaint = () => {
       paintTimer = undefined
       if (done) return
-      if (!hasStartupMark('firstContentPaint')) {
+      // The base-runtime paint is not the user's app: wait for the paint after
+      // the installed extensions published too. The settle fallback covers a
+      // resolution that never completes.
+      if (!hasStartupMark('firstContentPaint') || !hasStartupMark('extensionsApplied')) {
         paintTimer = setTimeout(waitForPaint, 250) // not painted yet — re-poll
         return
       }
