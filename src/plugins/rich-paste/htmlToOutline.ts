@@ -170,7 +170,7 @@ const walkFlow = (nodes: readonly RootContent[], indent: number, tokens: Outline
 const MARKDOWN_OPTIONS: ToMarkdownOptions = {
   extensions: [gfmToMarkdown()],
   bullet: '-',
-  // Blocks render with `white-space: pre-wrap`, so a plain newline is a line
+  // Blocks render with `white-space: break-spaces`, so a plain newline is a line
   // break — the same thing Shift+Enter types — where markdown's `\` hard
   // break would show its backslash in the editor.
   handlers: {break: () => '\n'},
