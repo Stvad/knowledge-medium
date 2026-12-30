@@ -260,3 +260,25 @@ describe('tx.createdInThisTx', () => {
     expect(seen).toEqual({edited: false, fresh: true, gone: true, restored: false, untouched: false})
   })
 })
+
+describe('tx.contentChangedInThisTx', () => {
+  it('is true for created and rewritten content, false for a row whose content stands', async () => {
+    await seedWorkspace('none')
+    setModePin(USER, WS, 'plaintext')
+    await createOwner()
+    const seen: Record<string, boolean> = {}
+    await write(async tx => {
+      seen.untouched = tx.contentChangedInThisTx(OWNER)
+      await tx.create({id: 'fresh', workspaceId: WS, parentId: null, orderKey: 'k-fresh'})
+      seen.fresh = tx.contentChangedInThisTx('fresh')
+      const before = (await tx.get(OWNER))!
+      await tx.move(OWNER, {parentId: 'fresh', orderKey: before.orderKey})
+      seen.moved = tx.contentChangedInThisTx(OWNER)
+      await tx.update(OWNER, {content: 'edited'})
+      seen.edited = tx.contentChangedInThisTx(OWNER)
+      await tx.update(OWNER, {content: before.content})
+      seen.putBack = tx.contentChangedInThisTx(OWNER)
+    })
+    expect(seen).toEqual({untouched: false, fresh: true, moved: false, edited: true, putBack: false})
+  })
+})

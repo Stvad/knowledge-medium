@@ -4811,6 +4811,23 @@ describe('multi-value properties are N sibling value children (km-h1hy)', () => 
 
       expect((await bagOf('p')).tags).toEqual(['alpha', 'gamma'])
     })
+
+    // A reference member is matched by the target stamped on its row, which
+    // describes the text from before this tx until DERIVE runs.
+    it('a member retyped to an unresolved link is not folded as the reference it was', async () => {
+      const repo = await setupWithLists()
+      await createBlock(repo, 'p')
+      await createBlock(repo, 'person')
+      await repo.tx(tx => tx.setProperty('p', peopleSchema, ['person']), {scope: ChangeScope.BlockDefault})
+      await addDuplicateFieldRow(repo, 'p', PEOPLE_FIELD_ID, ['((person))'])
+
+      await repo.tx(async tx => {
+        await tx.update('dupmember-0', {content: '[[Nobody Yet]]'})
+        await tx.setProperty('p', peopleSchema, ['person'])
+      }, {scope: ChangeScope.BlockDefault})
+
+      expect(await memberContents('p', PEOPLE_FIELD_ID)).toContain('[[Nobody Yet]]')
+    })
   })
 
   describe('round eleven', () => {

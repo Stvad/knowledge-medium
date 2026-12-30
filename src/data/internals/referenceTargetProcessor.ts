@@ -31,6 +31,7 @@
 
 import {
   defineSameTxProcessor,
+  type BlockData,
   type Tx,
 } from '@/data/api'
 import {
@@ -96,6 +97,27 @@ export const sameTxReferenceTargetLookups = (
     (await tx.aliasLookup(alias, workspaceId))?.id ?? null,
 })
 
+/** The two columns DERIVE stamps on `row`, whose content this tx wrote.
+ *
+ *  Unresolvable-alias CREATE keeps a caller-provided id (a create that seeds
+ *  `reference_target_id` alongside an as-yet-unresolvable `[[alias]]`);
+ *  everywhere else unresolvable clears — content is the source, the column
+ *  never outlives it. The bit has no such case: it is pure syntax, always
+ *  exactly what the content says. */
+export const referenceColumnsToStamp = async (
+  row: Pick<BlockData, 'content' | 'workspaceId' | 'referenceTargetId'>,
+  created: boolean,
+  lookups: ReferenceTargetLookups,
+): Promise<{referenceTargetId: string | null; isFieldForm: boolean}> => {
+  const derived = await deriveReferenceColumns(row.content, row.workspaceId, lookups)
+  return {
+    referenceTargetId: derived.targetId === undefined && created
+      ? row.referenceTargetId ?? null
+      : derived.targetId ?? null,
+    isFieldForm: derived.isFieldForm,
+  }
+}
+
 export const DERIVE_REFERENCE_TARGET_PROCESSOR = defineSameTxProcessor({
   name: DERIVE_REFERENCE_TARGET_PROCESSOR_NAME,
   watches: {kind: 'field', table: 'blocks', fields: ['content']},
@@ -112,25 +134,13 @@ export const DERIVE_REFERENCE_TARGET_PROCESSOR = defineSameTxProcessor({
       // edit while deleted would otherwise leave a stale column that a
       // later content-unchanged restore never repairs.
       if (row === null) continue
-      const derived = await deriveReferenceColumns(
-        row.content,
-        row.workspaceId,
-        lookups,
-      )
-      // Unresolvable-alias CREATE keeps a caller-provided id (a create that
-      // seeds `reference_target_id` alongside an as-yet-unresolvable
-      // `[[alias]]`); everywhere else unresolvable clears — content is the
-      // source, the column never outlives it. The bit has no such case: it
-      // is pure syntax, always exactly what the content says.
-      const targetId = derived.targetId === undefined && changed.before === null
-        ? row.referenceTargetId ?? null
-        : derived.targetId ?? null
+      const columns = await referenceColumnsToStamp(row, changed.before === null, lookups)
       // Both are LOCAL derived columns — writing them is not a synced edit,
       // so use the dedicated stamp primitive (no `updated_at` bump, no
       // upload PATCH) rather than a `{skipMetadata}` update, which would
       // still bump `updated_at` and ship a redundant envelope. The
       // primitive no-ops when both columns already match.
-      await ctx.tx.stampReferenceTarget(row.id, targetId, derived.isFieldForm)
+      await ctx.tx.stampReferenceTarget(row.id, columns.referenceTargetId, columns.isFieldForm)
     }
   },
 })

@@ -80,7 +80,7 @@ import {
 import { jsonValuesEqual, persistedJsonKey } from './jsonCanonical'
 import { storedPropertyValue } from '@/data/rowProperty'
 import { deleteSubtreeAnnouncedInTx, deleteSubtreeInTx } from '@/data/subtreeDelete'
-import { deriveReferenceColumns, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
+import { deriveReferenceColumns, referenceColumnsToStamp, sameTxReferenceTargetLookups } from './referenceTargetProcessor'
 import { mintPropertyChildRow } from './propertyChildMint'
 import { PropertyEditRefusedError } from './propertyEditRefusal'
 
@@ -1393,6 +1393,22 @@ const appendUnder = async (
   await tx.move(child.id, {parentId, orderKey: keysBetween(anchor, null, 1)[0]!})
 }
 
+/** The children a fold sorts, each with the reference columns it will commit
+ *  with. A fold can run before DERIVE, when a row whose content this tx wrote
+ *  still has the old columns: trusting them lands a second field row beside the
+ *  survivor's, or folds typed text away as the field row it replaced. Any other
+ *  row's columns stand — a stamp outlives its alias changing hands.
+ *
+ *  Covers what a fold carries over, not WHICH rows are folded: `upsertFieldRow`'s
+ *  callers and the merge (`foldBlocksInTx`) still pick those by the stored columns. */
+const foldChildrenOf = async (tx: Tx, parentId: string): Promise<BlockData[]> => {
+  const lookups = sameTxReferenceTargetLookups(tx)
+  return Promise.all((await tx.childrenOf(parentId, undefined)).map(async child =>
+    tx.contentChangedInThisTx(child.id)
+      ? {...child, ...await referenceColumnsToStamp(child, tx.createdInThisTx(child.id), lookups)}
+      : child))
+}
+
 /** The survivor's own field row for the property `child` is a field row of,
  *  if `child` is one — where a fold puts it instead of making the survivor a
  *  second field row for that property. Recognized by the §9 predicate, not
@@ -1417,11 +1433,11 @@ const survivorFieldRowFor = (
  *  row the survivor already has one of for its property folding into that
  *  one instead (§9 flat recognition: a value row owns properties too). */
 const relocateChildren = async (tx: Tx, fromId: string, toId: string): Promise<void> => {
-  const movable = await tx.childrenOf(fromId, undefined)
+  const movable = await foldChildrenOf(tx, fromId)
   if (movable.length === 0) return
   // Grows with each row moved over, so a second field row for one property
   // folds into the first instead of landing beside it.
-  const survivorChildren = [...await tx.childrenOf(toId, undefined)]
+  const survivorChildren = await foldChildrenOf(tx, toId)
   const keys = keysBetween(survivorChildren.at(-1)?.orderKey ?? null, null, movable.length)
   for (let i = 0; i < movable.length; i++) {
     const child = movable[i]!
@@ -1492,9 +1508,7 @@ export const collapseDuplicateFieldRow = async (
    *  it was meant to preserve. */
   additive = false,
 ): Promise<void> => {
-  const duplicateChildren = await tx.childrenOf(
-    duplicate.id, undefined,
-  )
+  const duplicateChildren = await foldChildrenOf(tx, duplicate.id)
   // The SAME comparison the member reconciler uses — see `MemberKeys` for what
   // a disagreement between the two costs. Resolves to raw-text matching for a
   // scalar, and for a field row whose definition does not resolve.
@@ -1503,9 +1517,7 @@ export const collapseDuplicateFieldRow = async (
     ? null
     : tx.resolvePropertyFieldSchema(duplicate.workspaceId, fieldId))
   for (const child of duplicateChildren) {
-    const survivorChildren = await tx.childrenOf(
-      survivorFieldRowId, undefined,
-    )
+    const survivorChildren = await foldChildrenOf(tx, survivorFieldRowId)
     // §9 selection discipline: a duplicate's own MARKED children are its
     // field rows (its own properties' machinery), never value candidates —
     // routing one through value folding would nest machinery under the
