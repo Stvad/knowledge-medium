@@ -83,4 +83,15 @@ describe('typed reference completion sources', () => {
     expect(result?.options.map(option => option.label)).toEqual(['Alice'])
     env.repo.setActiveWorkspaceId(null)
   })
+
+  it('leaves extension source out of an untyped block reference search', async () => {
+    await create({id: 'source', content: 'export const greenhouse = 1', types: ['extension']})
+    await create({id: 'note', content: 'greenhouse plans', types: []})
+    env.repo.setActiveWorkspaceId(WS)
+    const doc = '((greenhouse'
+    const source = buildBlockrefSource({repo: env.repo} as Parameters<typeof buildBlockrefSource>[0])
+    const result = await source(new CompletionContext(EditorState.create({doc}), doc.length, false))
+    expect(result?.options.map(option => option.label)).toEqual(['greenhouse plans'])
+    env.repo.setActiveWorkspaceId(null)
+  })
 })

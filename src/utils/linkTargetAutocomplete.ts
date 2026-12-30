@@ -2,11 +2,13 @@ import type { BlockData, TypeContribution } from '@/data/api'
 import type { Repo } from '@/data/repo'
 import {tryReferenceBlockContentForId} from '@/data/referenceBlock'
 import { aliasesProp, typesProp } from '@/data/properties.js'
+import { EXTENSION_TYPE } from '@/data/blockTypes'
 import {
   isActiveSearchFilter,
   matchesTypeFilter,
   searchSourceHealthFacet,
   searchSourcesFacet,
+  type BlockSearchFilter,
   type SearchSourceArgs,
   type SearchSourceCandidate,
   type SearchSourceContribution,
@@ -42,6 +44,12 @@ const EXCLUSION_HEADROOM_CEILING = 200
  *  index-backed and meaningful at any length, so they still fire below
  *  this threshold. */
 const MIN_CONTENT_SEARCH_LEN = 3
+
+/** Which blocks a link-target search may match BY CONTENT. An extension
+ *  block's content is its source, which contains most words someone could
+ *  type and names nothing. Such a block is reached by a name instead: an
+ *  alias on it, or the content of the block that holds it. */
+export const LINK_TARGET_CONTENT_FILTER: BlockSearchFilter = {excludeTypes: [EXTENSION_TYPE]}
 
 export interface LinkTargetAliasMatch {
   alias: string
@@ -806,6 +814,7 @@ export const searchLinkTargetsProgressively = async (
         query: trimmed,
         limit: fetchLimit,
         recentBlockIds,
+        filter: LINK_TARGET_CONTENT_FILTER,
       }).then(
         rows => ({ok: true as const, rows}),
         error => ({ok: false as const, error}),

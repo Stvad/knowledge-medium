@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ChangeScope } from '@/data/api'
 import type { BlockData, TypeContribution } from '@/data/api'
 import { aliasesProp, typesProp } from '@/data/properties.js'
+import { EXTENSION_TYPE } from '@/data/blockTypes'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -315,6 +316,24 @@ describe('link target autocomplete helpers', () => {
     })
 
     expect(out.blocks.map(match => match.blockId)).toEqual(['older', 'newer'])
+  })
+
+  it('leaves extension source out of the content matches, ahead of the limit', async () => {
+    // Exact matches outrank the containing one, and a one-row search reads a
+    // four-row window, so the extension blocks fill it on their own.
+    const sources = ['ext1', 'ext2', 'ext3', 'ext4', 'ext5']
+    for (const id of sources) await create({id, content: 'heron', types: [EXTENSION_TYPE]})
+    await create({id: 'prose', content: 'a heron on the river'})
+    await create({id: 'named', content: 'export default []', types: [EXTENSION_TYPE], aliases: ['Heron viewer']})
+
+    // The precondition: unfiltered, source is what such a search answers with.
+    const [crowding] = await searchBlocksAcrossSources(env.repo, {workspaceId: WS, query: 'heron', limit: 1})
+    expect(sources).toContain(crowding?.id)
+
+    const out = await searchLinkTargets(env.repo, {workspaceId: WS, query: 'heron', limit: 1})
+    expect(out.blocks.map(match => match.blockId)).toEqual(['prose'])
+    // A name on an extension block still finds it.
+    expect(out.aliases.map(match => match.blockId)).toEqual(['named'])
   })
 
   it('can publish alias matches before slower content matches', async () => {
