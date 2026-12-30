@@ -1,1 +1,1 @@
-export{Lq as EmptyOutlinePrompt}from"../../chunks/app-DhVWxRyG.js";
+export{Lq as EmptyOutlinePrompt}from"../../chunks/app-DZyjg1Ze.js";

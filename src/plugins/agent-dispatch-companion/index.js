@@ -1,1 +1,1 @@
-export{pg as agentDispatchCompanionPlugin}from"../../../chunks/app-DhVWxRyG.js";
+export{pg as agentDispatchCompanionPlugin}from"../../../chunks/app-DZyjg1Ze.js";

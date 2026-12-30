@@ -1,1 +1,1 @@
-export{Ntt as cn}from"../../chunks/app-DhVWxRyG.js";
+export{Ptt as cn}from"../../chunks/app-DZyjg1Ze.js";

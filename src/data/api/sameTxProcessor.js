@@ -1,1 +1,1 @@
-export{Xxt as ProcessorRejection,Zxt as defineSameTxProcessor}from"../../../chunks/app-DhVWxRyG.js";
+export{Zxt as ProcessorRejection,Qxt as defineSameTxProcessor}from"../../../chunks/app-DZyjg1Ze.js";
