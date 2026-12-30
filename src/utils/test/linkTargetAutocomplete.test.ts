@@ -17,6 +17,7 @@ import {
   completionTypeHint,
   displayableTypes,
   labelForBlockData,
+  rankedTypedReferenceCandidates,
   searchAliasLabels,
   searchBlocksAcrossSources,
   searchLinkTargetIdCandidates,
@@ -334,6 +335,17 @@ describe('link target autocomplete helpers', () => {
     expect(out.blocks.map(match => match.blockId)).toEqual(['prose'])
     // A name on an extension block still finds it.
     expect(out.aliases.map(match => match.blockId)).toEqual(['named'])
+  })
+
+  it('leaves source out of a typed search unless the type asked for is extension', async () => {
+    await create({id: 'both', content: 'heron source', types: ['page', EXTENSION_TYPE]})
+    await create({id: 'page', content: 'heron notes', types: ['page']})
+    const typed = (targetTypes: string[]) =>
+      rankedTypedReferenceCandidates(env.repo, {workspaceId: WS, query: 'heron', targetTypes, limit: 10})
+        .then(candidates => candidates.map(candidate => candidate.id))
+
+    expect(await typed(['page'])).toEqual(['page'])
+    expect(await typed([EXTENSION_TYPE])).toEqual(['both'])
   })
 
   it('can publish alias matches before slower content matches', async () => {
