@@ -12,13 +12,13 @@ interface ApprovalReview {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-/** The user decides on what the extension is and who can edit it, so its code, or the diff
- *  from the version approved here, is one click away and never required reading. */
-const approvalReview = (source: string, approvedSource: string | undefined): Review =>
-  approvedSource !== undefined
+/** Optional reading: the user decides on what the extension is and who can edit it.
+ *  Given `original`, the version approved here, the review is the diff from it. */
+const approvalReview = (source: string, original: string | undefined): Review =>
+  original !== undefined
     ? {
-      content: <SourceReview code={source} original={approvedSource}/>,
-      summary: `${plural(changeCount(approvedSource, source), 'change')} since your approval`,
+      content: <SourceReview code={source} original={original}/>,
+      summary: `${plural(changeCount(original, source), 'change')} since your approval`,
       showLabel: 'Show diff',
     }
     : {
@@ -28,11 +28,10 @@ const approvalReview = (source: string, approvedSource: string | undefined): Rev
     }
 
 const ConfirmExtensionApprovalDialog = ({resolve, cancel, name, source, approvedSource}: DialogContextProps<true> & ApprovalReview) => {
-  const isUpdate = approvedSource !== undefined && approvedSource !== source
-  const review = useMemo(
-    () => approvalReview(source, isUpdate ? approvedSource : undefined),
-    [source, approvedSource, isUpdate],
-  )
+  // Approving the same source again (to pin its imports) has no change to show.
+  const original = approvedSource === source ? undefined : approvedSource
+  const isUpdate = original !== undefined
+  const review = useMemo(() => approvalReview(source, original), [source, original])
   return (
     <ConsentDialog
       contentClassName="max-w-3xl"

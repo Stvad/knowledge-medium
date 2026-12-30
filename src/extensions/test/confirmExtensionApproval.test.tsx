@@ -39,4 +39,10 @@ describe('confirmExtensionApproval', () => {
     expect(screen.queryByTestId('consent-reviewed')).toBeNull()
     expect(screen.getByRole('button', {name: 'Approve'})).toBeEnabled()
   })
+
+  it('shows the source, not an empty diff, when the same source is approved again', () => {
+    openReview('const b = 2')
+    expect(screen.getByRole('button', {name: /Show code/})).toBeTruthy()
+    expect(screen.getByRole('button', {name: 'Approve'})).toBeTruthy()
+  })
 })
