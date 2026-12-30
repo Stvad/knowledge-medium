@@ -1,0 +1,1 @@
+export{oV as defaultRegistry,sV as defaultRendererContributions,cV as defaultRenderersExtension}from"../../chunks/app-Dt6DlIbl.js";

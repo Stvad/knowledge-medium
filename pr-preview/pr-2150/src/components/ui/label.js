@@ -1,0 +1,1 @@
+export{Gj as Label}from"../../../chunks/app-Dt6DlIbl.js";

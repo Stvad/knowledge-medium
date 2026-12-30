@@ -1,0 +1,1 @@
+export{kQ as propertyShapeLabel}from"../../../chunks/app-Dt6DlIbl.js";

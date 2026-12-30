@@ -1,0 +1,1 @@
+export{PQ as declarationOnlyDefinitionForName,FQ as declarationOnlyStatusText}from"../../../chunks/app-Dt6DlIbl.js";

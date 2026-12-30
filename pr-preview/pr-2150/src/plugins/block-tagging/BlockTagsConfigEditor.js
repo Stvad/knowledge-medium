@@ -1,0 +1,1 @@
+export{_p as BlockTagsConfigEditor}from"../../../chunks/app-Dt6DlIbl.js";

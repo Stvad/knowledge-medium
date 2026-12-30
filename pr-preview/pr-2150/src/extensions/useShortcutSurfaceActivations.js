@@ -1,0 +1,1 @@
+export{tG as useShortcutSurfaceActivations}from"../../chunks/app-Dt6DlIbl.js";

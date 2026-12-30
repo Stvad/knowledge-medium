@@ -1,0 +1,1 @@
+export{Wz as dynamicExtensionsExtension,Gz as isExtensionContribution}from"../../chunks/app-Dt6DlIbl.js";

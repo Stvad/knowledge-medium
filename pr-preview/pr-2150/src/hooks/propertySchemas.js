@@ -1,0 +1,1 @@
+export{TQ as usePropertySchemas}from"../../chunks/app-Dt6DlIbl.js";

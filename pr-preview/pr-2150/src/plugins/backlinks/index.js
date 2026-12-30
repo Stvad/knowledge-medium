@@ -1,0 +1,1 @@
+export{Ub as backlinksPlugin}from"../../../chunks/app-Dt6DlIbl.js";

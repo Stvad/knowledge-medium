@@ -1,0 +1,1 @@
+export{k4 as isInsideLiteralMarkdown}from"../../chunks/app-Dt6DlIbl.js";

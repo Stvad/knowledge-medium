@@ -1,0 +1,1 @@
+export{sot as getOrCreateRecentsPage,cot as recentsPageBlockId,lot as recentsPageSpec}from"../../chunks/app-Dt6DlIbl.js";

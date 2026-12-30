@@ -1,0 +1,1 @@
+export{eK as ExtensionRenderBoundary}from"../../chunks/app-Dt6DlIbl.js";

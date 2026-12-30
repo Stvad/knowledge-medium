@@ -1,0 +1,1 @@
+export{$_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-Dt6DlIbl.js";

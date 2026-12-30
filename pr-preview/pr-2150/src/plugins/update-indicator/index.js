@@ -1,0 +1,1 @@
+export{vb as updateIndicatorPlugin}from"../../../chunks/app-Dt6DlIbl.js";

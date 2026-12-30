@@ -1,0 +1,1 @@
+export{pz as checkForAppUpdate,mz as registerServiceWorker}from"../chunks/app-Dt6DlIbl.js";
