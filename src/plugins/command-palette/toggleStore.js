@@ -1,1 +1,1 @@
-export{XI as commandPaletteToggle}from"../../../chunks/app-CyUloIzo.js";
+export{XI as commandPaletteToggle}from"../../../chunks/app-wnJ4qQX9.js";

@@ -1,1 +1,1 @@
-export{an as typeChipsDecoratorContribution}from"../../../chunks/app-CyUloIzo.js";
+export{an as typeChipsDecoratorContribution}from"../../../chunks/app-wnJ4qQX9.js";

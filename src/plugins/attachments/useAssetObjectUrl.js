@@ -1,1 +1,1 @@
-export{gw as useAssetObjectUrl}from"../../../chunks/app-CyUloIzo.js";
+export{gw as useAssetObjectUrl}from"../../../chunks/app-wnJ4qQX9.js";

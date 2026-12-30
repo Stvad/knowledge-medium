@@ -1,1 +1,1 @@
-export{tat as Block,nat as requireLoadedBlock}from"../../chunks/app-CyUloIzo.js";
+export{tat as Block,nat as requireLoadedBlock}from"../../chunks/app-wnJ4qQX9.js";
