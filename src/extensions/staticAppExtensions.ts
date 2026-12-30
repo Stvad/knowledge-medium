@@ -3,6 +3,7 @@ import { kernelDataExtension } from '@/data/kernelDataExtension.js'
 import { defaultRenderersExtension } from '@/extensions/defaultRenderers.js'
 import { toastAppMountExtension } from '@/extensions/toastAppMount.js'
 import { armedCutAppMountExtension } from '@/extensions/armedCutAppMount.js'
+import { hiddenTabPauseExtension } from '@/extensions/hiddenTabPause.js'
 import { blockDeletionGuardsFacet } from '@/extensions/core.js'
 import { kernelPageDeletionGuard } from '@/extensions/kernelPageDeletionGuard.js'
 import { appUpdatePromptExtension } from '@/plugins/app-update-prompt'
@@ -105,6 +106,7 @@ export const staticAppExtensions = ({repo}: {repo: Repo}): AppExtension[] => [
   // disarms it (`@/paste/armedCut.js`). Not cosmetic: without it a copied
   // editor selection identical to the cut's text would move the cut.
   armedCutAppMountExtension,
+  hiddenTabPauseExtension,
   appUpdatePromptExtension,
   // Surfaces extension trust prompts (needs-approval / update-available)
   // globally — a per-extension toast + a status-chip indicator — instead of

@@ -19,6 +19,7 @@
  */
 import type React from 'react'
 import { toast as sonnerToast } from 'sonner'
+import { holdTab } from '@/utils/tabHold'
 
 /** The click event handed to a toast action's `onClick`. On the primary
  *  `action` button, call `preventDefault()` to KEEP the toast open after the
@@ -113,14 +114,17 @@ export interface ProgressToast {
 /** Start a progress toast. Returns a handle for incremental updates
  *  and terminal resolution. Implemented on top of sonner's id-reuse
  *  pattern: subsequent `toast.success` / `toast.error` calls with
- *  the same id replace the loading toast in place. */
+ *  the same id replace the loading toast in place. The job it reports
+ *  holds the tab open until then (`@/utils/tabHold`). */
 export const showProgress = (initial: string): ProgressToast => {
   const id = sonnerToast.loading(initial, {duration: Number.POSITIVE_INFINITY})
+  const releaseTab = holdTab()
   return {
     update: (message: string) => {
       sonnerToast.loading(message, {id, duration: Number.POSITIVE_INFINITY})
     },
     done: (finalMessage?: string) => {
+      releaseTab()
       if (finalMessage === undefined) {
         sonnerToast.dismiss(id)
         return
@@ -128,6 +132,7 @@ export const showProgress = (initial: string): ProgressToast => {
       sonnerToast.success(finalMessage, {id, duration: 2500})
     },
     fail: (message: string) => {
+      releaseTab()
       sonnerToast.error(message, {id, duration: 6000})
     },
   }

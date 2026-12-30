@@ -89,6 +89,7 @@ import type { SynthesisResult } from '@/data/internals/propertyDefinitionSynthes
 import type { PropertyCellRejectionSurvey } from '@/data/internals/propertyCellBackfill'
 import type { HistoryDrop } from '@/data/internals/undoManager'
 import { getClientId } from '@/utils/clientId'
+import { isTabHeld } from '@/utils/tabHold'
 import { claimStub, type ClaimStubLog } from './claimStub.ts'
 import { type RunCounts, describeOutcome, migratePropertiesToBlocksAction } from '../action.ts'
 
@@ -304,6 +305,20 @@ describe('migrate_properties_to_blocks action', () => {
       expect.stringContaining('retrying alone will not clear this'))
     expect(showInfo).not.toHaveBeenCalledWith(expect.stringContaining('try again shortly'))
     expect(runPass).not.toHaveBeenCalled()
+  })
+
+  it('holds the tab until the run is over', async () => {
+    const {repo, runPass} = makeRepo()
+    let heldDuringRun = false
+    runPass.mockImplementationOnce(async () => {
+      heldDuringRun = isTabHeld()
+      return RAN
+    })
+
+    await invoke(repo)
+
+    expect(heldDuringRun).toBe(true)
+    expect(isTabHeld()).toBe(false)
   })
 
   it('writes nothing when the user cancels the confirmation', async () => {

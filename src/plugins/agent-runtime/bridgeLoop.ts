@@ -7,6 +7,7 @@
  * here touches the DOM or storage.
  */
 import { knownAgentCommandSchema, type KnownAgentCommand } from '@knowledge-medium/agent-cli/protocol'
+import { holdTabWhile } from '@/utils/tabHold'
 import { serializeError, serializeValue } from './serialization.ts'
 
 const longPollMs = 25_000
@@ -209,8 +210,11 @@ export const startBridgeLoop = (options: BridgeLoopOptions): BridgeLoop => {
         if (!parsed?.success) continue
 
         // Detached, so a slow command (a hung eval, a long SQL) does not stall
-        // delivery of everything queued behind it.
-        const execution = runCommand(parsed.data, baseUrl).finally(() => {
+        // delivery of everything queued behind it. Held until its result is
+        // posted: cut off before that, the caller sees a failure for a command
+        // that ran.
+        const command = parsed.data
+        const execution = holdTabWhile(() => runCommand(command, baseUrl)).finally(() => {
           inFlightCommands.delete(execution)
         })
         inFlightCommands.add(execution)

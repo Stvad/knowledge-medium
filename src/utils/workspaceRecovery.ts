@@ -1,5 +1,6 @@
 import type { Repo, WorkspaceRematerialization } from '@/data/repo'
 import { showInfo } from '@/utils/toast.js'
+import { holdTabWhile } from '@/utils/tabHold'
 
 const toastIdFor = (workspaceId: string): string =>
   `workspace-rematerialization:${workspaceId}`
@@ -92,7 +93,7 @@ export const rematerializeWorkspaceWithFeedback = (
   repairs.set(repo, workspaceRepairs)
   const current = workspaceRepairs.get(workspaceId)
   if (current) return current
-  const pending = repairAndReport(repo, workspaceId).finally(() => {
+  const pending = holdTabWhile(() => repairAndReport(repo, workspaceId)).finally(() => {
     workspaceRepairs.delete(workspaceId)
   })
   workspaceRepairs.set(workspaceId, pending)

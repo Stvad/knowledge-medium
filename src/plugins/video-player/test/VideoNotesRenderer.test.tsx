@@ -12,6 +12,7 @@ import { BlockContextProvider, useBlockContext } from '@/context/block'
 import type { BlockLayoutSlots } from '@/extensions/blockInteraction.js'
 import { AppRuntimeContextProvider } from '@/extensions/runtimeContext.js'
 import { resolveFacetRuntimeSync } from '@/facets/facet.js'
+import { isTabHeld } from '@/utils/tabHold'
 import { formatChord } from '@/shortcuts/formatChord.js'
 import type { ReactNode } from 'react'
 import type { BlockRendererProps } from '@/types'
@@ -421,5 +422,18 @@ describe('playing-state sync with native playback', () => {
 
     act(() => { (playerPropsRef.current?.onPause as () => void)() })
     expect(playerPropsRef.current?.playing).toBe(false)
+  })
+
+  it('holds the tab from the first play until the video ends, paused or not', () => {
+    renderContent()
+    const fire = (event: string) => act(() => { (playerPropsRef.current?.[event] as () => void)() })
+    expect(isTabHeld()).toBe(false)
+
+    fire('onPlay')
+    fire('onPause')
+    expect(isTabHeld()).toBe(true)
+
+    fire('onEnded')
+    expect(isTabHeld()).toBe(false)
   })
 })

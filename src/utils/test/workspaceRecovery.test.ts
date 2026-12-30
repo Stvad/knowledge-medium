@@ -8,6 +8,7 @@ import {
   describeWorkspaceRematerialization,
   rematerializeWorkspaceWithFeedback,
 } from '../workspaceRecovery.ts'
+import { isTabHeld } from '../tabHold'
 
 const report = (overrides: Partial<WorkspaceRematerialization> = {}): WorkspaceRematerialization => ({
   workspaceId: 'ws-1',
@@ -63,6 +64,17 @@ describe('rematerializeWorkspaceWithFeedback', () => {
     expect(outcome).toContain('retrying alone will not fix this')
     expect(outcome).toContain('Some downloaded rows remain unverified locally')
     expect(outcome).not.toContain('No rows remain awaiting local verification')
+  })
+
+  it('holds the tab while the pass runs', async () => {
+    const {repo, rematerializeWorkspace} = fakeRepo(report())
+    const pending = rematerializeWorkspaceWithFeedback(repo, 'ws-1')
+
+    expect(rematerializeWorkspace).toHaveBeenCalled()
+    expect(isTabHeld()).toBe(true)
+
+    await pending
+    expect(isTabHeld()).toBe(false)
   })
 
   it('says recovery may be partial after a thrown pass and does not claim migration started', async () => {

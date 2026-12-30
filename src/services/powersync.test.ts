@@ -60,6 +60,7 @@ import {
   type UploadDeps,
 } from './powersync'
 import { classifyUploadError } from './uploadErrorClassifier'
+import { isTabHeld } from '@/utils/tabHold'
 import type { GetCek } from '@/sync/transform'
 import { generateWorkspaceKeyBytes, importWorkspaceKey } from '@/sync/crypto/workspaceKey'
 import { hasEnvelopePrefix } from '@/sync/crypto/envelope'
@@ -1528,6 +1529,8 @@ describe('uploadData — one pass per database at a time', () => {
     enqueue(1, [patch(1, 'block-a', {workspace_id: 'w', content: 'it ', base_updated_at: 100}, 1)])
     const abandonedPass = uploadData(database)
     await vi.waitFor(() => expect(sentPatches()).toHaveLength(1))
+    // Unloading the tab would release the lock under this request.
+    expect(isTabHeld()).toBe(true)
 
     // The SDK stopped waiting on that pass and starts another, with a later
     // edit queued behind the one still in flight.
@@ -1546,6 +1549,7 @@ describe('uploadData — one pass per database at a time', () => {
 
     landFirst()
     await Promise.all([abandonedPass, nextPass])
+    expect(isTabHeld()).toBe(false)
     expect(sentPatches()).toEqual([
       [{id: 'block-a', workspace_id: 'w', content: 'it ', base_updated_at: 100}],
       [{id: 'block-b', workspace_id: 'w', content: 'elsewhere'}],
