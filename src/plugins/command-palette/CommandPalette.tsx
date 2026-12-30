@@ -109,6 +109,7 @@ export function CommandPalette() {
         action,
         value: actionRuntimeKey(action),
         keywords: [heading, action.description],
+        own: `${action.id} ${action.description}`,
       }))
       return [{contextType: config.type, heading, items}]
     })
@@ -146,14 +147,13 @@ export function CommandPalette() {
         <RankedGroups groups={groups}>
           {({contextType, heading, items}) => (
             <CommandGroup key={contextType} heading={heading}>
-              {items.map(({action, value, keywords}) => {
+              {items.map(({action, value}) => {
                 const bindings = bindingsFor(action)
                 const shortcutKeys = formatShortcutKeys(bindings)
                 return (
                   <CommandItem
                     key={value}
                     value={value}
-                    keywords={keywords}
                     onSelect={() => runCommand(action.id)}
                     className="flex justify-between items-center"
                   >

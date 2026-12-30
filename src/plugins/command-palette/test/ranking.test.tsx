@@ -20,6 +20,7 @@ vi.mock('../useCommandPaletteActions.ts', () => {
         normal('property-rows.block.non-hidden', 'Properties in outline, this block: Show non-hidden properties'),
         normal('open_focused_in_panel', 'Open focused block in the sidebar stack'),
         normal('undo', 'Undo'),
+        normal('go_to_parent', 'Go to parent'),
         global('undo', 'Undo'),
         global('open_preferences', 'Open preferences'),
         global('home-page.open', 'Open Home'),
@@ -63,7 +64,7 @@ const headings = () =>
 const openAndType = async (query: string) => {
   commandPaletteToggle.open()
   render(<CommandPalette/>)
-  await waitFor(() => expect(shown()).toHaveLength(12))
+  await waitFor(() => expect(shown()).toHaveLength(13))
   const input = document.querySelector('[cmdk-input]')!
   fireEvent.change(input, {target: {value: query}})
   return input
@@ -136,6 +137,27 @@ describe('CommandPalette ranking', () => {
 
     await waitFor(() => expect(shown()).toEqual(['global:open_preferences']))
     expect(headings()).toEqual(['Global'])
+  })
+
+  it('does not rank a group by text all its rows share', async () => {
+    // "g" starts the Global context's id, so it finds every Global row, and
+    // it starts one Normal Mode command.
+    const input = await openAndType('g')
+
+    await waitFor(() => expect(selected()).toBe('normal-mode:go_to_parent'))
+    expect(headings()).toEqual(['Normal Mode', 'Global'])
+    // Undo is found by the shared text alone, so it follows a Global row
+    // that has a "g" of its own, though it is registered first.
+    expect(shown().indexOf('global:system-theme-auto.toggle-dark')).toBeLessThan(shown().indexOf('global:undo'))
+    expect(shown()).toContain('global:undo')
+    fireEvent.keyDown(input, {key: 'Enter'})
+    expect(state.ran).toEqual(['go_to_parent'])
+  })
+
+  it('finds a row by an id its label does not spell out', async () => {
+    await openAndType('theme-auto')
+
+    await waitFor(() => expect(shown()).toEqual(['global:system-theme-auto.toggle-dark']))
   })
 
   it('shows the empty state when nothing matches', async () => {
