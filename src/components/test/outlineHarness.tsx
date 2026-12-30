@@ -160,11 +160,22 @@ export const openOutline = async (
   let openLock: (() => void) | null = null
   const release = () => { openLock?.(); openLock = null }
   const fence = () => act(async () => { await repo.tx(async () => {}, {scope: ChangeScope.UiState, description: 'fence'}) })
+  /** Wait out every pressed key and queued write. The faked clock keeps real
+   *  time meanwhile: a key can be waiting on a timer (`withRowSlide` is, when no
+   *  row is redrawn), and nothing else would fire it. */
+  const finishRunning = async () => {
+    const clock = setInterval(() => { vi.advanceTimersByTime(10) }, 10)
+    try {
+      await act(async () => { await Promise.all(running) })
+    } finally {
+      clearInterval(clock)
+    }
+  }
   const settle = async () => {
     release()
     // A finished key can leave a debounced save, which can leave a render.
     for (let round = 0; round < 3; round++) {
-      await act(async () => { await Promise.all(running) })
+      await finishRunning()
       await fence()
       act(() => { vi.advanceTimersByTime(400) })
       await fence()
@@ -230,10 +241,10 @@ export const openOutline = async (
     unmount,
     close: async () => {
       release()
+      await finishRunning()
       vi.useRealTimers()
       cleanup()
       stopIgnoring()
-      await Promise.all(running)
       await repo.tx(async () => {}, {scope: ChangeScope.UiState})
     },
   }

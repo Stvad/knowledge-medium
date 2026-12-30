@@ -300,3 +300,32 @@ it('Backspace takes back an Enter pressed while the text before it was not store
   expect(await contents()).toEqual(['rsX', 'tu'])
   expect(outline.editor()).toMatchObject({id: 'a'})
 })
+
+/** Press a move that sees no row redrawn, as when the next move undoes it before
+ *  either is drawn: the move then finishes on a timer. */
+const pressMoveNothingRedraws = () => {
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+  try {
+    outline.press('moveDown')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+}
+
+it('settling finishes a move that is waiting on a timer', async () => {
+  outline = await openOutline(db.db, ['pq', 'rs', 'tu'], 'b')
+  pressMoveNothingRedraws()
+  await outline.settle()
+
+  expect(outline.busy()).toBe(false)
+  expect(await contents()).toEqual(['pq', 'tu', 'rs'])
+})
+
+// A test that fails before it settles must report that failure, not hang in
+// cleanup: the `afterEach` here is what would time out.
+it('closing finishes a move that is waiting on a timer', async () => {
+  outline = await openOutline(db.db, ['pq', 'rs', 'tu'], 'b')
+  pressMoveNothingRedraws()
+
+  expect(outline.busy()).toBe(true)
+})
