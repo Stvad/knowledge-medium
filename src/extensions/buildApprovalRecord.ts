@@ -8,7 +8,8 @@ import {transpileExtension} from './transpileExtension.js'
 // v3: Automatic React JSX runtime.
 // v4: Preserve uninitialized class fields under Babel 8.
 // v5: Validate compiled imports and link dependencies by integrity.
-export const COMPILER_VERSION = '5'
+// v6: No inline source map; statements stay on their source lines.
+export const COMPILER_VERSION = '6'
 
 /** The approval pins the source hash independently of the compiler version. */
 export async function hashExtensionSource(content: string): Promise<string> {
