@@ -1,1 +1,0 @@
-export{gc as propertyRowsPlugin}from"../../../chunks/app-By52jDZM.js";

@@ -1,1 +1,0 @@
-export{P1 as tablesDataExtension}from"../../../chunks/app-Dt6DlIbl.js";

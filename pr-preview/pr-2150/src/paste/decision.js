@@ -1,1 +1,0 @@
-export{OW as defaultPasteDecision,kW as pasteDecisionVerb}from"../../chunks/app-Dt6DlIbl.js";

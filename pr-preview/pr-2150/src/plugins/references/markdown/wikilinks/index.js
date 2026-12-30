@@ -1,1 +1,0 @@
-export{Yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-Dt6DlIbl.js";

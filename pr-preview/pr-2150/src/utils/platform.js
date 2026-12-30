@@ -1,1 +1,0 @@
-export{sZ as isIOS,cZ as isMacPlatform}from"../../chunks/app-Dt6DlIbl.js";

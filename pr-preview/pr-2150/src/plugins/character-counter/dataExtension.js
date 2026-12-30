@@ -1,1 +1,0 @@
-export{_5 as characterCounterDataExtension}from"../../../chunks/app-Dt6DlIbl.js";

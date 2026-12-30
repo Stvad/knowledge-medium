@@ -1,1 +1,0 @@
-export{rE as useIsReadOnly}from"../../chunks/app-Dt6DlIbl.js";
