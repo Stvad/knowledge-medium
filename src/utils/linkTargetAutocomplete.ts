@@ -45,19 +45,18 @@ const EXCLUSION_HEADROOM_CEILING = 200
  *  this threshold. */
 const MIN_CONTENT_SEARCH_LEN = 3
 
-/** Which blocks a link-target search may match BY CONTENT. An extension
- *  block's content is its source, which contains most words someone could
- *  type and names nothing, so it is found by an alias or not at all.
- *  `html-document` source stays in: such a block is a page someone wrote,
- *  and its text is what they would search for. */
-export const LINK_TARGET_CONTENT_FILTER: BlockSearchFilter = {excludeTypes: [EXTENSION_TYPE]}
-
-/** The content filter for a search narrowed to `targetTypes`. A block can
- *  carry `extension` next to another type, so asking for that other type
- *  does not by itself keep source out; asking for `extension` does want it. */
-const typedContentFilter = (targetTypes: readonly string[]): BlockSearchFilter => ({
-  types: [...targetTypes],
-  ...(targetTypes.includes(EXTENSION_TYPE) ? {} : LINK_TARGET_CONTENT_FILTER),
+/** Which blocks a link-target search may match BY CONTENT, optionally
+ *  narrowed to `targetTypes`. An extension block's content is its source,
+ *  which contains most words someone could type and names nothing, so it is
+ *  left out unless `extension` is the type asked for. A block can carry
+ *  `extension` next to another type, so asking for that other type does not
+ *  by itself keep source out.
+ *
+ *  `html-document` stays in although its markup matches too: such a block
+ *  is a page someone wrote, and its prose is worth finding. */
+export const linkTargetContentFilter = (targetTypes: readonly string[] = []): BlockSearchFilter => ({
+  ...(targetTypes.length > 0 ? {types: targetTypes} : {}),
+  ...(targetTypes.includes(EXTENSION_TYPE) ? {} : {excludeTypes: [EXTENSION_TYPE]}),
 })
 
 export interface LinkTargetAliasMatch {
@@ -823,7 +822,7 @@ export const searchLinkTargetsProgressively = async (
         query: trimmed,
         limit: fetchLimit,
         recentBlockIds,
-        filter: LINK_TARGET_CONTENT_FILTER,
+        filter: linkTargetContentFilter(),
       }).then(
         rows => ({ok: true as const, rows}),
         error => ({ok: false as const, error}),
@@ -973,7 +972,7 @@ export const rankedTypedReferenceCandidates = async (
   const [aliases, blocks] = await Promise.all([
     query ? searchTypedAliasCandidates(repo, {...args, limit: fetchLimit}) : [],
     query
-      ? searchBlocksAcrossSources(repo, {workspaceId: args.workspaceId, query, limit: fetchLimit, filter: typedContentFilter(args.targetTypes)})
+      ? searchBlocksAcrossSources(repo, {workspaceId: args.workspaceId, query, limit: fetchLimit, filter: linkTargetContentFilter(args.targetTypes)})
       : repo.query.typedBlocks({workspaceId: args.workspaceId, types: [...args.targetTypes], order: 'created-desc', limit: fetchLimit}).load(),
   ])
   const candidates = [...aliases, ...blocks.map(block => ({

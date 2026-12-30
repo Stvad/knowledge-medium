@@ -320,8 +320,8 @@ describe('link target autocomplete helpers', () => {
   })
 
   it('leaves extension source out of the content matches, ahead of the limit', async () => {
-    // Exact matches outrank the containing one, and a one-row search reads a
-    // four-row window, so the extension blocks fill it on their own.
+    // Exact matches outrank the containing one, and there are more of them
+    // than a one-row search reads, so the extension blocks fill its window.
     const sources = ['ext1', 'ext2', 'ext3', 'ext4', 'ext5']
     for (const id of sources) await create({id, content: 'heron', types: [EXTENSION_TYPE]})
     await create({id: 'prose', content: 'a heron on the river'})
@@ -343,6 +343,10 @@ describe('link target autocomplete helpers', () => {
     const typed = (targetTypes: string[]) =>
       rankedTypedReferenceCandidates(env.repo, {workspaceId: WS, query: 'heron', targetTypes, limit: 10})
         .then(candidates => candidates.map(candidate => candidate.id))
+
+    // The precondition: the type alone lets the source of `both` through.
+    const byTypeAlone = await searchBlocksAcrossSources(env.repo, {workspaceId: WS, query: 'heron', limit: 10, filter: {types: ['page']}})
+    expect(byTypeAlone.map(block => block.id)).toContain('both')
 
     expect(await typed(['page'])).toEqual(['page'])
     expect(await typed([EXTENSION_TYPE])).toEqual(['both'])
