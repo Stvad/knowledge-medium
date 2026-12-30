@@ -1,5 +1,6 @@
 import { formatChord } from '@/shortcuts/formatChord.js'
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCommandState } from 'cmdk'
 import {
   CommandDialog,
   CommandInput,
@@ -23,6 +24,33 @@ import { commandPaletteToggle } from './toggleStore.ts'
 import { COMMAND_PALETTE_CONTEXT } from './context.ts'
 import { useCommandPaletteActions } from './useCommandPaletteActions.ts'
 import { captureSelection, restoreSelection } from './selection.ts'
+import { rankGroups, type SearchableItem } from './ranking.ts'
+
+interface PaletteItem extends SearchableItem {
+  action: ActionConfig
+}
+
+interface PaletteGroup {
+  contextType: ActionContextType
+  heading: string
+  items: readonly PaletteItem[]
+}
+
+// The palette filters and orders its rows itself, in React. cmdk's own pass
+// reorders DOM nodes: it never moves a group, and it runs before a row that
+// starts matching again has rendered, so that row stays where React put it.
+const COMMAND_PROPS = {shouldFilter: false}
+
+/** Renders the groups matching cmdk's query, best match first. Its own
+ *  component because the query is readable only below the cmdk root. */
+function RankedGroups({groups, children}: {
+  groups: readonly PaletteGroup[]
+  children: (group: PaletteGroup) => ReactNode
+}) {
+  const search = useCommandState(state => state.search)
+  const ranked = useMemo(() => rankGroups(groups, search), [groups, search])
+  return ranked.map(children)
+}
 
 const formatShortcutKeys = (bindings: readonly ShortcutBinding[]): string[] => {
   if (!bindings || bindings.length === 0) {
@@ -60,13 +88,30 @@ export function CommandPalette() {
   )
   const runAction = useRunAction()
 
-  const {activeContextsInfo, groupedActions} = useMemo(() => {
-    if (!open) {
-      return {activeContextsInfo: [], groupedActions: {} as Record<ActionContextType, ActionConfig[]>}
-    }
-    const activeInfo = [...activeContexts].reverse() // Reverse order of activation
-    const groups = groupBy(actions, 'context') as Record<ActionContextType, ActionConfig[]>
-    return {activeContextsInfo: activeInfo, groupedActions: groups}
+  const groups = useMemo<PaletteGroup[]>(() => {
+    if (!open) return []
+    const actionsByContext = groupBy(actions, 'context') as Record<ActionContextType, ActionConfig[]>
+    // Reverse order of activation
+    return [...activeContexts].reverse().flatMap(({config}) => {
+      const actionsInGroup = actionsByContext[config.type]
+      if (!actionsInGroup || actionsInGroup.length === 0) return []
+      const heading = config.displayName || config.type
+      // cmdk tracks selection by `value`, so it MUST be unique across
+      // the whole list, and a bare `action.id` is not: a description
+      // can be shared (ArrowUp/ArrowLeft "move to previous block" CM
+      // nav), and an id can be shared by distinct actions live in
+      // different contexts at once (global `undo`/`redo` + vim
+      // normal-mode `undo`/`redo`). A duplicate value makes cmdk
+      // highlight both rows and loop arrow-nav between them, so key on
+      // the context-qualified runtime key. `keywords` keeps the human
+      // group/description text searchable; onSelect runs the bare id.
+      const items = actionsInGroup.map(action => ({
+        action,
+        value: actionRuntimeKey(action),
+        keywords: [heading, action.description],
+      }))
+      return [{contextType: config.type, heading, items}]
+    })
   }, [open, actions, activeContexts])
 
   const runCommand = (actionId: string) => {
@@ -93,39 +138,22 @@ export function CommandPalette() {
       open={open}
       onOpenChange={commandPaletteToggle.set}
       contentClassName="top-[12vh] translate-y-0"
+      commandProps={COMMAND_PROPS}
     >
       <CommandInput placeholder="Type a command or search..."/>
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
-        {activeContextsInfo.map(({config}) => {
-          const contextType = config.type
-          const actionsInGroup = groupedActions[contextType]
-
-          if (!actionsInGroup || actionsInGroup.length === 0) {
-            return null
-          }
-          const groupHeading = config.displayName || contextType
-
-          return (
-            <CommandGroup key={contextType} heading={groupHeading}>
-              {actionsInGroup.map((action: ActionConfig) => {
+        <RankedGroups groups={groups}>
+          {({contextType, heading, items}) => (
+            <CommandGroup key={contextType} heading={heading}>
+              {items.map(({action, value, keywords}) => {
                 const bindings = bindingsFor(action)
                 const shortcutKeys = formatShortcutKeys(bindings)
-                // cmdk tracks selection by `value`, so it MUST be unique across
-                // the whole list, and a bare `action.id` is not: a description
-                // can be shared (ArrowUp/ArrowLeft "move to previous block" CM
-                // nav), and an id can be shared by distinct actions live in
-                // different contexts at once (global `undo`/`redo` + vim
-                // normal-mode `undo`/`redo`). A duplicate value makes cmdk
-                // highlight both rows and loop arrow-nav between them, so key on
-                // the context-qualified runtime key. `keywords` keeps the human
-                // group/description text searchable; onSelect runs the bare id.
-                const itemKey = actionRuntimeKey(action)
                 return (
                   <CommandItem
-                    key={itemKey}
-                    value={itemKey}
-                    keywords={[groupHeading, action.description]}
+                    key={value}
+                    value={value}
+                    keywords={keywords}
                     onSelect={() => runCommand(action.id)}
                     className="flex justify-between items-center"
                   >
@@ -141,8 +169,8 @@ export function CommandPalette() {
                 )
               })}
             </CommandGroup>
-          )
-        })}
+          )}
+        </RankedGroups>
       </CommandList>
     </CommandDialog>
   )
