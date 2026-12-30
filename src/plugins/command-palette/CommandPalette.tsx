@@ -107,7 +107,7 @@ export function CommandPalette() {
       const items = actionsInGroup.map(action => ({
         action,
         value: actionRuntimeKey(action),
-        keywords: [heading, action.description],
+        keywords: [heading],
         label: action.description,
       }))
       return [{contextType: config.type, heading, items}]

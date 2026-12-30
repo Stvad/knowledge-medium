@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ran: [] as string[]}))
 
 // A focused block: its Normal Mode context was activated after Global, so its
-// group is listed first. The labels are real: core's for the block commands,
-// extension commands for the ones searched by name.
+// group is listed first.
 vi.mock('../useCommandPaletteActions.ts', () => {
   const normal = (id: string, description: string) => ({id, description, context: 'normal-mode'})
   const global = (id: string, description: string) => ({id, description, context: 'global'})
@@ -15,19 +14,17 @@ vi.mock('../useCommandPaletteActions.ts', () => {
       actions: [
         normal('create_block_below_and_edit', 'Create block below (or as child) and enter edit mode'),
         normal('collapse_into_parent', 'Collapse current block into its parent and focus parent'),
-        normal('move_right', 'Move focus right (beside it in the panel, else the panel on the right)'),
-        normal('timer.toggle', 'Start / stop timer on this block'),
-        normal('property-rows.block.non-hidden', 'Properties in outline, this block: Show non-hidden properties'),
         normal('open_focused_in_panel', 'Open focused block in the sidebar stack'),
         normal('undo', 'Undo'),
-        normal('go_to_parent', 'Go to parent'),
         normal('toggle_collapse', 'Toggle block collapse'),
         global('undo', 'Undo'),
         global('open_extensions_settings', 'Manage extensions'),
         global('open_preferences', 'Open preferences'),
-        global('home-page.open', 'Open Home'),
-        global('season.orient', 'Orient — close the current season and open the next'),
-        global('system-theme-auto.toggle-dark', 'Toggle dark / light mode'),
+        global('quick_find', 'Find or create page or block'),
+        global('rebuild_query_stats', 'Rebuild query statistics (ANALYZE)'),
+        global('export_sqlite_db', 'Download raw SQLite database (.db)'),
+        global('theme-toggle.toggle', 'Cycle through themes'),
+        global('create_node_in_active_panel', 'New node'),
       ],
       activeContexts: [
         {config: {type: 'global', displayName: 'Global'}, dependencies: {}},
@@ -47,6 +44,7 @@ vi.mock('@/shortcuts/ActiveContexts.js', () => ({
 }))
 
 import { CommandPalette } from '../CommandPalette.tsx'
+import { rankGroups } from '../ranking.ts'
 import { commandPaletteToggle } from '../toggleStore.ts'
 
 globalThis.ResizeObserver ??= class {
@@ -66,7 +64,7 @@ const headings = () =>
 const openAndType = async (query: string) => {
   commandPaletteToggle.open()
   render(<CommandPalette/>)
-  await waitFor(() => expect(shown()).toHaveLength(15))
+  await waitFor(() => expect(shown()).toHaveLength(13))
   const input = document.querySelector('[cmdk-input]')!
   fireEvent.change(input, {target: {value: query}})
   return input
@@ -80,57 +78,80 @@ afterEach(() => {
 
 describe('CommandPalette ranking', () => {
   it.each([
-    ['Open Home', 'home-page.open'],
-    ['Orient', 'season.orient'],
-    ['Toggle dark', 'system-theme-auto.toggle-dark'],
-  ])('typing the label %j and pressing Enter runs that command, not a loose match on the focused block', async (query, actionId) => {
+    ['Download', 'export_sqlite_db'],
+    ['Manage', 'open_extensions_settings'],
+  ])('typing %j and pressing Enter runs that command, not a loose match on the focused block', async (query, actionId) => {
     const input = await openAndType(query)
 
     await waitFor(() => expect(selected()).toBe(`global:${actionId}`))
     expect(shown()[0]).toBe(`global:${actionId}`)
+    expect(headings()).toEqual(['Global', 'Normal Mode'])
 
     fireEvent.keyDown(input, {key: 'Enter'})
     expect(state.ran).toEqual([actionId])
   })
 
-  it('keeps the focused block first when both groups match equally well', async () => {
-    await openAndType('undo')
+  it.each([
+    // The same label in both groups.
+    ['undo', 'normal-mode:undo', 'global:undo'],
+    // "S" starts a word in "sidebar" and in "SQLite"; the two scores differ
+    // in the fourth decimal, by letter case, in Global's favour.
+    ['S', 'normal-mode:open_focused_in_panel', 'global:export_sqlite_db'],
+  ])('keeps the focused block first when both groups match %j equally well', async (query, first, rival) => {
+    await openAndType(query)
 
-    await waitFor(() => expect(selected()).toBe('normal-mode:undo'))
+    await waitFor(() => expect(selected()).toBe(first))
     expect(headings()).toEqual(['Normal Mode', 'Global'])
-  })
-
-  it('does not let a skipped separator decide between two word-start matches', async () => {
-    // "H" starts a word in "non-hidden" and in "Open Home"; the two scores
-    // differ in the fourth decimal, in Global's favour.
-    await openAndType('H')
-
-    await waitFor(() => expect(selected()).toBe('normal-mode:property-rows.block.non-hidden'))
-    expect(headings()).toEqual(['Normal Mode', 'Global'])
+    expect(shown()).toContain(rival)
   })
 
   it('ranks by the label a row shows, not by its id', async () => {
-    // "Manage extensions" has an id that starts with "open" and a label
-    // without it, so it follows a label with "open" anywhere in it.
+    // "Manage extensions" has an id that starts with "open" and is
+    // registered ahead of "Open preferences".
     await openAndType('open')
 
     await waitFor(() => expect(selected()).toBe('normal-mode:open_focused_in_panel'))
-    expect(shown().indexOf('global:season.orient')).toBeLessThan(shown().indexOf('global:open_extensions_settings'))
+    expect(shown().indexOf('global:open_preferences')).toBeLessThan(shown().indexOf('global:open_extensions_settings'))
   })
 
-  it('orders rows no label matches by the match on the rest of their text', async () => {
+  it('does not rank a group by text all its rows share', async () => {
+    // "n" starts the Normal Mode context's id, so it finds every Normal Mode
+    // row, and it starts one Global label.
+    const input = await openAndType('n')
+
+    await waitFor(() => expect(selected()).toBe('global:create_node_in_active_panel'))
+    expect(headings()).toEqual(['Global', 'Normal Mode'])
+    fireEvent.keyDown(input, {key: 'Enter'})
+    expect(state.ran).toEqual(['create_node_in_active_panel'])
+  })
+
+  it('does not let a scattered match on a label outrank a match on an id', async () => {
+    // "qui" starts the Quick Find id; its letters are also spread over
+    // "query statistics".
+    await openAndType('qui')
+
+    await waitFor(() => expect(shown()).toEqual(['global:quick_find', 'global:rebuild_query_stats']))
+  })
+
+  it('orders rows no label matches by the match on their whole text', async () => {
     await openAndType('normal undo')
 
     await waitFor(() => expect(selected()).toBe('normal-mode:undo'))
   })
 
   it('puts a group named by the query above one that matches it loosely', async () => {
-    // No label matches "Global". Every Global row is found by its heading;
-    // two Normal Mode rows are found by scattered letters.
+    // No label matches "Global". Every Global row is found by its context
+    // id; one Normal Mode row is found by scattered letters.
     await openAndType('Global')
 
     await waitFor(() => expect(headings()).toEqual(['Global', 'Normal Mode']))
     expect(shown()).toContain('normal-mode:toggle_collapse')
+  })
+
+  it('ignores a space typed after the query', async () => {
+    await openAndType('Open preferences ')
+
+    await waitFor(() => expect(selected()).toBe('global:open_preferences'))
   })
 
   it('re-ranks rows that match again after a typo is deleted', async () => {
@@ -149,13 +170,13 @@ describe('CommandPalette ranking', () => {
   })
 
   it('moves the groups again when a new query favours the other one', async () => {
-    const input = await openAndType('Orient')
+    const input = await openAndType('Manage')
     await waitFor(() => expect(headings()).toEqual(['Global', 'Normal Mode']))
 
     fireEvent.change(input, {target: {value: 'collapse'}})
 
     await waitFor(() => expect(selected()).toBe('normal-mode:collapse_into_parent'))
-    expect(headings()[0]).toBe('Normal Mode')
+    expect(headings()).toEqual(['Normal Mode', 'Global'])
   })
 
   it('drops a group with no matching row', async () => {
@@ -165,24 +186,10 @@ describe('CommandPalette ranking', () => {
     expect(headings()).toEqual(['Global'])
   })
 
-  it('does not rank a group by text all its rows share', async () => {
-    // "g" starts the Global context's id, so it finds every Global row, and
-    // it starts one Normal Mode label.
-    const input = await openAndType('g')
-
-    await waitFor(() => expect(selected()).toBe('normal-mode:go_to_parent'))
-    expect(headings()).toEqual(['Normal Mode', 'Global'])
-    // Undo is found by the context alone, so it follows a Global row whose
-    // label has a "g", though it is registered first.
-    expect(shown().indexOf('global:system-theme-auto.toggle-dark')).toBeLessThan(shown().indexOf('global:undo'))
-    fireEvent.keyDown(input, {key: 'Enter'})
-    expect(state.ran).toEqual(['go_to_parent'])
-  })
-
   it('finds a row by an id its label does not spell out', async () => {
-    await openAndType('theme-auto')
+    await openAndType('quick')
 
-    await waitFor(() => expect(shown()).toEqual(['global:system-theme-auto.toggle-dark']))
+    await waitFor(() => expect(shown()).toEqual(['global:quick_find']))
   })
 
   it('shows the empty state when nothing matches', async () => {
@@ -197,5 +204,20 @@ describe('CommandPalette ranking', () => {
 
     expect(headings()).toEqual(['Normal Mode', 'Global'])
     expect(shown()[0]).toBe('normal-mode:create_block_below_and_edit')
+  })
+})
+
+describe('rankGroups', () => {
+  it('puts a whole label above a longer label that starts with it', () => {
+    // No two core commands are related this way, so these rows are made up.
+    const row = (value: string, label: string) => ({value, label, keywords: []})
+    const groups = [
+      {items: [row('zoom_to_root', 'Zoom out to the root')]},
+      {items: [row('zoom_out', 'Zoom out')]},
+    ]
+
+    const ranked = rankGroups(groups, 'zoom out')
+
+    expect(ranked.map(group => group.items[0].label)).toEqual(['Zoom out', 'Zoom out to the root'])
   })
 })
