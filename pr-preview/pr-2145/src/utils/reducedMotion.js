@@ -1,1 +1,1 @@
-export{AZ as prefersReducedMotion}from"../../chunks/app-DYgVpVmC.js";
+export{AZ as prefersReducedMotion}from"../../chunks/app-Dd6fKSkZ.js";

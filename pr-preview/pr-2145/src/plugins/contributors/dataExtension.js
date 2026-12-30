@@ -1,1 +1,1 @@
-export{Y8 as contributorsDataExtension}from"../../../chunks/app-DYgVpVmC.js";
+export{Y8 as contributorsDataExtension}from"../../../chunks/app-Dd6fKSkZ.js";
