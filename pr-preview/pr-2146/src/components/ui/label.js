@@ -1,1 +1,0 @@
-export{Gj as Label}from"../../../chunks/app-D2NhnEDb.js";

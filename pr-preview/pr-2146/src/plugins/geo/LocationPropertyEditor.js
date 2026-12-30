@@ -1,1 +1,0 @@
-export{Ix as LocationPropertyEditor}from"../../../chunks/app-D2NhnEDb.js";

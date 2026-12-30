@@ -1,1 +1,0 @@
-export{uC as richPasteDecisionContribution}from"../../../chunks/app-D2NhnEDb.js";

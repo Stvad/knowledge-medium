@@ -1,1 +1,0 @@
-export{eK as ExtensionRenderBoundary}from"../../chunks/app-D2NhnEDb.js";

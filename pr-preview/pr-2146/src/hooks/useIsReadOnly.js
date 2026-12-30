@@ -1,1 +1,0 @@
-export{rE as useIsReadOnly}from"../../chunks/app-D2NhnEDb.js";

@@ -1,1 +1,0 @@
-export{WG as MarkdownContentRenderer}from"../../../chunks/app-D2NhnEDb.js";

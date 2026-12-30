@@ -1,1 +1,0 @@
-export{y1 as staticDataExtensions}from"../../chunks/app-D2NhnEDb.js";

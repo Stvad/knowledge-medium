@@ -1,1 +1,0 @@
-export{$_t as deriveWorkspaceIdNamespace}from"../../../chunks/app-D2NhnEDb.js";

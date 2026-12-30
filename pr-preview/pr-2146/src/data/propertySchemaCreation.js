@@ -1,1 +1,0 @@
-export{zQ as adoptOrCreatePropertySchema}from"../../chunks/app-D2NhnEDb.js";

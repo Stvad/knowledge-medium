@@ -1,1 +1,0 @@
-export{Pet as instrumentAdapter}from"../../../chunks/app-D2NhnEDb.js";
