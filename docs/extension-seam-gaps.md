@@ -254,7 +254,7 @@ Every gap here is one of the four missing algebras (veto, policy-override, order
 - **Algebra:** Chain/Sum `quickFindSourcesFacet` (each `(query, ctx) => group`) + a registry mapping result-kind → open-behavior (replacing the prefix switch). Pattern is idiomatic here (`quickActionItemsFacet`, grouped-backlinks header actions prove it).
 
 ### S4 — Command-palette population/grouping/ranking *(MED)*
-- **Where:** `src/plugins/command-palette/useCommandPaletteActions.ts:20` (hardcoded hide-set), grouping `CommandPalette.tsx:43` (`groupBy('context')`), ranking delegated wholesale to cmdk.
+- **Where:** `src/plugins/command-palette/useCommandPaletteActions.ts:20` (hardcoded hide-set), grouping `CommandPalette.tsx:43` (`groupBy('context')`), ranking in `ranking.ts` (cmdk's scorer, the palette's own ordering).
 - **Hardcoded:** lists only `actionsFacet` actions; group=context; order=context-activation-recency.
 - **Algebra:** Sum `commandPaletteSourceFacet` (non-action commands) + a grouping/ranking verb facet (mirrors S2).
 

@@ -21,7 +21,9 @@ vi.mock('../useCommandPaletteActions.ts', () => {
         normal('open_focused_in_panel', 'Open focused block in the sidebar stack'),
         normal('undo', 'Undo'),
         normal('go_to_parent', 'Go to parent'),
+        normal('toggle_collapse', 'Toggle block collapse'),
         global('undo', 'Undo'),
+        global('open_extensions_settings', 'Manage extensions'),
         global('open_preferences', 'Open preferences'),
         global('home-page.open', 'Open Home'),
         global('season.orient', 'Orient — close the current season and open the next'),
@@ -64,7 +66,7 @@ const headings = () =>
 const openAndType = async (query: string) => {
   commandPaletteToggle.open()
   render(<CommandPalette/>)
-  await waitFor(() => expect(shown()).toHaveLength(13))
+  await waitFor(() => expect(shown()).toHaveLength(15))
   const input = document.querySelector('[cmdk-input]')!
   fireEvent.change(input, {target: {value: query}})
   return input
@@ -98,13 +100,37 @@ describe('CommandPalette ranking', () => {
     expect(headings()).toEqual(['Normal Mode', 'Global'])
   })
 
-  it('does not let letter case decide between two whole-word matches', async () => {
-    // Lowercase "open" matches the lowercase word in the Orient label exactly
-    // and the capitalised "Open" of the block command with a case penalty.
+  it('does not let a skipped separator decide between two word-start matches', async () => {
+    // "H" starts a word in "non-hidden" and in "Open Home"; the two scores
+    // differ in the fourth decimal, in Global's favour.
+    await openAndType('H')
+
+    await waitFor(() => expect(selected()).toBe('normal-mode:property-rows.block.non-hidden'))
+    expect(headings()).toEqual(['Normal Mode', 'Global'])
+  })
+
+  it('ranks by the label a row shows, not by its id', async () => {
+    // "Manage extensions" has an id that starts with "open" and a label
+    // without it, so it follows a label with "open" anywhere in it.
     await openAndType('open')
 
     await waitFor(() => expect(selected()).toBe('normal-mode:open_focused_in_panel'))
-    expect(headings()).toEqual(['Normal Mode', 'Global'])
+    expect(shown().indexOf('global:season.orient')).toBeLessThan(shown().indexOf('global:open_extensions_settings'))
+  })
+
+  it('orders rows no label matches by the match on the rest of their text', async () => {
+    await openAndType('normal undo')
+
+    await waitFor(() => expect(selected()).toBe('normal-mode:undo'))
+  })
+
+  it('puts a group named by the query above one that matches it loosely', async () => {
+    // No label matches "Global". Every Global row is found by its heading;
+    // two Normal Mode rows are found by scattered letters.
+    await openAndType('Global')
+
+    await waitFor(() => expect(headings()).toEqual(['Global', 'Normal Mode']))
+    expect(shown()).toContain('normal-mode:toggle_collapse')
   })
 
   it('re-ranks rows that match again after a typo is deleted', async () => {
@@ -141,15 +167,14 @@ describe('CommandPalette ranking', () => {
 
   it('does not rank a group by text all its rows share', async () => {
     // "g" starts the Global context's id, so it finds every Global row, and
-    // it starts one Normal Mode command.
+    // it starts one Normal Mode label.
     const input = await openAndType('g')
 
     await waitFor(() => expect(selected()).toBe('normal-mode:go_to_parent'))
     expect(headings()).toEqual(['Normal Mode', 'Global'])
-    // Undo is found by the shared text alone, so it follows a Global row
-    // that has a "g" of its own, though it is registered first.
+    // Undo is found by the context alone, so it follows a Global row whose
+    // label has a "g", though it is registered first.
     expect(shown().indexOf('global:system-theme-auto.toggle-dark')).toBeLessThan(shown().indexOf('global:undo'))
-    expect(shown()).toContain('global:undo')
     fireEvent.keyDown(input, {key: 'Enter'})
     expect(state.ran).toEqual(['go_to_parent'])
   })
@@ -167,8 +192,8 @@ describe('CommandPalette ranking', () => {
     expect(document.querySelector('[cmdk-empty]')?.textContent).toBe('No results found.')
   })
 
-  it('lists groups in context order with no query', async () => {
-    await openAndType('')
+  it.each(['', ' '])('lists groups in context order for the query %j', async query => {
+    await openAndType(query)
 
     expect(headings()).toEqual(['Normal Mode', 'Global'])
     expect(shown()[0]).toBe('normal-mode:create_block_below_and_edit')

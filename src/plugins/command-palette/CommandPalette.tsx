@@ -103,13 +103,12 @@ export function CommandPalette() {
       // different contexts at once (global `undo`/`redo` + vim
       // normal-mode `undo`/`redo`). A duplicate value makes cmdk
       // highlight both rows and loop arrow-nav between them, so key on
-      // the context-qualified runtime key. `keywords` keeps the human
-      // group/description text searchable; onSelect runs the bare id.
+      // the context-qualified runtime key.
       const items = actionsInGroup.map(action => ({
         action,
         value: actionRuntimeKey(action),
         keywords: [heading, action.description],
-        own: `${action.id} ${action.description}`,
+        label: action.description,
       }))
       return [{contextType: config.type, heading, items}]
     })

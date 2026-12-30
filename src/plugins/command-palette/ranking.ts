@@ -2,12 +2,11 @@ import { defaultFilter } from 'cmdk'
 
 /** What a palette row is matched on. */
 export interface SearchableItem {
-  /** With `keywords`, everything a query may find the row by. That includes
-   *  what the row shares with its whole group: the context and its heading. */
+  /** With `keywords`, everything a query may find the row by. */
   value: string
   keywords: string[]
-  /** The text that tells the row from the others in its group. */
-  own: string
+  /** What the row shows. */
+  label: string
 }
 
 // cmdk's score moves by large factors with the shape of a match (a run that
@@ -17,36 +16,38 @@ export interface SearchableItem {
 const matchTier = (score: number): number => Math.round(score * 10)
 
 /**
- * The groups and rows to show for `search`, in display order. A group keeps
- * the rows the query finds at all; they are ordered, and the groups after
- * them, by how well the query matches a row's OWN text. Text a group's rows
- * share finds them but cannot rank them: a query that is the start of a
- * context's name matches every row of that group equally and says nothing
- * about which row was meant. Groups whose best rows tie keep their incoming
- * order, as do equally scored rows.
+ * The groups and rows to show for `search`, in display order.
  *
- * Enter runs the first row, so the first row must be the best match overall:
- * a loose match must never sit above an exact one because its group does.
+ * A row is shown when the query finds it anywhere in its searchable text. It
+ * is ranked by how well the query matches its LABEL, the one part someone
+ * reads and types from; the match on everything else (the action id, the
+ * context, the group heading) only orders rows whose labels match equally
+ * well. A group ranks as its best row does. Groups that tie keep their
+ * incoming order, as do rows.
+ *
+ * The first row is the one selected after a keystroke, so Enter runs it: a
+ * loose match must never sit above an exact one because its group does.
  */
 export const rankGroups = <Group extends {items: readonly SearchableItem[]}>(
   groups: readonly Group[],
   search: string,
-): readonly Group[] =>
-  groups
+): readonly Group[] => {
+  if (search.trim() === '') return groups
+  return groups
     .flatMap(group => {
       const matches = group.items
-        .map(item => ({
-          item,
-          found: defaultFilter(item.value, search, item.keywords),
-          own: defaultFilter(item.own, search),
-        }))
+        .map(item => ({item, found: defaultFilter(item.value, search, item.keywords)}))
         .filter(({found}) => found > 0)
-        .sort((a, b) => b.own - a.own)
+        .map(match => ({...match, label: matchTier(defaultFilter(match.item.label, search))}))
+        .sort((a, b) => b.label - a.label || b.found - a.found)
       if (matches.length === 0) return []
+      const [best] = matches
       return [{
         group: {...group, items: matches.map(({item}) => item)},
-        tier: matchTier(matches[0].own),
+        label: best.label,
+        found: matchTier(best.found),
       }]
     })
-    .sort((a, b) => b.tier - a.tier)
+    .sort((a, b) => b.label - a.label || b.found - a.found)
     .map(({group}) => group)
+}
