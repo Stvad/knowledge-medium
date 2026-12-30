@@ -1,1 +1,1 @@
-export{t0 as TABLE_SURFACE,n0 as gridDrawing,r0 as gridInScope,i0 as gridOfHost,a0 as notesInScope,o0 as registerGrid,s0 as tableNotesScopeId,c0 as tableRenderScopeId}from"../../../chunks/app-DZyjg1Ze.js";
+export{n0 as TABLE_SURFACE,r0 as gridDrawing,i0 as gridInScope,a0 as gridOfHost,o0 as notesInScope,s0 as registerGrid,c0 as tableNotesScopeId,l0 as tableRenderScopeId}from"../../../chunks/app-DAaSqE0L.js";

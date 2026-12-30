@@ -1,1 +1,1 @@
-export{mq as defineVariant,hq as defineVariantFacet}from"../../chunks/app-DZyjg1Ze.js";
+export{hq as defineVariant,gq as defineVariantFacet}from"../../chunks/app-DAaSqE0L.js";

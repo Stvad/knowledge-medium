@@ -1,1 +1,1 @@
-export{OW as defaultPasteDecision,kW as pasteDecisionVerb}from"../../chunks/app-DZyjg1Ze.js";
+export{kW as defaultPasteDecision,AW as pasteDecisionVerb}from"../../chunks/app-DAaSqE0L.js";

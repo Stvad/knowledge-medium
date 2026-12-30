@@ -1,1 +1,1 @@
-export{rot as assertAliasClaimable,iot as claimedAliases}from"../../chunks/app-DZyjg1Ze.js";
+export{aot as assertAliasClaimable,oot as claimedAliases}from"../../chunks/app-DAaSqE0L.js";

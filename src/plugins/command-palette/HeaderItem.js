@@ -1,1 +1,1 @@
-export{YI as CommandPaletteHeaderItem}from"../../../chunks/app-DZyjg1Ze.js";
+export{XI as CommandPaletteHeaderItem}from"../../../chunks/app-DAaSqE0L.js";

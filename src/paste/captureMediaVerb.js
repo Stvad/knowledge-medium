@@ -1,1 +1,1 @@
-export{FW as captureMediaVerb}from"../../chunks/app-DZyjg1Ze.js";
+export{IW as captureMediaVerb}from"../../chunks/app-DAaSqE0L.js";

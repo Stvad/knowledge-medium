@@ -1,1 +1,1 @@
-export{Fot as NAMES_IN_A_SENTENCE,Iot as describeNames,Lot as firstFew}from"../../chunks/app-DZyjg1Ze.js";
+export{Lot as NAMES_IN_A_SENTENCE,Rot as describeNames,zot as firstFew}from"../../chunks/app-DAaSqE0L.js";

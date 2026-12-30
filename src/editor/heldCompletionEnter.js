@@ -1,1 +1,1 @@
-export{HG as heldCompletionEnter,UG as holdEnterForCompletion}from"../../chunks/app-DZyjg1Ze.js";
+export{UG as heldCompletionEnter,WG as holdEnterForCompletion}from"../../chunks/app-DAaSqE0L.js";

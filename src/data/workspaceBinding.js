@@ -1,1 +1,1 @@
-export{JW as WORKSPACE_SWITCHED_MESSAGE,YW as gestureFailureMessage,XW as workspaceOfBlock}from"../../chunks/app-DZyjg1Ze.js";
+export{YW as WORKSPACE_SWITCHED_MESSAGE,XW as gestureFailureMessage,ZW as workspaceOfBlock}from"../../chunks/app-DAaSqE0L.js";

@@ -1,1 +1,1 @@
-export{E5 as RAW_CHARACTER_COUNT_PROFILE_ID,D5 as WORDS_COUNT_PROFILE_ID,O5 as charExcludeProp,k5 as charLimitProp,A5 as charProfileProp,j5 as charScopeProp}from"../../../chunks/app-DZyjg1Ze.js";
+export{D5 as RAW_CHARACTER_COUNT_PROFILE_ID,O5 as WORDS_COUNT_PROFILE_ID,k5 as charExcludeProp,A5 as charLimitProp,j5 as charProfileProp,M5 as charScopeProp}from"../../../chunks/app-DAaSqE0L.js";

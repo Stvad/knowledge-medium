@@ -1,1 +1,1 @@
-export{Ont as applySyncInvalidation}from"../../../../chunks/app-DZyjg1Ze.js";
+export{knt as applySyncInvalidation}from"../../../../chunks/app-DAaSqE0L.js";

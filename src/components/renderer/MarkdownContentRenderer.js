@@ -1,1 +1,1 @@
-export{WG as MarkdownContentRenderer}from"../../../chunks/app-DZyjg1Ze.js";
+export{GG as MarkdownContentRenderer}from"../../../chunks/app-DAaSqE0L.js";
