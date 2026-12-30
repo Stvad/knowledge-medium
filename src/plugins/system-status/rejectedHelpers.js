@@ -1,1 +1,1 @@
-export{td as extractBlockDetails,nd as parseRejectionError,rd as shortenId,id as summarizeOp}from"../../../chunks/app-CbCMlb0c.js";
+export{td as extractBlockDetails,nd as parseRejectionError,rd as shortenId,id as summarizeOp}from"../../../chunks/app-BZ01jHlO.js";

@@ -1,1 +1,1 @@
-export{Pet as instrumentAdapter}from"../../../chunks/app-CbCMlb0c.js";
+export{Pet as instrumentAdapter}from"../../../chunks/app-BZ01jHlO.js";
