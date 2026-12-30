@@ -1,1 +1,0 @@
-export{Wxt as defineQuery}from"../../../chunks/app-qGJqEln5.js";

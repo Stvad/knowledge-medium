@@ -1,1 +1,0 @@
-export{lS as referenceCompletionRange}from"../../chunks/app-qGJqEln5.js";
