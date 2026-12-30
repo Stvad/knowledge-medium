@@ -1,1 +1,1 @@
-export{HQ as appRuntimeUpdateEvent,UQ as refreshAppRuntime}from"../../chunks/app-Dnik1qqb.js";
+export{HQ as appRuntimeUpdateEvent,UQ as refreshAppRuntime}from"../../chunks/app-DIku9Tnz.js";

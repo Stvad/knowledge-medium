@@ -1,1 +1,1 @@
-export{da as ResponsivenessTotals,fa as SLOW_MS,pa as observeResponsiveness}from"../../../chunks/app-Dnik1qqb.js";
+export{da as ResponsivenessTotals,fa as SLOW_MS,pa as observeResponsiveness}from"../../../chunks/app-DIku9Tnz.js";

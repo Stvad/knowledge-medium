@@ -1,1 +1,1 @@
-export{_5 as characterCounterDataExtension}from"../../../chunks/app-Dnik1qqb.js";
+export{_5 as characterCounterDataExtension}from"../../../chunks/app-DIku9Tnz.js";
