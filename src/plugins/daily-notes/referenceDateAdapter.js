@@ -1,1 +1,1 @@
-export{D3 as referenceDateAdapter,O3 as replaceSingleDateReferenceContent,k3 as singleDateReferenceMatch,A3 as writeDayReferenceValue}from"../../../chunks/app-DAaSqE0L.js";
+export{D3 as referenceDateAdapter,O3 as replaceSingleDateReferenceContent,k3 as singleDateReferenceMatch,A3 as writeDayReferenceValue}from"../../../chunks/app-DEGsqa2g.js";

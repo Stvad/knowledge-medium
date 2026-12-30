@@ -1,1 +1,1 @@
-export{ztt as FacetBridge}from"../../chunks/app-DAaSqE0L.js";
+export{ztt as FacetBridge}from"../../chunks/app-DEGsqa2g.js";

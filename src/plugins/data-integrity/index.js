@@ -1,1 +1,1 @@
-export{ql as dataIntegrityPlugin}from"../../../chunks/app-DAaSqE0L.js";
+export{ql as dataIntegrityPlugin}from"../../../chunks/app-DEGsqa2g.js";

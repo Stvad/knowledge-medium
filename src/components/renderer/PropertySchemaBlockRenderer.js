@@ -1,1 +1,1 @@
-export{yV as PropertySchemaBlockRenderer,bV as PropertySchemaContentRenderer}from"../../../chunks/app-DAaSqE0L.js";
+export{yV as PropertySchemaBlockRenderer,bV as PropertySchemaContentRenderer}from"../../../chunks/app-DEGsqa2g.js";

@@ -1,1 +1,1 @@
-export{Fu as requestPersistenceActionContribution}from"../../../chunks/app-DAaSqE0L.js";
+export{Fu as requestPersistenceActionContribution}from"../../../chunks/app-DEGsqa2g.js";

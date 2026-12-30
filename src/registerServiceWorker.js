@@ -1,1 +1,1 @@
-export{mz as checkForAppUpdate,hz as registerServiceWorker}from"../chunks/app-DAaSqE0L.js";
+export{mz as checkForAppUpdate,hz as registerServiceWorker}from"../chunks/app-DEGsqa2g.js";

@@ -1,1 +1,1 @@
-export{uet as SYNCED_TABLES,det as syncedWriteTarget,fet as writeTargets}from"../../chunks/app-DAaSqE0L.js";
+export{uet as SYNCED_TABLES,det as syncedWriteTarget,fet as writeTargets}from"../../chunks/app-DEGsqa2g.js";

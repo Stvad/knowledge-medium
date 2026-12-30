@@ -1,1 +1,1 @@
-export{kvt as isChildBackedPropertiesWorkspace}from"../chunks/app-DAaSqE0L.js";
+export{kvt as isChildBackedPropertiesWorkspace}from"../chunks/app-DEGsqa2g.js";

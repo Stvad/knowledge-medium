@@ -1,1 +1,1 @@
-export{JL as shortBlockRef}from"../../../chunks/app-DAaSqE0L.js";
+export{JL as shortBlockRef}from"../../../chunks/app-DEGsqa2g.js";

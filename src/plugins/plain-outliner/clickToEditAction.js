@@ -1,1 +1,1 @@
-export{GF as ENTER_BLOCK_EDIT_MODE_ACTION_ID,KF as enterBlockEditModeOnClickAction}from"../../../chunks/app-DAaSqE0L.js";
+export{GF as ENTER_BLOCK_EDIT_MODE_ACTION_ID,KF as enterBlockEditModeOnClickAction}from"../../../chunks/app-DEGsqa2g.js";

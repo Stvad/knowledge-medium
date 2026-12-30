@@ -1,1 +1,1 @@
-export{HA as BlockRef}from"../../../chunks/app-DAaSqE0L.js";
+export{HA as BlockRef}from"../../../chunks/app-DEGsqa2g.js";

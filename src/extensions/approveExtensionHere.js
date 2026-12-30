@@ -1,1 +1,1 @@
-export{VR as approveExtensionHere}from"../../chunks/app-DAaSqE0L.js";
+export{VR as approveExtensionHere}from"../../chunks/app-DEGsqa2g.js";

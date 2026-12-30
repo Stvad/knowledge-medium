@@ -1,1 +1,1 @@
-export{Vk as mintCanary,Hk as validateCanary}from"../../../chunks/app-DAaSqE0L.js";
+export{Vk as mintCanary,Hk as validateCanary}from"../../../chunks/app-DEGsqa2g.js";

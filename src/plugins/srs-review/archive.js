@@ -1,1 +1,1 @@
-export{Md as archiveSrsCard}from"../../../chunks/app-DAaSqE0L.js";
+export{Md as archiveSrsCard}from"../../../chunks/app-DEGsqa2g.js";

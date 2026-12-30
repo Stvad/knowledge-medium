@@ -1,1 +1,1 @@
-export{lS as referenceCompletionRange}from"../../chunks/app-DAaSqE0L.js";
+export{lS as referenceCompletionRange}from"../../chunks/app-DEGsqa2g.js";

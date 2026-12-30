@@ -1,1 +1,1 @@
-export{F_ as lintExtensionSource}from"../../../chunks/app-DAaSqE0L.js";
+export{F_ as lintExtensionSource}from"../../../chunks/app-DEGsqa2g.js";
