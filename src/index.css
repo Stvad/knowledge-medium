@@ -344,6 +344,12 @@
     overflow-y: hidden;
   }
 
+  /* Lets the space ending a wrapped line hang. Block text's `break-spaces` would
+     count it, leaving right-aligned and centred lines off their edge. */
+  .markdown-table {
+    white-space: pre-wrap;
+  }
+
   /* `em` so the cells scale with the surrounding text, like the list gutter. */
   .markdown-table > * > tr > :is(th, td) {
     border: 1px solid hsl(var(--border));

@@ -115,9 +115,10 @@ const VisibleTypeChipsLayout = ({
     <div className={`flex w-full flex-wrap ${alignment} gap-x-2.5 gap-y-0.5`}>
       {/* The flex gap lets full-width text reach the right edge, where it
           can flow beneath top-right gutter items. Keep the caret clearance
-          inside the direct CodeMirror editor's clipped scroller.
+          inside the direct CodeMirror editor's clipped scroller, and give the
+          read text the same padding so that both wrap alike.
           Embedded media has no useful intrinsic width and takes the full row. */}
-      <div className="min-w-8 max-w-full [&>.km-block-text-editor_.cm-content]:!pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
+      <div className="min-w-8 max-w-full [&>.km-block-text-editor_.cm-content]:!pr-1 [&>.block-read-text]:pr-1 has-[iframe]:w-full has-[video]:w-full has-[audio]:w-full">
         <Inner block={block}/>
       </div>
       <TypeChips block={block} typeIds={visible} registry={registry}/>

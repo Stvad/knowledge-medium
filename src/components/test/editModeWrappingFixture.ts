@@ -1,10 +1,13 @@
-import {topLevelBlockIdProp} from '@/data/properties'
+import {createTypeBlock} from '@/data/typeExtraction'
+import {activeOutline} from '@/test/activeOutline'
 
-/** Resolves to the id of a new row holding `content` in the active panel. */
-export async function seedRow(content: string): Promise<string> {
-  const repo = window.__omniliner?.repo
-  const panelId = document.querySelector<HTMLElement>('[data-panel-active="true"]')?.dataset.panelId
-  const parentId = repo && panelId && repo.block(panelId).peekProperty(topLevelBlockIdProp)
-  if (!parentId) throw new Error('The active panel has no top-level block')
-  return repo.mutate.createChild({parentId, content})
+/** Resolves to the id of a new row holding `content`, with a type chip beside
+ *  it if `tagged`. */
+export async function seedRow(content: string, tagged: boolean): Promise<string> {
+  const {repo, workspaceId, rootId} = activeOutline()
+  const id = await repo.mutate.createChild({parentId: rootId, content})
+  if (tagged) {
+    await repo.block(id).addType(await createTypeBlock(repo, {workspaceId, label: 'Message', propertySchemaIds: []}))
+  }
+  return id
 }

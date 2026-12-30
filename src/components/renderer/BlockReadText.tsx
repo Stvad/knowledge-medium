@@ -3,10 +3,9 @@ import type { Block } from '@/data/block.js'
 import { useBlockTitleTextClass } from './blockTitleText.js'
 import { useGutterText } from './BlockGutter.js'
 
-/** `break-spaces` is what CodeMirror's `lineWrapping` sets on the block editor.
- *  Under `pre-wrap` a line's last word may leave no room for the space after it,
- *  so entering edit mode would rewrap the text. Matching here and not in the
- *  editor keeps the caret after that space inside the editor, which clips. */
+/** Must wrap as CodeMirror's `lineWrapping` does (`break-spaces`), or entering
+ *  edit mode moves words to other lines. Not `pre-wrap` in the editor instead:
+ *  it puts the caret after a full line's space where the editor clips it. */
 const DEFAULT_LAYOUT = 'min-h-[1.7em] whitespace-break-spaces max-w-full'
 
 /** The layout and typography of a block's own read-mode text. */
