@@ -1,1 +1,1 @@
-export{vb as updateIndicatorPlugin}from"../../../chunks/app-wnJ4qQX9.js";
+export{vb as updateIndicatorPlugin}from"../../../chunks/app-DhVWxRyG.js";
