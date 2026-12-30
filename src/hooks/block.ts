@@ -39,6 +39,7 @@ import { getAliases } from '@/data/properties.js'
 import { safeDecodeRowProperty } from '@/data/rowProperty'
 import { Block } from '../data/block'
 import type { Repo } from '@/data/repo'
+import { renderedChildIds } from '@/data/visibleChildren'
 import { useRepo } from '@/context/repo.js'
 import { PropertyDisplayScopeContext } from '@/context/propertyDisplay'
 import {
@@ -410,13 +411,6 @@ export const useBlockAliases = (block: Block): readonly string[] =>
  *  (`BlockChildren`, `LayoutRenderer`'s panel iteration) are the hot
  *  path that motivated the split.
  *
- *  Opts into `{hydrate: true}` so the loader runs the full
- *  CHILDREN_SQL and hydrates each child row into the cache. Without
- *  this, every LazyBlockComponent that mounts on intersection would
- *  pay its own `block.load()` round-trip and the page would visibly
- *  pop in block-by-block. The lean variant on `repo.childIds` is for
- *  non-rendering callers (counting / id-only scans).
- *
  *  Lists the children the outline shows: which property rows are among
  *  them is `usePropertyDisplayMode`'s answer for this block. */
 export const useChildIds = (block: Block): string[] =>
@@ -424,7 +418,7 @@ export const useChildIds = (block: Block): string[] =>
 
 /** {@link useChildIds} for a caller that already resolved the mode. */
 export const useChildIdsForMode = (block: Block, mode: PropertyDisplayMode): string[] => {
-  const ids = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: mode}), {
+  const ids = useHandle(renderedChildIds(block, mode), {
     selector: ids => ids,
   })
   return ids ?? loadedListOfAnotherView(block, mode)
@@ -441,7 +435,7 @@ const loadedListOfAnotherView = (block: Block, view: PropertyChildrenView): stri
   if (view === 'none') return EMPTY_STRING_ARRAY as string[]
   const others: readonly PropertyChildrenView[] = view === 'non-hidden' ? ['all', 'none'] : ['non-hidden', 'none']
   for (const other of others) {
-    const ids = block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: other}).peek()
+    const ids = renderedChildIds(block, other).peek()
     if (ids) return ids
   }
   return EMPTY_STRING_ARRAY as string[]
@@ -480,14 +474,14 @@ export const useChildren = (block: Block): Block[] => {
  *  change and only bailed at the React boundary via the boolean
  *  selector).
  *
- *  Shares `useChildIds`'s hydrating handle slot (`{hydrate: true}`)
- *  rather than spinning up a separate lean handle for the same parent
+ *  Shares `useChildIds`'s handle (`renderedChildIds`)
+ *  rather than spinning up a separate lean one for the same parent
  *  — every block that renders a bullet (BlockBullet) also renders its
  *  children (BlockChildren), so the two hooks subscribe to the same
  *  parent in lockstep and there's nothing to gain by splitting them. */
 export const useHasChildren = (block: Block): boolean => {
   const mode = usePropertyDisplayMode(block)
-  const hasChildren = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: mode}), {
+  const hasChildren = useHandle(renderedChildIds(block, mode), {
     selector: ids => ids === undefined ? undefined : ids.length > 0,
   })
   return hasChildren ?? loadedListOfAnotherView(block, mode).length > 0

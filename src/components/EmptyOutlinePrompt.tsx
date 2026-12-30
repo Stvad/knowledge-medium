@@ -1,5 +1,6 @@
 import type { Block } from '@/data/block'
 import { useBlockContext } from '@/context/block.js'
+import { renderedChildIds } from '@/data/visibleChildren.js'
 import { useUIStateBlock } from '@/data/globalState.js'
 import { useHandle } from '@/hooks/block.js'
 import { grabSoftKeyboard } from '@/utils/softKeyboardGrab.js'
@@ -16,7 +17,7 @@ export function EmptyOutlinePrompt({block}: {block: Block}) {
   const {renderScopeId} = useBlockContext()
   const isMobile = useIsMobile()
   // undefined while the list loads: the prompt must not flash on a page that has lines.
-  const isEmpty = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: 'none'}), {
+  const isEmpty = useHandle(renderedChildIds(block, 'none'), {
     selector: ids => ids?.length === 0,
   })
   // A property row's children are its values, so a line there would set one.

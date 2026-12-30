@@ -7,6 +7,7 @@ import { CollapsibleContent } from '@/components/ui/collapsible'
 import { useHandle, usePropertyDisplayMode, usePropertyValue } from '@/hooks/block'
 import { useContext } from 'react'
 import { isCollapsedProp } from '@/data/properties'
+import { renderedChildIds } from '@/data/visibleChildren'
 import { PropertyFieldRowContext, PropertyRowListingContext } from '@/context/propertyDisplay'
 import { drawsPropertyRows, useFieldRowDefinition, useIsChildOf, type FieldRowDefinition } from './fieldRow'
 import './FieldRowRenderer.css'
@@ -20,13 +21,12 @@ const PropertyFieldLayout = ({
   const [isCollapsed] = usePropertyValue(block, isCollapsedProp)
   const focused = useFocusWithin(block, useBlockContext().renderScopeId) === true
   const mode = usePropertyDisplayMode(block)
-  const soleChildId = useHandle(block.repo.query.childIds({id: block.id, hydrate: true, propertyChildren: mode}), {
+  const soleChildId = useHandle(renderedChildIds(block, mode), {
     selector: children => children?.length === 1 ? children[0] : null,
   })
-  const childMode = usePropertyDisplayMode(block.repo.block(soleChildId ?? ''))
-  const soleChildIsLeaf = useHandle(block.repo.query.childIds({
-    id: soleChildId ?? '', hydrate: true, propertyChildren: childMode,
-  }), {
+  const soleChild = block.repo.block(soleChildId ?? '')
+  const childMode = usePropertyDisplayMode(soleChild)
+  const soleChildIsLeaf = useHandle(renderedChildIds(soleChild, childMode), {
     selector: childIds => soleChildId !== null && childIds?.length === 0,
   })
 
