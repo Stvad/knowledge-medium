@@ -32,12 +32,11 @@ export class BlockCacheMetrics {
   setSnapshotDedupHits = 0
   /** `setSnapshot` calls that actually wrote and notified. */
   setSnapshotDedupMisses = 0
-  /** `applyIfNewer(_, 'sync')` calls — rows delivered through the
-   *  PowerSync row_events tail. */
+  /** `applyIfNewer(_, 'sync')` calls — materialized rows judged on stamps.
+   *  A row taken as the answer to a local write is not one (`applySyncArrival`). */
   applyIfNewerSyncCalls = 0
   /** `applyIfNewer(_, 'sync')` rejections (incoming `updatedAt <`
-   *  cached). High counts indicate echoes of local writes returning
-   *  via the sync stream or other LWW losers. */
+   *  cached): see `applyIfNewer` for what causes one. */
   applyIfNewerSyncRejected = 0
   /** Sync arrivals for a row the cache neither held nor watched, left out of
    *  the cache (`applySyncArrival`). */
@@ -171,10 +170,10 @@ export class BlockCache {
    *    - `Repo.hydrateRows` / `repo.load` (`source: 'hydrate'`) for
    *      kernel queries re-reading rows from SQL.
    *
-   *  Both reject a STRICTLY OLDER `updatedAt` than the cached one: PowerSync
-   *  can deliver an older row state during the upload window while the local
-   *  commit pipeline has already advanced the cache, and a query that read SQL
-   *  before a commit can land after it.
+   *  Both reject a STRICTLY OLDER `updatedAt` than the cached one: a workspace
+   *  rescan can put an old staged row over an acknowledged edit, a local commit
+   *  can land between the drain's transaction and its cache write, and a query
+   *  that read SQL before a commit can land after it.
    *
    *  They differ at an EQUAL stamp. 'sync' accepts it: the drain writes a row
    *  only when it differs from the one on disk, so an equal-stamp delivery is a
@@ -184,13 +183,7 @@ export class BlockCache {
    *  back to the server. 'hydrate' rejects it: a read that started before the
    *  drain rewrote a row at an unchanged stamp carries the pre-rewrite row, and
    *  accepting it would undo the rewrite in memory. An identical snapshot
-   *  dedups to a no-op in `setSnapshot` either way.
-   *
-   *  Accepted, not guarded: a STALE peer version can also sit at an equal stamp
-   *  — staged before a local edit that lands in the same millisecond, and
-   *  drained after that edit's ack but before its echo — and is shown until
-   *  the echo arrives. Telling it from #1163 needs per-row delivery order that
-   *  nothing records. */
+   *  dedups to a no-op in `setSnapshot` either way. */
   applyIfNewer(snapshot: BlockData, source: ApplyIfNewerSource): boolean {
     if (source === 'sync') this.metrics.applyIfNewerSyncCalls++
     else this.metrics.applyIfNewerHydrateCalls++
@@ -217,10 +210,20 @@ export class BlockCache {
    *  would leave a first sync's whole workspace on the heap. It still returns
    *  true — collection handles over it must be invalidated. A removal always
    *  marks the id missing: a lean childIds handle can hold its membership
-   *  without the row ever being cached. */
-  applySyncArrival(id: string, after: BlockData | null): boolean {
+   *  without the row ever being cached.
+   *
+   *  `answeredStamp` is the stamp of the local version `after` replaces even if
+   *  it is older, when the caller knows it does
+   *  (`SyncSnapshot.answersLocalWrites`). A cache at another stamp goes by LWW:
+   *  usually a local commit landed since the drain read that version, and every
+   *  commit advances the stamp. Accepted: a workspace rescan that put a third
+   *  version on disk in between leaves the cache stale until reload. */
+  applySyncArrival(id: string, after: BlockData | null, answeredStamp?: number): boolean {
     this.recordWrite(id, after)
     if (after === null) return this.markMissing(id)
+    if (answeredStamp !== undefined && this.snapshots.get(id)?.updatedAt === answeredStamp) {
+      return this.setSnapshot(after)
+    }
     if (this.snapshots.has(id) || this.missingIds.has(id) || this.listeners.has(id)) {
       return this.applyIfNewer(after, 'sync')
     }

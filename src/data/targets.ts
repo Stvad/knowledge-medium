@@ -41,9 +41,9 @@ export interface CreateOrRestoreArgs {
   /** Applied on both insert and restore. */
   freshContent: string
   /** Mint the row as a speculative engine default so it yields to an
-   *  older-but-authoritative server row under the reconcile gate. The
-   *  marker is `updated_at = 0` — the pristine sentinel the gate's
-   *  stamp-0 exemption keys on; `created_by` / `updated_by` stay the
+   *  older-but-authoritative server row. The marker is
+   *  `updated_at = 0` — the pristine sentinel any real server
+   *  value out-stamps; `created_by` / `updated_by` stay the
    *  REAL user, since provenance stopped being the discriminator (see
    *  `TxInsertOpts` and `SYSTEM_AUTHOR_PREFIX`, retained only as a
    *  display shim for pre-migration rows). Applies to the INSERT path

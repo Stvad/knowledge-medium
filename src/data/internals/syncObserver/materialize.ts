@@ -14,8 +14,9 @@
  *   - apply (copy)     — plaintext workspace: write the row through unchanged.
  *   - defer            — not materializable yet (locked/key-required e2ee, or
  *     encryption-uncertain): leave it in staging for a later drain.
- *   - skip-stale       — materializable, but a pending local edit must not be
- *     clobbered; let the upload echo reconcile.
+ *   - skip-stale       — materializable, but a local edit the row predates must
+ *     not be clobbered: one still uploading, or one acknowledged since the row
+ *     was staged. Let the upload echo reconcile.
  *
  * and, for a row it would apply, writes nothing when `blocks` already holds
  * exactly that row ({@link localHoldsStagedRow}) — the echo of this device's
@@ -267,6 +268,11 @@ export interface StagingChange {
 export interface SyncSnapshot {
   readonly before: BlockData | null
   readonly after: BlockData | null
+  /** The server sent `after` having ruled on every write this device has made
+   *  to the block, so it replaces `before` even at an older stamp. It accepted
+   *  each or refused it, and a refused one is kept in `ps_crud_rejected`. False
+   *  or absent when that is not known. */
+  readonly answersLocalWrites?: boolean
 }
 
 /** Where one pass's wall time went. The three stages are consecutive and cover
@@ -294,8 +300,9 @@ export interface MaterializeOutcome {
   readonly applied: readonly string[]
   /** Ids left in staging (workspace not materializable yet). */
   readonly deferred: readonly string[]
-  /** Ids not written: a pending local edit wins, or `blocks` already holds
-   *  exactly the staged row. */
+  /** Ids not written: a local edit the row predates wins (pending, or
+   *  acknowledged since the row was staged), or `blocks` already holds exactly
+   *  the staged row. */
   readonly skippedStale: readonly string[]
   /** Ids whose ciphertext could not be decrypted (corrupt / tampered /
    *  well-formed-but-invalid), whose JSON is unusable
@@ -306,11 +313,9 @@ export interface MaterializeOutcome {
   /** Ids hard-deleted from `blocks`. */
   readonly deleted: readonly string[]
   /** Ids whose `needs_apply` flag this pass CLEARED — rows that arrived flagged
-   *  and that it decided leave `blocks` correct: applied, skip-staled (a pending
-   *  local edit wins, or `blocks` already holds the row), or already reflected
-   *  by `blocks` even though the drain could not apply it
-   *  (`blocksAlreadyReflects`). The rows it
-   *  did NOT clear are the durable gap `WORKSPACE_UNAPPLIED_SQL` reports.
+   *  and that it decided leave `blocks` correct: applied, skip-staled
+   *  (`skippedStale`), or already reflected by `blocks` even though the drain
+   *  could not apply it (`blocksAlreadyReflects`). The rows it did NOT clear are the durable gap `WORKSPACE_UNAPPLIED_SQL` reports.
    *
    *  A row that was ALREADY clear is not here, however the pass decided it. The
    *  flag moving is the whole claim — a re-pass over a settled workspace
@@ -432,6 +437,28 @@ const readStagedNow = async (
     for (const {needs_apply, staging_rowid, ...row} of rows) {
       out.set(row.id, { row, needsApply: needs_apply === 1, rowid: staging_rowid })
     }
+  }
+  return out
+}
+
+/** For each of `ids` the queue still holds a delivery of: has this device
+ *  written the block since the staged version arrived? A write marks every
+ *  entry of its block, so an unmarked one is newer than any marked. An id with
+ *  no entry is absent: nothing says which came first for a delivery already
+ *  consumed, by an earlier drain (a workspace rescan re-reads those) or by
+ *  another tab's during this one. */
+const readWrittenOver = async (
+  db: RowsReader, ids: readonly string[], chunkSize: number,
+): Promise<Map<string, boolean>> => {
+  const out = new Map<string, boolean>()
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize)
+    const rows = await db.getAll<{ id: string; local_write_since: number }>(
+      `SELECT id, MIN(local_write_since) AS local_write_since FROM blocks_synced_changes
+        WHERE id IN (${buildInClause(chunk.length)}) GROUP BY id`,
+      chunk,
+    )
+    for (const row of rows) out.set(row.id, row.local_write_since === 1)
   }
   return out
 }
@@ -648,6 +675,9 @@ export const materializeStagingRows = async (
       return now !== undefined && syncedColumnsEqual(now.row, judged)
     }
 
+    // A block with no local row has nothing written over.
+    const writtenOver = await readWrittenOver(tx, [...beforeRowById.keys()], readChunkSize)
+
     const rowsToWrite: BlockRow[] = []
     for (const candidate of candidates) {
       const { plaintext, staged, materializability } = candidate
@@ -663,11 +693,15 @@ export const materializeStagingRows = async (
       const action = decideStagingRow(materializability, {
         hasPendingUpload: pendingNow.has(plaintext.id),
       })
-      if (action.kind === 'apply' && !localHoldsStagedRow(beforeRow, plaintext)) {
+      if (action.kind === 'apply' && !writtenOver.get(plaintext.id)
+        && !localHoldsStagedRow(beforeRow, plaintext)) {
         rowsToWrite.push(plaintext)
       } else {
-        // The row changed between Phase 1 and the lock: a local edit landed,
-        // and wins, or the row became the staged one.
+        // A local edit the row predates wins, pending or since acknowledged,
+        // or the row became the staged one between Phase 1 and the lock.
+        // Accepted: a peer's edit in a skipped row stays unseen until the local
+        // edit's own delivery, so an edit made to the same column before then
+        // wins over it.
         skippedStale.push(plaintext.id)
       }
       // Decided either way — written, or ruled against by the gate.
@@ -754,7 +788,11 @@ export const materializeStagingRows = async (
         }
       }
       const before = beforeRowById.get(row.id)
-      snapshots.set(row.id, { before: before ? parseBlockRow(before) : null, after })
+      snapshots.set(row.id, {
+        before: before ? parseBlockRow(before) : null,
+        after,
+        answersLocalWrites: writtenOver.get(row.id) === false,
+      })
       applied.push(row.id)
     }
 
@@ -772,8 +810,8 @@ export const materializeStagingRows = async (
     // here. This guard stays as defense-in-depth: if such a 'delete' ever
     // arrives, deleting the local row would be wrong — its still-present staging
     // row proves the row is alive, and any trailing upsert is gated (skip-stale
-    // on a pending local edit / newer local stamp), so the block would vanish
-    // and an unsent edit be lost. Only hard-delete ids whose staging row is
+    // on a local edit the row predates), so the block would vanish and the
+    // edit be lost. Only hard-delete ids whose staging row is
     // truly gone; the upsert (this window or a later one) reconciles the rest
     // through the gate.
     const removedStillStaged = await readExistingStagingIds(tx, change.removed, readChunkSize)

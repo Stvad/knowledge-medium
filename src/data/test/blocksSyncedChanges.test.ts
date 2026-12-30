@@ -13,7 +13,8 @@
  *      same mechanism the existing `row_events` triggers rely on for the live
  *      `blocks` table.
  *   2. It's a seq-keyed log drained race- and failure-safely with a watermark.
- *      It's append-only except for one targeted collapse: the insert trigger
+ *      It's append-only except for the `local_write_since` mark and one
+ *      targeted collapse: the insert trigger
  *      drops a pending same-id 'delete' before appending its 'upsert', so a
  *      re-delivery (`INSERT OR REPLACE` = DELETE+INSERT — how PowerSync applies
  *      every *changed* synced row) nets a single 'upsert' instead of a redundant
@@ -25,6 +26,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BLOCKS_SYNCED_RAW_TABLE, blockToSyncedRowParams } from '@/data/blockSchema'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
+import { initializeClientDatabase } from '@/data/internals/initializeClientDatabase'
 import type { BlockData } from '@/data/api'
 
 const data = (o: Partial<BlockData> = {}): BlockData => ({
@@ -112,5 +114,22 @@ describe('blocks_synced_changes capture queue', () => {
     await put(data({ id: 'b1' }))
     const crud = await env.db.getAll('SELECT id FROM ps_crud')
     expect(crud).toHaveLength(0)
+  })
+})
+
+describe('local_write_since on an upgrading database', () => {
+  it('is added at startup, before the upload trigger that sets it runs', async () => {
+    // The queue as the previous build left it, with a delivery undrained.
+    await put(data({ id: 'b1' }))
+    await env.db.execute('DROP TRIGGER ps_crud_mark_written_over')
+    await env.db.execute('ALTER TABLE blocks_synced_changes DROP COLUMN local_write_since')
+
+    await initializeClientDatabase(env.db, 'node', { scheduleAnalyzeCheck: () => {} })
+
+    const marks = () => env.db.getAll('SELECT id, local_write_since FROM blocks_synced_changes')
+    expect(await marks()).toEqual([{ id: 'b1', local_write_since: 0 }])
+    await env.db.execute(
+      "INSERT INTO ps_crud (tx_id, data) VALUES (1, json_object('op','PATCH','type','blocks','id','b1','data',json_object()))")
+    expect(await marks()).toEqual([{ id: 'b1', local_write_since: 1 }])
   })
 })

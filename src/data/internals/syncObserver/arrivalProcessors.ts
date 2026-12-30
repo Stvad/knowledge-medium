@@ -29,10 +29,11 @@ export const deriveReferenceTargetsAtArrival = async (
     console.warn(`[arrivalProcessors] sync.deriveReferenceTargetAtArrival quarantined ${id}:`, error)
     quarantined.push(id)
   }
-  for (const [id, {before, after}] of snapshots) {
+  for (const [id, snapshot] of snapshots) {
+    const {before, after} = snapshot
     if (!after) continue
     // The upsert preserves these local columns, including when derivation fails.
-    snapshots.set(id, {before, after: {
+    snapshots.set(id, {...snapshot, after: {
       ...after, referenceTargetId: before?.referenceTargetId ?? null,
       isFieldForm: before?.isFieldForm ?? false,
     }})
@@ -105,7 +106,7 @@ export const deriveReferenceTargetsAtArrival = async (
       return
     }
     await tx.execute('RELEASE sync_arrival_derivation')
-    for (const {id, before, after} of rows) snapshots.set(id, {before, after})
+    for (const {id, after} of rows) snapshots.set(id, {...snapshots.get(id)!, after})
   }
   const rowsPerStamp = Math.floor(MAX_IDS_PER_IN_CLAUSE / 3)
   for (let i = 0; i < stamps.length; i += rowsPerStamp) await write(stamps.slice(i, i + rowsPerStamp))

@@ -81,21 +81,25 @@
  *     (stage → 'upsert', removeStaging → 'delete'; last write wins per id, exactly
  *     like the real `opById` dedup in `drainQueueOnce`, ../observer.ts:204-208).
  *     `blocks_synced_changes_delete` is an AFTER-DELETE trigger on `blocks_synced`
- *     (clientSchema.ts:362-368) — it fires only for rows the DELETE actually
+ *     (clientSchema.ts) — it fires only for rows the DELETE actually
  *     matched, so `removeStaging` on an id with no staging row is a real no-op:
  *     no trigger fire, no queue entry. The model mirrors this (only records
  *     'delete' when `staged` actually had the row) — the smoke tier caught the
  *     naive "always record 'delete'" version of this model within its first
  *     two generated cases during authoring.
  *
+ *   - `writtenOver: Set<id>` — mirrors `local_write_since`: a queued delivery of
+ *     the id with an upload queued since. A new delivery clears it, and so does
+ *     the flush that consumes the queue.
+ *
  * On `doFlush()`: consume+clear `mirror.delta` (matching the real seq-consume).
  * For each upserted id still present in `staged`, decide in the drain's order:
  * the REAL `decideStagingRow` (defer, or skip-stale for a pending upload — no
  * stamps involved); then, on `apply`, GARBAGE → quarantine (mirror unchanged);
- * then a staged row identical to the mirrored local row (same stamp, content,
- * deleted) → skip-stale, local unchanged, at ANY stamp including 0; else
- * `mirror.local` takes the staged row's values and it counts as applied. For each 'delete' id: if `staged` has
- * no row for it, materialize hard-deletes UNCONDITIONALLY — even with no local
+ * then a written-over delivery, or a staged row identical to the mirrored local
+ * row (same stamp, content, deleted) → skip-stale, local unchanged, at ANY stamp
+ * including 0; else `mirror.local` takes the staged row's values and it counts
+ * as applied. For each 'delete' id: if `staged` has no row for it, materialize hard-deletes UNCONDITIONALLY — even with no local
  * row (`../materialize.ts` Phase-2 removed loop, ~L392-399: `deleted.push(id)`
  * runs before checking whether a `beforeRow` existed) — so the model does the
  * same and drops any local entry; if `staged` still has the row, no-op (an
@@ -232,6 +236,7 @@ interface Mirror {
   pending: Set<string>
   staged: Map<string, StagedMirrorRow>
   delta: Map<string, 'upsert' | 'delete'>
+  writtenOver: Set<string>
 }
 
 const { env, stageRow, deleteStagingRow, queuePendingUpload, queueLen } = setupObserverTestDb()
@@ -261,7 +266,7 @@ const runCase = async ({ ops, readChunkSize }: {
     materializabilityState.get(workspaceId as WsId) ?? 'defer'
   const deps: MaterializeDeps = { getMaterializability, getCek: async () => key }
 
-  const mirror: Mirror = { local: new Map(), pending: new Set(), staged: new Map(), delta: new Map() }
+  const mirror: Mirror = { local: new Map(), pending: new Set(), staged: new Map(), delta: new Map(), writtenOver: new Set() }
   let contentCounter = 0
   const nextContent = (): string => `c${contentCounter++}`
 
@@ -305,7 +310,7 @@ const runCase = async ({ ops, readChunkSize }: {
       quarantined.push(id)
       return
     }
-    if (localHoldsStaged(id, staged)) {
+    if (mirror.writtenOver.has(id) || localHoldsStaged(id, staged)) {
       skippedStale.push(id)
       return
     }
@@ -345,6 +350,7 @@ const runCase = async ({ ops, readChunkSize }: {
       applyStagedToLocal(id, staged, applied, skippedStale, quarantined)
     }
     mirror.delta.clear()
+    mirror.writtenOver.clear()
 
     sortedEq(outcome.applied, applied)
     sortedEq(outcome.deferred, deferred)
@@ -414,6 +420,7 @@ const runCase = async ({ ops, readChunkSize }: {
       mirror.staged.set(id, { ws, stamp, deleted, content })
     }
     mirror.delta.set(id, 'upsert')
+    mirror.writtenOver.delete(id)
   }
 
   for (const op of ops) {
@@ -429,7 +436,7 @@ const runCase = async ({ ops, readChunkSize }: {
         break
       case 'removeStaging': {
         // `blocks_synced_changes_delete` is an AFTER-DELETE-ON-blocks_synced
-        // trigger (clientSchema.ts:362-368) — it only fires for rows the
+        // trigger (clientSchema.ts) — it only fires for rows the
         // DELETE actually matched. Deleting an id with no staging row is a
         // real no-op: no trigger fire, no queue entry, no staged-state change.
         const id = blockId(op.ws, op.idIdx)
@@ -451,6 +458,7 @@ const runCase = async ({ ops, readChunkSize }: {
         if (op.queuePending) {
           await queuePendingUpload(id)
           mirror.pending.add(id)
+          if (mirror.delta.has(id)) mirror.writtenOver.add(id)
         }
         break
       }

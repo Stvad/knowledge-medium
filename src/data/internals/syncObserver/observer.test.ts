@@ -86,47 +86,26 @@ describe('blocksSyncedObserver — server overrides a non-pending local row (dis
     await put(data({ content: 'real synced config', updatedAt: 3000 }))
     await observer.flush()
 
-    // Disk: the server value replaced the pristine default via the stamp-0
-    // exemption.
+    // Disk: the server value replaced the pristine default.
     expect(await blocks()).toEqual([{ id: 'b1', content: 'real synced config' }])
     // Cache (in-session): plain LWW accepts the server row because it out-stamps
     // the 0 sentinel — the LIVE heal, no reload, no force-heal needed.
     expect(cache.getSnapshot('b1')).toMatchObject({ content: 'real synced config' })
   })
 
-  it('also overwrites a strictly-newer NON-pending local row ON DISK (replay transient, echo converges)', async () => {
-    // No strictly-newer DISK protection. A nonzero local row strictly newer than
-    // an older delivery, with no pending upload, is an acked edit facing a stale
-    // in-flight replay. The gate applies the older server row on disk — a
-    // transient revert the upload echo (server stamp >= local via the floor+bump)
-    // converges. A genuinely-unsent edit would be pending and is still guarded.
-    const localEdit = data({ content: 'my edit', updatedAt: 9000 })
-    await seedLocalBlock(localEdit)
-    const { observer } = start({ getMaterializability: constMat('copy') })
-
-    await put(data({ content: 'stale server', updatedAt: 3000 }))
-    await observer.flush()
-
-    expect(await blocks()).toEqual([{ id: 'b1', content: 'stale server' }])
-  })
-
-  it('does NOT surface that disk transient in the live cache (no stale-echo flash)', async () => {
-    // Same replay as above, but with the real edit live in the cache (the UI is
-    // showing it). The disk gate still transiently reverts, but the cache write
-    // is LWW: it rejects the older server row, so the cache keeps the edit and no
-    // handle is woken — no new→old→new flash. The echo re-converges disk; a
-    // reload would rehydrate from the (by-then healed) disk.
-    const localEdit = data({ content: 'my edit', updatedAt: 9000 })
-    await seedLocalBlock(localEdit)
+  it('overwrites a newer-stamped local row, on disk and in the live cache, with a row staged after it', async () => {
+    // No upload has been queued since the row was staged, so it is the server's
+    // answer to everything this device wrote, whatever the stamps say.
+    const local = data({ content: 'written here', updatedAt: 9000 })
+    await seedLocalBlock(local)
     const { observer, cache } = start({ getMaterializability: constMat('copy') })
-    cache.setSnapshot(localEdit)
+    cache.setSnapshot(local)
 
-    await put(data({ content: 'stale server', updatedAt: 3000 }))
+    await put(data({ content: 'server answer', updatedAt: 3000 }))
     await observer.flush()
 
-    // Disk took the transient revert; the live cache did not.
-    expect(await blocks()).toEqual([{ id: 'b1', content: 'stale server' }])
-    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'my edit' })
+    expect(await blocks()).toEqual([{ id: 'b1', content: 'server answer' }])
+    expect(cache.getSnapshot('b1')).toMatchObject({ content: 'server answer' })
   })
 })
 

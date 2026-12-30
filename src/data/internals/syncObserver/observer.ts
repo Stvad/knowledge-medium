@@ -393,8 +393,7 @@ export const startBlocksSyncedObserver = (
   }
 
   /** Post-materialization side effects shared by every drain path: invalidate
-   *  cache + handles (writing the cache via the LWW gate — see
-   *  `applySyncInvalidation`), then run cycle detection. */
+   *  cache + handles (`applySyncInvalidation`), then run cycle detection. */
   const applyOutcome = async (
     outcome: MaterializeOutcome,
   ): Promise<void> => {
@@ -520,7 +519,7 @@ export const startBlocksSyncedObserver = (
       // Latest op per id within this window (rows are seq-ordered, so a later op
       // overwrites). Cross-window order holds too: windows run in seq order, so a
       // hot id's final state is set by whichever window holds its last change, and
-      // re-materializing it in a later window is an idempotent LWW-gated write.
+      // re-materializing it in a later window writes nothing `blocks` already holds.
       const opById = new Map<string, 'upsert' | 'delete'>()
       for (const row of rows) opById.set(row.id, row.op)
       const upserted: string[] = []
@@ -565,7 +564,7 @@ export const startBlocksSyncedObserver = (
     }
     onProgress?.({ done: 0, total: ids.length })
     // Same bounded windows as the queue drain; a re-invocation resumes because
-    // already-materialized rows LWW-skip.
+    // the drain writes nothing for a row `blocks` already holds.
     for (let done = 0; done < ids.length;) {
       if (disposed) throw disposedMidDrain()
       const batch = ids.slice(done, done + windowSize())
