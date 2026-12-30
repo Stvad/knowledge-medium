@@ -1,0 +1,1 @@
+export{kQ as propertyShapeLabel}from"../../../chunks/app-DYgVpVmC.js";

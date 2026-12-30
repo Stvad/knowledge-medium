@@ -1,0 +1,1 @@
+export{lk as createEncryptedWorkspace}from"../../../../chunks/app-DYgVpVmC.js";

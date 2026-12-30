@@ -1,0 +1,1 @@
+export{Wz as dynamicExtensionsExtension,Gz as isExtensionContribution}from"../../chunks/app-DYgVpVmC.js";

@@ -1,0 +1,1 @@
+export{vO as BreadcrumbList}from"../../../chunks/app-DYgVpVmC.js";

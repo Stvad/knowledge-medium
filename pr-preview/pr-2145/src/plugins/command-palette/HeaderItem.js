@@ -1,0 +1,1 @@
+export{YI as CommandPaletteHeaderItem}from"../../../chunks/app-DYgVpVmC.js";

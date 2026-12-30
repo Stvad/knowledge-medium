@@ -1,0 +1,1 @@
+export{D0 as referencesDataExtension}from"../../../chunks/app-DYgVpVmC.js";
