@@ -2,11 +2,13 @@ import type { BlockData, TypeContribution } from '@/data/api'
 import type { Repo } from '@/data/repo'
 import {tryReferenceBlockContentForId} from '@/data/referenceBlock'
 import { aliasesProp, typesProp } from '@/data/properties.js'
+import { EXTENSION_TYPE } from '@/data/blockTypes'
 import {
   isActiveSearchFilter,
   matchesTypeFilter,
   searchSourceHealthFacet,
   searchSourcesFacet,
+  type BlockSearchFilter,
   type SearchSourceArgs,
   type SearchSourceCandidate,
   type SearchSourceContribution,
@@ -42,6 +44,20 @@ const EXCLUSION_HEADROOM_CEILING = 200
  *  index-backed and meaningful at any length, so they still fire below
  *  this threshold. */
 const MIN_CONTENT_SEARCH_LEN = 3
+
+/** Which blocks a link-target search may match BY CONTENT, optionally
+ *  narrowed to `targetTypes`. An extension block's content is its source,
+ *  which contains most words someone could type and names nothing, so it is
+ *  left out unless `extension` is the type asked for. A block can carry
+ *  `extension` next to another type, so asking for that other type does not
+ *  by itself keep source out.
+ *
+ *  `html-document` stays in although its markup matches too: such a block
+ *  is a page someone wrote, and its prose is worth finding. */
+export const linkTargetContentFilter = (targetTypes: readonly string[] = []): BlockSearchFilter => ({
+  ...(targetTypes.length > 0 ? {types: targetTypes} : {}),
+  ...(targetTypes.includes(EXTENSION_TYPE) ? {} : {excludeTypes: [EXTENSION_TYPE]}),
+})
 
 export interface LinkTargetAliasMatch {
   alias: string
@@ -806,6 +822,7 @@ export const searchLinkTargetsProgressively = async (
         query: trimmed,
         limit: fetchLimit,
         recentBlockIds,
+        filter: linkTargetContentFilter(),
       }).then(
         rows => ({ok: true as const, rows}),
         error => ({ok: false as const, error}),
@@ -955,7 +972,7 @@ export const rankedTypedReferenceCandidates = async (
   const [aliases, blocks] = await Promise.all([
     query ? searchTypedAliasCandidates(repo, {...args, limit: fetchLimit}) : [],
     query
-      ? searchBlocksAcrossSources(repo, {workspaceId: args.workspaceId, query, limit: fetchLimit, filter: {types: [...args.targetTypes]}})
+      ? searchBlocksAcrossSources(repo, {workspaceId: args.workspaceId, query, limit: fetchLimit, filter: linkTargetContentFilter(args.targetTypes)})
       : repo.query.typedBlocks({workspaceId: args.workspaceId, types: [...args.targetTypes], order: 'created-desc', limit: fetchLimit}).load(),
   ])
   const candidates = [...aliases, ...blocks.map(block => ({

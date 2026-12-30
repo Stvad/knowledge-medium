@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ChangeScope } from '@/data/api'
 import type { BlockData, TypeContribution } from '@/data/api'
 import { aliasesProp, typesProp } from '@/data/properties.js'
+import { EXTENSION_TYPE } from '@/data/blockTypes'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
 import { Repo } from '@/data/repo'
@@ -16,6 +17,7 @@ import {
   completionTypeHint,
   displayableTypes,
   labelForBlockData,
+  rankedTypedReferenceCandidates,
   searchAliasLabels,
   searchBlocksAcrossSources,
   searchLinkTargetIdCandidates,
@@ -315,6 +317,39 @@ describe('link target autocomplete helpers', () => {
     })
 
     expect(out.blocks.map(match => match.blockId)).toEqual(['older', 'newer'])
+  })
+
+  it('leaves extension source out of the content matches, ahead of the limit', async () => {
+    // Exact matches outrank the containing one, and there are more of them
+    // than a one-row search reads, so the extension blocks fill its window.
+    const sources = ['ext1', 'ext2', 'ext3', 'ext4', 'ext5']
+    for (const id of sources) await create({id, content: 'heron', types: [EXTENSION_TYPE]})
+    await create({id: 'prose', content: 'a heron on the river'})
+    await create({id: 'named', content: 'export default []', types: [EXTENSION_TYPE], aliases: ['Heron viewer']})
+
+    // The precondition: unfiltered, source is what such a search answers with.
+    const [crowding] = await searchBlocksAcrossSources(env.repo, {workspaceId: WS, query: 'heron', limit: 1})
+    expect(sources).toContain(crowding?.id)
+
+    const out = await searchLinkTargets(env.repo, {workspaceId: WS, query: 'heron', limit: 1})
+    expect(out.blocks.map(match => match.blockId)).toEqual(['prose'])
+    // A name on an extension block still finds it.
+    expect(out.aliases.map(match => match.blockId)).toEqual(['named'])
+  })
+
+  it('leaves source out of a typed search unless the type asked for is extension', async () => {
+    await create({id: 'both', content: 'heron source', types: ['page', EXTENSION_TYPE]})
+    await create({id: 'page', content: 'heron notes', types: ['page']})
+    const typed = (targetTypes: string[]) =>
+      rankedTypedReferenceCandidates(env.repo, {workspaceId: WS, query: 'heron', targetTypes, limit: 10})
+        .then(candidates => candidates.map(candidate => candidate.id))
+
+    // The precondition: the type alone lets the source of `both` through.
+    const byTypeAlone = await searchBlocksAcrossSources(env.repo, {workspaceId: WS, query: 'heron', limit: 10, filter: {types: ['page']}})
+    expect(byTypeAlone.map(block => block.id)).toContain('both')
+
+    expect(await typed(['page'])).toEqual(['page'])
+    expect(await typed([EXTENSION_TYPE])).toEqual(['both'])
   })
 
   it('can publish alias matches before slower content matches', async () => {

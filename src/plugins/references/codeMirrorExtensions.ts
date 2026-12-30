@@ -11,6 +11,7 @@ import { backlinkCompletionSource, type BacklinkCompletionCandidate } from '@/ut
 import { blockrefCompletionSource } from '@/utils/blockrefAutocomplete.js'
 import {
   completionTypeHint,
+  linkTargetContentFilter,
   searchAliasLabels,
   searchBlocksAcrossSources,
   searchTypedReferenceCandidates,
@@ -256,6 +257,7 @@ export const buildBlockrefSource = ({repo, block}: CodeMirrorExtensionContext): 
           workspaceId,
           query,
           limit: 12,
+          filter: linkTargetContentFilter(),
         })
         // USER-AUTHORED recents, not `recentBlocks`: the latter is every live
         // non-empty row, which includes each plugin's ui-state — panel rows,
