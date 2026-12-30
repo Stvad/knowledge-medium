@@ -1,1 +1,1 @@
-export{CQ as floatingAnchorFromRect,wQ as useAnchoredFloating}from"../../../chunks/app-DC-xNWqZ.js";
+export{CQ as floatingAnchorFromRect,wQ as useAnchoredFloating}from"../../../chunks/app-CbCMlb0c.js";

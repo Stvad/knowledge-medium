@@ -1,1 +1,1 @@
-export{oV as defaultRegistry,sV as defaultRendererContributions,cV as defaultRenderersExtension}from"../../chunks/app-DC-xNWqZ.js";
+export{oV as defaultRegistry,sV as defaultRendererContributions,cV as defaultRenderersExtension}from"../../chunks/app-CbCMlb0c.js";

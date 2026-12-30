@@ -1,1 +1,1 @@
-export{Uxt as defineQuery}from"../../../chunks/app-DC-xNWqZ.js";
+export{Uxt as defineQuery}from"../../../chunks/app-CbCMlb0c.js";
