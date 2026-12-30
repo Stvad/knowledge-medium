@@ -1,0 +1,1 @@
+export{oR as chipStyle}from"../../../chunks/app-CJqePrVp.js";

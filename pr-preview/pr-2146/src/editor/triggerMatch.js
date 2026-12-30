@@ -1,0 +1,1 @@
+export{N4 as matchCharTrigger}from"../../chunks/app-CJqePrVp.js";

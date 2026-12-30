@@ -1,0 +1,1 @@
+export{mC as attachmentsPlugin}from"../../../chunks/app-CJqePrVp.js";

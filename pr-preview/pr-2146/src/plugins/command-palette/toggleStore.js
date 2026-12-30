@@ -1,0 +1,1 @@
+export{XI as commandPaletteToggle}from"../../../chunks/app-CJqePrVp.js";

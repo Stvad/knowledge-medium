@@ -1,0 +1,1 @@
+export{gw as useAssetObjectUrl}from"../../../chunks/app-CJqePrVp.js";

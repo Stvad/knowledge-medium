@@ -1,0 +1,1 @@
+export{rV as BlockLoadingPlaceholder}from"../../chunks/app-CJqePrVp.js";

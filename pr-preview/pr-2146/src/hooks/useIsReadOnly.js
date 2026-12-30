@@ -1,0 +1,1 @@
+export{rE as useIsReadOnly}from"../../chunks/app-CJqePrVp.js";

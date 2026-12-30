@@ -1,0 +1,1 @@
+export{jR as ExtensionPromptSurface,MR as extensionPromptsExtension}from"../../../chunks/app-CJqePrVp.js";
