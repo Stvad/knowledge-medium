@@ -319,12 +319,11 @@ it.each([
     const next = dailyNoteBlockId(WS, '2026-01-07')
     expect(await repo.load(next)).toBeNull()
     await act(async () => fireEvent.click(within(picker).getByRole('button', {name: /Jan(?:uary)? 7, 2026/})))
+    await waitFor(async () => expect(await repo.load(id)).toMatchObject({content: '[[January 7th, 2026]]', referenceTargetId: next}))
     properties[day.name] = next
-    await waitFor(async () => {
-      expect(await repo.load(id)).toMatchObject({content: '[[January 7th, 2026]]', referenceTargetId: next})
-      // A load reads the committed row; `peek` shows it only once the commit has reached the cache.
-      expect(row.peek()?.properties).toMatchObject(properties)
-    })
+    // Committed together with the value row. The load also refreshes the cached owner, which `peek` reads below
+    // and which otherwise lags the commit.
+    expect((await repo.load(row.id))?.properties).toMatchObject(properties)
   } else {
     expect(cells.queryByRole('button', {name: 'Reschedule date'})).toBeNull()
   }
