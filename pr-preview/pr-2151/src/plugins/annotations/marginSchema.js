@@ -1,0 +1,1 @@
+export{C8 as annotationMarginOpenProp,w8 as annotationMarginShareProp}from"../../../chunks/app-qGJqEln5.js";
