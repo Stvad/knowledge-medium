@@ -1,0 +1,1 @@
+export{Bz as resolveAppRuntime,Vz as resolveAppRuntimeSync}from"../../chunks/app-Dnik1qqb.js";

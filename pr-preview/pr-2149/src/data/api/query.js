@@ -1,0 +1,1 @@
+export{Uxt as defineQuery}from"../../../chunks/app-Dnik1qqb.js";

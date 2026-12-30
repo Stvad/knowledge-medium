@@ -1,0 +1,1 @@
+export{iz as appUpdatePromptExtension}from"../../../chunks/app-Dnik1qqb.js";

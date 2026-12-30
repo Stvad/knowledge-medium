@@ -1,0 +1,1 @@
+export{vb as updateIndicatorPlugin}from"../../../chunks/app-Dnik1qqb.js";

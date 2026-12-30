@@ -1,0 +1,1 @@
+export{WE as spatialNavigationShellDecorator}from"../../../chunks/app-Dnik1qqb.js";

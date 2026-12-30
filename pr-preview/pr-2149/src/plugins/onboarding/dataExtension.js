@@ -1,0 +1,1 @@
+export{v0 as onboardingDataExtension}from"../../../chunks/app-Dnik1qqb.js";

@@ -1,0 +1,1 @@
+export{zW as BlockEditor}from"../../chunks/app-Dnik1qqb.js";

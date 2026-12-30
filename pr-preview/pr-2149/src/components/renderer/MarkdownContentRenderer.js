@@ -1,0 +1,1 @@
+export{WG as MarkdownContentRenderer}from"../../../chunks/app-Dnik1qqb.js";

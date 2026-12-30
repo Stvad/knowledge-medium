@@ -1,0 +1,1 @@
+export{ISt as CHANGE_SCOPE_POLICIES,LSt as ChangeScope,RSt as UI_STATE_SCOPES,zSt as isChangeScope,BSt as isUiStateScope,VSt as policyForScope,HSt as scopeAllowedInReadOnly,USt as scopeIsUndoable,WSt as scopePoliciesEquivalent,GSt as scopeUploadsToServer,KSt as sourceForScope}from"../../../chunks/app-Dnik1qqb.js";

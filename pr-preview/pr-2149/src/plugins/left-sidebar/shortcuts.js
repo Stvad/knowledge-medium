@@ -1,0 +1,1 @@
+export{LO as getOrCreateShortcutsBlock,RO as journalShortcutBlockId,zO as shortcutsBlockId}from"../../../chunks/app-Dnik1qqb.js";

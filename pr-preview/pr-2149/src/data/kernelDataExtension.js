@@ -1,0 +1,1 @@
+export{iat as kernelDataExtension}from"../../chunks/app-Dnik1qqb.js";
