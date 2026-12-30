@@ -1,1 +1,1 @@
-export{b2 as htmlDocumentDataExtension}from"../../../chunks/app-CJqePrVp.js";
+export{b2 as htmlDocumentDataExtension}from"../../../chunks/app-D2NhnEDb.js";

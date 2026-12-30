@@ -1,1 +1,1 @@
-export{U9 as agentDispatchCompanionDataExtension}from"../../../chunks/app-CJqePrVp.js";
+export{U9 as agentDispatchCompanionDataExtension}from"../../../chunks/app-D2NhnEDb.js";

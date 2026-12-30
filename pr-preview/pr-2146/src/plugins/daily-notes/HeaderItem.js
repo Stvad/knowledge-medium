@@ -1,1 +1,1 @@
-export{YM as DailyNotePickerHeaderItem}from"../../../chunks/app-CJqePrVp.js";
+export{YM as DailyNotePickerHeaderItem}from"../../../chunks/app-D2NhnEDb.js";
