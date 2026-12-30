@@ -9,6 +9,7 @@ import { appMountsFacet } from '@/extensions/core.js'
 import { ActiveContextsProvider } from '@/shortcuts/ActiveContexts.js'
 import { HotkeyReconciler } from '@/shortcuts/HotkeyReconciler.js'
 import { staticAppExtensions } from '@/extensions/staticAppExtensions.js'
+import { markStartupAfterPaint } from '@/utils/startupTimeline.js'
 import {
   ExtensionLoadErrorsProvider,
   ExtensionLoadErrorStore,
@@ -69,6 +70,9 @@ export function AppRuntimeProvider({
   [baseExtensions, overrides, safeMode, runtimeContext])
 
   const [runtime, setRuntime] = useState(baseRuntime)
+  // Set in the same batch as the first resolved runtime, so the effect below
+  // runs after React committed it (never on the base publish).
+  const [extensionsResolved, setExtensionsResolved] = useState(false)
 
   const controller = useMemo(() => new AppRuntimeController(), [])
 
@@ -88,13 +92,23 @@ export function AppRuntimeProvider({
       signal: resolution.signal,
       onBlockLoaded: () => { utilitiesCss = ensureExtensionUtilitiesCss() },
       beforePublish: () => waitForExtensionUtilitiesCss(utilitiesCss),
-      onRuntime: setRuntime,
+      onRuntime: resolved => {
+        setRuntime(resolved)
+        setExtensionsResolved(true)
+      },
       onLoadError: (blockId, error) => {
         toastExtensionLoadError(toastedLoadErrors.current, `${workspaceId}:${blockId}`, blockId, error)
       },
     })
     return () => resolution.abort()
   }, [approvalStore, baseExtensions, controller, errorStore, overrides, runtimeContext, workspaceId])
+
+  // A double rAF lands the mark after the browser painted the committed
+  // runtime; first write wins, so later re-resolutions don't move it.
+  useEffect(() => {
+    if (!extensionsResolved) return
+    return markStartupAfterPaint('extensionsApplied')
+  }, [extensionsResolved])
 
   useEffect(() => {
     // Reconcile the runtime React committed. A generation change alone only starts resolution.

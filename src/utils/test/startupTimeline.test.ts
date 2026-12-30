@@ -6,6 +6,7 @@ import {
   hasStartupMark,
   longTasksSupported,
   markStartup,
+  markStartupAfterPaint,
   onLongTask,
   resetStartupTimeline,
   startStartupObservers,
@@ -36,6 +37,46 @@ describe('startupTimeline', () => {
   it('reset clears all marks', () => {
     markStartup('repoReady')
     resetStartupTimeline()
+    expect(getStartupTimeline().marks).toEqual({})
+  })
+})
+
+describe('markStartupAfterPaint', () => {
+  let frames: Map<number, FrameRequestCallback>
+  const runFrame = () => {
+    const due = [...frames.values()]
+    frames.clear()
+    for (const callback of due) callback(0)
+  }
+
+  beforeEach(() => {
+    resetStartupTimeline()
+    frames = new Map()
+    let nextId = 1
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.set(nextId, callback)
+      return nextId++
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('stamps on the second frame, not the first', () => {
+    markStartupAfterPaint('firstContentPaint')
+    runFrame()
+    expect(hasStartupMark('firstContentPaint')).toBe(false)
+    runFrame()
+    expect(hasStartupMark('firstContentPaint')).toBe(true)
+  })
+
+  it('stamps nothing once cancelled, before either frame', () => {
+    markStartupAfterPaint('firstContentPaint')()
+    runFrame()
+    runFrame()
+    const cancelAfterOne = markStartupAfterPaint('extensionsApplied')
+    runFrame()
+    cancelAfterOne()
+    runFrame()
     expect(getStartupTimeline().marks).toEqual({})
   })
 })

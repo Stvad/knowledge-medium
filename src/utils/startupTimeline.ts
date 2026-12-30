@@ -36,6 +36,7 @@ export type StartupPhase =
   | 'workspaceResolved'   // active workspace + §6 access gate decided
   | 'bootstrapDone'       // bootstrapWorkspace writes complete
   | 'firstContentPaint'   // first paint of the actual workspace layout (pixels)
+  | 'extensionsApplied'   // first paint after the first dynamic-extension resolution was published (stamped even with zero extensions / safe mode); never stamped when that resolution fails, or while the page stays hidden
   | 'synced'              // PowerSync initial download complete (hasSynced)
   | 'drained'             // our blocks_synced→blocks materialization caught up
   | 'interactive'         // last boot long task ended; main thread went quiet (TTI)
@@ -86,6 +87,20 @@ export const markStartup = (phase: StartupPhase): void => {
  *  window has elapsed. First write wins, as with `markStartup`. */
 export const markStartupAt = (phase: StartupPhase, ms: number): void => {
   if (marks[phase] === undefined) marks[phase] = ms
+}
+
+/** Stamp `phase` once the browser has painted what was just committed: the
+ *  second animation frame after the call. Returns the cancel, for an effect's
+ *  cleanup. First write wins, as with `markStartup`. */
+export const markStartupAfterPaint = (phase: StartupPhase): (() => void) => {
+  let inner = 0
+  const outer = requestAnimationFrame(() => {
+    inner = requestAnimationFrame(() => markStartup(phase))
+  })
+  return () => {
+    cancelAnimationFrame(outer)
+    cancelAnimationFrame(inner)
+  }
 }
 
 export const hasStartupMark = (phase: StartupPhase): boolean =>

@@ -65,7 +65,7 @@ afterEach(() => {
 describe('buildStartupRecord', () => {
   it('folds the marks into ms-since-boot fields, leaving unreached phases absent', () => {
     const record = buildStartupRecord(
-      { timeOriginMs: 1000, marks: { repoReady: 50, firstContentPaint: 120, interactive: 300 } },
+      { timeOriginMs: 1000, marks: { repoReady: 50, firstContentPaint: 120, extensionsApplied: 200, interactive: 300 } },
       { recordedAt: 1700, appVersion: '2026.06.23', appSha: 'abc123', clientId: 'client-9', deviceLabel: 'installed:MacIntel' },
     )
     expect(record).toEqual({
@@ -79,6 +79,7 @@ describe('buildStartupRecord', () => {
       workspaceResolvedMs: undefined,
       bootstrapDoneMs: undefined,
       firstContentPaintMs: 120,
+      extensionsAppliedMs: 200,
       syncedMs: undefined,
       drainedMs: undefined,
       interactiveMs: 300,
@@ -271,6 +272,7 @@ describe('collectStartupMetricsEffect', () => {
     })
 
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     startEffect(WS)
     await vi.waitFor(() => expect(seen).toBeGreaterThan(0))
     // The toggle: a second collector starts before the first write lands.
@@ -307,6 +309,7 @@ describe('collectStartupMetricsEffect', () => {
     // `shouldAdvanceTime` keeps the database's own async work progressing.
     vi.useFakeTimers({ shouldAdvanceTime: true })
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     startEffect(WS)
     // `waitFor` advances the mocked clock itself, which the first attempt needs:
     // its deferrals are timers but the database work between them is real I/O
@@ -323,6 +326,7 @@ describe('collectStartupMetricsEffect', () => {
 
   it('marks interactive after first paint and persists exactly one record', async () => {
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     startEffect(WS)
     // No Long Tasks API under node ⇒ the interactive detector takes the
     // idle-frame fallback (setTimeout(0)), marks interactive, and writes.
@@ -348,6 +352,7 @@ describe('collectStartupMetricsEffect', () => {
     // Paint is marked while the clock is still mocked: switching back first
     // would discard the effect's pending re-poll timer and leave it inert.
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     await vi.advanceTimersByTimeAsync(1_000)
     vi.useRealTimers()
     await vi.waitFor(async () => expect(await countRecords()).toBe(1))
@@ -375,6 +380,7 @@ describe('collectStartupMetricsEffect', () => {
   // baseline permanently skewed by another graph's load.
   it('declines to record this boot into a workspace it did not happen in', () => {
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     expect(startEffect(WS)).toBeTypeOf('function')
     expect(startEffect('ws-2')).toBeUndefined()
   })
@@ -386,6 +392,7 @@ describe('collectStartupMetricsEffect', () => {
   // boot's origin — which would file the first workspace's load as the second's.
   it('declines when the page booted somewhere this effect never ran', () => {
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     observeWorkspace(repo, 'ws-booted-in')
     expect(startEffect(WS)).toBeUndefined()
   })
@@ -395,6 +402,7 @@ describe('collectStartupMetricsEffect', () => {
   // workspace-only pin and would receive the previous user's boot.
   it('declines to record this boot into a Repo it did not happen in', async () => {
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     expect(startEffect(WS)).toBeTypeOf('function')
 
     const other = createTestRepo({ db: sharedDb.db, user: USER }).repo
@@ -419,6 +427,7 @@ describe('collectStartupMetricsEffect', () => {
   // attempt can leave a live instance behind.
   it('records at most once per session even if the effect restarts', async () => {
     markStartup('firstContentPaint')
+    markStartup('extensionsApplied')
     expect(startEffect(WS)).toBeTypeOf('function')
     await vi.waitFor(async () => expect(await countRecords()).toBe(1), { timeout: 5_000 })
 
@@ -435,12 +444,64 @@ describe('collectStartupMetricsEffect', () => {
     // expire before its test reports "timed out" and names nothing.
   }, 20_000)
 
+  it('waits for extensionsApplied before taking interactive when there is no Long Tasks API', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    markStartup('firstContentPaint')
+    startEffect(WS)
+    await vi.advanceTimersByTimeAsync(SETTLE_FALLBACK_MS / 2)
+    expect(getStartupTimeline().marks.interactive).toBeUndefined()
+
+    markStartup('extensionsApplied')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(getStartupTimeline().marks.interactive).toBeDefined()
+    vi.useRealTimers()
+    await vi.waitFor(async () => expect(await countRecords()).toBe(1))
+  }, 20_000)
+
+  it('waits for extensionsApplied before accepting a quiet window when the Long Tasks API is present', () => {
+    vi.useFakeTimers()
+    stubPerformanceObserver(['longtask'])
+    startStartupObservers()
+    try {
+      markStartupAt('firstContentPaint', 100)
+      startEffect(WS)
+      vi.advanceTimersByTime(10_000) // far past the quiet window
+      expect(getStartupTimeline().marks.interactive).toBeUndefined()
+      markStartupAt('extensionsApplied', 10_500)
+      vi.advanceTimersByTime(250) // the paint re-poll arms the quiet window
+      vi.advanceTimersByTime(2000)
+      // No long task ran, so the paint that carries the extensions is the floor.
+      expect(getStartupTimeline().marks.interactive).toBe(10_500)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('still records at the settle fallback when extensions never apply, leaving the field absent', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    markStartup('firstContentPaint')
+    startEffect(WS)
+    await vi.advanceTimersByTimeAsync(SETTLE_FALLBACK_MS + 1_000)
+    vi.useRealTimers()
+    await vi.waitFor(async () => expect(await countRecords()).toBe(1))
+    const rows = await sharedDb.db.getAll<{ properties_json: string }>(
+      `SELECT properties_json FROM blocks
+       WHERE deleted = 0 AND json_extract(properties_json, ?) IS NOT NULL`,
+      [jsonPathForProperty(startupRecordProp.name)],
+    )
+    const record = JSON.parse(rows[0].properties_json)[startupRecordProp.name]
+    expect(record.firstContentPaintMs).toBeDefined()
+    expect(record.extensionsAppliedMs).toBeUndefined()
+  }, 20_000)
+
   it('debounces interactive off long-task events when the Long Tasks API is present', () => {
     vi.useFakeTimers()
     const live = stubPerformanceObserver(['longtask'])
     startStartupObservers() // longTasksSupported() now true → debounce path, not the idle fallback
     try {
       markStartupAt('firstContentPaint', 100)
+      markStartupAt('extensionsApplied', 150)
       startEffect(WS)
       // A long task ending at 500 resets the quiet window.
       observation(live, 'longtask').deliver([{ startTime: 200, duration: 300 }])

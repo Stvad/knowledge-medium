@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import {act, render, screen, waitFor} from '@testing-library/react'
-import {beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppRuntimeProvider} from '@/extensions/AppRuntimeProvider.js'
 import type {DynamicExtensionsOptions} from '@/extensions/dynamicExtensions.js'
+import {getStartupTimeline, resetStartupTimeline} from '@/utils/startupTimeline.js'
 import {useAppRuntime} from '@/extensions/runtimeContext.js'
 import {defineFacet, type AppExtension, type FacetResolveContext, type FacetRuntime} from '@/facets/facet.js'
 
@@ -35,7 +36,13 @@ function RuntimeReader() {
 
 const view = () => <AppRuntimeProvider safeMode={false}><RuntimeReader/></AppRuntimeProvider>
 
+afterEach(() => {
+  resetStartupTimeline()
+  vi.unstubAllGlobals()
+})
+
 beforeEach(() => {
+  resetStartupTimeline()
   host.generation = 'initial'
   host.repo.setFacetRuntime.mockClear()
   host.load.mockReset()
@@ -86,4 +93,32 @@ it('loads the utilities stylesheet for the first extension that loads, and shows
 
   await act(async () => { cssArrives() })
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static, enabled'))
+})
+
+it('stamps extensionsApplied for the first resolved runtime, not for the base publish', async () => {
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  const paint = () => { for (let frame = 0; frame < 2; frame++) frames.splice(0).forEach(callback => callback(0)) }
+  let finishLoad!: (extension: AppExtension) => void
+  host.staticExtensions = [labels.of('static')]
+  host.load.mockReturnValueOnce(new Promise<AppExtension>(resolve => { finishLoad = resolve }))
+  const stamped = () => getStartupTimeline().marks.extensionsApplied
+
+  render(view())
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static'))
+  paint()
+  expect(stamped()).toBeUndefined()
+
+  await act(async () => { finishLoad(labels.of('loaded')) })
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('static, loaded'))
+  paint()
+  expect(stamped()).toBeDefined()
+})
+
+it('stamps extensionsApplied when there is nothing to load', async () => {
+  host.staticExtensions = [labels.of('static')]
+  host.load.mockResolvedValueOnce([])
+  render(view())
+  await waitFor(() => expect(getStartupTimeline().marks.extensionsApplied).toBeDefined())
 })

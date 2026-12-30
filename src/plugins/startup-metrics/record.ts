@@ -68,10 +68,15 @@ export interface StartupRecordData {
   /** First paint of the actual workspace layout — pixels appeared. NOT the
    *  same as interactive: the thread can be hammered right after paint. */
   firstContentPaintMs?: number
+  /** First paint after the installed extensions' first resolution was
+   *  published. Absent when that had not happened by the time the record was
+   *  taken. */
+  extensionsAppliedMs?: number
   syncedMs?: number
   drainedMs?: number
   /** Time to interactivity — boot contention stopped and the UI became usable
-   *  (end of the last long task after first paint). The headline metric. */
+   *  (end of the last long task, and never before the extensions' paint). The
+   *  headline metric. */
   interactiveMs?: number
 }
 
@@ -148,6 +153,7 @@ export const buildStartupRecord = (
     workspaceResolvedMs: marks.workspaceResolved,
     bootstrapDoneMs: marks.bootstrapDone,
     firstContentPaintMs: marks.firstContentPaint,
+    extensionsAppliedMs: marks.extensionsApplied,
     syncedMs: marks.synced,
     drainedMs: marks.drained,
     interactiveMs: marks.interactive,
@@ -194,8 +200,8 @@ export const writeStartupRecord = async (repo: Repo, workspaceId: string): Promi
 
 // ──── collection effect ────
 
-/** A main thread quiet for this long (no long task) after first paint is treated
- *  as "boot contention stopped" — the `interactive` mark lands at the end of the
+/** A main thread quiet for this long (no long task) after the extensions' paint
+ *  is treated as "boot contention stopped" — the `interactive` mark lands at the end of the
  *  last long task before this window. */
 const INTERACTIVE_QUIET_MS = 2_000
 
@@ -268,11 +274,11 @@ const writeBootRecord = (repo: Repo, workspaceId: string): Promise<void> => {
 /**
  * On first workspace open, detect time-to-interactivity and persist one record.
  *
- * The headline `interactive` mark is the end of the last long task after first
- * paint — i.e. when boot contention stopped and the UI became usable — found by
- * waiting for a sustained quiet window in the Long Tasks stream. (Without the
- * Long Tasks API we fall back to a single post-paint idle frame, a coarser
- * proxy.) `synced`/`drained` are captured alongside as warm-vs-cold diagnostics
+ * The headline `interactive` mark is the end of the last long task once the
+ * installed extensions have painted — i.e. when boot contention stopped and the
+ * UI became usable — found by waiting for a sustained quiet window in the Long
+ * Tasks stream. (Without the Long Tasks API we fall back to a single idle frame
+ * after that paint, a coarser proxy.) `synced`/`drained` are captured alongside as warm-vs-cold diagnostics
  * (both ~immediate on a warm start; on a cold start the materialization long
  * tasks push `interactive` out on their own). The write itself is deferred to
  * idle so the bookkeeping never re-adds boot contention.
@@ -338,9 +344,10 @@ export const collectStartupMetricsEffect: AppEffect = {
 
     const acceptInteractive = () => {
       if (done) return
-      const fcp = getStartupTimeline().marks.firstContentPaint ?? 0
-      // The instant it became usable (end of the last long task), not "now".
-      markStartupAt('interactive', Math.max(getLastLongTaskEndMs() ?? 0, fcp))
+      const {firstContentPaint = 0, extensionsApplied = 0} = getStartupTimeline().marks
+      // The instant it became usable (end of the last long task), not "now" —
+      // and never before the paint that carries the installed extensions.
+      markStartupAt('interactive', Math.max(getLastLongTaskEndMs() ?? 0, firstContentPaint, extensionsApplied))
       record()
     }
     const armQuietTimer = () => {
@@ -351,7 +358,10 @@ export const collectStartupMetricsEffect: AppEffect = {
     const waitForPaint = () => {
       paintTimer = undefined
       if (done) return
-      if (!hasStartupMark('firstContentPaint')) {
+      // The base-runtime paint is not the user's app: wait for the paint after
+      // the installed extensions published too. The settle fallback covers a
+      // resolution that never completes.
+      if (!hasStartupMark('firstContentPaint') || !hasStartupMark('extensionsApplied')) {
         paintTimer = setTimeout(waitForPaint, 250) // not painted yet — re-poll
         return
       }

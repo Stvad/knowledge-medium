@@ -110,8 +110,8 @@ export class BootProbe implements Probe {
     this.lastGauges = {
       titleMs: titleAt ?? NaN,
       contentMs: content.at,
-      // The app's own mark. It counts from the empty layout's first paint, so
-      // it can come before the page's text.
+      // The app's own mark. It follows the installed extensions' first paint,
+      // not the page's text, so it can come before that text.
       interactiveMs: marks.interactive ?? NaN,
       scriptMs: marks.dbRequested ?? NaN,
       openDbMs: phase('dbRequested', 'dbOpened'),
