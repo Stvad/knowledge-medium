@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { confirmExtensionApproval } from '@/extensions/confirmExtensionApproval.js'
@@ -21,11 +21,16 @@ describe('confirmExtensionApproval', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
-  it('requires reading the changes to an extension approved here before', () => {
+  it('leaves the diff of an update one click away, not required', () => {
     openReview('const a = 1')
-    expect(screen.queryByRole('button', {name: /Show code/})).toBeNull()
-    expect(screen.getByTestId('consent-reviewed')).toBeTruthy()
-    expect(screen.getByRole('button', {name: 'Approve update'})).toBeDisabled()
+    expect(screen.queryByTestId('consent-reviewed')).toBeNull()
+    expect(screen.getByRole('button', {name: 'Approve update'})).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', {name: /Show diff/}))
+    const diff = screen.getByTestId('consent-reviewed').textContent
+    expect(diff).toContain('const a = 1')
+    expect(diff).toContain('const b = 2')
+    expect(screen.getByRole('button', {name: 'Approve update'})).toBeEnabled()
   })
 
   it('leaves the source of a first approval one click away, not required', () => {

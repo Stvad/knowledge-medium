@@ -12,13 +12,14 @@ interface ApprovalReview {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-/** A change to code approved here must be read, as a diff. Code never approved here is
- *  the user's call on what it is: its source is one click away, not required reading. */
+/** The user decides on what the extension is and who can edit it, so its code, or the diff
+ *  from the version approved here, is one click away and never required reading. */
 const approvalReview = (source: string, approvedSource: string | undefined): Review =>
-  approvedSource !== undefined && approvedSource !== source
+  approvedSource !== undefined
     ? {
       content: <SourceReview code={source} original={approvedSource}/>,
-      summary: `${plural(changeCount(approvedSource, source), 'change')} since your approval · unchanged lines collapsed`,
+      summary: `${plural(changeCount(approvedSource, source), 'change')} since your approval`,
+      showLabel: 'Show diff',
     }
     : {
       content: <SourceReview code={source}/>,
@@ -27,17 +28,16 @@ const approvalReview = (source: string, approvedSource: string | undefined): Rev
     }
 
 const ConfirmExtensionApprovalDialog = ({resolve, cancel, name, source, approvedSource}: DialogContextProps<true> & ApprovalReview) => {
-  const review = useMemo(() => approvalReview(source, approvedSource), [source, approvedSource])
-  const isUpdate = review.showLabel === undefined
+  const isUpdate = approvedSource !== undefined && approvedSource !== source
+  const review = useMemo(
+    () => approvalReview(source, isUpdate ? approvedSource : undefined),
+    [source, approvedSource, isUpdate],
+  )
   return (
     <ConsentDialog
       contentClassName="max-w-3xl"
       title={isUpdate ? `Run the new version of “${name}”?` : `Run “${name}” on this device?`}
-      description={<>
-        This code runs with full access to your notes on this device. Anyone who can edit this workspace can change it,
-        so approve it only if you wrote it or trust whoever did.
-        {isUpdate && ' Below is what changed since you approved it here.'}
-      </>}
+      description="This code runs with full access to your notes on this device. Anyone who can edit this workspace can change it, so approve it only if you wrote it or trust whoever did."
       review={review}
       confirmLabel={isUpdate ? 'Approve update' : 'Approve'}
       onConfirm={() => resolve(true)}
