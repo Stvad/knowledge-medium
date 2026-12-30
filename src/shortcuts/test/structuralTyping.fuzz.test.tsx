@@ -11,6 +11,8 @@
  * is lost, doubled or changed. Every letter that enters the outline is distinct,
  * so the generator's own list of letters is the oracle: the live rows, read from
  * SQL, hold each exactly once. A paste may be refused whole, if the user is told.
+ * Backspace in an empty row deletes the rows nested under it too, by design, so
+ * their letters may go with it.
  */
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -60,12 +62,25 @@ const guard = statefulFuzzGuard()
 
 const reached = {splits: 0, joins: 0, keysInFlight: 0, typedInFlight: 0}
 
+/** The text of deleted rows that were nested under one of `emptied`, the rows
+ *  Backspace was pressed in while they were empty. */
+const textDeletedUnder = async (emptied: ReadonlySet<string>): Promise<string> => {
+  const deleted = new Map((await db.db.getAll<{id: string; parent_id: string | null; content: string}>(
+    'SELECT id, parent_id, content FROM blocks WHERE deleted = 1')).map(row => [row.id, row]))
+  const isUnderEmptied = (id: string): boolean => {
+    const parent = deleted.get(deleted.get(id)?.parent_id ?? '')
+    return parent !== undefined && (emptied.has(parent.id) || isUnderEmptied(parent.id))
+  }
+  return [...deleted.values()].filter(row => isUnderEmptied(row.id)).map(row => row.content).join('')
+}
+
 const playAndCheck = async (steps: readonly TimedStep[], closeAtEnd: boolean): Promise<void> => {
   await resetTestDb(db.db)
   showError.mockClear()
   const outline = await openOutline(db.db, START, 'b')
   const letters = [...START.join('')]
   const pastes: string[] = []
+  const emptied = new Set<string>()
   let given = 0
   const nextLetter = () => given < LETTERS.length ? LETTERS[given++]! : null
   const log: string[] = []
@@ -82,6 +97,7 @@ const playAndCheck = async (steps: readonly TimedStep[], closeAtEnd: boolean): P
           if (!open) break
           // Elsewhere in the text both are the editor's own keys, not actions.
           if (step.key === 'backspace') outline.caret(0)
+          if (step.key === 'backspace' && length === 0) emptied.add(open.id)
           if (step.key === 'delete') outline.caret(length)
           if (outline.busy()) reached.keysInFlight++
           log.push(`${step.key}@${open.id}`)
@@ -137,13 +153,14 @@ const playAndCheck = async (steps: readonly TimedStep[], closeAtEnd: boolean): P
     const rows = await outline.rows()
     const text = rows.map(row => row.content).join('')
     expect(outline.failures, log.join(', ')).toEqual([])
-    const landed = pastes.filter(lines => [...lines].some(letter => text.includes(letter)))
+    const takenAlong = [...await textDeletedUnder(emptied)].filter(letter => !text.includes(letter))
+    const landed = pastes.filter(lines => [...lines].some(letter => text.includes(letter) || takenAlong.includes(letter)))
     // With no editor left on screen a paste that has not begun to write is
     // dropped without a word, by design (`handlePaste`).
     if (!closeAtEnd) expect(pastes.length - landed.length, `pastes refused without saying so: ${log.join(', ')}`).toBe(showError.mock.calls.length)
     letters.push(...landed.join(''))
     expect([...text].sort().join(''), JSON.stringify({log, rows}))
-      .toBe(letters.sort().join(''))
+      .toBe(letters.filter(letter => !takenAlong.includes(letter)).sort().join(''))
     const started = rows.filter(row => ['a', 'b', 'c'].includes(row.id)).length
     if (rows.length > started) reached.splits++
     if (started < START.length) reached.joins++
@@ -152,6 +169,14 @@ const playAndCheck = async (steps: readonly TimedStep[], closeAtEnd: boolean): P
     await releaseTestRepos([outline.repo])
   }
 }
+
+it('Backspace in an empty row takes the rows nested under it', async () => {
+  const press = (key: Key): TimedStep => ({kind: 'press', key, turns: 0})
+  await guard.run(1, () => playAndCheck([
+    {...press('delete'), turns: 3}, press('enter'), press('moveDown'), press('tab'),
+    {kind: 'settle', turns: 1}, press('backspace'),
+  ], false))
+}, 20_000)
 
 it('keys pressed at any moment keep every letter exactly once', async () => {
   await fc.assert(
