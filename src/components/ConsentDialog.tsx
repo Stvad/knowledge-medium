@@ -40,9 +40,9 @@ export const textReview = (text: string): Review => {
 const atEnd = (box: HTMLElement): boolean => box.scrollTop + box.clientHeight >= box.scrollHeight - END_SLACK_PX
 
 /** Whether the review has been on screen whole. Scrolling to the end latches; fitting
- *  without scrolling does not, because content that lays itself out late (an editor
- *  that measures after mounting) can fit at first and grow past the box. So fit is
- *  judged on every size change, never as the box attaches. */
+ *  without scrolling does not, because content can fit at first and grow past the box
+ *  (text rewrapped in a narrower window). So fit is judged on every size change, never
+ *  as the box attaches. */
 const useSeenToEnd = (required: boolean) => {
   const [scrolledToEnd, setScrolledToEnd] = useState(false)
   const [fits, setFits] = useState(false)
