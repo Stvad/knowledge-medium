@@ -866,6 +866,29 @@ describe('touch-on-use keeps a live preview from being reaped', () => {
 
 })
 
+describe('warmCacheStorage', () => {
+  it('makes one Cache Storage call, creates no cache, and marks when it is answered', async () => {
+    const mark = vi.fn()
+    const {sw, caches} = build({}, undefined, undefined, {mark})
+    const keys = vi.spyOn(caches, 'keys')
+
+    await sw.warmCacheStorage()
+
+    expect(keys).toHaveBeenCalledTimes(1)
+    expect(mark).toHaveBeenCalledWith('cacheStorageWarmAt')
+    expect(await caches.keys()).toEqual([])
+  })
+
+  it('settles without a mark when Cache Storage is unavailable', async () => {
+    const mark = vi.fn()
+    const {sw, caches} = build({}, undefined, undefined, {mark})
+    vi.spyOn(caches, 'keys').mockRejectedValue(new Error('storage unavailable'))
+
+    await expect(sw.warmCacheStorage()).resolves.toBeUndefined()
+    expect(mark).not.toHaveBeenCalled()
+  })
+})
+
 describe('boot store (IndexedDB copy of the boot set)', () => {
   const bodyOf = (url: string) => `body of ${url}`
   // The default config's manifests, digested over this mock's per-URL bodies.

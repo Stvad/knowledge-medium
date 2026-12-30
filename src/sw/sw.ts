@@ -155,4 +155,5 @@ self.addEventListener('fetch', (event) => {
   if (response) event.respondWith(response)
 })
 
+void sw.warmCacheStorage()
 mark('evaluatedAt')

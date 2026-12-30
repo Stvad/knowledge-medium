@@ -738,10 +738,22 @@ export const createServiceWorker = (config: SwConfig, env: SwEnv) => {
     return undefined
   }
 
+  // The first Cache Storage call of a worker's life is slow on WebKit,
+  // whichever call it is. The boot store answers a launch without one, so the
+  // first lazy request would be the one to wait for it; started as the worker
+  // starts, that cost overlaps the boot instead. `keys()` rather than `open`:
+  // it creates nothing, so a worker whose install then fails leaves no empty
+  // cache behind.
+  const warmCacheStorage = async (): Promise<void> => {
+    const warm = await caches.keys().then(() => true, () => false)
+    if (warm) env.mark?.('cacheStorageWarmAt')
+  }
+
   return {
     install,
     activate,
     handleFetch,
+    warmCacheStorage,
     readLedger,
     writeLedger,
     recordGeneration,

@@ -43,7 +43,9 @@
         clearTimeout(t)
         const m = ev.data
         const off = m.timeOrigin - performance.timeOrigin
-        resolve({swStartedAt: r(off), swEvaluatedAt: r(off + m.evaluatedAt), firstNavReceivedAt: r(off + m.firstNavReceivedAt), firstNavAnsweredAt: r(off + m.firstNavAnsweredAt)})
+        const out = {swStartedAt: r(off)}
+        for (const [name, at] of Object.entries(m)) if (name !== 'timeOrigin' && at) out[name] = r(off + at)
+        resolve(out)
       }
       c.postMessage('BOOT_MARKS', [ch.port2])
     } catch (e) { resolve(String(e)) }
