@@ -1,1 +1,1 @@
-export{Bq as editNewLine,Vq as startFirstLine}from"../../chunks/app-BZ01jHlO.js";
+export{Bq as editNewLine,Vq as startFirstLine}from"../../chunks/app-CyUloIzo.js";
