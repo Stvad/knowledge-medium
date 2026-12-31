@@ -32,14 +32,17 @@ export interface PropertyFilterAffordance {
   /** Input control to render for value rows. `exists-*` operators
    *  render zero inputs regardless. */
   readonly inputKind: PropertyFilterInputKind
-  /** Parse a raw `<input>` string into the operand the predicate
-   *  builder expects. Returning `undefined` means "no value yet" — the
-   *  builder treats that as incomplete input. */
-  parse(raw: string): unknown
   /** Build a complete `BlockPredicate` for the given operator + values.
    *  Returns `null` when the input is incomplete (e.g. missing operand
    *  on a comparison). */
-  build(propertyName: string, operator: PropertyFilterOperatorId, values: readonly string[]): BlockPredicate | null
+  build(operator: PropertyFilterOperatorId, values: readonly string[]): BlockPredicate | null
+}
+
+/** Everything about an affordance but the scope its predicates get, which
+ *  `resolvePropertyFilter` decides from the property. */
+interface ValueAffordance extends Omit<PropertyFilterAffordance, 'build'> {
+  /** `undefined` when the input is incomplete; `null` matches unset. */
+  whereValue(operator: PropertyFilterOperatorId, values: readonly string[]): unknown
 }
 
 const COMPARISON_OPERATORS: readonly PropertyFilterOperatorId[] = [
@@ -56,7 +59,7 @@ const operatorArity = (op: PropertyFilterOperatorId): 0 | 1 | 2 =>
 /** Affordance for a scalar codec, keyed by the codec's `type`
  *  discriminator. Date and number get the full comparison menu; other
  *  where-capable codecs (string/url/boolean) keep eq-only. */
-const scalarAffordance = (codecType: string, whereCapable: boolean): PropertyFilterAffordance => {
+const scalarAffordance = (codecType: string, whereCapable: boolean): ValueAffordance => {
   const operators = !whereCapable
     ? PRESENCE_OPERATORS
     : codecType === 'date' || codecType === 'number'
@@ -84,39 +87,31 @@ const scalarAffordance = (codecType: string, whereCapable: boolean): PropertyFil
     return raw
   }
 
-  const build = (
-    propertyName: string,
-    operator: PropertyFilterOperatorId,
-    values: readonly string[],
-  ): BlockPredicate | null => {
-    const whereValue = buildScalarWhereValue(operator, values, parse)
-    if (whereValue === INCOMPLETE) return null
-    return {scope: 'ancestor', where: {[propertyName]: whereValue}}
+  return {
+    operators,
+    inputKind,
+    whereValue: (operator, values) => buildScalarWhereValue(operator, values, parse),
   }
-
-  return {operators, inputKind, parse, build}
 }
-
-const INCOMPLETE = Symbol('incomplete')
 
 const buildScalarWhereValue = (
   operator: PropertyFilterOperatorId,
   values: readonly string[],
   parse: (raw: string) => unknown,
-): unknown | typeof INCOMPLETE => {
+): unknown => {
   if (operator === 'exists-true') return {exists: true}
   if (operator === 'exists-false') return null
   if (operator === 'between') {
     const lo = parse(values[0] ?? '')
     const hi = parse(values[1] ?? '')
-    if (lo === undefined || hi === undefined) return INCOMPLETE
+    if (lo === undefined || hi === undefined) return undefined
     return {between: [lo, hi]}
   }
   const operand = parse(values[0] ?? '')
   if (operand === undefined) {
     // Empty input on `=` keeps the legacy "empty = match unset"
     // sugar so existing user mental model isn't disrupted.
-    return operator === 'eq' ? null : INCOMPLETE
+    return operator === 'eq' ? null : undefined
   }
   return {[operator]: operand}
 }
@@ -124,57 +119,50 @@ const buildScalarWhereValue = (
 /** Wrap a scalar affordance with the typed-query `target` traversal so
  *  a ref/refList property surfaces the inner property's UX. */
 const targetTraversalAffordance = (
-  inner: PropertyFilterAffordance,
+  inner: ValueAffordance,
   innerPropertyName: string,
-): PropertyFilterAffordance => ({
-  operators: inner.operators,
-  inputKind: inner.inputKind,
-  parse: inner.parse,
-  build: (propertyName, operator, values) => {
-    if (operator === 'exists-true') {
-      // ref points to a live target row, regardless of inner props.
-      return {scope: 'ancestor', where: {[propertyName]: {target: {}}}}
-    }
-    if (operator === 'exists-false') {
-      return {scope: 'ancestor', where: {[propertyName]: null}}
-    }
-    const inner_ = buildScalarWhereValue(operator, values, inner.parse)
-    if (inner_ === INCOMPLETE) return null
-    return {
-      scope: 'ancestor',
-      where: {[propertyName]: {target: {[innerPropertyName]: inner_}}},
-    }
+): ValueAffordance => ({
+  ...inner,
+  whereValue: (operator, values) => {
+    // ref points to a live target row, regardless of inner props.
+    if (operator === 'exists-true') return {target: {}}
+    if (operator === 'exists-false') return null
+    const innerValue = inner.whereValue(operator, values)
+    return innerValue === undefined ? undefined : {target: {[innerPropertyName]: innerValue}}
   },
 })
 
-const presenceOnlyAffordance: PropertyFilterAffordance = {
-  operators: PRESENCE_OPERATORS,
-  inputKind: 'text',
-  parse: () => undefined,
-  build: (propertyName, operator) => {
-    if (operator === 'exists-true') {
-      return {scope: 'ancestor', where: {[propertyName]: {exists: true}}}
-    }
-    if (operator === 'exists-false') {
-      return {scope: 'ancestor', where: {[propertyName]: null}}
-    }
-    return null
-  },
+const resolveValueAffordance = (
+  schema: AnyPropertySchema,
+  schemas: ReadonlyMap<string, AnyPropertySchema>,
+  targets: ReadonlyMap<string, RefTargetValueProperty>,
+  fields: ReadonlyMap<string, QueryableField>,
+): ValueAffordance => {
+  if (isRefCodec(schema.codec) || isRefListCodec(schema.codec)) {
+    const inner = resolveRefTargetComparableProperty(schema, schemas, {fields, targets, allowLists: true})
+    if (inner) return targetTraversalAffordance(scalarAffordance(inner.codec.type, true), inner.name)
+  }
+  return scalarAffordance(schema.codec.type, schema.codec.where !== undefined)
 }
 
 export const resolvePropertyFilter = (
   schema: AnyPropertySchema,
   schemas: ReadonlyMap<string, AnyPropertySchema>,
-  targets: ReadonlyMap<string, RefTargetValueProperty>,
-  fields: ReadonlyMap<string, QueryableField>,
+  {targets, fields, selfScoped}: {
+    targets: ReadonlyMap<string, RefTargetValueProperty>
+    fields: ReadonlyMap<string, QueryableField>
+    selfScoped: ReadonlySet<string>
+  },
 ): PropertyFilterAffordance => {
-  if (isRefCodec(schema.codec) || isRefListCodec(schema.codec)) {
-    const inner = resolveRefTargetComparableProperty(schema, schemas, {fields, targets, allowLists: true})
-    return inner
-      ? targetTraversalAffordance(scalarAffordance(inner.codec.type, true), inner.name)
-      : presenceOnlyAffordance
+  const {whereValue, ...affordance} = resolveValueAffordance(schema, schemas, targets, fields)
+  const scope = selfScoped.has(schema.name) ? 'self' : 'ancestor'
+  return {
+    ...affordance,
+    build: (operator, values) => {
+      const value = whereValue(operator, values)
+      return value === undefined ? null : {scope, where: {[schema.name]: value}}
+    },
   }
-  return scalarAffordance(schema.codec.type, schema.codec.where !== undefined)
 }
 
 export const propertyFilterOperatorArity = operatorArity

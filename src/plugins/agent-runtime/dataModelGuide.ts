@@ -166,7 +166,9 @@ The graph is more than pages. The common typed blocks (by frequency):
   places. **matrix-message**, **readwise-highlight/-document/-note** — imported
   from those sources. **map**, **panel**/**panel-stack** (saved layouts).
 - **archived** is a property (\`archived: true\`), not a type — archived blocks
-  still exist and are returned by queries unless you filter them out.
+  still exist and are returned by queries unless you filter them out. It covers
+  the block that carries it and nothing under it, so filter with
+  \`scope: 'self'\`, never \`'ancestor'\`.
 `,
   },
   {
