@@ -1,0 +1,2 @@
+import{r as e}from"./rolldown-runtime-CGguqr29.js";import{Fq as t,Gj as n,Iq as r,Ntt as i,Pq as a,jtt as o}from"./app-BqxGtN4t.js";import{a as s,i as c,n as l,o as u,r as d,t as f}from"./card-DX8yDIci.js";var p=e({Button:()=>o,Card:()=>f,CardContent:()=>l,CardDescription:()=>d,CardFooter:()=>c,CardHeader:()=>s,CardTitle:()=>u,Collapsible:()=>a,CollapsibleContent:()=>t,CollapsibleTrigger:()=>r,Input:()=>i,Label:()=>n});export{p as t};
+//# sourceMappingURL=ui-DoY3Vcto.js.map

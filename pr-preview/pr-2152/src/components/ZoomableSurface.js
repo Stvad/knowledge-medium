@@ -1,1 +1,1 @@
-export{Gh as SurfaceZoomCrumbs,Kh as ZoomableSurface}from"../../chunks/app-DytjmviR.js";
+export{Gh as SurfaceZoomCrumbs,Kh as ZoomableSurface}from"../../chunks/app-BqxGtN4t.js";

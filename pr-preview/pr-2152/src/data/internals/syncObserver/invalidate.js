@@ -1,1 +1,1 @@
-export{Ant as applySyncInvalidation}from"../../../../chunks/app-DytjmviR.js";
+export{Ant as applySyncInvalidation}from"../../../../chunks/app-BqxGtN4t.js";
