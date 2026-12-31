@@ -1,1 +1,0 @@
-export{x1 as staticDataExtensions}from"../../chunks/app-BqxGtN4t.js";

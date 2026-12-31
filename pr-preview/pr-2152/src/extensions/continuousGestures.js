@@ -1,1 +1,0 @@
-export{gU as GESTURE_ACTIVE,_U as GESTURE_CANCEL,vU as GESTURE_IDLE,yU as NO_BLOCK_GESTURES_ATTRIBUTE,bU as TOUCH_HOLD_MS,xU as TOUCH_SLOP_PX,SU as allowsBlockGestures,CU as continuousGestureRecognizersFacet,wU as createBlockGestureController,TU as enabledTouchAction,EU as suppressNextClick,DU as unionTouchAction,OU as useContinuousGestures}from"../../chunks/app-BqxGtN4t.js";

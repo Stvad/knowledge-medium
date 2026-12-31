@@ -1,1 +1,0 @@
-export{Tdt as parsePropertyDefinitionMetadata,Edt as propertySchemaOriginForSeedKey}from"../../chunks/app-BqxGtN4t.js";

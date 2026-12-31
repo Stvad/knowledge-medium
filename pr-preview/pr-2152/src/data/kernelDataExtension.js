@@ -1,1 +1,0 @@
-export{sat as kernelDataExtension}from"../../chunks/app-BqxGtN4t.js";

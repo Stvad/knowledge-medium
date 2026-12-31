@@ -1,1 +1,0 @@
-export{JR as ConsentDialog,YR as textReview}from"../../chunks/app-BqxGtN4t.js";

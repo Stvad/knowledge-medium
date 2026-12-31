@@ -1,1 +1,0 @@
-export{Rot as NAMES_IN_A_SENTENCE,zot as describeNames,Bot as firstFew}from"../../chunks/app-BqxGtN4t.js";

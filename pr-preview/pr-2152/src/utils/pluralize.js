@@ -1,1 +1,0 @@
-export{Iot as agree,Lot as pluralize}from"../../chunks/app-BqxGtN4t.js";
