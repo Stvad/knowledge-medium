@@ -215,6 +215,36 @@ describe('BacklinkFilters', () => {
     })
   })
 
+  it.each([
+    ['exists-true', {target: {}}],
+    ['exists-false', null],
+  ])('asks a day ref for its own presence, not for its target\'s date: %s', (operator, where) => {
+    const dueProp = defineProperty<string>('due', {
+      codec: codecs.ref({targetTypes: [DAILY_NOTE_TYPE]}), defaultValue: '', changeScope: ChangeScope.BlockDefault,
+    })
+    setSchemas(dueProp)
+    const onChange = vi.fn()
+    render(<BacklinkFilters workspaceId="ws-1" filter={{}} onChange={onChange} />)
+
+    fireEvent.change(screen.getByLabelText('Include property'), {target: {value: dueProp.name}})
+    fireEvent.change(screen.getByLabelText('operator'), {target: {value: operator}})
+    fireEvent.click(screen.getByRole('button', {name: 'Add include property filter'}))
+
+    expect(onChange).toHaveBeenCalledWith({include: [{scope: 'ancestor', where: {[dueProp.name]: where}}], exclude: []})
+  })
+
+  it('says on a property chip which blocks it asks', () => {
+    render(<BacklinkFilters workspaceId="ws-1" onChange={vi.fn()} filter={{exclude: [
+      {scope: 'self', where: {a: true}}, {where: {b: true}}, {scope: 'ancestor', where: {c: true}},
+    ]}} />)
+
+    expect(['a', 'b', 'c'].map(name => screen.getByText(`${name}=true`).title)).toEqual([
+      'a=true, on the block itself',
+      'b=true, on the block itself',
+      'c=true, on the block or anything above it',
+    ])
+  })
+
   it('adds a filter on a self-scoped property that asks only the block itself', () => {
     const hiddenProp = defineProperty<boolean>('hidden', {
       codec: codecs.boolean, defaultValue: false, changeScope: ChangeScope.BlockDefault,

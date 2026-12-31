@@ -8,8 +8,6 @@
  *    - the `refTargetValuePropertiesFacet` (a ref/refList to a known
  *      target type is presented as a filter on the target's default
  *      inner property — daily-notes contributes daily-note:date).
- *  A predicate reaches down from an ancestor unless the property's owner
- *  contributed it to `selfScopedPropertiesFacet`.
  *
  *  Keeps domain-specific knowledge (daily-note-as-date) in the
  *  contributing plugin. The UI never special-cases a property name. */
@@ -34,22 +32,17 @@ export interface PropertyFilterAffordance {
   /** Input control to render for value rows. `exists-*` operators
    *  render zero inputs regardless. */
   readonly inputKind: PropertyFilterInputKind
-  /** Parse a raw `<input>` string into the operand the predicate
-   *  builder expects. Returning `undefined` means "no value yet" — the
-   *  builder treats that as incomplete input. */
-  parse(raw: string): unknown
   /** Build a complete `BlockPredicate` for the given operator + values.
    *  Returns `null` when the input is incomplete (e.g. missing operand
    *  on a comparison). */
   build(operator: PropertyFilterOperatorId, values: readonly string[]): BlockPredicate | null
 }
 
-const INCOMPLETE = Symbol('incomplete')
-
 /** Everything about an affordance but the scope its predicates get, which
  *  `resolvePropertyFilter` decides from the property. */
 interface ValueAffordance extends Omit<PropertyFilterAffordance, 'build'> {
-  whereValue(operator: PropertyFilterOperatorId, values: readonly string[]): unknown | typeof INCOMPLETE
+  /** `undefined` when the input is incomplete; `null` matches unset. */
+  whereValue(operator: PropertyFilterOperatorId, values: readonly string[]): unknown
 }
 
 const COMPARISON_OPERATORS: readonly PropertyFilterOperatorId[] = [
@@ -97,7 +90,6 @@ const scalarAffordance = (codecType: string, whereCapable: boolean): ValueAfford
   return {
     operators,
     inputKind,
-    parse,
     whereValue: (operator, values) => buildScalarWhereValue(operator, values, parse),
   }
 }
@@ -106,20 +98,20 @@ const buildScalarWhereValue = (
   operator: PropertyFilterOperatorId,
   values: readonly string[],
   parse: (raw: string) => unknown,
-): unknown | typeof INCOMPLETE => {
+): unknown => {
   if (operator === 'exists-true') return {exists: true}
   if (operator === 'exists-false') return null
   if (operator === 'between') {
     const lo = parse(values[0] ?? '')
     const hi = parse(values[1] ?? '')
-    if (lo === undefined || hi === undefined) return INCOMPLETE
+    if (lo === undefined || hi === undefined) return undefined
     return {between: [lo, hi]}
   }
   const operand = parse(values[0] ?? '')
   if (operand === undefined) {
     // Empty input on `=` keeps the legacy "empty = match unset"
     // sugar so existing user mental model isn't disrupted.
-    return operator === 'eq' ? null : INCOMPLETE
+    return operator === 'eq' ? null : undefined
   }
   return {[operator]: operand}
 }
@@ -136,19 +128,9 @@ const targetTraversalAffordance = (
     if (operator === 'exists-true') return {target: {}}
     if (operator === 'exists-false') return null
     const innerValue = inner.whereValue(operator, values)
-    return innerValue === INCOMPLETE ? INCOMPLETE : {target: {[innerPropertyName]: innerValue}}
+    return innerValue === undefined ? undefined : {target: {[innerPropertyName]: innerValue}}
   },
 })
-
-const presenceOnlyAffordance: ValueAffordance = {
-  operators: PRESENCE_OPERATORS,
-  inputKind: 'text',
-  parse: () => undefined,
-  whereValue: operator =>
-    operator === 'exists-true' ? {exists: true}
-      : operator === 'exists-false' ? null
-        : INCOMPLETE,
-}
 
 const resolveValueAffordance = (
   schema: AnyPropertySchema,
@@ -158,9 +140,7 @@ const resolveValueAffordance = (
 ): ValueAffordance => {
   if (isRefCodec(schema.codec) || isRefListCodec(schema.codec)) {
     const inner = resolveRefTargetComparableProperty(schema, schemas, {fields, targets, allowLists: true})
-    return inner
-      ? targetTraversalAffordance(scalarAffordance(inner.codec.type, true), inner.name)
-      : presenceOnlyAffordance
+    if (inner) return targetTraversalAffordance(scalarAffordance(inner.codec.type, true), inner.name)
   }
   return scalarAffordance(schema.codec.type, schema.codec.where !== undefined)
 }
@@ -180,7 +160,7 @@ export const resolvePropertyFilter = (
     ...affordance,
     build: (operator, values) => {
       const value = whereValue(operator, values)
-      return value === INCOMPLETE ? null : {scope, where: {[schema.name]: value}}
+      return value === undefined ? null : {scope, where: {[schema.name]: value}}
     },
   }
 }
