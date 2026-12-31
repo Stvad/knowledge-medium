@@ -1,1 +1,1 @@
-export{Vz as resolveAppRuntime,Hz as resolveAppRuntimeSync}from"../../chunks/app-DEGsqa2g.js";
+export{Vz as resolveAppRuntime,Hz as resolveAppRuntimeSync}from"../../chunks/app-wy9SmYEb.js";

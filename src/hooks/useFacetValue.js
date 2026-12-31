@@ -1,1 +1,1 @@
-export{IH as useFacetValue}from"../../chunks/app-DEGsqa2g.js";
+export{IH as useFacetValue}from"../../chunks/app-wy9SmYEb.js";

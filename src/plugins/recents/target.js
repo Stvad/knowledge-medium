@@ -1,1 +1,1 @@
-export{GA as OPEN_RECENTS_ACTION_ID,KA as openRecentsPage}from"../../../chunks/app-DEGsqa2g.js";
+export{GA as OPEN_RECENTS_ACTION_ID,KA as openRecentsPage}from"../../../chunks/app-wy9SmYEb.js";

@@ -1,1 +1,1 @@
-export{GL as BlockEmbed}from"../../../chunks/app-DEGsqa2g.js";
+export{GL as BlockEmbed}from"../../../chunks/app-wy9SmYEb.js";

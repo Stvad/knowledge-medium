@@ -1,0 +1,1 @@
+export{I1 as selfScopedPropertiesFacet}from"../../../chunks/app-wy9SmYEb.js";
