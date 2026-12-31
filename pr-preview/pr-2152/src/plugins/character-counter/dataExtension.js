@@ -1,0 +1,1 @@
+export{b5 as characterCounterDataExtension}from"../../../chunks/app-DytjmviR.js";

@@ -1,0 +1,1 @@
+export{GE as SpatialNavigationShellDecorator}from"../../../chunks/app-DytjmviR.js";

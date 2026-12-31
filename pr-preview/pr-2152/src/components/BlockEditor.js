@@ -1,0 +1,1 @@
+export{BW as BlockEditor}from"../../chunks/app-DytjmviR.js";

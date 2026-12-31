@@ -1,0 +1,1 @@
+export{FQ as declarationOnlyDefinitionForName,IQ as declarationOnlyStatusText}from"../../../chunks/app-DytjmviR.js";

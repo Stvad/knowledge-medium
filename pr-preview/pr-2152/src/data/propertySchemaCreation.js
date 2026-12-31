@@ -1,0 +1,1 @@
+export{BQ as adoptOrCreatePropertySchema}from"../../chunks/app-DytjmviR.js";

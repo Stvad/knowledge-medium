@@ -1,0 +1,1 @@
+export{sat as kernelDataExtension}from"../../chunks/app-DytjmviR.js";

@@ -1,0 +1,1 @@
+export{Ant as applySyncInvalidation}from"../../../../chunks/app-DytjmviR.js";

@@ -1,0 +1,1 @@
+export{d2 as preferredSpanReplacement}from"../../../chunks/app-DytjmviR.js";

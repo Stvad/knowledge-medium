@@ -1,0 +1,1 @@
+export{tpt as MIGRATIONS_PAGE_ALIAS,npt as getOrCreateMigrationsPage,rpt as migrationsPageBlockId,ipt as migrationsPageSpec}from"../../chunks/app-DytjmviR.js";

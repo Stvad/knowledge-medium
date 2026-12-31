@@ -1,0 +1,1 @@
+export{rvt as deriveWorkspaceIdNamespace}from"../../../chunks/app-DytjmviR.js";

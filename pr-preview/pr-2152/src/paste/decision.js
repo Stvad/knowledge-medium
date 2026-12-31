@@ -1,0 +1,1 @@
+export{kW as defaultPasteDecision,AW as pasteDecisionVerb}from"../../chunks/app-DytjmviR.js";

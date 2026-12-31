@@ -1,0 +1,1 @@
+export{KG as BlockReadText}from"../../../chunks/app-DytjmviR.js";

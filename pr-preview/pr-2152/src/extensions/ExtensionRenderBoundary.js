@@ -1,0 +1,1 @@
+export{tK as ExtensionRenderBoundary}from"../../chunks/app-DytjmviR.js";

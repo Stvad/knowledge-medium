@@ -1,0 +1,1 @@
+export{n4 as geoDataExtension}from"../../../chunks/app-DytjmviR.js";

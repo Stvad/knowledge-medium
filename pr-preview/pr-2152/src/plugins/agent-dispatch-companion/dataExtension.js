@@ -1,0 +1,1 @@
+export{K9 as agentDispatchCompanionDataExtension}from"../../../chunks/app-DytjmviR.js";

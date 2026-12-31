@@ -1,0 +1,1 @@
+export{nG as useShortcutSurfaceActivations}from"../../chunks/app-DytjmviR.js";

@@ -1,0 +1,1 @@
+export{Wq as BlockProperties}from"../../chunks/app-DytjmviR.js";

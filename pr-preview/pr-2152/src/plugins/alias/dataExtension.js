@@ -1,0 +1,1 @@
+export{l9 as aliasDataExtension}from"../../../chunks/app-DytjmviR.js";

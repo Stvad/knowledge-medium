@@ -1,0 +1,1 @@
+export{f6 as annotationsDataExtension}from"../../../chunks/app-DytjmviR.js";

@@ -1,0 +1,1 @@
+export{x1 as staticDataExtensions}from"../../chunks/app-DytjmviR.js";

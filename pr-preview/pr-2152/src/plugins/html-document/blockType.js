@@ -1,0 +1,1 @@
+export{w2 as htmlDocumentTypeSeed}from"../../../chunks/app-DytjmviR.js";

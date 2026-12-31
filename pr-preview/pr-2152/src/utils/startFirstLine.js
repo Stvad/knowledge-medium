@@ -1,0 +1,1 @@
+export{Vq as editNewLine,Hq as startFirstLine}from"../../chunks/app-DytjmviR.js";
