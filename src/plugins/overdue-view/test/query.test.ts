@@ -6,7 +6,11 @@ import { aliasesProp, typesProp } from '@/data/properties'
 import type { Repo } from '@/data/repo'
 import { createTestDb, resetTestDb, type TestDb } from '@/data/test/createTestDb'
 import { createTestRepo } from '@/data/test/createTestRepo'
+import { queryableFieldsFacet, refTargetValuePropertiesFacet } from '@/data/facets'
 import { backlinksDataExtension } from '@/plugins/backlinks/dataExtension'
+import { resolvePropertyFilter } from '@/plugins/backlinks/propertyFilter'
+import { BACKLINKS_FOR_BLOCK_QUERY } from '@/plugins/backlinks/query'
+import { selfScopedPropertiesFacet } from '@/plugins/backlinks/selfScopedProperties'
 import { contributorsDataExtension } from '@/plugins/contributors/dataExtension'
 import { attributionCreatorsProp, contributorKindProp, CONTRIBUTOR_TYPE } from '@/plugins/contributors/schema'
 import { blockDateAdapterFacet } from '@/plugins/daily-notes/blockDateAdapter'
@@ -17,7 +21,7 @@ import { groupedBacklinksDataExtension } from '@/plugins/grouped-backlinks/dataE
 import { GROUPED_BACKLINKS_FOR_BLOCK_QUERY } from '@/plugins/grouped-backlinks/query'
 import { referencesDataExtension } from '@/plugins/references/dataExtension'
 import { srsReschedulingDataExtension } from '@/plugins/srs-rescheduling/dataExtension'
-import { SRS_SM25_TYPE, srsNextReviewDateProp } from '@/plugins/srs-rescheduling/schema'
+import { SRS_SM25_TYPE, srsArchivedProp, srsNextReviewDateProp } from '@/plugins/srs-rescheduling/schema'
 import { srsBlockDateAdapter } from '@/plugins/srs-rescheduling/srsBlockDateAdapter'
 import { overdueViewDataExtension } from '../dataExtension.ts'
 import { OVERDUE_ITEMS_QUERY, type OverdueItemsArgs } from '../query.ts'
@@ -108,6 +112,37 @@ it('applies the daily-note filter, and leaves out types with a backlog of their 
   const result = await overdue({ownBacklogTypes: [HIGHLIGHT], filter: {exclude: [{types: [SRS_SM25_TYPE]}]}}).load()
 
   expect(idsOf(result)).toEqual(['date-1', 'date-2', 'note', 'range'])
+})
+
+it('hides an archived item and not what sits under it, here and in a day\'s backlinks', async () => {
+  await line('archived-card', 'an archived card', {types: [SRS_SM25_TYPE]})
+  await line('date-under', `[[${FIRST}]]`, {parentId: 'archived-card'})
+  await line('card-under', 'a card under it', {parentId: 'archived-card', types: [SRS_SM25_TYPE]})
+  await write(async tx => {
+    await tx.setProperty('archived-card', srsNextReviewDateProp, days[0]!)
+    await tx.setProperty('archived-card', srsArchivedProp, true)
+    await tx.setProperty('card-under', srsNextReviewDateProp, days[0]!)
+  })
+  // The filter as the filter form builds it from what the plugins contribute.
+  const runtime = repo.facetRuntime!
+  const archived = resolvePropertyFilter(srsArchivedProp, repo.propertySchemas, {
+    targets: runtime.read(refTargetValuePropertiesFacet),
+    fields: runtime.read(queryableFieldsFacet),
+    selfScoped: runtime.read(selfScopedPropertiesFacet),
+  }).build('eq', ['true'])!
+  const listed = async (filter?: {exclude: (typeof archived)[]}) => {
+    const args = {workspaceId: WS, id: days[0]!, filter}
+    return {
+      overdue: idsOf(await overdue({dayIds: [days[0]!], filter}).load()),
+      grouped: idsOf(await repo.query[GROUPED_BACKLINKS_FOR_BLOCK_QUERY](args).load()),
+      flat: [...await repo.query[BACKLINKS_FOR_BLOCK_QUERY](args).load()].sort(),
+    }
+  }
+  const everywhere = (ids: string[]) => ({overdue: ids, grouped: ids, flat: ids})
+
+  const rest = ['card', 'card-under', 'date-1', 'date-under', 'range']
+  expect(await listed()).toEqual(everywhere(['archived-card', ...rest]))
+  expect(await listed({exclude: [archived]})).toEqual(everywhere(rest))
 })
 
 it('keeps only what the daily-note filter includes', async () => {

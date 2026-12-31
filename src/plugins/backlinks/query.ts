@@ -20,8 +20,8 @@ export const BACKLINKS_FOR_BLOCK_QUERY = 'backlinks.forBlock'
 /** Filter applied on top of the base "blocks that reference target X"
  *  set. Each entry is a `BlockPredicate` from the unified typed-query
  *  language — same shape `repo.queryBlocks({match, exclude})` accepts.
- *  Backlinks chips default `scope: 'ancestor'` (block-or-any-ancestor)
- *  to match the historical filter semantics. */
+ *  Backlinks chips take `scope: 'ancestor'` (block-or-any-ancestor), except
+ *  on a property in `selfScopedPropertiesFacet`. */
 export interface BacklinksFilter {
   include?: BlockPredicate[]
   exclude?: BlockPredicate[]

@@ -8,6 +8,8 @@
  *    - the `refTargetValuePropertiesFacet` (a ref/refList to a known
  *      target type is presented as a filter on the target's default
  *      inner property — daily-notes contributes daily-note:date).
+ *  A predicate reaches down from an ancestor unless the property's owner
+ *  contributed it to `selfScopedPropertiesFacet`.
  *
  *  Keeps domain-specific knowledge (daily-note-as-date) in the
  *  contributing plugin. The UI never special-cases a property name. */
@@ -39,7 +41,15 @@ export interface PropertyFilterAffordance {
   /** Build a complete `BlockPredicate` for the given operator + values.
    *  Returns `null` when the input is incomplete (e.g. missing operand
    *  on a comparison). */
-  build(propertyName: string, operator: PropertyFilterOperatorId, values: readonly string[]): BlockPredicate | null
+  build(operator: PropertyFilterOperatorId, values: readonly string[]): BlockPredicate | null
+}
+
+const INCOMPLETE = Symbol('incomplete')
+
+/** Everything about an affordance but the scope its predicates get, which
+ *  `resolvePropertyFilter` decides from the property. */
+interface ValueAffordance extends Omit<PropertyFilterAffordance, 'build'> {
+  whereValue(operator: PropertyFilterOperatorId, values: readonly string[]): unknown | typeof INCOMPLETE
 }
 
 const COMPARISON_OPERATORS: readonly PropertyFilterOperatorId[] = [
@@ -56,7 +66,7 @@ const operatorArity = (op: PropertyFilterOperatorId): 0 | 1 | 2 =>
 /** Affordance for a scalar codec, keyed by the codec's `type`
  *  discriminator. Date and number get the full comparison menu; other
  *  where-capable codecs (string/url/boolean) keep eq-only. */
-const scalarAffordance = (codecType: string, whereCapable: boolean): PropertyFilterAffordance => {
+const scalarAffordance = (codecType: string, whereCapable: boolean): ValueAffordance => {
   const operators = !whereCapable
     ? PRESENCE_OPERATORS
     : codecType === 'date' || codecType === 'number'
@@ -84,20 +94,13 @@ const scalarAffordance = (codecType: string, whereCapable: boolean): PropertyFil
     return raw
   }
 
-  const build = (
-    propertyName: string,
-    operator: PropertyFilterOperatorId,
-    values: readonly string[],
-  ): BlockPredicate | null => {
-    const whereValue = buildScalarWhereValue(operator, values, parse)
-    if (whereValue === INCOMPLETE) return null
-    return {scope: 'ancestor', where: {[propertyName]: whereValue}}
+  return {
+    operators,
+    inputKind,
+    parse,
+    whereValue: (operator, values) => buildScalarWhereValue(operator, values, parse),
   }
-
-  return {operators, inputKind, parse, build}
 }
-
-const INCOMPLETE = Symbol('incomplete')
 
 const buildScalarWhereValue = (
   operator: PropertyFilterOperatorId,
@@ -124,50 +127,35 @@ const buildScalarWhereValue = (
 /** Wrap a scalar affordance with the typed-query `target` traversal so
  *  a ref/refList property surfaces the inner property's UX. */
 const targetTraversalAffordance = (
-  inner: PropertyFilterAffordance,
+  inner: ValueAffordance,
   innerPropertyName: string,
-): PropertyFilterAffordance => ({
-  operators: inner.operators,
-  inputKind: inner.inputKind,
-  parse: inner.parse,
-  build: (propertyName, operator, values) => {
-    if (operator === 'exists-true') {
-      // ref points to a live target row, regardless of inner props.
-      return {scope: 'ancestor', where: {[propertyName]: {target: {}}}}
-    }
-    if (operator === 'exists-false') {
-      return {scope: 'ancestor', where: {[propertyName]: null}}
-    }
-    const inner_ = buildScalarWhereValue(operator, values, inner.parse)
-    if (inner_ === INCOMPLETE) return null
-    return {
-      scope: 'ancestor',
-      where: {[propertyName]: {target: {[innerPropertyName]: inner_}}},
-    }
+): ValueAffordance => ({
+  ...inner,
+  whereValue: (operator, values) => {
+    // ref points to a live target row, regardless of inner props.
+    if (operator === 'exists-true') return {target: {}}
+    if (operator === 'exists-false') return null
+    const innerValue = inner.whereValue(operator, values)
+    return innerValue === INCOMPLETE ? INCOMPLETE : {target: {[innerPropertyName]: innerValue}}
   },
 })
 
-const presenceOnlyAffordance: PropertyFilterAffordance = {
+const presenceOnlyAffordance: ValueAffordance = {
   operators: PRESENCE_OPERATORS,
   inputKind: 'text',
   parse: () => undefined,
-  build: (propertyName, operator) => {
-    if (operator === 'exists-true') {
-      return {scope: 'ancestor', where: {[propertyName]: {exists: true}}}
-    }
-    if (operator === 'exists-false') {
-      return {scope: 'ancestor', where: {[propertyName]: null}}
-    }
-    return null
-  },
+  whereValue: operator =>
+    operator === 'exists-true' ? {exists: true}
+      : operator === 'exists-false' ? null
+        : INCOMPLETE,
 }
 
-export const resolvePropertyFilter = (
+const resolveValueAffordance = (
   schema: AnyPropertySchema,
   schemas: ReadonlyMap<string, AnyPropertySchema>,
   targets: ReadonlyMap<string, RefTargetValueProperty>,
   fields: ReadonlyMap<string, QueryableField>,
-): PropertyFilterAffordance => {
+): ValueAffordance => {
   if (isRefCodec(schema.codec) || isRefListCodec(schema.codec)) {
     const inner = resolveRefTargetComparableProperty(schema, schemas, {fields, targets, allowLists: true})
     return inner
@@ -175,6 +163,26 @@ export const resolvePropertyFilter = (
       : presenceOnlyAffordance
   }
   return scalarAffordance(schema.codec.type, schema.codec.where !== undefined)
+}
+
+export const resolvePropertyFilter = (
+  schema: AnyPropertySchema,
+  schemas: ReadonlyMap<string, AnyPropertySchema>,
+  {targets, fields, selfScoped}: {
+    targets: ReadonlyMap<string, RefTargetValueProperty>
+    fields: ReadonlyMap<string, QueryableField>
+    selfScoped: ReadonlySet<string>
+  },
+): PropertyFilterAffordance => {
+  const {whereValue, ...affordance} = resolveValueAffordance(schema, schemas, targets, fields)
+  const scope = selfScoped.has(schema.name) ? 'self' : 'ancestor'
+  return {
+    ...affordance,
+    build: (operator, values) => {
+      const value = whereValue(operator, values)
+      return value === INCOMPLETE ? null : {scope, where: {[schema.name]: value}}
+    },
+  }
 }
 
 export const propertyFilterOperatorArity = operatorArity

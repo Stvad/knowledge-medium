@@ -23,6 +23,7 @@ import {
   type PropertyFilterInputKind,
   type PropertyFilterOperatorId,
 } from './propertyFilter.ts'
+import { selfScopedPropertiesFacet } from './selfScopedProperties.ts'
 import { Button } from '@/components/ui/button.js'
 import { Input } from '@/components/ui/input.js'
 import { FloatingListbox } from '@/components/ui/floating-listbox.js'
@@ -119,11 +120,12 @@ const ContainmentChipBody = ({id}: {id: string}) => {
   return <span className="truncate max-w-[18ch]" title={text}>{text}</span>
 }
 
-const WhereChipBody = ({where}: {where: Readonly<Record<string, unknown>>}) => {
+const WhereChipBody = ({where, scope}: Pick<BlockPredicate, 'scope'> & {where: Readonly<Record<string, unknown>>}) => {
   const text = Object.entries(where)
     .map(([name, value]) => formatPredicateClause(name, value))
     .join(', ')
-  return <span className="truncate max-w-[24ch]" title={text}>{text}</span>
+  const reach = scope === 'ancestor' ? 'on the block or anything above it' : 'on the block itself'
+  return <span className="truncate max-w-[24ch]" title={`${text}, ${reach}`}>{text}</span>
 }
 
 const PredicateChip = ({
@@ -143,7 +145,7 @@ const PredicateChip = ({
   } else if (predicate.id !== undefined) {
     body = <ContainmentChipBody id={predicate.id} />
   } else if (predicate.where) {
-    body = <WhereChipBody where={predicate.where} />
+    body = <WhereChipBody where={predicate.where} scope={predicate.scope} />
   } else {
     body = <span>?</span>
   }
@@ -381,6 +383,7 @@ const PropertyPredicateInput = ({
   const schemas = usePropertySchemas()
   const refTargetDefaults = useFacetValue(refTargetValuePropertiesFacet, workspaceId)
   const fields = useFacetValue(queryableFieldsFacet, workspaceId)
+  const selfScoped = useFacetValue(selfScopedPropertiesFacet, workspaceId)
   const queryable = useMemo(() => {
     return Array.from(schemas.values()).filter(schema => !fields.has(schema.name))
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -391,8 +394,8 @@ const PropertyPredicateInput = ({
   const [valueHi, setValueHi] = useState('')
   const schema = !fields.has(name) ? schemas.get(name) : undefined
   const affordance: PropertyFilterAffordance | undefined = useMemo(
-    () => schema ? resolvePropertyFilter(schema, schemas, refTargetDefaults, fields) : undefined,
-    [schema, schemas, refTargetDefaults, fields],
+    () => schema ? resolvePropertyFilter(schema, schemas, {targets: refTargetDefaults, fields, selfScoped}) : undefined,
+    [schema, schemas, refTargetDefaults, fields, selfScoped],
   )
   const operators = affordance?.operators ?? []
   const op = operators.includes(selectedOp) ? selectedOp : operators[0] ?? 'eq'
@@ -402,7 +405,7 @@ const PropertyPredicateInput = ({
   const defaultOperatorFor = (propertyName: string): PropertyFilterOperatorId => {
     const nextSchema = schemas.get(propertyName)
     if (!nextSchema) return 'eq'
-    return resolvePropertyFilter(nextSchema, schemas, refTargetDefaults, fields).operators[0] ?? 'eq'
+    return resolvePropertyFilter(nextSchema, schemas, {targets: refTargetDefaults, fields, selfScoped}).operators[0] ?? 'eq'
   }
 
   const reset = () => {
@@ -416,7 +419,7 @@ const PropertyPredicateInput = ({
     event.preventDefault()
     if (readOnly || !schema || !affordance) return
     const rawValues = arity === 2 ? [value, valueHi] : arity === 1 ? [value] : []
-    const predicate = affordance.build(name, op, rawValues)
+    const predicate = affordance.build(op, rawValues)
     if (!predicate) return
     onAdd(predicate)
     reset()

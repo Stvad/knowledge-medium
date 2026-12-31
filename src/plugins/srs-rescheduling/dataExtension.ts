@@ -1,5 +1,6 @@
 import { definitionSeedsFacet, typeSeedsFacet } from '@/data/facets.js'
 import type { AppExtension } from '@/facets/facet.js'
+import { selfScopedPropertiesFacet } from '@/plugins/backlinks/selfScopedProperties.js'
 import {
   srsArchivedProp,
   srsFactorProp,
@@ -18,6 +19,7 @@ export const srsReschedulingDataExtension: AppExtension = [
   definitionSeedsFacet.of(srsReviewCountProp, {source: 'srs-rescheduling'}),
   definitionSeedsFacet.of(srsGradeProp, {source: 'srs-rescheduling'}),
   definitionSeedsFacet.of(srsArchivedProp, {source: 'srs-rescheduling'}),
+  selfScopedPropertiesFacet.of(srsArchivedProp.name, {source: 'srs-rescheduling'}),
   definitionSeedsFacet.of(srsSnapshotHistoryProp, {source: 'srs-rescheduling'}),
   typeSeedsFacet.of(srsSm25Type, {source: 'srs-rescheduling'}),
 ]

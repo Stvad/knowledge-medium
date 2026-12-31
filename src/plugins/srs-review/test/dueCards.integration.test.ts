@@ -124,6 +124,14 @@ describe('SRS due cards (end-to-end)', () => {
     expect(await runIds({workspaceId: WS, tagBlockId: null, now: NOW})).toEqual(['live'])
   })
 
+  it('keeps a due card that sits under an archived one', async () => {
+    await dailyNote('dn-past', '2026-05-01')
+    await card('archived', 'dn-past', {archived: true})
+    await card('under', 'dn-past', {parentId: 'archived'})
+
+    expect(await runIds({workspaceId: WS, tagBlockId: null, now: NOW})).toEqual(['under'])
+  })
+
   it('excludes cards whose review date is today-or-later', async () => {
     await dailyNote('dn-past', '2026-05-01')
     await dailyNote('dn-future', '2026-07-01')
