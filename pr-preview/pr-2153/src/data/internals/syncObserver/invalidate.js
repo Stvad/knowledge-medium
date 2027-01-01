@@ -1,0 +1,1 @@
+export{Ant as applySyncInvalidation}from"../../../../chunks/app-BUS2j3hs.js";

@@ -1,0 +1,1 @@
+export{Xx as Wikilink}from"../../../../../chunks/app-BUS2j3hs.js";

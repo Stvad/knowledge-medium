@@ -1,0 +1,1 @@
+export{uC as richPasteDecisionContribution}from"../../../chunks/app-BUS2j3hs.js";

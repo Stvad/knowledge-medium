@@ -1,0 +1,2 @@
+import{i}from"../../chunks/rolldown-runtime-CGguqr29.js";import{t}from"../../chunks/server.browser-BGnCXllg.js";var n=i(t(),1),r=n.default,e=n.renderToReadableStream,a=n.renderToStaticMarkup,o=n.renderToString,s=n.resume,c=n.version;export{r as default,e as renderToReadableStream,a as renderToStaticMarkup,o as renderToString,s as resume,c as version};
+//# sourceMappingURL=react-dom-server.js.map

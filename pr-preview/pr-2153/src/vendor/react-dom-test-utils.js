@@ -1,0 +1,2 @@
+import{i,t}from"../../chunks/rolldown-runtime-CGguqr29.js";import{rCt as n}from"../../chunks/app-BUS2j3hs.js";var r=t((i=>{var t=n(),r=!1;i.act=function(i){return!1===r&&(r=!0,console.error("`ReactDOMTestUtils.act` is deprecated in favor of `React.act`. Import `act` from `react` instead of `react-dom/test-utils`. See https://react.dev/warnings/react-dom-test-utils for more info.")),t.act(i)}})),e=i(t(((i,t)=>{t.exports=r()}))(),1),a=e.act,o=e.default;export{a as act,o as default};
+//# sourceMappingURL=react-dom-test-utils.js.map

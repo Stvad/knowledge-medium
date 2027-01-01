@@ -1,0 +1,2 @@
+import{i,t}from"../../chunks/rolldown-runtime-CGguqr29.js";var n=t((i=>{i.Fragment=Symbol.for(`react.fragment`),i.jsxDEV=void 0})),r=i(t(((i,t)=>{t.exports=n()}))(),1),e=r.Fragment,a=r.default,o=r.jsxDEV;export{e as Fragment,a as default,o as jsxDEV};
+//# sourceMappingURL=react-jsx-dev-runtime.js.map

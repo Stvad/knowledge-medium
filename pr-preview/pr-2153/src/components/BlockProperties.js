@@ -1,0 +1,1 @@
+export{Wq as BlockProperties}from"../../chunks/app-BUS2j3hs.js";

@@ -1,0 +1,1 @@
+export{iV as BlockLoadingPlaceholder}from"../../chunks/app-BUS2j3hs.js";

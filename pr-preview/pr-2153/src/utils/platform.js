@@ -1,0 +1,1 @@
+export{cZ as isIOS,lZ as isMacPlatform}from"../../chunks/app-BUS2j3hs.js";

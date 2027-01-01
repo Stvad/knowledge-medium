@@ -1,0 +1,1 @@
+export{l9 as aliasDataExtension}from"../../../chunks/app-BUS2j3hs.js";

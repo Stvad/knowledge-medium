@@ -1,0 +1,1 @@
+export{n4 as geoDataExtension}from"../../../chunks/app-BUS2j3hs.js";

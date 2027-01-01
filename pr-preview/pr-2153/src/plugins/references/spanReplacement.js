@@ -1,0 +1,1 @@
+export{d2 as preferredSpanReplacement}from"../../../chunks/app-BUS2j3hs.js";

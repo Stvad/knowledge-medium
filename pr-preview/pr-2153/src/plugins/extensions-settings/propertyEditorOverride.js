@@ -1,0 +1,1 @@
+export{Wr as extensionsOverridesUi}from"../../../chunks/app-BUS2j3hs.js";

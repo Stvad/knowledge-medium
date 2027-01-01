@@ -1,0 +1,1 @@
+export{mz as checkForAppUpdate,hz as registerServiceWorker}from"../chunks/app-BUS2j3hs.js";

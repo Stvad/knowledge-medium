@@ -1,0 +1,1 @@
+export{Zm as quotedInFooterContribution}from"../../../chunks/app-BUS2j3hs.js";

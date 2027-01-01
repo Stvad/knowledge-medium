@@ -1,0 +1,1 @@
+export{apt as getOrCreateKernelPage,opt as kernelPageBlockId}from"../../chunks/app-BUS2j3hs.js";

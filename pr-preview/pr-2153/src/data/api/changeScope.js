@@ -1,0 +1,1 @@
+export{VSt as CHANGE_SCOPE_POLICIES,HSt as ChangeScope,USt as UI_STATE_SCOPES,WSt as isChangeScope,GSt as isUiStateScope,KSt as policyForScope,qSt as scopeAllowedInReadOnly,JSt as scopeIsUndoable,YSt as scopePoliciesEquivalent,XSt as scopeUploadsToServer,ZSt as sourceForScope}from"../../../chunks/app-BUS2j3hs.js";

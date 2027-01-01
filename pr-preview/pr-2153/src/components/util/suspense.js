@@ -1,0 +1,1 @@
+export{S$ as SuspenseFallback}from"../../../chunks/app-BUS2j3hs.js";

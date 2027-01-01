@@ -1,0 +1,1 @@
+export{Xq as PropertyRow,Zq as PropertyValueCell}from"../../../chunks/app-BUS2j3hs.js";

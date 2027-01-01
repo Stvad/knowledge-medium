@@ -1,0 +1,1 @@
+export{WE as spatialNavigationShellDecorator}from"../../../chunks/app-BUS2j3hs.js";

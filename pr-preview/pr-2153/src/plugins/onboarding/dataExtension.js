@@ -1,0 +1,1 @@
+export{x0 as onboardingDataExtension}from"../../../chunks/app-BUS2j3hs.js";

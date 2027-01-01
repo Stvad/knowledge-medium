@@ -1,0 +1,1 @@
+export{l_ as extensionApiCatalog,u_ as extensionApiRuntimeExports}from"../../chunks/app-BUS2j3hs.js";

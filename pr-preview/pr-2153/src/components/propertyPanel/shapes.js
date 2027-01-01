@@ -1,0 +1,1 @@
+export{AQ as propertyShapeLabel}from"../../../chunks/app-BUS2j3hs.js";

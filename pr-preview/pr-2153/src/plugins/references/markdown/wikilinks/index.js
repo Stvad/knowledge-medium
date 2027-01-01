@@ -1,0 +1,1 @@
+export{Yx as wikilinkMarkdownExtension}from"../../../../../chunks/app-BUS2j3hs.js";

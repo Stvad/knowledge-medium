@@ -1,0 +1,2 @@
+import{i,t}from"../../chunks/rolldown-runtime-CGguqr29.js";import{t as n}from"../../chunks/react-dom-server.edge.production-Cq747Shc.js";var r=i(t((i=>{var t=n();i.version=t.version,i.prerender=t.prerender,i.resumeAndPrerender=t.resumeAndPrerender}))(),1),e=r.default,a=r.prerender,o=r.resumeAndPrerender,s=r.version;export{e as default,a as prerender,o as resumeAndPrerender,s as version};
+//# sourceMappingURL=react-dom-static-edge.js.map

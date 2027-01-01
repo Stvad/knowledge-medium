@@ -1,0 +1,1 @@
+export{pp as appendTagToBlocks,mp as appendTagToContent}from"../../../chunks/app-BUS2j3hs.js";

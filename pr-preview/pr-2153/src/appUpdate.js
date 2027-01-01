@@ -1,0 +1,1 @@
+export{gz as appUpdate,_z as useAppUpdateAvailable}from"../chunks/app-BUS2j3hs.js";

@@ -1,0 +1,1 @@
+export{Kgt as mergeProperties}from"../../chunks/app-BUS2j3hs.js";

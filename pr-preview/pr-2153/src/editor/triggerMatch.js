@@ -1,0 +1,1 @@
+export{I4 as matchCharTrigger}from"../../chunks/app-BUS2j3hs.js";

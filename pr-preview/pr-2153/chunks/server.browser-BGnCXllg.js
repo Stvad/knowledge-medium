@@ -1,0 +1,2 @@
+import{t}from"./rolldown-runtime-CGguqr29.js";import{t as e}from"./react-dom-server-legacy.browser.production-CujN0qdv.js";import{t as n}from"./react-dom-server.browser.production-DCTea733.js";var r=t((t=>{var r=e(),i=n();t.version=r.version,t.renderToString=r.renderToString,t.renderToStaticMarkup=r.renderToStaticMarkup,t.renderToReadableStream=i.renderToReadableStream,t.resume=i.resume}));export{r as t};
+//# sourceMappingURL=server.browser-BGnCXllg.js.map

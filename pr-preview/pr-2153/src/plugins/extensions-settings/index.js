@@ -1,0 +1,1 @@
+export{f_ as extensionsOverridesProp,p_ as extensionsPrefsType,Hr as extensionsSettingsPlugin}from"../../../chunks/app-BUS2j3hs.js";

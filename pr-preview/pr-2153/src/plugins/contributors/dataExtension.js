@@ -1,0 +1,1 @@
+export{Q8 as contributorsDataExtension}from"../../../chunks/app-BUS2j3hs.js";

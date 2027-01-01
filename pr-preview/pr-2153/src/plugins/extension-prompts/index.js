@@ -1,0 +1,1 @@
+export{MR as ExtensionPromptSurface,NR as extensionPromptsExtension}from"../../../chunks/app-BUS2j3hs.js";

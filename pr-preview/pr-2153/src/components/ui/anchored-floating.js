@@ -1,0 +1,1 @@
+export{wQ as floatingAnchorFromRect,TQ as useAnchoredFloating}from"../../../chunks/app-BUS2j3hs.js";

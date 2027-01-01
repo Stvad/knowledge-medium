@@ -1,0 +1,1 @@
+export{sV as defaultRegistry,cV as defaultRendererContributions,lV as defaultRenderersExtension}from"../../chunks/app-BUS2j3hs.js";

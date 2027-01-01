@@ -1,0 +1,1 @@
+export{oR as TypeChip}from"../../../chunks/app-BUS2j3hs.js";
