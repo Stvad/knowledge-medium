@@ -117,7 +117,9 @@ export const unknownCatalogImports = (source: string): Array<{specifier: string,
     return known ? !known.has(name) : false
   })
 
-export const parseFixture = (source: string, path: string) =>
+type FixtureAst = ReturnType<typeof Babel.packages.parser.parse>
+
+export const parseFixture = (source: string, path: string): FixtureAst =>
   Babel.packages.parser.parse(source, {
     sourceType: 'module',
     // Derived from the extension: an angle-bracket type assertion is legal in
@@ -150,7 +152,7 @@ export const fixtureHygieneProblems = (
   const badSpecifiers: string[] = []
   const badSuppressions: string[] = []
   for (const [path, source] of Object.entries(fixtureSources)) {
-    let ast: ReturnType<typeof parseFixture>
+    let ast: FixtureAst
     try {
       ast = parseFixture(source, path)
     } catch (error) {
